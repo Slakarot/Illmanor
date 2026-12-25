@@ -1,0 +1,2723 @@
+window.Sim = window.Sim || {};
+// Sim.World prototype module: Ecology, Lighting, Seasons/Weather, Fire/Blazes, Physics, Crops & Wildlife
+(() => {
+  Object.assign(Sim.World.prototype, {
+  refreshEcoCounts() {
+    const T = Sim.CONFIG.TILES;
+    let bushes = 0;
+    let trees = 0;
+    let ripe = 0;
+    let burningTotal = 0;
+    let sBerries = 0;
+    let sRations = 0;
+    let memorials = 0;
+    for (let y = 0; y < this.h; y++) {
+      for (let x = 0; x < this.w; x++) {
+        const t = this.grid[y][x];
+        if (t.type === T.BERRY_BUSH) {
+          bushes++;
+          ripe += t.berries;
+        } else if (t.type === T.TREE) {
+          trees++;
+        } else if (t.type === T.MEMORIAL) {
+          memorials++;
+        } else if (t.storage && !t.onFire) {
+          sBerries += t.storage.berries;
+          sRations += t.storage.rations;
+        }
+      }
+    }
+    this.stats.bushCount = bushes;
+    this.stats.treeCount = trees;
+    this.stats.ripeBerries = ripe;
+    this.stats.storedBerries = sBerries;
+    this.stats.storedRations = sRations;
+    this.stats.memorials = memorials;
+  },
+
+  getStorageUsed(st) {
+    if (!st) return 0;
+    return (st.berries || 0) + (st.rations || 0) + (st.wood || 0) + (st.stone || 0) +
+           (st.grain || 0) + (st.smokedMeat || 0) + (st.curedLeather || 0) +
+           (st.rawMeat || 0) + (st.rawHide || 0) +
+           (st.rawFish || 0) + (st.smokedFish || 0) +
+           (st.ore || 0) + (st.ingot || 0) + (st.hardwood || 0) + (st.ashlar || 0) +
+           (st.herbs || 0) + (st.poultice || 0) + (st.frostTonic || 0) +
+           (st.calmingDraught || 0) + (st.nightshade || 0) + (st.poisonVial || 0);
+  },
+
+  trySeedBerryBush(x, y, allowAsh = false, minSpacing = 2) {
+    if (this.season === 'Winter') return false;
+    const T = Sim.CONFIG.TILES;
+    if (this.stats.bushCount >= (Sim.CONFIG.MAX_BUSHES || 110)) return false;
+    if (!this.inBounds(x, y)) return false;
+    const target = this.grid[y][x];
+    const validSoil = target.type === T.GRASS || target.type === T.DIRT || (allowAsh && target.type === T.ASH);
+    if (!validSoil || target.isIndoors || target.onFire || target.temp > 38 || this.isAdjacentToAnyDoor(x, y)) return false;
+
+    // Must be spaced away from existing berry bushes
+    for (let dy = -minSpacing; dy <= minSpacing; dy++) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= this.h) continue;
+      for (let dx = -minSpacing; dx <= minSpacing; dx++) {
+        const nx = x + dx;
+        if (nx < 0 || nx >= this.w) continue;
+        if (this.grid[ny][nx].type === T.BERRY_BUSH) return false;
+      }
+    }
+
+    this.setTile(x, y, T.BERRY_BUSH);
+    this.grid[y][x].berries = 1;
+    this.stats.bushCount++;
+    this.stats.ripeBerries++;
+    return true;
+  },
+
+  trySeedTimberTree(x, y, minSpacing = 2) {
+    if (this.season === 'Winter') return false;
+    const T = Sim.CONFIG.TILES;
+    if (this.stats.treeCount >= (Sim.CONFIG.MAX_TREES || 420)) return false;
+    if (!this.inBounds(x, y)) return false;
+    const cellIdx = y * this.w + x;
+    if (this.roadGrid && this.roadGrid[cellIdx] > 0) return false;
+    if (this.lotEstateGrid && this.lotEstateGrid[cellIdx] > 0) return false;
+    const target = this.grid[y][x];
+    const validSoil = target.type === T.GRASS || target.type === T.DIRT || target.type === T.ASH;
+    if (!validSoil || target.isIndoors || target.onFire || target.temp > 38 || this.isAdjacentToAnyDoor(x, y)) return false;
+
+    for (let dy = -minSpacing; dy <= minSpacing; dy++) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= this.h) continue;
+      for (let dx = -minSpacing; dx <= minSpacing; dx++) {
+        const nx = x + dx;
+        if (nx < 0 || nx >= this.w) continue;
+        const nt = this.grid[ny][nx].type;
+        if (nt === T.TREE || nt === T.IRONWOOD_TREE || this.isEnclosureBarrier(nt) ||
+            nt === T.CAMPFIRE || nt === T.HEARTH || nt === T.BLOOMERY || nt.isStorage) {
+          return false;
+        }
+      }
+    }
+
+    this.setTile(x, y, T.TREE);
+    this.stats.treeCount++;
+    this.stats.saplingsPlanted = (this.stats.saplingsPlanted || 0) + 1;
+    return true;
+  },
+
+  scatterHerbPatches(clusterCount) {
+    const T = Sim.CONFIG.TILES;
+    const maxPatches = Sim.CONFIG.MAX_HERB_PATCHES || 34;
+    let placed = 0;
+    for (let c = 0; c < clusterCount && placed < maxPatches; c++) {
+      let cx = -1;
+      let cy = -1;
+      for (let t = 0; t < 24; t++) {
+        const candX = 3 + Math.floor(Math.random() * (this.w - 6));
+        const candY = 3 + Math.floor(Math.random() * (this.h - 6));
+        const ct = this.grid[candY][candX];
+        if (!ct || ct.type !== T.GRASS || ct.isIndoors) continue;
+        let nearWater = false;
+        let nearTree = false;
+        if (this.isNearWater ? this.isNearWater(candX, candY, 6) : false) nearWater = true;
+        if (!nearWater) {
+          for (let dy = -2; dy <= 2 && !nearTree; dy++) {
+            for (let dx = -2; dx <= 2; dx++) {
+              const nx = candX + dx;
+              const ny = candY + dy;
+              if (this.inBounds(nx, ny) && this.grid[ny][nx].type === T.TREE) {
+                nearTree = true;
+                break;
+              }
+            }
+          }
+        }
+        if (nearWater || nearTree || (ct.moisture || 0) >= 0.45) {
+          cx = candX;
+          cy = candY;
+          break;
+        }
+      }
+      if (cx < 0) continue;
+      const inCluster = 2 + (Math.random() < 0.45 ? 1 : 0);
+      for (let k = 0; k < inCluster && placed < maxPatches; k++) {
+        const ox = cx + Math.floor(Math.random() * 3) - 1;
+        const oy = cy + Math.floor(Math.random() * 3) - 1;
+        if (!this.inBounds(ox, oy)) continue;
+        const ot = this.grid[oy][ox];
+        if (ot && ot.type === T.GRASS && !ot.isIndoors) {
+          this.setTile(ox, oy, T.HERB_PATCH, null, null, true);
+          this.grid[oy][ox].charges = T.HERB_PATCH.maxCharges || 3;
+          placed++;
+        }
+      }
+    }
+  },
+
+  scatterFringeClusters(tileDef, clusterCount, radiusCount) {
+    const T = Sim.CONFIG.TILES;
+    const midY = this.h * 0.5;
+    for (let c = 0; c < clusterCount; c++) {
+      let cx = Math.floor(Math.random() * this.w);
+      let cy = Math.floor(Math.random() * this.h);
+      for (let t = 0; t < 6; t++) {
+        const candX = 4 + Math.floor(Math.random() * (this.w - 8));
+        const candY = 4 + Math.floor(Math.random() * (this.h - 8));
+        if (Math.abs(candY - midY) >= this.h * 0.22 || candX < this.w * 0.22 || candX > this.w * 0.78) {
+          cx = candX;
+          cy = candY;
+          break;
+        }
+      }
+      for (let i = 0; i < radiusCount; i++) {
+        const tx = cx + Math.floor((Math.random() - 0.5) * 7);
+        const ty = cy + Math.floor((Math.random() - 0.5) * 7);
+        if (this.inBounds(tx, ty) && this.grid[ty][tx].type !== T.WATER) {
+          this.setTile(tx, ty, tileDef);
+        }
+      }
+    }
+  },
+
+  scatterClusters(tileDef, clusterCount, radiusCount) {
+    const T = Sim.CONFIG.TILES;
+    for (let c = 0; c < clusterCount; c++) {
+      const cx = Math.floor(Math.random() * this.w);
+      const cy = Math.floor(Math.random() * this.h);
+      for (let i = 0; i < radiusCount; i++) {
+        const tx = cx + Math.floor((Math.random() - 0.5) * 9);
+        const ty = cy + Math.floor((Math.random() - 0.5) * 9);
+        if (this.inBounds(tx, ty) && this.grid[ty][tx].type !== T.WATER) {
+          this.setTile(tx, ty, tileDef);
+        }
+      }
+    }
+  },
+
+  isFireLit(tile) {
+    if (!tile || tile.onFire) return false;
+    const T = Sim.CONFIG.TILES;
+    if (tile.type === T.CAMPFIRE) return tile.fuel > 0 && tile.temp >= 65;
+    if (tile.type === T.HEARTH) return tile.fuel > 0 && tile.temp >= 55;
+    if (tile.type === T.BLOOMERY) return tile.fuel > 0 && tile.temp >= 85;
+    return false;
+  },
+
+  isExteriorLampHours() {
+    return this.hour >= 18.0 || this.hour < 6.0;
+  },
+
+  isDuskOrDarkStorm() {
+    // v1.1.7b: Exterior lamps strictly sleep during daytime hours (06:00–18:00), even during daytime storms!
+    return this.hour >= 18.0 || this.hour < 6.0;
+  },
+
+  isNightDark() {
+    return this.hour >= 19.5 || this.hour < 5.5;
+  },
+
+  getLightLevelAt(x, y) {
+    if (!this.inBounds(x, y) || !this.lightGrid) return 0;
+    return this.lightGrid[y * this.w + x];
+  },
+
+  isTileIlluminated(x, y, minLevel = 24) {
+    return this.getLightLevelAt(x, y) >= minLevel;
+  },
+
+  getPorchLanternEstateId(x, y, idx = -1) {
+    const cellIdx = idx >= 0 ? idx : (y * this.w + x);
+    let eid = this.structureEstateGrid[cellIdx] || 0;
+    if (eid === 0) {
+      const bRm = this.wallBordersIndoorRoom(x, y);
+      if (bRm > 0) eid = this._roomEstateId[bRm] || 0;
+    }
+    if (eid === 0 && this.ruinEstateGrid) {
+      eid = this.ruinEstateGrid[cellIdx] || 0;
+    }
+    return eid;
+  },
+
+  getLampPostEstateId(x, y, idx = -1) {
+    if (!this.inBounds(x, y)) return 0;
+    const tile = this.grid[y][x];
+    if (!tile || !tile.type.isLamp || tile.isCivicLamp) return 0;
+    const cellIdx = idx >= 0 ? idx : (y * this.w + x);
+    const lotEid = this.lotEstateGrid ? (this.lotEstateGrid[cellIdx] || 0) : 0;
+    if (lotEid > 0) {
+      tile.lampEstateId = lotEid;
+      return lotEid;
+    }
+    return tile.lampEstateId || 0;
+  },
+
+  isEstateLampLitAllowed(eid) {
+    if (!eid || eid <= 0) return false;
+    const est = this._estateById[eid];
+    if (!est || est.roomCount < 1) return false;
+    if (est.isGaol || est.isTavern) {
+      return this.hasLivingVillageAdult();
+    }
+    const roster = this._npcsRef;
+    if (roster) {
+      for (let i = 0; i < roster.length; i++) {
+        const o = roster[i];
+        if (!o || !o.alive || o.isExiled || o.isCondemned) continue;
+        if (o.homeRoomId > 0 && this.getEstateIdForRoom(o.homeRoomId) === eid) {
+          return true;
+        }
+      }
+      return false;
+    }
+    return false;
+  },
+
+  getLampStatusInfo(x, y, idx = -1, forPorch = false) {
+    if (!this.inBounds(x, y)) {
+      return { active: false, status: 'Unlit (Daytime)', estateId: 0, isEstateOwned: false };
+    }
+    const cellIdx = idx >= 0 ? idx : (y * this.w + x);
+    const tile = this.grid[y][x];
+    const T = Sim.CONFIG.TILES;
+
+    if (forPorch) {
+      const pState = this.porchLanternGrid ? this.porchLanternGrid[cellIdx] : 0;
+      if (pState === 0 || !this.isWallTile(tile.type)) {
+        if (this.porchLanternGrid && pState > 0) this.porchLanternGrid[cellIdx] = 0;
+        return { active: false, status: 'Unlit (Daytime)', estateId: 0, isEstateOwned: true };
+      }
+      const eid = this.getPorchLanternEstateId(x, y, cellIdx);
+      if (!this.isExteriorLampHours()) {
+        return { active: false, status: 'Unlit (Daytime)', estateId: eid, isEstateOwned: true };
+      }
+      if (!this.isEstateLampLitAllowed(eid)) {
+        return { active: false, status: 'Dark (Abandoned Estate)', estateId: eid, isEstateOwned: true };
+      }
+      if (pState === 2) {
+        return { active: false, status: 'Snuffed!', estateId: eid, isEstateOwned: true };
+      }
+      return { active: true, status: 'Lit', estateId: eid, isEstateOwned: true };
+    }
+
+    if (!tile.type.isLamp) {
+      return { active: false, status: 'Unlit (Daytime)', estateId: 0, isEstateOwned: false };
+    }
+    const eid = this.getLampPostEstateId(x, y, cellIdx);
+    const isEstateOwned = eid > 0;
+
+    if (!this.isExteriorLampHours()) {
+      return { active: false, status: 'Unlit (Daytime)', estateId: eid, isEstateOwned };
+    }
+    if (isEstateOwned) {
+      if (!this.isEstateLampLitAllowed(eid)) {
+        return { active: false, status: 'Dark (Abandoned Estate)', estateId: eid, isEstateOwned: true };
+      }
+    } else if (!this.hasLivingVillageAdult()) {
+      return { active: false, status: 'Dark (Abandoned Estate)', estateId: 0, isEstateOwned: false };
+    }
+
+    if (tile.lampOutReason === 'snuffed') {
+      return { active: false, status: 'Snuffed!', estateId: eid, isEstateOwned };
+    }
+    if (tile.lampOutReason === 'doused') {
+      return { active: false, status: 'Doused by Rain', estateId: eid, isEstateOwned };
+    }
+    return { active: true, status: 'Lit', estateId: eid, isEstateOwned };
+  },
+
+  mountPorchLantern(x, y, builderNpc = null) {
+    if (!this.inBounds(x, y) || !this.porchLanternGrid) return false;
+    const T = Sim.CONFIG.TILES;
+    const tile = this.grid[y][x];
+    if (!this.isWallTile(tile.type)) return false;
+    const idx = y * this.w + x;
+    this.porchLanternGrid[idx] = 1;
+    tile.lampOutReason = '';
+    tile.lampSnuffedUntil = 0;
+    if (builderNpc && typeof builderNpc === 'object') {
+      tile.porchBuilderId = builderNpc.id || 0;
+      tile.porchBuilderName = builderNpc.name || '';
+    }
+    this.terrainDirty = true;
+    this.lightDirty = true;
+    this.recalculateLightGrid();
+    return true;
+  },
+
+  isPorchLanternActive(x, y, idx = -1) {
+    return this.getLampStatusInfo(x, y, idx, true).active;
+  },
+
+  isLampPostActive(x, y, idx = -1) {
+    return this.getLampStatusInfo(x, y, idx, false).active;
+  },
+
+  snuffLampAt(x, y, actor = null) {
+    if (!this.inBounds(x, y)) return false;
+    const idx = y * this.w + x;
+    const tile = this.grid[y][x];
+    let snuffed = false;
+
+    if (tile.type.isLamp && this.isLampPostActive(x, y, idx)) {
+      tile.lampLit = false;
+      tile.lampOutReason = 'snuffed';
+      tile.lampSnuffedUntil = this.tickCount + 720;
+      tile.lampSnuffedTick = this.tickCount;
+      tile.lampSnuffedById = actor ? actor.id : 0;
+      snuffed = true;
+    } else if (this.porchLanternGrid && this.porchLanternGrid[idx] === 1 && this.isPorchLanternActive(x, y, idx)) {
+      this.porchLanternGrid[idx] = 2;
+      tile.lampOutReason = 'snuffed';
+      tile.lampSnuffedUntil = this.tickCount + 720;
+      tile.lampSnuffedTick = this.tickCount;
+      tile.lampSnuffedById = actor ? actor.id : 0;
+      snuffed = true;
+    }
+
+    if (!snuffed) return false;
+    this.stats.snuffedLamps = (this.stats.snuffedLamps || 0) + 1;
+    if (actor) {
+      actor.snuffedLampTimer = 260;
+    }
+    this.lightDirty = true;
+    this.recalculateLightGrid();
+    return true;
+  },
+
+  relightLampAt(x, y) {
+    if (!this.inBounds(x, y)) return false;
+    const idx = y * this.w + x;
+    const tile = this.grid[y][x];
+    let relit = false;
+
+    if (tile.type.isLamp && (tile.lampOutReason !== '' || !tile.lampLit)) {
+      tile.lampOutReason = '';
+      tile.lampSnuffedUntil = 0;
+      tile.lampLit = this.isLampPostActive(x, y, idx);
+      relit = true;
+    } else if (this.porchLanternGrid && this.porchLanternGrid[idx] === 2) {
+      this.porchLanternGrid[idx] = 1;
+      tile.lampOutReason = '';
+      tile.lampSnuffedUntil = 0;
+      relit = true;
+    }
+
+    if (relit) {
+      this.lightDirty = true;
+      this.recalculateLightGrid();
+    }
+    return relit;
+  },
+
+  onDuskLampCycleStart() {
+    const pg = this.porchLanternGrid;
+    const W = this.w;
+    for (let y = 0; y < this.h; y++) {
+      const row = this.grid[y];
+      const rOff = y * W;
+      for (let x = 0; x < W; x++) {
+        const idx = rOff + x;
+        const tile = row[x];
+        if (pg && pg[idx] === 2) {
+          pg[idx] = 1;
+          tile.lampOutReason = '';
+          tile.lampSnuffedUntil = 0;
+        } else if (tile.type.isLamp && tile.lampOutReason !== '') {
+          const eid = this.getLampPostEstateId(x, y, idx);
+          if (eid > 0 && this.isEstateLampLitAllowed(eid)) {
+            tile.lampOutReason = '';
+            tile.lampSnuffedUntil = 0;
+          }
+        }
+      }
+    }
+    this.lightDirty = true;
+  },
+
+  findRecentSnuffedLampNear(cx, cy, radius = 5, maxAgeTicks = 520) {
+    const minY = Math.max(0, cy - radius);
+    const maxY = Math.min(this.h - 1, cy + radius);
+    const minX = Math.max(0, cx - radius);
+    const maxX = Math.min(this.w - 1, cx + radius);
+    let best = null;
+    let bestD = 999;
+
+    for (let y = minY; y <= maxY; y++) {
+      const rOff = y * this.w;
+      for (let x = minX; x <= maxX; x++) {
+        const t = this.grid[y][x];
+        const isPorch = this.porchLanternGrid && this.porchLanternGrid[rOff + x] > 0;
+        if (!t.type.isLamp && !isPorch) continue;
+        if (t.lampSnuffedTick < 0 || (this.tickCount - t.lampSnuffedTick) > maxAgeTicks) continue;
+        const d = Math.abs(x - cx) + Math.abs(y - cy);
+        if (d <= radius && d < bestD) {
+          bestD = d;
+          best = {
+            x,
+            y,
+            isPorch: Boolean(isPorch),
+            snuffedById: t.lampSnuffedById || 0,
+            tick: t.lampSnuffedTick
+          };
+        }
+      }
+    }
+    return best;
+  },
+
+  // Strictly validates that a solid TORCH_POST / STONE_BRAZIER sits on a clean shoulder and NEVER blocks doors, bridges, or alleys!
+  canPlaceLampPostAt(x, y, minLampSpacing = 7) {
+    if (x < 2 || y < 2 || x >= this.w - 2 || y >= this.h - 2) return false;
+    const T = Sim.CONFIG.TILES;
+    const tile = this.grid[y][x];
+    const tp = tile.type;
+    if (tile.isIndoors || tile.onFire) return false;
+    if (this.hasProtectedCorpseOrCrimeScene(x, y)) return false;
+    if (tp !== T.GRASS && tp !== T.DIRT && tp !== T.ASH) return false;
+    if (tile.traffic >= 0.72) return false; // Keep packed main street centers clear; place on road shoulders!
+    if (this.isBridgeApproachTile(x, y)) return false;
+
+    // 1. Strict 2-tile Manhattan buffer around ALL Wood Doors & 1-tile Chebyshev buffer around open Campfires!
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (!this.inBounds(nx, ny)) continue;
+        const ntp = this.grid[ny][nx].type;
+        if (Math.abs(dx) + Math.abs(dy) <= 2 && this.isAnyDoorTile(ntp)) {
+          return false;
+        }
+        if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && ntp === T.CAMPFIRE) {
+          return false;
+        }
+        if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && (ntp === T.CROP_PLOT || ntp === T.LIVESTOCK_PADDOCK) &&
+            (this.grid[ny][nx].isPlotGate || (Math.abs(dx) + Math.abs(dy) === 1))) {
+          return false;
+        }
+      }
+    }
+
+    // 2. Pinch-point & alley check: at most 1 adjacent wall/obstacle, and >= 3 of 4 orthogonal neighbors must remain walkable!
+    if (this.countAdjacentWalls(x, y) > 1) return false;
+    let walkableOrth = 0;
+    const ox0 = this.grid[y][x + 1];
+    const ox1 = this.grid[y][x - 1];
+    const oy0 = this.grid[y + 1][x];
+    const oy1 = this.grid[y - 1][x];
+    if (ox0.type.walkable && !ox0.type.isStorage && ox0.type !== T.CAMPFIRE) walkableOrth++;
+    if (ox1.type.walkable && !ox1.type.isStorage && ox1.type !== T.CAMPFIRE) walkableOrth++;
+    if (oy0.type.walkable && !oy0.type.isStorage && oy0.type !== T.CAMPFIRE) walkableOrth++;
+    if (oy1.type.walkable && !oy1.type.isStorage && oy1.type !== T.CAMPFIRE) walkableOrth++;
+    if (walkableOrth < 3) return false;
+
+    // 3. Minimum spacing between lamp posts so the valley never gets spammed!
+    if (minLampSpacing > 0) {
+      const minY = Math.max(0, y - minLampSpacing);
+      const maxY = Math.min(this.h - 1, y + minLampSpacing);
+      const minX = Math.max(0, x - minLampSpacing);
+      const maxX = Math.min(this.w - 1, x + minLampSpacing);
+      for (let sy = minY; sy <= maxY; sy++) {
+        for (let sx = minX; sx <= maxX; sx++) {
+          if (sx === x && sy === y) continue;
+          if (this.grid[sy][sx].type.isLamp && (Math.abs(sx - x) + Math.abs(sy - y)) < minLampSpacing) {
+            return false;
+          }
+        }
+      }
+    }
+    return true;
+  },
+
+  _stampLightSource(cx, cy, radius, peak, indoorRoomOnly = 0) {
+    const W = this.w;
+    const H = this.h;
+    const lg = this.lightGrid;
+    const T = Sim.CONFIG.TILES;
+    const minY = Math.max(0, cy - radius);
+    const maxY = Math.min(H - 1, cy + radius);
+    const minX = Math.max(0, cx - radius);
+    const maxX = Math.min(W - 1, cx + radius);
+    const invSpan = 1 / (radius + 0.85);
+
+    for (let y = minY; y <= maxY; y++) {
+      const ady = y >= cy ? (y - cy) : (cy - y);
+      const rOff = y * W;
+      for (let x = minX; x <= maxX; x++) {
+        const adx = x >= cx ? (x - cx) : (cx - x);
+        const octDist = adx >= ady ? (adx + ady * 0.42) : (ady + adx * 0.42);
+        if (octDist > radius + 0.35) continue;
+        if (indoorRoomOnly > 0) {
+          const nt = this.grid[y][x];
+          // Indoor hearths illuminate their room and spill gently out adjacent doorways / barred gaol windows, not through solid exterior stone walls!
+          if (!nt.isIndoors && !nt.type.isDoor && nt.type !== T.IRON_BAR_WALL) {
+            if (adx + ady > 2) continue;
+            let nearOpening = false;
+            if (x + 1 < W && (this.grid[y][x + 1].type.isDoor || this.grid[y][x + 1].type === T.IRON_BAR_WALL)) nearOpening = true;
+            else if (x - 1 >= 0 && (this.grid[y][x - 1].type.isDoor || this.grid[y][x - 1].type === T.IRON_BAR_WALL)) nearOpening = true;
+            else if (y + 1 < H && (this.grid[y + 1][x].type.isDoor || this.grid[y + 1][x].type === T.IRON_BAR_WALL)) nearOpening = true;
+            else if (y - 1 >= 0 && (this.grid[y - 1][x].type.isDoor || this.grid[y - 1][x].type === T.IRON_BAR_WALL)) nearOpening = true;
+            if (!nearOpening) continue;
+          }
+        }
+        const val = Math.max(18, Math.round(peak * (1 - octDist * invSpan)));
+        const idx = rOff + x;
+        if (val > lg[idx]) lg[idx] = val;
+      }
+    }
+  },
+
+  recalculateLightGrid() {
+    if (!this.lightGrid) return;
+    const T = Sim.CONFIG.TILES;
+    const W = this.w;
+    const H = this.h;
+    const lg = this.lightGrid;
+    const pg = this.porchLanternGrid;
+    lg.fill(0);
+
+    const lampHours = this.isExteriorLampHours();
+    const activeBurning = this._activeBurningCount || 0;
+    this.refreshEstateResidentCache();
+
+    let porchTotal = 0;
+    let streetTotal = 0;
+    let litTotal = 0;
+
+    for (let y = 0; y < H; y++) {
+      const row = this.grid[y];
+      const rOff = y * W;
+      for (let x = 0; x < W; x++) {
+        const idx = rOff + x;
+        const tile = row[x];
+        const tp = tile.type;
+
+        if (tile.onFire) {
+          if (activeBurning <= 24 ||
+              (activeBurning <= 80 ? (((x + y) & 1) === 0) : (((x & 1) === 0) && ((y & 1) === 0)))) {
+            this._stampLightSource(x, y, 5, 255, 0);
+          }
+        }
+
+        if (tp === T.CAMPFIRE && tile.fuel > 0) {
+          this._stampLightSource(x, y, 4, 240, 0);
+        } else if (tp === T.HEARTH && tile.fuel > 0) {
+          this._stampLightSource(x, y, 4, 225, tile.isIndoors ? tile.roomId : 0);
+        } else if (tp === T.STONE_BRAZIER || tp === T.TORCH_POST || tp === T.CARVED_LANTERN) {
+          streetTotal++;
+          const indoorCivicBrazier = (tp === T.STONE_BRAZIER && tile.isIndoors && tile.isCivicLamp && !tile.onFire && tile.lampOutReason !== 'snuffed');
+          const carvedLit = (tp === T.CARVED_LANTERN && lampHours && !tile.onFire);
+          const postActive = indoorCivicBrazier || carvedLit || (lampHours && !tile.onFire && this.isLampPostActive(x, y, idx));
+          tile.lampLit = postActive;
+          if (postActive) {
+            litTotal++;
+            const rad = indoorCivicBrazier ? 5 : ((tp === T.STONE_BRAZIER || tp === T.CARVED_LANTERN) ? 4 : 3);
+            const inten = indoorCivicBrazier ? 235 : (tp === T.STONE_BRAZIER ? 225 : (tp === T.CARVED_LANTERN ? 215 : 195));
+            this._stampLightSource(x, y, rad, inten, indoorCivicBrazier ? tile.roomId : 0);
+          }
+        } else if (tp === T.MEMORIAL && lampHours && tile.burialKind !== 'pariah') {
+          this._stampLightSource(x, y, 2, 115, 0);
+        } else if (tp === T.COUNCIL_DAIS) {
+          this._stampLightSource(x, y, 5, 235, tile.isIndoors ? tile.roomId : 0);
+        } else if (tp === T.BALLOT_URN) {
+          const voteLive = Boolean(this.activeVoteSession && !this.activeVoteSession.tallied && this.activeVoteSession.doorsOpen !== false);
+          this._stampLightSource(x, y, 4, voteLive ? 235 : 205, tile.isIndoors ? tile.roomId : 0);
+        }
+
+        if (pg && pg[idx] > 0) {
+          if (!this.isWallTile(tp)) {
+            pg[idx] = 0;
+          } else {
+            porchTotal++;
+            if (lampHours && this.isPorchLanternActive(x, y, idx)) {
+              litTotal++;
+              // Center porch lantern throw slightly toward adjacent exterior door / front stoop!
+              let lx = x;
+              let ly = y;
+              if (x + 1 < W && row[x + 1].type.isDoor) lx = x + 1;
+              else if (x - 1 >= 0 && row[x - 1].type.isDoor) lx = x - 1;
+              else if (y + 1 < H && this.grid[y + 1][x].type.isDoor) ly = y + 1;
+              else if (y - 1 >= 0 && this.grid[y - 1][x].type.isDoor) ly = y - 1;
+              this._stampLightSource(lx, ly, 3, 195, 0);
+              if (lg[idx] < 195) lg[idx] = 195;
+            }
+          }
+        }
+      }
+    }
+
+    if (lampHours && this.seasonalDecor && this.seasonalDecor.length > 0) {
+      const sdMap = Sim.CONFIG && Sim.CONFIG.SEASONAL_DECOR;
+      for (let di = 0; di < this.seasonalDecor.length; di++) {
+        const dec = this.seasonalDecor[di];
+        if (!dec || !dec.lit) continue;
+        const def = sdMap ? sdMap[dec.kind] : null;
+        if (!def) continue;
+        litTotal++;
+        this._stampLightSource(dec.x, dec.y, def.lightRadius || 3, def.lightIntensity || 190, 0);
+      }
+    }
+
+    if (this.mootHall && this.mootHall.roomId > 0) {
+      const mh = this.mootHall;
+      const mRm = this.getRoomById ? this.getRoomById(mh.roomId) : null;
+      if (mRm) {
+        for (let my = mRm.minY; my <= mRm.maxY; my++) {
+          const mOff = my * W;
+          for (let mx = mRm.minX; mx <= mRm.maxX; mx++) {
+            const mIdx = mOff + mx;
+            if (this.roomGrid[mIdx] === mRm.id && lg[mIdx] < 150) lg[mIdx] = 150;
+          }
+        }
+      }
+    }
+
+    this.stats.porchLanterns = porchTotal;
+    this.stats.streetLamps = streetTotal;
+    this.stats.litLamps = litTotal;
+    this.lightDirty = false;
+    this._lastLightEvalTick = this.tickCount;
+    this._lastLightDuskMask = lampHours ? 1 : 0;
+  },
+
+  getSeasonIndex(seasonName = this.season) {
+    if (seasonName === 'Summer') return 1;
+    if (seasonName === 'Autumn') return 2;
+    if (seasonName === 'Winter') return 3;
+    return 0;
+  },
+
+  isCurrentSeasonFestival() {
+    const sIdx = this.getSeasonIndex(this.season);
+    return (((this.yearFestivalMask || 0) & (1 << sIdx)) !== 0);
+  },
+
+  formatFestivalMask(mask = this.yearFestivalMask, short = true) {
+    const m = (mask || 0) & 15;
+    if (m === 0) return 'None';
+    const labels = short ? ['Spr', 'Sum', 'Aut', 'Win'] : ['Spring', 'Summer', 'Autumn', 'Winter'];
+    let out = '';
+    for (let i = 0; i < 4; i++) {
+      if ((m & (1 << i)) !== 0) {
+        out = out ? (short ? `${out},${labels[i]}` : `${out}, ${labels[i]}`) : labels[i];
+      }
+    }
+    return out || 'None';
+  },
+
+  rollYearFestivalMask(announce = true) {
+    const r = Math.random();
+    const count = r < 0.70 ? 2 : (r < 0.90 ? 1 : 0);
+    let mask = 0;
+    if (count === 1) {
+      const a = Math.floor(Math.random() * 4) & 3;
+      mask = 1 << a;
+    } else if (count === 2) {
+      const a = Math.floor(Math.random() * 4) & 3;
+      const b = (a + 1 + Math.floor(Math.random() * 3)) & 3;
+      mask = (1 << a) | (1 << b);
+    }
+    this.yearFestivalMask = mask;
+    this.festivalMaskYear = this.year || 1;
+    const shortTags = this.formatFestivalMask(mask, true);
+    const longTags = this.formatFestivalMask(mask, false);
+    if (Sim.Logger && Sim.Logger.record) {
+      Sim.Logger.record(
+        'SEASON',
+        mask === 0
+          ? `Year ${this.festivalMaskYear} Festival Calendar: Quiet year (no seasonal festivals scheduled)`
+          : `Year ${this.festivalMaskYear} Festival Calendar: ${longTags}`,
+        { subtype: 'festival_calendar', year: this.festivalMaskYear, yearFestivalMask: mask, festivals: shortTags },
+        this
+      );
+    }
+    if (announce && this.log) {
+      if (mask === 0) {
+        this.log(`Year ${this.festivalMaskYear} looks to be a quiet year—no seasonal festivals planned.`, 'season');
+      } else {
+        this.log(`Year ${this.festivalMaskYear} festival calendar set: townsfolk will decorate for ${longTags}.`, 'season');
+      }
+    }
+    return mask;
+  },
+
+  updateSeasonFromDay(announce = false) {
+    const dps = Sim.CONFIG.DAYS_PER_SEASON || 7;
+    const yearLen = dps * 4;
+    this.year = Math.floor((this.day - 1) / yearLen) + 1;
+    if (this.festivalMaskYear !== this.year) {
+      this.rollYearFestivalMask(announce);
+    }
+    const dayOfYear = (this.day - 1) % yearLen;
+    const sIdx = Math.floor(dayOfYear / dps);
+    const dayInSeason = (dayOfYear % dps) + (this.hour / 24);
+    this.seasonProgress = Math.max(0, Math.min(1, dayInSeason / dps));
+    const prevSeason = this.season;
+    const nextSeason = (Sim.CONFIG.SEASONS && Sim.CONFIG.SEASONS[sIdx]) || 'Spring';
+    const changed = nextSeason !== prevSeason;
+    this.season = nextSeason;
+
+    if (changed) {
+      if (prevSeason === 'Winter' && nextSeason === 'Spring') {
+        this._survivedWinterCount = (this._survivedWinterCount || 0) + 1;
+        if (Sim.Meta) Sim.Meta.discover('wonder_year1_winter', { world: this });
+      }
+      if (announce && this.awardCivicMarks) {
+        this.awardCivicMarks(8, 'season_change', false);
+      }
+      if (this.season === 'Winter') {
+        if (this.weather === 'Rain' || this.weather === 'Drought') {
+          this.weather = this.weather === 'Rain' ? 'Snow' : 'Clear';
+        } else if (Math.random() < 0.58) {
+          this.weather = 'Snow';
+          this.weatherTimer = 190 + Math.floor(Math.random() * 180);
+        }
+      } else if (this.season !== 'Winter' && this.weather === 'Snow') {
+        this.weather = 'Rain';
+      }
+      if (announce && this.log) {
+        if (this.season === 'Spring') {
+          this.log(`Year ${this.year} Spring thaw arrives—rains return and wild berry shoots awaken.`, 'season');
+        } else if (this.season === 'Summer') {
+          this.log(`Year ${this.year} Summer heat settles over the valley—berries ripen fast, dry brush sparks easily.`, 'season');
+        } else if (this.season === 'Autumn') {
+          this.log(`Year ${this.year} Autumn winds turn the brush gold—villagers hurry to cure rations & chop firewood before Winter!`, 'season');
+        } else if (this.season === 'Winter') {
+          this.log(`DEEP WINTER descends (Y${this.year})! Sub-zero nights freeze the valley and wild berry bushes go dormant.`, 'season');
+        }
+      }
+    }
+  },
+
+  computeTargetAmbientTemp() {
+    const dps = Sim.CONFIG.DAYS_PER_SEASON || 7;
+    const yearLen = dps * 4;
+    const dayOfYear = (this.day - 1) % yearLen;
+    const sIdx = Math.floor(dayOfYear / dps) & 3;
+    const prog = Math.max(0, Math.min(1, ((dayOfYear % dps) + (this.hour / 24)) / dps));
+
+    // Seasonal plateaus: Spring 11C, Summer 20C, Autumn 8C, Winter -10C
+    // Smoothly blend across the outer 26% (~1.8 days) of each season boundary so Day 29 00:00 never snaps!
+    const bases = [11, 20, 8, -10];
+    const swings = [10, 12, 10, 12];
+    let seasonBase = bases[sIdx];
+    let swing = swings[sIdx];
+    const blendZone = 0.26;
+
+    if (prog < blendZone) {
+      const prevIdx = (sIdx + 3) & 3;
+      const midBase = 0.5 * (bases[prevIdx] + bases[sIdx]);
+      const midSwing = 0.5 * (swings[prevIdx] + swings[sIdx]);
+      const t = prog / blendZone;
+      const s = t * t * (3 - 2 * t);
+      seasonBase = midBase + (bases[sIdx] - midBase) * s;
+      swing = midSwing + (swings[sIdx] - midSwing) * s;
+    } else if (prog > 1 - blendZone) {
+      const nextIdx = (sIdx + 1) & 3;
+      const midBase = 0.5 * (bases[sIdx] + bases[nextIdx]);
+      const midSwing = 0.5 * (swings[sIdx] + swings[nextIdx]);
+      const t = (prog - (1 - blendZone)) / blendZone;
+      const s = t * t * (3 - 2 * t);
+      seasonBase = bases[sIdx] + (midBase - bases[sIdx]) * s;
+      swing = swings[sIdx] + (midSwing - swings[sIdx]) * s;
+    }
+
+    const dayWave = Math.sin(((this.hour - 8) / 24) * Math.PI * 2);
+    const weatherOffset = (this.weather === 'Rain' || this.weather === 'Snow')
+      ? -3.5
+      : (this.weather === 'Drought' ? 5.5 : 0);
+    return seasonBase + dayWave * swing + weatherOffset;
+  },
+
+  createBlaze(cause, x, y, actor = null) {
+    const blaze = {
+      id: ++this.nextBlazeId,
+      cause, // 'arson' | 'ember' | 'drought'
+      originX: x,
+      originY: y,
+      lastX: x,
+      lastY: y,
+      burnedTiles: 1,
+      activeBurningTiles: 1,
+      actorId: actor ? actor.id : 0,
+      actorName: actor ? actor.name : '',
+      actorRole: actor ? (actor.getRoleLabel ? actor.getRoleLabel() : (actor.calling || 'Villager')) : '',
+      witnessIds: [],
+      nearbyIds: [],
+      estateAlerted: Object.create(null),
+      arsonCaseId: 0,
+      causedDeath: false,
+      extinguishedByWeather: false,
+      extinguishedByVillagers: false
+    };
+    this.activeBlazes.push(blaze);
+    return blaze;
+  },
+
+  getBlazeById(blazeId) {
+    if (!blazeId) return null;
+    for (let i = 0; i < this.activeBlazes.length; i++) {
+      if (this.activeBlazes[i].id === blazeId) return this.activeBlazes[i];
+    }
+    return null;
+  },
+
+  getBlazeNear(x, y) {
+    if (!this.inBounds(x, y)) return null;
+    const center = this.grid[y][x];
+    if (center.blazeId > 0) {
+      const b = this.getBlazeById(center.blazeId);
+      if (b) return b;
+    }
+    if (center.lastBlazeId > 0 && (this.tickCount - center.lastBlazeTick) <= 8) {
+      const b = this.getBlazeById(center.lastBlazeId);
+      if (b) return b;
+    }
+    return this.findNeighborBlaze(x, y);
+  },
+
+  findNeighborBlaze(x, y) {
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= this.h) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = x + dx;
+        if (nx < 0 || nx >= this.w) continue;
+        const nt = this.grid[ny][nx];
+        if (nt.onFire && nt.blazeId > 0) {
+          const b = this.getBlazeById(nt.blazeId);
+          if (b) return b;
+        }
+        if (nt.lastBlazeId > 0 && (this.tickCount - nt.lastBlazeTick) <= 60) {
+          const b = this.getBlazeById(nt.lastBlazeId);
+          if (b) return b;
+        }
+      }
+    }
+    return null;
+  },
+
+  handleBlazeTileImpact(blaze, x, y, isOriginTile = false) {
+    if (!blaze) return;
+    const impact = this.getEstateImpactAt(x, y);
+    if (!impact || impact.estateId <= 0) return;
+    const ownerInfo = this.getEstateOwnerInfo(impact.estateId);
+    if (!ownerInfo) return;
+
+    // 1. If arson burns ANY owned Estate wall, door, interior, or 2-tile yard, open an Arson Crime Case!
+    if (blaze.cause === 'arson' && !blaze.arsonCaseId) {
+      this.openArsonCase(
+        blaze,
+        x,
+        y,
+        `Estate #${impact.estateId} (${ownerInfo.ownerName}'s home)`,
+        ownerInfo.ownerId,
+        !isOriginTile
+      );
+    }
+    if (blaze.cause === 'arson' && blaze.actorId > 0 && this._npcsRef) {
+      const arsonist = this._npcsRef[blaze.actorId - 1];
+      const arsonEst = (arsonist && arsonist.homeRoomId > 0) ? this.getEstateIdForRoom(arsonist.homeRoomId) : 0;
+      if (arsonEst > 0 && arsonEst !== impact.estateId && this.recordSevereFeudEscalation) {
+        this.recordSevereFeudEscalation(arsonEst, impact.estateId);
+      }
+    }
+
+    // 2. Log STRUCTURE FIRE strike alert at most ONCE per estateId per blaze!
+    const hitsHouseDirectly = impact.kind === 'wall' || impact.kind === 'door' ||
+                              impact.kind === 'interior' || impact.kind === 'yard_struct';
+    const recentlyAlerted = (this.tickCount - (this._estateFireAlertTick[impact.estateId] || -999)) <= 360;
+    if (!blaze.estateAlerted[impact.estateId] && !recentlyAlerted && hitsHouseDirectly) {
+      blaze.estateAlerted[impact.estateId] = 1;
+      this._estateFireAlertTick[impact.estateId] = this.tickCount;
+      // If arson ignited directly on the Estate, the ARSON! origin line already named Estate #X on this exact tick
+      if (!(isOriginTile && (blaze.cause === 'arson' || blaze.cause === 'cult_pyre'))) {
+        const cat = (blaze.cause === 'arson' || blaze.cause === 'cult_pyre') ? 'crime' : 'drama';
+        this.log(
+          `\uD83D\uDD25 STRUCTURE FIRE! Estate #${impact.estateId} (${ownerInfo.ownerName}'s home) caught fire at (${x},${y})!`,
+          cat,
+          { pos: [x, y], npcId: ownerInfo.ownerId }
+        );
+      }
+    }
+  },
+
+  // v1.1.5: Single Unified Fire Ignition Funnel — 100% of fire starts route here so ZERO fires ever start silently!
+  igniteTile(x, y, cause = 'ember', actor = null, npcs = null, log = null) {
+    if (!this.inBounds(x, y)) return null;
+    const T = Sim.CONFIG.TILES;
+    const tile = this.grid[y][x];
+    if (tile.onFire) {
+      return tile.blazeId > 0 ? this.getBlazeById(tile.blazeId) : null;
+    }
+    if (this.boardingHalls && this.boardingHalls.length > 0) {
+      const fEid = this.structureEstateGrid ? (this.structureEstateGrid[y * this.w + x] || 0) : 0;
+      for (let bi = 0; bi < this.boardingHalls.length; bi++) {
+        const bh = this.boardingHalls[bi];
+        const inBoundsBox = x >= bh.x0 && x < bh.x0 + bh.w && y >= bh.y0 && y < bh.y0 + bh.h;
+        if ((fEid > 0 && bh.estateId === fEid) || inBoundsBox) {
+          this.flushBoardingHallOccupants(bh.estateId, npcs || this._npcsRef, log);
+        }
+      }
+    }
+
+    // 1. Spread from an existing adjacent blaze
+    if (cause === 'spread') {
+      const parentBlaze = this.findNeighborBlaze(x, y);
+      if (parentBlaze) {
+        tile.onFire = true;
+        this._activeBurningCount = (this._activeBurningCount || 0) + 1;
+        if (tile.temp < 540) tile.temp = 540;
+        if (tile.fuel <= 0) tile.fuel = 85;
+        tile.blazeId = parentBlaze.id;
+        parentBlaze.burnedTiles++;
+        parentBlaze.lastX = x;
+        parentBlaze.lastY = y;
+        this.handleBlazeTileImpact(parentBlaze, x, y, false);
+        return parentBlaze;
+      }
+      // No active parent blaze found -> fall through to explicit 'ember' origin so Tile #1 ALWAYS logs!
+      cause = 'ember';
+    }
+
+    // 2. Natural Drought Wildfire (STRICTLY forbidden outside active Drought weather!)
+    if (cause === 'drought') {
+      if (this.weather !== 'Drought') return null;
+      tile.onFire = true;
+      this._activeBurningCount = (this._activeBurningCount || 0) + 1;
+      tile.temp = 540;
+      if (tile.fuel <= 0) tile.fuel = 90;
+      const blaze = this.createBlaze('drought', x, y, null);
+      tile.blazeId = blaze.id;
+      if (this.stampCrimeHeat) this.stampCrimeHeat(x, y, 'high');
+
+      if (Sim.Logger) {
+        Sim.Logger.record('FIRE_ORIGIN', `Drought wildfire ignited ${tile.type.name} at (${x},${y})`, {
+          cause: 'drought',
+          blazeId: blaze.id,
+          tileType: tile.type.name,
+          weather: this.weather,
+          pos: [x, y]
+        }, this);
+      }
+      const emitLog = typeof log === 'function' ? log : this.log;
+      if (emitLog) {
+        emitLog(
+          `\uD83D\uDD25 DROUGHT WILDFIRE! Scorching drought heat ignited parched brush at (${x},${y})!`,
+          'drama',
+          { pos: [x, y] }
+        );
+      }
+      this.handleBlazeTileImpact(blaze, x, y, true);
+      return blaze;
+    }
+
+    // 3. Pyromaniac / Turf-War Arson & Nocturnal Cult Pyres (unified intentional-fire vignette + Chronicle link!)
+    if ((cause === 'arson' || cause === 'cult_pyre') && actor) {
+      const isCultPyre = cause === 'cult_pyre';
+      tile.onFire = true;
+      this._activeBurningCount = (this._activeBurningCount || 0) + 1;
+      tile.temp = 540;
+      if (tile.fuel <= 0) tile.fuel = 95;
+      else if (tile.fuel < 28) tile.fuel = 28;
+      tile._fireMinUntilTick = this.tickCount + 12;
+
+      const blaze = this.createBlaze(isCultPyre ? 'cult_pyre' : 'arson', x, y, actor);
+      tile.blazeId = blaze.id;
+      actor.sootHandsTimer = 260;
+      this.recordStoryEvent(2, x, y, actor.id);
+
+      const roster = npcs || this._npcsRef;
+      const preIgniteLit = this.getLightLevelAt(x, y) > 0;
+      const darkUnlitNight = this.isNightDark() && !preIgniteLit;
+      let firstWitness = null;
+      if (roster) {
+        for (let i = 0; i < roster.length; i++) {
+          const o = roster[i];
+          if (!o || !o.alive || o === actor || o.isSleeping || o.getStage() === 'Child') continue;
+          const d = Math.abs(o.x - x) + Math.abs(o.y - y);
+          const keen = o.calling === 'Watchman' || o.hasTrait('night_owl') || o.hasTrait('inquisitor');
+          const eyeRad = darkUnlitNight ? (keen ? 6 : 5) : (keen ? 9 : (preIgniteLit ? 8 : 7));
+          const periphRad = darkUnlitNight ? (keen ? 10 : 8) : (keen ? 13 : (preIgniteLit ? 12 : 11));
+          if (d <= eyeRad) {
+            blaze.witnessIds.push(o.id);
+            if (!firstWitness) firstWitness = o;
+          } else if (d <= periphRad) {
+            blaze.nearbyIds.push(o.id);
+          }
+        }
+      }
+
+      const impact = this.getEstateImpactAt(x, y);
+      const ownerInfo = impact ? this.getEstateOwnerInfo(impact.estateId, roster) : null;
+      const isWall = tile.type === T.WOOD_WALL || tile.type === T.HARDWOOD_WALL;
+      const isRack = tile.type === T.DRYING_RACK || tile.type === T.WOOD_CRATE;
+      const isBrush = tile.type === T.GRASS || tile.type === T.TREE || tile.type === T.BERRY_BUSH;
+      const targetKind = isCultPyre ? 'cult_pyre' : (isWall ? 'wood_wall' : (isRack ? 'rack' : 'brush'));
+      let nearCobble = tile.type === T.COBBLE_ROAD;
+      if (isBrush && !nearCobble) {
+        for (let dy = -1; dy <= 1 && !nearCobble; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx, ny = y + dy;
+            if (this.inBounds(nx, ny) && this.grid[ny][nx] && this.grid[ny][nx].type === T.COBBLE_ROAD) {
+              nearCobble = true; break;
+            }
+          }
+        }
+      }
+      let targetLabel = isBrush ? (nearCobble ? 'stacked kindling' : 'dry brush') : tile.type.name.toLowerCase();
+      if (impact && ownerInfo) {
+        targetLabel = isBrush
+          ? `Estate #${impact.estateId} (${ownerInfo.ownerName}'s yard)`
+          : `Estate #${impact.estateId} (${ownerInfo.ownerName}'s ${tile.type.name.toLowerCase()})`;
+      }
+
+      const roleLabel = actor.getRoleLabel ? actor.getRoleLabel() : (actor.isExiled ? 'Outcast' : (actor.calling || 'Villager'));
+      let arsonVigId = 0;
+      if (Sim.DVR && Sim.DVR.recordVignette) {
+        const av = Sim.DVR.recordVignette(this, {
+          category: 'arson',
+          subtype: isCultPyre ? 'cult_pyre' : (isWall ? 'wall_arson' : (isRack ? 'rack_arson' : 'brush_arson')),
+          subMode: isCultPyre ? 'cult_pyre' : 'arson',
+          badgeText: isCultPyre ? 'CULT PYRE' : 'ARSON',
+          targetProp: targetKind,
+          targetKind,
+          headline: isCultPyre ? `Ritual Cult Pyre at (${x},${y})` : `Arson: ${actor.name} torched ${targetLabel}`,
+          x,
+          y,
+          originX: actor.x,
+          originY: actor.y,
+          actor,
+          target: firstWitness || null,
+          actorFlags: { soot: true },
+          weaponUsed: 'wood_torch',
+          verdict: isCultPyre ? 'RITUAL PYRE' : 'BLAZE IGNITED'
+        });
+        if (av) arsonVigId = av.id;
+      }
+      blaze.vignetteId = arsonVigId;
+
+      if (Sim.Logger) {
+        Sim.Logger.record('CRIME', `${isCultPyre ? 'Cultist' : 'Arsonist'} ${actor.name} (${roleLabel}) secretly torched ${targetLabel} at (${x},${y})`, {
+          type: 'arson',
+          subtype: isCultPyre ? 'cult_pyre' : 'arson',
+          blazeId: blaze.id,
+          vignetteId: arsonVigId,
+          targetType: tile.type.name,
+          targetEstateId: impact ? impact.estateId : 0,
+          actor: actor.name,
+          actorId: actor.id,
+          calling: actor.calling,
+          traits: actor.traits ? [...actor.traits] : [],
+          mood: actor.mood,
+          witnessCount: blaze.witnessIds.length,
+          nearbyCount: blaze.nearbyIds.length,
+          snapped_low_psyche: Boolean((actor.isCleanTraited ? actor.isCleanTraited() : false) && (actor.psyche !== undefined ? actor.psyche : 72) < 20),
+          psyche: Math.round(actor.psyche !== undefined ? actor.psyche : 72),
+          pos: [x, y]
+        }, this);
+      }
+
+      const emitLog = typeof log === 'function' ? log : this.log;
+      if (emitLog) {
+        emitLog(
+          isCultPyre
+            ? `\uD83D\uDD25 RITUAL CULT PYRE! ${actor.name} lit a nocturnal pyre at (${x},${y})!`
+            : `\uD83D\uDD25 ARSON! ${actor.name} (${roleLabel}) secretly torched ${targetLabel} at (${x},${y})!`,
+          'crime',
+          { pos: [x, y], npcId: actor.id, vignetteId: arsonVigId }
+        );
+      }
+
+      this.handleBlazeTileImpact(blaze, x, y, true);
+
+      if (firstWitness) {
+        firstWitness.say(`FIRE!! ${actor.name} just torched ${targetLabel}!!`, 'danger', true, 'Witnessed an arsonist red-handed!');
+        if (!blaze.arsonCaseId) {
+          this.openArsonCase(blaze, x, y, targetLabel, ownerInfo ? ownerInfo.ownerId : 0, false);
+        }
+      }
+      return blaze;
+    }
+
+    // 4. Stray Ember / Outdoor or Naive-Indoor Open Fire Origin (UNCONDITIONAL origin log — never silent!)
+    tile.onFire = true;
+    this._activeBurningCount = (this._activeBurningCount || 0) + 1;
+    if (tile.temp < 540) tile.temp = 540;
+    if (tile.fuel <= 0) tile.fuel = 85;
+    if (cause === 'cult_pyre') {
+      if (tile.fuel < 28) tile.fuel = 28;
+      tile._fireMinUntilTick = this.tickCount + 12;
+    }
+    const blaze = this.createBlaze('ember', x, y, null);
+    tile.blazeId = blaze.id;
+    if (this.stampCrimeHeat) this.stampCrimeHeat(x, y, 'high');
+
+    let nearIndoorFire = false;
+    let nearCuringRack = tile.type === T.DRYING_RACK;
+    for (let dy = -3; dy <= 3; dy++) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= this.h) continue;
+      for (let dx = -3; dx <= 3; dx++) {
+        const nx = x + dx;
+        if (nx < 0 || nx >= this.w) continue;
+        const nt = this.grid[ny][nx];
+        if (nt.type === T.CAMPFIRE && nt.isIndoors && Math.abs(dx) + Math.abs(dy) <= 2) {
+          nearIndoorFire = true;
+        }
+        if (nt.type === T.DRYING_RACK) {
+          nearCuringRack = true;
+        }
+      }
+    }
+
+    const isBrush = tile.type === T.GRASS || tile.type === T.TREE || tile.type === T.BERRY_BUSH;
+    const targetDesc = isBrush ? 'dry brush' : tile.type.name.toLowerCase();
+    const fireSourceDesc = nearIndoorFire
+      ? 'an indoor open campfire'
+      : (nearCuringRack ? 'an outdoor curing fire' : 'an outdoor fire');
+
+    if (Sim.Logger) {
+      Sim.Logger.record('FIRE_ORIGIN', `Stray ember from ${fireSourceDesc} ignited ${targetDesc} at (${x},${y})`, {
+        cause: 'ember',
+        blazeId: blaze.id,
+        source: fireSourceDesc,
+        tileType: tile.type.name,
+        pos: [x, y]
+      }, this);
+    }
+
+    const emitLog = typeof log === 'function' ? log : this.log;
+    if (emitLog) {
+      emitLog(
+        `\uD83D\uDD25 STRAY EMBER! Sparks from ${fireSourceDesc} ignited ${targetDesc} at (${x},${y})!`,
+        'drama',
+        { pos: [x, y] }
+      );
+    }
+    this.handleBlazeTileImpact(blaze, x, y, true);
+    return blaze;
+  },
+
+  igniteArsonFire(actor, x, y, npcs, log) {
+    return this.igniteTile(x, y, 'arson', actor, npcs, log);
+  },
+
+  igniteEmberFire(x, y) {
+    return this.igniteTile(x, y, 'ember', null);
+  },
+
+  igniteDroughtWildfire(x, y) {
+    return this.igniteTile(x, y, 'drought', null);
+  },
+
+  stepDroughtWildfire() {
+    if (this._droughtFireCooldown > 0) this._droughtFireCooldown--;
+    // Strictly forbidden outside active Drought weather!
+    if (this.weather !== 'Drought' || this.season === 'Winter' || this.ambientTemp < 21) return false;
+    if (this._droughtFireCooldown > 0 || this.activeBlazes.length > 0) return false;
+    if (Math.random() > 0.0020) return false;
+
+    const T = Sim.CONFIG.TILES;
+    for (let attempt = 0; attempt < 18; attempt++) {
+      const tx = 2 + Math.floor(Math.random() * (this.w - 4));
+      const ty = 2 + Math.floor(Math.random() * (this.h - 4));
+      const t = this.grid[ty][tx];
+      if (t.isIndoors || t.onFire) continue;
+      if (t.type !== T.GRASS && t.type !== T.TREE && t.type !== T.BERRY_BUSH) continue;
+      if (t.moisture > 0.20) continue;
+      this._droughtFireCooldown = 850;
+      this.igniteTile(tx, ty, 'drought', null);
+      return true;
+    }
+    return false;
+  },
+
+  finalizeBlazes() {
+    if (this.activeBlazes.length === 0) return;
+    for (let i = this.activeBlazes.length - 1; i >= 0; i--) {
+      const b = this.activeBlazes[i];
+      if (b.activeBurningTiles > 0) continue;
+      this.activeBlazes.splice(i, 1);
+
+      if (b.burnedTiles >= 8) {
+        const cat = b.cause === 'arson' ? 'crime' : 'drama';
+        const kindTag = b.cause === 'arson' ? 'arson ' : '';
+        if (b.extinguishedByWeather || this.weather === 'Rain' || this.weather === 'Snow') {
+          const precipLabel = this.weather === 'Snow' ? 'Snowfall' : 'Rain';
+          this.log(
+            `${precipLabel} extinguished the major ${kindTag}blaze near (${b.lastX},${b.lastY}) (${b.burnedTiles} tiles burned).`,
+            cat,
+            { pos: [b.lastX, b.lastY] }
+          );
+        } else if (b.extinguishedByVillagers) {
+          this.log(
+            `Villagers beat out the major ${kindTag}blaze near (${b.lastX},${b.lastY}) (${b.burnedTiles} tiles burned)!`,
+            cat,
+            { pos: [b.lastX, b.lastY] }
+          );
+        } else {
+          this.log(
+            `The major ${kindTag}blaze burned out near (${b.lastX},${b.lastY}) after scorching ${b.burnedTiles} tiles.`,
+            cat,
+            { pos: [b.lastX, b.lastY] }
+          );
+        }
+      }
+    }
+  },
+
+  stepPhysics() {
+    const T = Sim.CONFIG.TILES;
+    const wx = Math.cos(this.windAngle);
+    const wy = Math.sin(this.windAngle);
+    const W = this.w;
+    const hd = this.heatDelta;
+    hd.fill(0);
+    const litRooms = this._litRoomHearth;
+    const litEstates = this._litEstateHearth;
+    litRooms.fill(0);
+    litEstates.fill(0);
+    for (let bi = 0; bi < this.activeBlazes.length; bi++) {
+      this.activeBlazes[bi].activeBurningTiles = 0;
+    }
+
+    for (let y = 0; y < this.h; y++) {
+      for (let x = 0; x < W; x++) {
+        const tile = this.grid[y][x];
+
+        if (tile.type === T.CAMPFIRE) {
+          tile.temp = 360;
+          const shelteredFire = tile.isIndoors;
+          const wetWeather = this.weather === 'Rain' ? 0.36 : (this.weather === 'Snow' ? 0.20 : 0.115);
+          tile.fuel -= shelteredFire ? 0.115 : wetWeather;
+          if (tile.fuel <= 0 || (!shelteredFire && this.weather === 'Rain' && this.tickCount >= (tile._fireMinUntilTick || 0) && Math.random() < 0.006)) {
+            this.setTile(x, y, T.ASH, null, null, false);
+            continue;
+          }
+          if (shelteredFire && tile.fuel > 0 && tile.roomId > 0 && tile.roomId < 512) {
+            litRooms[tile.roomId] = 1;
+            const eid = this._roomEstateId[tile.roomId];
+            if (eid > 0 && eid < 512) litEstates[eid] = 1;
+          }
+        } else if (tile.type === T.BLOOMERY) {
+          if (tile.fuel > 0) {
+            tile.temp = 320;
+            tile.fuel = Math.max(0, tile.fuel - 0.14);
+            if (tile.fuel <= 0) {
+              tile.temp = Math.max(this.ambientTemp, 28);
+              this.lightDirty = true;
+            }
+          }
+        } else if (tile.type === T.HEARTH) {
+          // v1.5.1: Civic Mead Hall Hearth stays warmly lit every evening (17:00-23:30) and whenever ambient temp < 8C!
+          if (this.tavern && this.tavernEstateId > 0 && x === this.tavern.hearthX && y === this.tavern.hearthY) {
+            tile.orphanedTicks = 0;
+            if (((this.hour >= 17.0 && this.hour <= 23.5) || this.ambientTemp < 8) && this.hasLivingVillageAdult()) {
+              if (tile.fuel <= 0) this.lightDirty = true;
+              tile.fuel = Math.max(tile.fuel, 140);
+              tile.temp = Math.max(tile.temp, 220);
+            }
+          }
+          if (tile.fuel > 0) {
+            // v1.1.8: Extinguish orphaned indoor/ruin HEARTH fires if an estate remains un-enclosed or unowned for > 1 day (> 600 ticks)!
+            let isOrphanedHearth = false;
+            const cellIdxH = y * W + x;
+            const hRoomId = tile.isIndoors ? tile.roomId : 0;
+            const hEstId = hRoomId > 0
+              ? (this._roomEstateId[hRoomId] || 0)
+              : (this.structureEstateGrid[cellIdxH] || this.ruinEstateGrid[cellIdxH] || 0);
+            if ((tile.isIndoors || hEstId > 0) && this._npcsRef && this._npcsRef.length > 0) {
+              if (!tile.isIndoors || hEstId <= 0 || !this.isEstateLampLitAllowed(hEstId)) {
+                isOrphanedHearth = true;
+              }
+            }
+            if (isOrphanedHearth) {
+              tile.orphanedTicks = (tile.orphanedTicks || 0) + 1;
+              if (tile.orphanedTicks > (24 * Sim.CONFIG.TICKS_PER_HOUR)) {
+                tile.fuel = 0;
+                tile.temp = Math.max(this.ambientTemp, 24);
+                tile.orphanedTicks = 0;
+                this.lightDirty = true;
+              }
+            } else {
+              tile.orphanedTicks = 0;
+            }
+            if (tile.fuel > 0) {
+              tile.temp = 240; // Controlled stone-ringed hearth heat
+              tile.fuel = Math.max(0, tile.fuel - 0.072);
+              if (tile.isIndoors && tile.roomId > 0 && tile.roomId < 512) {
+                litRooms[tile.roomId] = 1;
+                const eid = this._roomEstateId[tile.roomId];
+                if (eid > 0 && eid < 512) litEstates[eid] = 1;
+              }
+            }
+          } else {
+            tile.orphanedTicks = 0;
+          }
+        } else if (tile.onFire) {
+          tile.temp = 540;
+          tile.moisture = 0;
+          // Burning crates full of wood/berries burn hotter and longer!
+          const extraFuel = tile.storage ? (tile.storage.wood * 15 + tile.storage.berries * 2) : 0;
+          if (extraFuel > 0 && tile.storage) {
+            tile.fuel += extraFuel;
+            tile.storage.wood = 0;
+            tile.storage.berries = 0;
+            tile.storage.rations = 0;
+          }
+          tile.fuel -= 0.70;
+
+          if (!tile.isIndoors && (this.weather === 'Rain' || this.weather === 'Snow') &&
+              this.tickCount >= (tile._fireMinUntilTick || 0) && Math.random() < 0.04) {
+            const b = tile.blazeId > 0 ? this.getBlazeById(tile.blazeId) : null;
+            if (b) {
+              b.extinguishedByWeather = true;
+              b.lastX = x;
+              b.lastY = y;
+            }
+            tile.lastBlazeId = tile.blazeId;
+            tile.lastBlazeTick = this.tickCount;
+            tile.blazeId = 0;
+            tile.onFire = false;
+            tile.temp = 65;
+          } else if (tile.fuel <= 0) {
+            const wasWall = this.isWallTile(tile.type) || this.isAnyDoorTile(tile.type);
+            const wasBridge = tile.type === T.WOOD_BRIDGE;
+            const wasStorage = tile.type === T.WOOD_CRATE || tile.type === T.DRYING_RACK;
+            const b = tile.blazeId > 0 ? this.getBlazeById(tile.blazeId) : null;
+            if (b) {
+              b.lastX = x;
+              b.lastY = y;
+            }
+            this.setTile(x, y, wasBridge ? T.WATER : T.ASH, null, null, !wasWall && !wasBridge && !wasStorage);
+            if (wasWall || wasStorage || wasBridge) {
+              this.recentEvents.push({ type: 'wall_fire', x, y });
+            }
+            continue;
+          }
+        }
+
+        if (tile.temp > 75) {
+          // Controlled indoor stone hearth radiates gently; outdoor hearths & campfires warm adjacent tiles!
+          const isLitHearth = tile.type === T.HEARTH && tile.fuel > 0;
+          const isIndoorOpenFire = tile.type === T.CAMPFIRE && tile.isIndoors;
+          const transferCoeff = isLitHearth
+            ? (tile.isIndoors ? 0.011 : 0.022)
+            : (isIndoorOpenFire ? 0.036 : 0.025);
+
+          for (let dy = -1; dy <= 1; dy++) {
+            const ny = y + dy;
+            if (ny < 0 || ny >= this.h) continue;
+            for (let dx = -1; dx <= 1; dx++) {
+              if (dx === 0 && dy === 0) continue;
+              const nx = x + dx;
+              if (nx < 0 || nx >= W) continue;
+
+              const neighbor = this.grid[ny][nx];
+              if (neighbor.temp >= tile.temp) continue;
+              // v1.1.8: Solid exterior walls block outdoor campfires/curing fires from leaking heat/embers into indoor BED/WOOD_FLOOR tiles!
+              if (!tile.isIndoors && neighbor.isIndoors && !tile.onFire) continue;
+              if (dx !== 0 && dy !== 0) {
+                const shA = this.grid[y][nx];
+                const shB = this.grid[ny][x];
+                const wallA = !shA.onFire && this.isSolidWallTile(shA.type);
+                const wallB = !shB.onFire && this.isSolidWallTile(shB.type);
+                if ((wallA && wallB) || (!tile.isIndoors && neighbor.isIndoors && (wallA || wallB))) {
+                  continue;
+                }
+              }
+              // v1.1.5: Controlled stone-ringed Hearth warms floors/beds (<= 48C) and adjacent walls/doors/racks (<= 54C) safely — NEVER ignites its own house!
+              const hearthCap = isLitHearth ? (neighbor.isIndoors ? 48 : 54) : 0;
+              if (isLitHearth && neighbor.temp >= hearthCap) continue;
+
+              const dist = (dx !== 0 && dy !== 0) ? 1.414 : 1.0;
+              const distWeight = dist === 1.0 ? 1.0 : 0.55;
+              const dot = (dx / dist) * wx + (dy / dist) * wy;
+              const windFactor = (tile.isIndoors || isLitHearth)
+                ? 1.0
+                : Math.max(0.58, 1.0 + dot * this.windSpeed * 0.90);
+              const stoneInsulator = (neighbor.type === T.STONE_WALL || neighbor.type === T.ASHLAR_WALL || neighbor.type === T.STONE_GRANARY)
+                ? 0.22
+                : (neighbor.type === T.COBBLE_ROAD ? 0.16 : 1.0);
+
+              let addHeat = (tile.temp - neighbor.temp) * transferCoeff * distWeight * windFactor * stoneInsulator;
+              if (isLitHearth) {
+                const maxAllow = Math.max(0, hearthCap - (neighbor.temp + hd[ny * W + nx]));
+                if (addHeat > maxAllow) addHeat = maxAllow;
+              }
+              hd[ny * W + nx] += addHeat;
+            }
+          }
+        }
+      }
+    }
+
+    let bushes = 0;
+    let trees = 0;
+    let ripe = 0;
+    let burningTotal = 0;
+    let sBerries = 0;
+    let sRations = 0;
+    let sGrain = 0;
+    let sMeat = 0;
+    let sLeather = 0;
+    let sRawMeat = 0;
+    let sRawHide = 0;
+    let sRawFish = 0;
+    let sSmokedFish = 0;
+    let sOre = 0;
+    let sIngot = 0;
+    let sHardwood = 0;
+    let sAshlar = 0;
+    let sWood = 0;
+    let sStone = 0;
+    let cropPlots = 0;
+    let seedLedgers = 0;
+    let memorials = 0;
+    let outdoorSnowSum = 0;
+    let outdoorSnowCount = 0;
+    const sg = this.snowGrid;
+    const adjWalls = this._adjWallCountGrid;
+    const isSnowing = this.weather === 'Snow';
+    const isClearWeather = this.weather === 'Clear';
+    const isRaining = this.weather === 'Rain';
+    const maxTrees = Sim.CONFIG.MAX_TREES || 420;
+
+    for (let y = 0; y < this.h; y++) {
+      const rowOffset = y * W;
+      for (let x = 0; x < W; x++) {
+        const cellIdx = rowOffset + x;
+        const tile = this.grid[y][x];
+        tile.temp += hd[cellIdx];
+
+        let wallCount = 0;
+        const isLitFire = tile.onFire || tile.type === T.CAMPFIRE || (tile.type === T.HEARTH && tile.fuel > 0) || (tile.type === T.BLOOMERY && tile.fuel > 0);
+        if (!isLitFire) {
+          if (tile.isIndoors) {
+            const estId = (tile.roomId > 0 && tile.roomId < 512) ? this._roomEstateId[tile.roomId] : 0;
+            const est = (estId > 0 && estId < 512) ? this._estateById[estId] : null;
+            // Stone Manors & flagstone floors provide superior winter thermal retention (85% vs 78%)!
+            const coolFactor = (tile.type === T.STONE_FLOOR || (est && est.isStoneManor)) ? 0.15 : 0.22;
+            tile.temp += (this.ambientTemp - tile.temp) * (tile.type.cooling * coolFactor);
+            // Even convective warmth across the Main Hearth Room (~25-32C) and connected Bedchamber/Larder wings (~22-26C)!
+            if (tile.roomId > 0 && tile.roomId < 512 && litRooms[tile.roomId] && tile.temp < 32) {
+              tile.temp += (32 - tile.temp) * 0.14;
+            } else if (estId > 0 && estId < 512 && litEstates[estId] && tile.temp < 26) {
+              tile.temp += (26 - tile.temp) * 0.11;
+            }
+          } else {
+            wallCount = adjWalls ? adjWalls[cellIdx] : this.countAdjacentWalls(x, y);
+            const shelterMod = Math.max(0.32, 1.0 - wallCount * 0.17);
+            tile.temp += (this.ambientTemp - tile.temp) * tile.type.cooling * shelterMod;
+          }
+        }
+
+        // --- DYNAMIC PER-TILE SNOWPACK & THERMODYNAMIC MELT (Float32Array snowGrid) ---
+        if (tile.type === T.WATER || tile.isIndoors || tile.doorRoomId > 0) {
+          sg[cellIdx] = 0;
+        } else if (isLitFire) {
+          if (sg[cellIdx] > 0) {
+            tile.moisture = Math.min(1.0, tile.moisture + sg[cellIdx] * 0.12);
+            sg[cellIdx] = 0;
+          }
+        } else {
+          let sVal = sg[cellIdx];
+          if (isSnowing && tile.temp <= 2) {
+            // Organic wind-drift variation + deeper leeward drifts beside walls
+            const dHash = (((x * 73856093) ^ (y * 19349663)) >>> 0);
+            const driftVar = 0.84 + ((dHash & 15) / 15) * 0.36 + Math.min(0.25, this.windSpeed * 0.14);
+            const wallDrift = wallCount > 0 ? wallCount * 0.0005 : 0;
+            sVal = Math.min(1.0, sVal + 0.0045 * driftVar + wallDrift);
+          } else if (isClearWeather && tile.temp < -3 && sVal < 0.18) {
+            // Dry sub-zero hoarfrost caps at 0.18 until an actual snowstorm arrives
+            sVal = Math.min(0.18, sVal + 0.0006);
+          }
+
+          if (tile.temp > 2 && sVal > 0) {
+            // Thermodynamic melting around hearths, campfires, wildfires, & Spring thaw -> feeds meltwater into soil moisture!
+            const melt = Math.min(sVal, (tile.temp - 2) * 0.0015 + (isRaining ? 0.0016 : 0));
+            sVal -= melt;
+            tile.moisture = Math.min(1.0, tile.moisture + melt * 0.32);
+          }
+          // v1.1.8: Fitted Cobble Trade Roads shed heavy snowdrifts cleanly (light mortar frost only)!
+          if (tile.type === T.COBBLE_ROAD && sVal > 0.14) {
+            sVal = Math.max(0.14, sVal * 0.86);
+          }
+
+          sg[cellIdx] = sVal;
+          outdoorSnowSum += sVal;
+          outdoorSnowCount++;
+        }
+
+        // Moisture Physics (Roofed indoor tiles & Stone Granaries block rain and stay dry!)
+        if (tile.type !== T.WATER) {
+          if (tile.isIndoors || tile.doorRoomId > 0) {
+            tile.moisture = Math.max(0.08, tile.moisture + (0.12 - tile.moisture) * 0.025);
+          } else if (tile.type === T.STONE_GRANARY) {
+            tile.moisture = Math.max(0.08, Math.min(0.22, tile.moisture + (0.14 - tile.moisture) * 0.02));
+          } else {
+            const baselineMoisture = (tile.type === T.WOOD_BRIDGE || tile.type === T.STONE_BRIDGE) ? 0.58 : 0.30;
+            if (this.weather === 'Rain') tile.moisture = Math.min(1.0, tile.moisture + 0.008);
+            else if (this.weather === 'Snow') tile.moisture = Math.min(0.78, tile.moisture + 0.003);
+            else if (this.weather === 'Drought') tile.moisture = Math.max(baselineMoisture * 0.4, tile.moisture - 0.002);
+            else tile.moisture += (baselineMoisture - tile.moisture) * 0.004;
+          }
+
+          if (tile.temp > 65) {
+            tile.moisture = Math.max(0, tile.moisture - (tile.temp - 65) * 0.00045);
+          }
+        }
+
+        // --- STORAGE SPOILAGE & THERMAL DEHYDRATION PHYSICS ---
+        if (tile.storage && !tile.onFire) {
+          this.stepStoragePhysics(x, y, tile);
+        }
+
+        // Heavy Rain at night (18:00-06:00) can occasionally douse actively burning exposed wooden Torch Posts (Stone Braziers & roofed Porch Lanterns resist rain!)
+        if (tile.type === T.TORCH_POST && !tile.onFire && !tile.isIndoors && isRaining &&
+            this.isExteriorLampHours() && tile.lampOutReason === '' && this.isLampPostActive(x, y, cellIdx) &&
+            Math.random() < (this.windSpeed > 1.0 ? 0.0055 : 0.0028)) {
+          tile.lampLit = false;
+          tile.lampOutReason = 'doused';
+          this.lightDirty = true;
+        }
+
+        // Weather Rot on untreated wooden structures (Walls, Doors, Bridges, Crates, Drying Racks, Beds, Wood Floors, Torch Posts)
+        const isWoodenStruct = tile.type === T.WOOD_WALL || tile.type === T.WOOD_DOOR ||
+                               tile.type === T.WOOD_BRIDGE || tile.type === T.WOOD_CRATE ||
+                               tile.type === T.DRYING_RACK || tile.type === T.BED ||
+                               tile.type === T.WOOD_FLOOR || tile.type === T.TORCH_POST;
+        if (isWoodenStruct && !tile.onFire) {
+          let rotRate = (tile.moisture > 0.52 ? (tile.moisture - 0.50) * 0.085 : 0) +
+                        (this.windSpeed > 1.1 ? 0.01 : 0.002);
+          if (tile.type === T.WOOD_BRIDGE) {
+            rotRate *= 0.5;
+          } else if (tile.type === T.TORCH_POST) {
+            rotRate *= 0.28; // Tar/pitch-treated lamp post resists dampness far longer than raw planks
+          } else if (tile.isIndoors) {
+            rotRate *= (tile.type === T.BED || tile.type === T.WOOD_FLOOR) ? 0.06 : 0.15; // Roofed indoor beds/floors/crates barely rot!
+          } else if (tile.type === T.WOOD_DOOR && tile.doorRoomId > 0 && tile.doorRoomIdB > 0) {
+            rotRate *= 0.05; // Interior partition doorway between two roofed rooms barely rots!
+          } else if (tile.type === T.WOOD_DOOR && tile.doorRoomId > 0) {
+            rotRate *= 0.14; // Framed front doorway sheltered under roof eaves
+          } else if (tile.type === T.WOOD_WALL && this.wallBordersIndoorRoom(x, y) > 0) {
+            rotRate *= 0.15; // Roof eaves shield enclosed house walls (matching sheltered WOOD_DOOR 0.14)
+          }
+          tile.integrity -= rotRate;
+          if (tile.integrity <= 0) {
+            const wasBridge = tile.type === T.WOOD_BRIDGE;
+            const oldName = tile.type.name;
+            this.setTile(x, y, wasBridge ? T.WATER : T.DIRT);
+            this.log(
+              wasBridge
+                ? `A rotted wooden bridge span at (${x},${y}) collapsed into the river!`
+                : `A damp ${oldName.toLowerCase()} at (${x},${y}) rotted apart!`,
+              'build',
+              { pos: [x, y] }
+            );
+            this.recentEvents.push({ type: 'wall_rot', x, y });
+            continue;
+          }
+        }
+
+        // Physical Ignition (100% routed through world.igniteTile — Never Silent!)
+        if (!tile.onFire && tile.type.ignition < Infinity) {
+          const effectiveIgnition = tile.type.ignition + tile.moisture * 145;
+          if (tile.temp >= effectiveIgnition) {
+            // v1.1.8: Indoor tiles can ONLY ignite if an actual burning tile (onFire) or indoor open CAMPFIRE is adjacent — never from outdoor curing fires behind solid walls!
+            let canIgnite = true;
+            if (tile.isIndoors) {
+              canIgnite = false;
+              for (let idy = -1; idy <= 1 && !canIgnite; idy++) {
+                const iny = y + idy;
+                if (iny < 0 || iny >= this.h) continue;
+                for (let idx2 = -1; idx2 <= 1; idx2++) {
+                  const inx = x + idx2;
+                  if (inx < 0 || inx >= W) continue;
+                  const adjT = this.grid[iny][inx];
+                  if (adjT.onFire && (idx2 === 0 || idy === 0 || adjT.isIndoors)) {
+                    canIgnite = true;
+                    break;
+                  }
+                  if (adjT.isIndoors && adjT.type === T.CAMPFIRE) {
+                    canIgnite = true;
+                    break;
+                  }
+                }
+              }
+            }
+            if (canIgnite) {
+              this.igniteTile(x, y, 'spread', null);
+              if (isWoodenStruct) {
+                this.recentEvents.push({ type: 'wall_fire', x, y });
+              }
+            }
+          }
+        }
+
+        // Emergent Desire-Path Foot-Traffic Decay & Wilderness Reclamation (primary decay runs at midnight via stepDailyRoadDecay)
+        if (tile.traffic > 0 && (!this.roadGrid || this.roadGrid[cellIdx] === 0)) {
+          tile.traffic = Math.max(0, tile.traffic - 0.00015);
+        } else if (tile.type === T.DIRT && tile.isRoadDirt && (!this.roadGrid || this.roadGrid[cellIdx] === 0) &&
+                   !tile.isIndoors && this.weather !== 'Drought' && tile.temp < 35 && Math.random() < 0.0006) {
+          this.setTile(x, y, T.GRASS, null, null, true);
+        }
+
+        // Ecological Regeneration (4-Season Cycle: 1.4x Spring bloom, 0x Deep Winter dormancy!)
+        if (tile.type === T.BERRY_BUSH) {
+          if (this.season === 'Winter') {
+            // Unpicked exposed berries slowly frost-wither in sub-zero Winter!
+            if (tile.berries > 0 && tile.temp < -8 && Math.random() < 0.0018) {
+              tile.berries--;
+            }
+          } else if (tile.berries < 3) {
+            const ripenRate = this.season === 'Spring' ? 0.0053 : (this.season === 'Summer' ? 0.0043 : 0.0032);
+            if (Math.random() < ripenRate) {
+              tile.berries++;
+            }
+          }
+        } else if (tile.type === T.HERB_PATCH && !tile.onFire && this.season !== 'Winter' && (!this.snowGrid || this.snowGrid[cellIdx] < 0.35) &&
+                   (tile.charges || 0) < (T.HERB_PATCH.maxCharges || 3)) {
+          const hRate = this.season === 'Spring' ? 0.0048 : (this.season === 'Summer' ? 0.0040 : 0.0028);
+          if (Math.random() < hRate) {
+            tile.charges = (tile.charges || 0) + 1;
+          }
+        } else if (tile.type === T.GRASS && !tile.isIndoors && !tile.onFire && this.season === 'Spring' &&
+                   this.weather !== 'Drought' && (!this.snowGrid || this.snowGrid[cellIdx] < 0.35) &&
+                   (!this._herbPatches || this._herbPatches.length < 24) &&
+                   Math.random() < 0.00025 &&
+                   !this.isAdjacentToAnyDoor(x, y) &&
+                   (!this.roadGrid || this.roadGrid[cellIdx] === 0) &&
+                   (!this.lotEstateGrid || this.lotEstateGrid[cellIdx] === 0)) {
+          const nearRiv = this.isNearWater ? this.isNearWater(x, y, 6) : false;
+          let nearTr = false;
+          if (!nearRiv) {
+            for (let tdy = -1; tdy <= 1 && !nearTr; tdy++) {
+              const ny = y + tdy;
+              if (ny < 0 || ny >= this.h) continue;
+              for (let tdx = -1; tdx <= 1; tdx++) {
+                const nx = x + tdx;
+                if (nx >= 0 && nx < W && this.grid[ny][nx].type === T.TREE) { nearTr = true; break; }
+              }
+            }
+          }
+          if (nearRiv || nearTr) {
+            this.setTile(x, y, T.HERB_PATCH, null, null, true);
+            this.grid[y][x].charges = 2;
+          }
+        } else if (tile.type === T.ASH) {
+          tile.regrowTimer++;
+          if (tile.regrowTimer > 320 && this.season !== 'Winter' && this.weather !== 'Drought' && Math.random() < 0.015) {
+            this.setTile(x, y, T.GRASS, null, null, true);
+          }
+        } else if (tile.type === T.TREE && !tile.onFire && this.season !== 'Winter' && this.weather !== 'Drought' &&
+                   this.stats.treeCount < maxTrees && trees < maxTrees) {
+          const densityFactor = Math.max(0.25, 1.0 - (this.stats.treeCount / maxTrees) * 0.70);
+          const saplingRate = (this.season === 'Spring' ? 0.0014 : 0.0009) * densityFactor;
+          if (Math.random() < saplingRate) {
+            const sx = x + Math.floor(Math.random() * 5) - 2;
+            const sy = y + Math.floor(Math.random() * 5) - 2;
+            if (this.inBounds(sx, sy) && !this.grid[sy][sx].isIndoors && this.grid[sy][sx].type === T.GRASS && this.grid[sy][sx].temp < 35 &&
+                !this.isAdjacentToAnyDoor(sx, sy) &&
+                (!this.roadGrid || this.roadGrid[sy * W + sx] === 0) &&
+                (!this.lotEstateGrid || this.lotEstateGrid[sy * W + sx] === 0)) {
+              this.setTile(sx, sy, T.TREE, null, null, true);
+              this.stats.treeCount++;
+            }
+          }
+        } else if ((tile.type === T.GRASS || (tile.type === T.DIRT && tile.hadTreeStump)) &&
+                   !tile.isIndoors && !tile.onFire && tile.temp < 35 &&
+                   this.season !== 'Winter' && this.weather !== 'Drought' &&
+                   this.stats.treeCount < Math.round(90 * (this.areaScale || 1)) &&
+                   (!this.roadGrid || this.roadGrid[cellIdx] === 0) &&
+                   (!this.lotEstateGrid || this.lotEstateGrid[cellIdx] === 0)) {
+          // v1.1.8: Prevent total valley deforestation (even if living trees hit 0) via old tree stumps & windborne edge saplings across Spring/Summer/Autumn!
+          const isValleyEdge = (x <= 3 || x >= W - 4 || y <= 3 || y >= this.h - 4);
+          if (tile.hadTreeStump || isValleyEdge) {
+            const aS = this.areaScale || 1;
+            const scarcityBoost = this.stats.treeCount < Math.round(20 * aS) ? 2.6 : (this.stats.treeCount < Math.round(50 * aS) ? 1.6 : 1.0);
+            const seasonMult = this.season === 'Spring' ? 1.45 : (this.season === 'Autumn' ? 0.95 : 1.0);
+            const baseSeedProb = tile.hadTreeStump ? 0.00028 : 0.00022;
+            if (Math.random() < baseSeedProb * scarcityBoost * seasonMult && !this.isAdjacentToAnyDoor(x, y)) {
+              this.setTile(x, y, T.TREE, null, null, true);
+              this.stats.treeCount++;
+            }
+          }
+        }
+
+        // Zero-cost live ecosystem, active blaze & storage telemetry tally
+        const finalTile = this.grid[y][x];
+        if (finalTile.onFire) {
+          burningTotal++;
+          if (finalTile.blazeId > 0) {
+            const b = this.getBlazeById(finalTile.blazeId);
+            if (b) {
+              b.activeBurningTiles++;
+              b.lastX = x;
+              b.lastY = y;
+            }
+          } else {
+            // Safety catch: ensure no legacy burning tile ever exists without routing through igniteTile!
+            finalTile.onFire = false;
+            const nb = this.igniteTile(x, y, 'spread', null);
+            if (nb) nb.activeBurningTiles++;
+          }
+        }
+        if (finalTile.type === T.BERRY_BUSH) {
+          bushes++;
+          ripe += finalTile.berries;
+        } else if (finalTile.type === T.TREE) {
+          trees++;
+        } else if (finalTile.type === T.MEMORIAL) {
+          memorials++;
+        } else if (finalTile.type === T.CROP_PLOT) {
+          cropPlots++;
+        } else if (finalTile.type === T.SEED_LEDGER || finalTile.type === T.CASE_LEDGER) {
+          seedLedgers++;
+        } else if (finalTile.storage && !finalTile.onFire) {
+          sBerries += finalTile.storage.berries;
+          sRations += finalTile.storage.rations;
+          sGrain += finalTile.storage.grain || 0;
+          sMeat += finalTile.storage.smokedMeat || 0;
+          sLeather += finalTile.storage.curedLeather || 0;
+          sRawMeat += finalTile.storage.rawMeat || 0;
+          sRawHide += finalTile.storage.rawHide || 0;
+          sRawFish += finalTile.storage.rawFish || 0;
+          sSmokedFish += finalTile.storage.smokedFish || 0;
+          sOre += finalTile.storage.ore || 0;
+          sIngot += finalTile.storage.ingot || 0;
+          sHardwood += finalTile.storage.hardwood || 0;
+          sAshlar += finalTile.storage.ashlar || 0;
+          sWood += finalTile.storage.wood || 0;
+          sStone += finalTile.storage.stone || 0;
+        }
+      }
+    }
+
+    this.snowCover = outdoorSnowCount > 0 ? (outdoorSnowSum / outdoorSnowCount) : 0;
+    this.stats.bushCount = bushes;
+    this.stats.treeCount = trees;
+    this.stats.ripeBerries = ripe;
+    this.stats.storedBerries = sBerries;
+    this.stats.storedRations = sRations;
+    this.stats.storedGrain = sGrain;
+    this.stats.storedSmokedMeat = sMeat;
+    this.stats.storedLeather = sLeather;
+    this.stats.storedRawMeat = sRawMeat;
+    this.stats.storedRawHide = sRawHide;
+    this.stats.storedRawFish = sRawFish;
+    this.stats.storedSmokedFish = sSmokedFish;
+    this.stats.fishingDocks = (this._fishingDocks && this._fishingDocks.length) || 0;
+    this.stats.fishTraps = (this._fishTraps && this._fishTraps.length) || 0;
+    this.stats.storedOre = sOre;
+    this.stats.storedIngots = sIngot;
+    this.stats.storedHardwood = sHardwood;
+    this.stats.storedAshlar = sAshlar;
+    let sHerbs = 0;
+    let sPoultices = 0;
+    let sFrostTonics = 0;
+    let sCalmingDraughts = 0;
+    let sNightshade = 0;
+    let sPoisonVials = 0;
+    if (this._apothecaryShelves) {
+      for (let i = 0; i < this._apothecaryShelves.length; i++) {
+        const ref = this._apothecaryShelves[i];
+        const stTile = this.inBounds(ref.x, ref.y) ? this.grid[ref.y][ref.x] : null;
+        if (stTile && !stTile.onFire && stTile.apothecary) {
+          sHerbs += stTile.apothecary.herbs || 0;
+          sPoultices += stTile.apothecary.poultice || 0;
+          sFrostTonics += stTile.apothecary.frostTonic || 0;
+          sCalmingDraughts += stTile.apothecary.calmingDraught || 0;
+          sNightshade += stTile.apothecary.nightshade || 0;
+          sPoisonVials += stTile.apothecary.poisonVial || 0;
+        }
+      }
+    }
+    if (this._storageTiles) {
+      for (let i = 0; i < this._storageTiles.length; i++) {
+        const ref = this._storageTiles[i];
+        const stTile = this.inBounds(ref.x, ref.y) ? this.grid[ref.y][ref.x] : null;
+        if (stTile && !stTile.onFire && stTile.storage) {
+          sHerbs += stTile.storage.herbs || 0;
+          sPoultices += stTile.storage.poultice || 0;
+          sFrostTonics += stTile.storage.frostTonic || 0;
+          sCalmingDraughts += stTile.storage.calmingDraught || 0;
+          sNightshade += stTile.storage.nightshade || 0;
+          sPoisonVials += stTile.storage.poisonVial || 0;
+        }
+      }
+    }
+    this.stats.storedWood = sWood;
+    this.stats.storedStone = sStone;
+    this.stats.herbPatches = this._herbPatches ? this._herbPatches.length : 0;
+    this.stats.storedHerbs = sHerbs;
+    this.stats.storedPoultices = sPoultices;
+    this.stats.storedNightshade = sNightshade;
+    this.stats.storedPoisonVials = sPoisonVials;
+    this.stats.storedFrostTonics = sFrostTonics;
+    this.stats.storedCalmingDraughts = sCalmingDraughts;
+    this.stats.cropPlots = cropPlots;
+    this.stats.paddocks = this.paddocks ? this.paddocks.length : 0;
+    this.stats.seedLedgers = seedLedgers;
+    this.stats.memorials = memorials;
+    this._activeBurningCount = burningTotal;
+    this.finalizeBlazes();
+
+    const duskMask = this.isExteriorLampHours() ? 1 : 0;
+    if (this.lightDirty || duskMask !== this._lastLightDuskMask || (this.tickCount - this._lastLightEvalTick) >= (duskMask ? 12 : 36)) {
+      this.recalculateLightGrid();
+    }
+  },
+
+  stepStoragePhysics(x, y, tile) {
+    const T = Sim.CONFIG.TILES;
+    const st = tile.storage;
+    const smokeTended = st.smokemasterUntil > this.tickCount;
+    const masterMult = smokeTended ? 1.40 : 1.0;
+    // v2.4.0a: Larder Annex rooms reduce food spoilage by 40% (0.60x)
+    const larderSpoilMult = (tile.isIndoors && tile.roomId > 0 && this.getRoomRole && this.getRoomRole(tile.roomId) === 'larder') ? 0.60 : 1.0;
+
+    // 0. WILD GAME SMOKING & LEATHER TANNING:
+    // - rawMeat cures into spoil-resistant smokedMeat under warm smoke (21C - 135C, or smokeTended)!
+    // - rawHide cures/tans into curedLeather on Drying Racks (giving Blacksmiths early leather before G2 Paddocks)!
+    let activelySmokingMeat = false;
+    if ((st.rawMeat || 0) > 0) {
+      if (((tile.type === T.DRYING_RACK && tile.temp >= 21) || (tile.temp >= 24 && smokeTended)) &&
+          tile.temp <= 135 && tile.moisture < 0.54 &&
+          ((this.weather !== 'Rain' && this.weather !== 'Snow') || tile.isIndoors || smokeTended)) {
+        const heatBoost = 1 + Math.min(2.2, Math.max(0, tile.temp - 21) / 28);
+        st.meatSmokeProgress = (st.meatSmokeProgress || 0) + 0.020 * heatBoost * masterMult;
+        activelySmokingMeat = true;
+        if (st.meatSmokeProgress >= 1.0) {
+          st.meatSmokeProgress = 0;
+          const batch = Math.min(2, st.rawMeat);
+          st.rawMeat -= batch;
+          st.smokedMeat = (st.smokedMeat || 0) + batch;
+          this.stats.lifetimeCured += batch;
+          if (this.awardCivicMarks) this.awardCivicMarks(1, 'cured_food', true);
+        }
+      } else if (tile.temp > 2) {
+        // Unsmoked raw meat spoils if left in warm/damp crates without smoke or sub-zero freeze
+        const mHeat = Math.max(0.3, (tile.temp + 4) / 20);
+        const mDamp = 0.6 + tile.moisture * 1.6;
+        st.meatSmokeProgress = Math.max(0, (st.meatSmokeProgress || 0) - 0.002);
+        if (Math.random() < 0.0018 * mHeat * mDamp * (tile.type === T.STONE_GRANARY ? 0.35 : 1.0) * larderSpoilMult) {
+          st.rawMeat--;
+          this.stats.lifetimeRotted++;
+          this.recentEvents.push({ type: 'food_spoil', x, y });
+        }
+      }
+    } else {
+      st.meatSmokeProgress = 0;
+    }
+
+    if ((st.rawHide || 0) > 0 && tile.type === T.DRYING_RACK) {
+      if (tile.temp >= 6 && tile.temp <= 135 && tile.moisture < 0.60 && (this.weather !== 'Rain' || tile.isIndoors || smokeTended)) {
+        const warmHide = tile.temp >= 21 ? 1.45 : 1.0;
+        st.hideTanProgress = (st.hideTanProgress || 0) + 0.011 * warmHide * masterMult;
+        if (st.hideTanProgress >= 1.0) {
+          st.hideTanProgress = 0;
+          st.rawHide--;
+          st.curedLeather = (st.curedLeather || 0) + 1;
+        }
+      }
+    } else if ((st.rawHide || 0) <= 0) {
+      st.hideTanProgress = 0;
+    }
+
+    // 0b. FISH SMOKING: rawFish cures into shelf-stable smokedFish on warm DRYING_RACKs (benefiting from [smokemaster])!
+    if ((st.rawFish || 0) > 0) {
+      if (((tile.type === T.DRYING_RACK && tile.temp >= 21) || (tile.temp >= 24 && smokeTended)) &&
+          tile.temp <= 135 && tile.moisture < 0.56 &&
+          ((this.weather !== 'Rain' && this.weather !== 'Snow') || tile.isIndoors || smokeTended)) {
+        const heatBoost = 1 + Math.min(2.2, Math.max(0, tile.temp - 21) / 26);
+        st.fishSmokeProgress = (st.fishSmokeProgress || 0) + 0.022 * heatBoost * masterMult;
+        activelySmokingMeat = true;
+        if (st.fishSmokeProgress >= 1.0) {
+          st.fishSmokeProgress = 0;
+          const batch = Math.min(2, st.rawFish);
+          st.rawFish -= batch;
+          st.smokedFish = (st.smokedFish || 0) + batch;
+          this.stats.lifetimeCured += batch;
+          if (this.awardCivicMarks) this.awardCivicMarks(1, 'cured_food', true);
+        }
+      } else if (tile.temp > 2) {
+        const fHeat = Math.max(0.3, (tile.temp + 4) / 20);
+        const fDamp = 0.6 + tile.moisture * 1.6;
+        st.fishSmokeProgress = Math.max(0, (st.fishSmokeProgress || 0) - 0.002);
+        if (Math.random() < 0.0020 * fHeat * fDamp * (tile.type === T.STONE_GRANARY ? 0.35 : 1.0) * larderSpoilMult) {
+          st.rawFish--;
+          this.stats.lifetimeRotted++;
+          this.recentEvents.push({ type: 'food_spoil', x, y });
+        }
+      }
+    } else {
+      st.fishSmokeProgress = 0;
+    }
+
+    // 1. DRYING RACK: Warmth (21C - 135C) + Low Moisture (< 0.48) cures fresh berries into Dried Rations!
+    if (tile.type === T.DRYING_RACK && st.berries > 0) {
+      if (tile.temp >= 21 && tile.temp <= 135 && tile.moisture < 0.48 && ((this.weather !== 'Rain' && this.weather !== 'Snow') || tile.isIndoors || smokeTended)) {
+        const heatBoost = 1 + Math.min(2.2, (tile.temp - 21) / 30);
+        st.dryProgress += 0.018 * heatBoost * masterMult;
+        if (st.dryProgress >= 1.0) {
+          st.dryProgress = 0;
+          const batch = Math.min(2, st.berries);
+          st.berries -= batch;
+          st.rations += batch;
+          this.stats.lifetimeCured += batch;
+        }
+        return; // Actively smoking/drying halts mold growth!
+      }
+      if (smokeTended || activelySmokingMeat) {
+        return; // Smokemaster tending halts berry mold on drying racks!
+      }
+    }
+
+    // 2. FRESH BERRY SPOILAGE: Sub-zero winter freeze naturally halts outdoor spoilage; warmth & dampness accelerate it!
+    if (st.berries > 0) {
+      const heatFactor = tile.temp <= 0 ? 0.06 : Math.max(0.25, (tile.temp + 5) / 22);       // Cold winter slows rot; campfire heat ruins raw berries!
+      const dampFactor = 0.5 + tile.moisture * 1.8;                  // Rain-soaked wood crates rot berries fast!
+      const structFactor = tile.type === T.STONE_GRANARY ? 0.22 : 1.0; // Stone Granary preserves 4.5x longer!
+
+      st.spoilProgress += 0.0023 * heatFactor * dampFactor * structFactor * larderSpoilMult;
+      if (st.spoilProgress >= 1.0) {
+        st.spoilProgress = 0;
+        st.berries--;
+        this.stats.lifetimeRotted++;
+        this.recentEvents.push({ type: 'food_spoil', x, y });
+        if (Math.random() < 0.35) {
+          this.log(`Fresh berries rotted inside a ${tile.type.name.toLowerCase()} at (${x},${y})!`, 'build', { pos: [x, y] });
+        }
+      }
+    } else {
+      st.spoilProgress = 0;
+    }
+
+    // 3. DRIED RATIONS: Last ~12x longer, only spoil if soaked in open rain!
+    if (st.rations > 0 && tile.type !== T.STONE_GRANARY && tile.moisture > 0.72) {
+      if (Math.random() < 0.0008 * larderSpoilMult) {
+        st.rations--;
+        this.stats.lifetimeRotted++;
+        this.recentEvents.push({ type: 'food_spoil', x, y });
+      }
+    }
+  },
+
+  getTotalVillageEdibleFood() {
+    let rawBerries = 0;
+    let grain = 0;
+    let rations = 0;
+    let smokedMeat = 0;
+    let smokedFish = 0;
+    const stores = this._storageTiles || [];
+    for (let i = 0; i < stores.length; i++) {
+      const stPos = stores[i];
+      if (!this.inBounds(stPos.x, stPos.y)) continue;
+      const t = this.grid[stPos.y][stPos.x];
+      if (!t || t.onFire || !t.storage) continue;
+      rawBerries += (t.storage.berries || 0);
+      grain += (t.storage.grain || 0);
+      rations += (t.storage.rations || 0);
+      smokedMeat += (t.storage.smokedMeat || 0);
+      smokedFish += (t.storage.smokedFish || 0);
+    }
+    return {
+      rawBerries,
+      grain,
+      rations,
+      smokedMeat,
+      smokedFish,
+      total: rawBerries + grain + rations + smokedMeat + smokedFish
+    };
+  },
+
+  consumeSurplusRawForBrewing(needed = 2, nearX = -1, nearY = -1, safetyFloor = 30) {
+    if (needed <= 0) return 0;
+    const food = this.getTotalVillageEdibleFood();
+    if ((food.rawBerries + food.grain) < needed) return 0;
+    const grainSurplusOk = food.grain >= needed + 4 && (food.total - needed) >= Math.min(safetyFloor, 18);
+    const berryMeadOk = food.grain < needed && food.rawBerries >= needed + 4 && (food.total - needed) >= Math.min(safetyFloor, 16);
+    if ((food.total - needed) < safetyFloor && !grainSurplusOk && !berryMeadOk) return 0;
+
+    const stores = this._storageTiles || [];
+    let remaining = needed;
+    let taken = 0;
+    let takenBerries = 0;
+    let takenGrain = 0;
+
+    while (remaining > 0) {
+      let bestTile = null;
+      let bestD = Infinity;
+      for (let i = 0; i < stores.length; i++) {
+        const sx = stores[i].x;
+        const sy = stores[i].y;
+        if (!this.inBounds(sx, sy)) continue;
+        const t = this.grid[sy][sx];
+        if (!t || t.onFire || !t.storage) continue;
+        if ((t.storage.grain || 0) <= 0 && (t.storage.berries || 0) <= 0) continue;
+        const d = (nearX >= 0 && nearY >= 0) ? (Math.abs(sx - nearX) + Math.abs(sy - nearY)) : i;
+        // Prefer crates with Grain first so surplus Grain reliably converts into Mead Hall ale
+        const effD = (t.storage.grain || 0) > 0 ? d : (d + 40);
+        if (effD < bestD) {
+          bestD = effD;
+          bestTile = t;
+        }
+      }
+      if (!bestTile) break;
+      const st = bestTile.storage;
+      if ((st.grain || 0) > 0) {
+        const takeG = Math.min(remaining, st.grain);
+        st.grain -= takeG;
+        remaining -= takeG;
+        taken += takeG;
+        takenGrain += takeG;
+      }
+      if (remaining > 0 && (st.berries || 0) > 0) {
+        const takeB = Math.min(remaining, st.berries);
+        st.berries -= takeB;
+        remaining -= takeB;
+        taken += takeB;
+        takenBerries += takeB;
+      }
+    }
+    if (takenBerries > 0) {
+      this.stats.storedBerries = Math.max(0, (this.stats.storedBerries || 0) - takenBerries);
+    }
+    if (takenGrain > 0 && this.stats.storedGrain !== undefined) {
+      this.stats.storedGrain = Math.max(0, (this.stats.storedGrain || 0) - takenGrain);
+    }
+    return taken;
+  },
+
+  stepCultivatorPlots(npcs = null) {
+    const roster = npcs || this._npcsRef || [];
+    const T = Sim.CONFIG.TILES;
+    const fallowLimit = Sim.CONFIG.FALLOW_DECAY_TICKS || 2940;
+
+    // Cache living Cultivator & intact Seed Ledger heir status per estateId
+    const estHasCultivator = Object.create(null);
+    const estHasHeir = Object.create(null);
+    const estHasLedger = Object.create(null);
+    for (let i = 0; i < roster.length; i++) {
+      const o = roster[i];
+      if (!o || !o.alive || o.isOffMap || o.isExiled || o.isImprisoned || o.isCondemned) continue;
+      if (o.homeRoomId <= 0) continue;
+      const eid = this.getEstateIdForRoom(o.homeRoomId);
+      if (eid <= 0) continue;
+      if (o.geniusRole === 'Cultivator') estHasCultivator[eid] = true;
+      else if (o.getStage() !== 'Child') estHasHeir[eid] = true;
+    }
+
+    // v1.7.8a: O(K) registry iteration over _seedLedgers and _cropPlots (zero full-map scans!)
+    const seedReg = this._seedLedgers || [];
+    const cultivatorHasLedger = Object.create(null);
+    for (let li = 0; li < seedReg.length; li++) {
+      const lp = seedReg[li];
+      if (!this.inBounds(lp.x, lp.y)) continue;
+      const t = this.grid[lp.y][lp.x];
+      if (t && t.type === T.SEED_LEDGER && !t.onFire) {
+        const eid = t.ledgerEstateId > 0 ? t.ledgerEstateId : (t.roomId > 0 ? this.getEstateIdForRoom(t.roomId) : 0);
+        if (eid > 0) estHasLedger[eid] = true;
+        if (t.ledgerAuthorId > 0) cultivatorHasLedger[t.ledgerAuthorId] = true;
+        if (t.ledgerAuthorName) cultivatorHasLedger['n:' + t.ledgerAuthorName] = true;
+        if (eid > 0) {
+          for (let ri = 0; ri < roster.length; ri++) {
+            const ro = roster[ri];
+            if (!ro || !ro.alive || ro.homeRoomId <= 0 || ro.geniusRole !== 'Cultivator') continue;
+            if (this.getEstateIdForRoom(ro.homeRoomId) === eid) {
+              cultivatorHasLedger[ro.id] = true;
+              if (ro.name) cultivatorHasLedger['n:' + ro.name] = true;
+            }
+          }
+        }
+      }
+    }
+
+    const lostNow = Object.create(null);
+    const tempGrow = this.season === 'Winter'
+      ? (this.ambientTemp > -2 ? 0.006 : 0)
+      : (this.season === 'Autumn' ? 0.024 : 0.036);
+
+    const cropReg = this._cropPlots || [];
+    for (let ci = cropReg.length - 1; ci >= 0; ci--) {
+      const cp = cropReg[ci];
+      if (!cp || !this.inBounds(cp.x, cp.y)) continue;
+      const x = cp.x;
+      const y = cp.y;
+      const t = this.grid[y][x];
+      if (!t || t.type !== T.CROP_PLOT) continue;
+      const eid = t.cropEstateId || 0;
+      const hasAnyCultLedger = Boolean((t.cultivatorId > 0 && cultivatorHasLedger[t.cultivatorId]) || (t.cultivatorName && cultivatorHasLedger['n:' + t.cultivatorName]));
+      const hasCustodian = Boolean((eid > 0 && estHasCultivator[eid]) || (eid > 0 && estHasLedger[eid] && estHasHeir[eid]) || hasAnyCultLedger);
+      if (hasCustodian) {
+        t.untendedTicks = Math.max(0, (t.untendedTicks || 0) - 20);
+        if (tempGrow > 0 && (this.snowGrid[y * this.w + x] || 0) < 0.40) {
+          // v2.4.0a: Estate Workshop wing (Seed Ledger) grants +15% crop growth synergy
+          const wsGrowMult = (eid > 0 && this.getEstateWorkshopBonus) ? this.getEstateWorkshopBonus(eid, 0) : 1.0;
+          t.cropStage = Math.min(1.0, (t.cropStage || 0) + tempGrow * wsGrowMult);
+        }
+      } else {
+        t.untendedTicks = (t.untendedTicks || 0) + 20;
+        if (t.untendedTicks >= fallowLimit) {
+          const author = t.cultivatorName || 'the fallen Cultivator';
+          const lostKey = eid > 0 ? `est:${eid}` : `plot:${t.plotId || (x + ',' + y)}`;
+          this.setTile(x, y, Math.random() < 0.35 ? T.DIRT : T.GRASS);
+          if (!lostNow[lostKey] && !this._knowledgeLostEstates[lostKey]) {
+            lostNow[lostKey] = true;
+            this._knowledgeLostEstates[lostKey] = true;
+            this.stats.knowledgeLost = (this.stats.knowledgeLost || 0) + 1;
+            if (Sim.Logger) {
+              Sim.Logger.record('KNOWLEDGE_LOST', `Without a Seed Ledger or apprentice, ${author}'s cultivated fields went fallow`, {
+                author,
+                estateId: eid,
+                pos: [x, y]
+              }, this);
+            }
+            if (this.log) {
+              this.log(`[KNOWLEDGE_LOST] With no Seed Ledger or apprentice left behind, ${author}'s cultivated fields went fallow!`, 'drama', { pos: [x, y] });
+            }
+          }
+        }
+      }
+    }
+
+    if (this.paddocks && this.paddocks.length > 0) {
+      for (let pi = this.paddocks.length - 1; pi >= 0; pi--) {
+        const p = this.paddocks[pi];
+        // Verify at least 4 paddock tiles still exist
+        let validTiles = 0;
+        for (let py = p.minY; py <= p.maxY; py++) {
+          for (let px = p.minX; px <= p.maxX; px++) {
+            if (this.inBounds(px, py) && this.grid[py][px].type === T.LIVESTOCK_PADDOCK) validTiles++;
+          }
+        }
+        if (validTiles < 4) {
+          this.paddocks.splice(pi, 1);
+          continue;
+        }
+        // Animate grazing sheep & goats inside paddock bounds
+        if (p.animals) {
+          for (let ai = 0; ai < p.animals.length; ai++) {
+            const an = p.animals[ai];
+            const dx = an.tx - an.x;
+            const dy = an.ty - an.y;
+            const d = Math.hypot(dx, dy);
+            if (d < 0.14 || Math.random() < 0.18) {
+              an.tx = p.minX + 0.42 + Math.random() * ((p.maxX - p.minX) + 0.16);
+              an.ty = p.minY + 0.42 + Math.random() * ((p.maxY - p.minY) + 0.16);
+            } else {
+              an.x += (dx / d) * 0.10;
+              an.y += (dy / d) * 0.10;
+            }
+          }
+        }
+        const eid = p.estateId || 0;
+        const hasAnyCultLedger = Boolean((p.cultivatorId > 0 && cultivatorHasLedger[p.cultivatorId]) || (p.cultivatorName && cultivatorHasLedger['n:' + p.cultivatorName]));
+        const hasCustodian = Boolean((eid > 0 && estHasCultivator[eid]) || (eid > 0 && estHasLedger[eid] && estHasHeir[eid]) || hasAnyCultLedger);
+        if (hasCustodian) {
+          p.untendedTicks = Math.max(0, (p.untendedTicks || 0) - 20);
+          if (p.feedLevel > 0.12) {
+            p.feedLevel = Math.max(0, p.feedLevel - 0.006);
+            p.prodProgress += 0.030;
+            if (p.prodProgress >= 1.0) {
+              p.prodProgress -= 1.0;
+              p.meatReady = Math.min(4, (p.meatReady || 0) + 2);
+              p.leatherReady = Math.min(4, (p.leatherReady || 0) + 1);
+            }
+          }
+        } else {
+          p.untendedTicks = (p.untendedTicks || 0) + 20;
+          if (p.untendedTicks >= fallowLimit) {
+            const author = p.cultivatorName || 'the fallen Cultivator';
+            const lostKey = eid > 0 ? `est:${eid}` : `pad:${p.id}`;
+            for (let py = p.minY; py <= p.maxY; py++) {
+              for (let px = p.minX; px <= p.maxX; px++) {
+                if (this.inBounds(px, py) && this.grid[py][px].type === T.LIVESTOCK_PADDOCK) {
+                  this.setTile(px, py, T.GRASS);
+                }
+              }
+            }
+            this.paddocks.splice(pi, 1);
+            if (!lostNow[lostKey] && !this._knowledgeLostEstates[lostKey]) {
+              lostNow[lostKey] = true;
+              this._knowledgeLostEstates[lostKey] = true;
+              this.stats.knowledgeLost = (this.stats.knowledgeLost || 0) + 1;
+              if (Sim.Logger) {
+                Sim.Logger.record('KNOWLEDGE_LOST', `Without a Seed Ledger or apprentice, ${author}'s livestock scattered into the wilds`, {
+                  author,
+                  estateId: eid,
+                  pos: [p.minX + 1, p.minY + 1]
+                }, this);
+              }
+              if (this.log) {
+                this.log(`[KNOWLEDGE_LOST] With no Seed Ledger or apprentice left behind, ${author}'s livestock scattered and pastures grew wild!`, 'drama', { pos: [p.minX + 1, p.minY + 1] });
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+
+  isValidWildlifeTile(x, y, outerOnly = false) {
+    if (!this.inBounds(x, y) || !this.grid[y]) return false;
+    const T = Sim.CONFIG.TILES;
+    const t = this.grid[y][x];
+    if (!t || t.isIndoors || t.onFire || t.temp >= 90) return false;
+    const tp = t.type;
+    if (!tp || !tp.walkable || tp === T.WATER || this.isWallTile(tp) || this.isAnyDoorTile(tp)) return false;
+    if (tp === T.CAMPFIRE || tp === T.HEARTH || tp === T.BLOOMERY || tp.isStorage) return false;
+    const idx = y * this.w + x;
+    if (this.roomGrid && this.roomGrid[idx] > 0) return false;
+    if (outerOnly) {
+      const inOuterBand = x < Math.round(this.w * 0.30) || x > Math.round(this.w * 0.70) ||
+                          y < Math.round(this.h * 0.28) || y > Math.round(this.h * 0.72);
+      if (!inOuterBand) return false;
+      if (this.structureEstateGrid && this.structureEstateGrid[idx] > 0) return false;
+      if (this.lotEstateGrid && this.lotEstateGrid[idx] > 0) return false;
+    }
+    return true;
+  },
+
+  spawnWildlifeInSlot(slotObj, kind = '', preferOuter = true) {
+    if (!slotObj || !this.grid || this.grid.length !== this.h) return false;
+    const chosenKind = kind || (Math.random() < 0.64 ? 'deer' : 'boar');
+    const roster = this._npcsRef;
+    let sx = -1;
+    let sy = -1;
+    for (let pass = 0; pass < 2 && sx < 0; pass++) {
+      const outer = preferOuter && pass === 0;
+      for (let t = 0; t < 28; t++) {
+        const cx = 2 + Math.floor(Math.random() * (this.w - 4));
+        const cy = 2 + Math.floor(Math.random() * (this.h - 4));
+        if (!this.isValidWildlifeTile(cx, cy, outer)) continue;
+        let tooClose = false;
+        if (roster) {
+          for (let i = 0; i < roster.length; i++) {
+            const o = roster[i];
+            if (!o || !o.alive || o.isOffMap || o.inLodging) continue;
+            if (Math.abs(o.x - cx) + Math.abs(o.y - cy) < 7) {
+              tooClose = true;
+              break;
+            }
+          }
+        }
+        if (!tooClose) {
+          sx = cx;
+          sy = cy;
+          break;
+        }
+      }
+    }
+    if (sx < 0) return false;
+    const maxHp = chosenKind === 'boar' ? 26 : 16;
+    slotObj.id = ++this._nextWildlifeId;
+    slotObj.active = true;
+    slotObj.kind = chosenKind;
+    slotObj.x = sx;
+    slotObj.y = sy;
+    slotObj.rx = sx;
+    slotObj.ry = sy;
+    slotObj.tx = sx;
+    slotObj.ty = sy;
+    slotObj.hp = maxHp;
+    slotObj.maxHp = maxHp;
+    slotObj.state = 'grazing';
+    slotObj.moveCd = 4 + (slotObj.slot % 8);
+    slotObj.fleeTicks = 0;
+    slotObj.facing = Math.random() < 0.5 ? -1 : 1;
+    slotObj.targetedById = 0;
+    slotObj.spawnDay = this.day || 1;
+    return true;
+  },
+
+  seedInitialWildlife() {
+    if (!this.wildlife) return 0;
+    for (let i = 0; i < this.wildlife.length; i++) {
+      this.wildlife[i].active = false;
+      this.wildlife[i].id = 0;
+      this.wildlife[i].targetedById = 0;
+    }
+    const target = Sim.CONFIG.WILDLIFE_TARGET_WARM || 12;
+    let spawned = 0;
+    for (let i = 0; i < this.wildlife.length && spawned < target; i++) {
+      const k = (i % 3 === 2) ? 'boar' : 'deer';
+      if (this.spawnWildlifeInSlot(this.wildlife[i], k, true)) {
+        spawned++;
+      }
+    }
+    if (this.stats) this.stats.wildGame = spawned;
+    return spawned;
+  },
+
+  getWildlifeById(id) {
+    if (!id || id <= 0 || !this.wildlife) return null;
+    for (let i = 0; i < this.wildlife.length; i++) {
+      const an = this.wildlife[i];
+      if (an && an.active && an.id === id) return an;
+    }
+    return null;
+  },
+
+  getWildlifeAt(gx, gy, maxDist = 0.95) {
+    if (!this.wildlife) return null;
+    let best = null;
+    let bestD = maxDist;
+    for (let i = 0; i < this.wildlife.length; i++) {
+      const an = this.wildlife[i];
+      if (!an || !an.active) continue;
+      const ax = (typeof an.rx === 'number' ? an.rx : an.x) + 0.5;
+      const ay = (typeof an.ry === 'number' ? an.ry : an.y) + 0.5;
+      const d = Math.hypot(ax - gx, ay - gy);
+      if (d <= bestD) {
+        bestD = d;
+        best = an;
+      }
+    }
+    return best;
+  },
+
+  stepWildlife(npcs = null) {
+    if (!this.wildlife) return;
+    const roster = npcs || this._npcsRef;
+    const dirs8 = Sim.NPCHelpers ? Sim.NPCHelpers.DIRS_8 : [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]];
+    let activeCount = 0;
+    let freeSlot = null;
+
+    for (let i = 0; i < this.wildlife.length; i++) {
+      const an = this.wildlife[i];
+      if (!an.active) {
+        if (!freeSlot) freeSlot = an;
+        continue;
+      }
+      if (!this.inBounds(an.x, an.y) || an.hp <= 0) {
+        an.active = false;
+        an.id = 0;
+        an.targetedById = 0;
+        if (!freeSlot) freeSlot = an;
+        continue;
+      }
+      const curT = this.grid[an.y][an.x];
+      if (curT && curT.onFire) {
+        an.hp -= 8;
+        an.fleeTicks = 20;
+        if (an.hp <= 0) {
+          an.active = false;
+          an.id = 0;
+          an.targetedById = 0;
+          continue;
+        }
+      }
+      activeCount++;
+
+      if (an.targetedById > 0 && roster) {
+        const hunter = roster[an.targetedById - 1];
+        if (!hunter || !hunter.alive || hunter.isOffMap || hunter.inLodging || hunter._huntTargetId !== an.id) {
+          an.targetedById = 0;
+        }
+      }
+
+      if (an.fleeTicks > 0) an.fleeTicks--;
+      if (an.moveCd > 0) an.moveCd--;
+
+      // Check for nearby non-hunting villagers spooking the animal into darting away!
+      let spookX = -1;
+      let spookY = -1;
+      let spookDist = 99;
+      if (roster && ((this.tickCount + i) % 2 === 0 || an.fleeTicks > 0)) {
+        const spookRad = an.kind === 'deer' ? 3 : 2;
+        for (let j = 0; j < roster.length; j++) {
+          const o = roster[j];
+          if (!o || !o.alive || o.isOffMap || o.inLodging) continue;
+          const isStalkingThis = o._huntTargetId === an.id;
+          if (isStalkingThis) continue; // Stalking hunter approaches quietly!
+          const cd = Math.max(Math.abs(o.x - an.x), Math.abs(o.y - an.y));
+          if (cd <= spookRad && cd < spookDist) {
+            spookDist = cd;
+            spookX = o.x;
+            spookY = o.y;
+          }
+        }
+        if (spookX >= 0) {
+          an.fleeTicks = Math.max(an.fleeTicks, an.kind === 'deer' ? 16 : 10);
+          an.state = 'darting';
+          if (an.moveCd > 2) an.moveCd = 1;
+        }
+      }
+
+      if (an.fleeTicks <= 0) {
+        an.state = an.targetedById > 0 ? 'hunted' : 'grazing';
+      }
+
+      if (an.moveCd <= 0) {
+        if (an.fleeTicks > 0) {
+          const refX = spookX >= 0 ? spookX : (this.w >> 1);
+          const refY = spookY >= 0 ? spookY : (this.h >> 1);
+          let bestNx = -1;
+          let bestNy = -1;
+          let bestSc = -999;
+          const start = (this.tickCount + i * 3) & 7;
+          for (let k = 0; k < 8; k++) {
+            const d = dirs8[(start + k) & 7];
+            const nx = an.x + d[0];
+            const ny = an.y + d[1];
+            if (!this.isValidWildlifeTile(nx, ny, false)) continue;
+            const sc = Math.abs(nx - refX) + Math.abs(ny - refY);
+            if (sc > bestSc) {
+              bestSc = sc;
+              bestNx = nx;
+              bestNy = ny;
+            }
+          }
+          if (bestNx >= 0) {
+            if (bestNx !== an.x) an.facing = bestNx > an.x ? 1 : -1;
+            an.x = bestNx;
+            an.y = bestNy;
+            an.tx = bestNx;
+            an.ty = bestNy;
+          }
+          an.moveCd = an.kind === 'deer' ? 2 : 3;
+        } else {
+          if ((an.x === an.tx && an.y === an.ty) || Math.random() < 0.24) {
+            const ox = Math.floor(Math.random() * 9) - 4;
+            const oy = Math.floor(Math.random() * 7) - 3;
+            const candX = Math.max(2, Math.min(this.w - 3, an.x + ox));
+            const candY = Math.max(2, Math.min(this.h - 3, an.y + oy));
+            if (this.isValidWildlifeTile(candX, candY, false)) {
+              an.tx = candX;
+              an.ty = candY;
+            }
+          }
+          if (an.x !== an.tx || an.y !== an.ty) {
+            const stepX = an.x + Math.sign(an.tx - an.x);
+            const stepY = an.y + Math.sign(an.ty - an.y);
+            if (this.isValidWildlifeTile(stepX, stepY, false)) {
+              if (stepX !== an.x) an.facing = stepX > an.x ? 1 : -1;
+              an.x = stepX;
+              an.y = stepY;
+            } else if (stepX !== an.x && this.isValidWildlifeTile(stepX, an.y, false)) {
+              an.facing = stepX > an.x ? 1 : -1;
+              an.x = stepX;
+            } else if (stepY !== an.y && this.isValidWildlifeTile(an.x, stepY, false)) {
+              an.y = stepY;
+            } else {
+              an.tx = an.x;
+              an.ty = an.y;
+            }
+          }
+          an.moveCd = 10 + ((an.id + i) % 8);
+        }
+      }
+    }
+
+    // Seasonal gentle replenishment (Spring/Summer 12, Autumn 10, leaner Winter 6)
+    const targetCap = Math.min(
+      this.MAX_WILDLIFE,
+      this.season === 'Winter'
+        ? (Sim.CONFIG.WILDLIFE_TARGET_WINTER || 6)
+        : (this.season === 'Autumn'
+          ? (Sim.CONFIG.WILDLIFE_TARGET_AUTUMN || 10)
+          : (Sim.CONFIG.WILDLIFE_TARGET_WARM || 12))
+    );
+    if (this._wildlifeRespawnCd > 0) this._wildlifeRespawnCd--;
+    if (activeCount < targetCap && freeSlot && this._wildlifeRespawnCd <= 0) {
+      if (this.spawnWildlifeInSlot(freeSlot, '', true)) {
+        activeCount++;
+      }
+      this._wildlifeRespawnCd = this.season === 'Winter' ? 260 : 140;
+    }
+    if (this.stats) this.stats.wildGame = activeCount;
+  },
+
+  // --- v2.0.3: DYNAMIC FISH SHOALS & WICKER FISH TRAPS ---
+
+  getFishShoalById(id) {
+    if (!id || id <= 0 || !this.fishShoals) return null;
+    for (let i = 0; i < this.fishShoals.length; i++) {
+      const sh = this.fishShoals[i];
+      if (sh && sh.active && sh.id === id) return sh;
+    }
+    return null;
+  },
+
+  isValidShoalWaterTile(x, y, minSpacing = 5, ignoreSlot = -1) {
+    if (!this.inBounds(x, y)) return false;
+    const T = Sim.CONFIG.TILES;
+    if (this.grid[y][x].type !== T.WATER) return false;
+    if (this.isNearBridgeSpan && this.isNearBridgeSpan(x, y, 2)) return false;
+    let nearShore = false;
+    for (let dy = -2; dy <= 2 && !nearShore; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = x + dx;
+        const ny = y + dy;
+        if (!this.inBounds(nx, ny)) continue;
+        const nt = this.grid[ny][nx];
+        if (!nt || !nt.type) continue;
+        if (nt.type === T.FISHING_DOCK || (nt.type.walkable && nt.type !== T.WATER && !this.isHardNaturalObstacle(nt.type) && !nt.isIndoors)) {
+          nearShore = true;
+          break;
+        }
+      }
+    }
+    if (!nearShore) return false;
+    if (minSpacing > 0 && this.fishShoals) {
+      for (let i = 0; i < this.fishShoals.length; i++) {
+        if (i === ignoreSlot) continue;
+        const sh = this.fishShoals[i];
+        if (!sh || !sh.active) continue;
+        if (Math.max(Math.abs(sh.x - x), Math.abs(sh.y - y)) < minSpacing) return false;
+      }
+    }
+    return true;
+  },
+
+  findBestShoalWaterTile(minSpacing = 5, ignoreSlot = -1) {
+    const W = this.w;
+    const H = this.h;
+    const ax = this.spawnAnchorX !== undefined ? this.spawnAnchorX : (W >> 1);
+    const ay = this.spawnAnchorY !== undefined ? this.spawnAnchorY : (H >> 1);
+    let bestX = -1;
+    let bestY = -1;
+    let bestScore = -9999;
+    for (let attempt = 0; attempt < 90; attempt++) {
+      const cx = 2 + Math.floor(Math.random() * (W - 4));
+      const cy = 2 + Math.floor(Math.random() * (H - 4));
+      if (!this.isValidShoalWaterTile(cx, cy, minSpacing, ignoreSlot)) continue;
+      const dist = Math.hypot(cx - ax, cy - ay);
+      const sc = 80 - dist * 0.65 + Math.random() * 14;
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestX = cx;
+        bestY = cy;
+      }
+    }
+    if (bestX < 0 && minSpacing > 3) {
+      return this.findBestShoalWaterTile(3, ignoreSlot);
+    }
+    return bestX >= 0 ? { x: bestX, y: bestY } : null;
+  },
+
+  seedInitialFishShoals() {
+    if (!this.fishShoals) return 0;
+    for (let i = 0; i < this.fishShoals.length; i++) {
+      const sh = this.fishShoals[i];
+      sh.active = false;
+      sh.id = 0;
+      sh.stock = 0;
+      sh.driftCd = 0;
+    }
+    const target = Math.max(4, Math.min(this.fishShoals.length, Math.round((this._waterTileCount || 0) / 34)));
+    let spawned = 0;
+    for (let i = 0; i < target; i++) {
+      const pos = this.findBestShoalWaterTile(5, i);
+      if (!pos) continue;
+      const sh = this.fishShoals[i];
+      sh.id = ++this._nextShoalId;
+      sh.active = true;
+      sh.x = pos.x;
+      sh.y = pos.y;
+      sh.maxStock = 4 + (i % 3);
+      sh.stock = sh.maxStock;
+      sh.driftCd = 0;
+      spawned++;
+    }
+    if (this.stats) this.stats.fishShoals = spawned;
+    return spawned;
+  },
+
+  stepFishShoalsAndTraps(npcs = null) {
+    const T = Sim.CONFIG.TILES;
+    const isWinterFreeze = this.season === 'Winter' && this.ambientTemp < -1;
+    const regen = isWinterFreeze ? 0.012 : (this.season === 'Autumn' ? 0.035 : 0.060);
+    let activeShoals = 0;
+    if (this.fishShoals) {
+      for (let i = 0; i < this.fishShoals.length; i++) {
+        const sh = this.fishShoals[i];
+        if (!sh || !sh.active) continue;
+        if (!this.inBounds(sh.x, sh.y) || this.grid[sh.y][sh.x].type !== T.WATER) {
+          const moved = this.findBestShoalWaterTile(4, i);
+          if (moved) {
+            sh.x = moved.x;
+            sh.y = moved.y;
+            sh.stock = Math.max(1, sh.stock);
+          } else {
+            sh.active = false;
+            continue;
+          }
+        }
+        activeShoals++;
+        if (sh.stock <= 0.1) {
+          sh.driftCd = (sh.driftCd || 0) + 10;
+          if (sh.driftCd >= 160) {
+            const nextSpot = this.findBestShoalWaterTile(5, i);
+            if (nextSpot) {
+              sh.x = nextSpot.x;
+              sh.y = nextSpot.y;
+              sh.stock = 2 + (i % 2);
+              sh.driftCd = 0;
+            }
+          }
+        } else if (sh.stock < sh.maxStock) {
+          sh.stock = Math.min(sh.maxStock, sh.stock + regen);
+          sh.driftCd = 0;
+        }
+      }
+      const targetCap = Math.max(4, Math.min(this.fishShoals.length, Math.round((this._waterTileCount || 0) / 38)));
+      if (activeShoals < targetCap) {
+        for (let i = 0; i < this.fishShoals.length; i++) {
+          if (this.fishShoals[i].active) continue;
+          const pos = this.findBestShoalWaterTile(5, i);
+          if (pos) {
+            const sh = this.fishShoals[i];
+            sh.id = ++this._nextShoalId;
+            sh.active = true;
+            sh.x = pos.x;
+            sh.y = pos.y;
+            sh.maxStock = 4 + (i % 3);
+            sh.stock = 2 + (i % 2);
+            sh.driftCd = 0;
+            activeShoals++;
+          }
+          break;
+        }
+      }
+    }
+    if (this.stats) this.stats.fishShoals = activeShoals;
+
+    // Tick passive wicker fish traps along riverbanks/lakeshores
+    const traps = this._fishTraps || [];
+    const trapRate = isWinterFreeze ? 0.012 : (this.season === 'Autumn' ? 0.032 : 0.048);
+    for (let i = 0; i < traps.length; i++) {
+      const tp = traps[i];
+      if (!tp || !this.inBounds(tp.x, tp.y)) continue;
+      const tile = this.grid[tp.y][tp.x];
+      if (!tile || tile.type !== T.FISH_TRAP || !tile.fishTrap) continue;
+      const ft = tile.fishTrap;
+      const cap = ft.cap || 2;
+      if ((ft.rawFish || 0) >= cap) {
+        ft.progress = 0;
+        continue;
+      }
+      let nearShoal = false;
+      if (this.fishShoals) {
+        for (let si = 0; si < this.fishShoals.length; si++) {
+          const sh = this.fishShoals[si];
+          if (sh && sh.active && sh.stock >= 1 &&
+              Math.max(Math.abs(sh.x - tp.x), Math.abs(sh.y - tp.y)) <= 4) {
+            nearShoal = true;
+            break;
+          }
+        }
+      }
+      ft.progress = (ft.progress || 0) + (nearShoal ? trapRate * 1.45 : trapRate * 0.72);
+      if (ft.progress >= 1.0) {
+        ft.progress = 0;
+        ft.rawFish = (ft.rawFish || 0) + 1;
+      }
+    }
+  }
+  });
+})();

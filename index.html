@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Illmanor — v2.5.2</title>
+  <link rel="stylesheet" href="style.css?v=262" />
+  <style>
+    .rename-inline-btn { background:transparent; border:1px solid #334155; color:#94a3b8; border-radius:4px; font-size:10px; padding:1px 5px; cursor:pointer; line-height:1.2; margin-left:4px; }
+    .rename-inline-btn:hover { color:#fde68a; border-color:#f59e0b; background:#1e293b; }
+    .npc-rename-input { background:#0b111e; color:#fef3c7; border:1px solid #f59e0b; border-radius:4px; font-size:13px; font-weight:700; padding:1px 6px; width:136px; outline:none; }
+    .house-lineage-sub { font-size:10.5px; color:#fde68a; font-weight:600; margin-top:-2px; margin-bottom:5px; letter-spacing:0.2px; }
+    .danger-forecast-card { background:#111827; border:1px solid #334155; border-left:3px solid #ef4444; border-radius:6px; padding:7px 9px; margin-bottom:8px; }
+    .danger-forecast-head { display:flex; align-items:center; justify-content:space-between; font-size:11px; font-weight:700; color:#e2e8f0; margin-bottom:5px; }
+    .danger-tension-pill { font-size:10px; padding:1px 6px; border-radius:99px; font-weight:700; border:1px solid currentColor; }
+    .hotspot-row { display:flex; flex-direction:column; gap:1px; width:100%; text-align:left; background:#0b111e; border:1px solid #1e293b; border-radius:4px; padding:4px 7px; margin-top:4px; cursor:pointer; color:#e2e8f0; }
+    .hotspot-row:hover { border-color:#f59e0b; background:#151f33; }
+    .hotspot-title { font-size:11px; font-weight:700; display:flex; justify-content:space-between; gap:6px; }
+    .hotspot-detail { font-size:10px; color:#94a3b8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .custom-names-modal { position:fixed; inset:0; background:rgba(5,9,18,0.72); display:flex; align-items:center; justify-content:center; z-index:900; }
+    .custom-names-modal.hidden { display:none; }
+    .custom-names-dialog { width:370px; max-width:94vw; background:#0f172a; border:1px solid #334155; border-radius:8px; padding:14px; color:#e2e8f0; box-shadow:0 16px 40px rgba(0,0,0,0.65); }
+    .custom-names-head { display:flex; align-items:center; justify-content:space-between; font-size:13px; font-weight:700; color:#fde68a; margin-bottom:8px; }
+    .custom-names-mode-row { display:flex; gap:6px; margin-bottom:8px; }
+    .custom-names-mode-btn { flex:1; background:#1e293b; border:1px solid #334155; color:#94a3b8; border-radius:4px; padding:5px 7px; font-size:11px; font-weight:600; cursor:pointer; }
+    .custom-names-mode-btn.active { border-color:#f59e0b; color:#fde68a; background:#272013; }
+    .custom-names-textarea { width:100%; box-sizing:border-box; background:#090d16; color:#f1f5f9; border:1px solid #334155; border-radius:5px; padding:7px; font-size:12px; font-family:inherit; resize:vertical; outline:none; }
+    .custom-names-textarea:focus { border-color:#f59e0b; }
+    .custom-names-footer { display:flex; align-items:center; justify-content:space-between; gap:6px; margin-top:8px; }
+    .custom-names-status { font-size:10.5px; color:#94a3b8; }
+    .custom-names-actions { display:flex; gap:6px; }
+    .custom-names-actions button { background:#1e293b; border:1px solid #334155; color:#e2e8f0; border-radius:4px; padding:4px 10px; font-size:11px; font-weight:600; cursor:pointer; }
+    .custom-names-actions button.primary { border-color:#f59e0b; background:#78350f; color:#fef3c7; }
+    .custom-names-actions button:hover { border-color:#94a3b8; }
+    .cam-reset-btn { min-width:66px; text-align:center; }
+    .cam-reset-btn.is-zoomed { background:#1e3a5f; color:#e0f2fe; border:1px solid #38bdf8; }
+    .pin-btn.is-following { opacity:1; background:#064e3b; color:#a7f3d0; border-color:#10b981; }
+  </style>
+</head>
+<body class="in-main-menu">
+  <header class="topbar">
+    <div class="brand">ILLMANOR<span id="ui-version">loading...</span></div>
+    <div class="telemetry">
+      <div class="stat"><span class="label">TIME</span> <span id="ui-time">Y1 Spring (D1), 08:00</span> <span id="ui-season" class="season-badge season-spring">Spring</span></div>
+      <div class="stat"><span class="label">AMBIENT</span> <span id="ui-temp">11.0°C</span></div>
+      <div class="stat"><span class="label">WEATHER</span> <span id="ui-weather">Clear</span></div>
+      <div class="stat"><span class="label">WIND</span> <span id="ui-wind">Calm</span></div>
+      <div class="stat"><span class="label">POPULATION</span> <span id="ui-pop">14</span></div>
+      <div class="stat"><span class="label">COUNCIL</span> <span id="ui-council" class="council-hud-pill">Unseated</span></div>
+      <div class="stat"><span class="label">MARKS</span> <span id="ui-marks" class="marks-hud-pill">&#129689; 45</span></div>
+      <div class="stat"><span class="label">FPS</span> <span id="ui-fps">60</span></div>
+    </div>
+    <div class="controls">
+      <div class="btn-group">
+        <button data-speed="0">Pause</button>
+        <button data-speed="0.5">0.5x</button>
+        <button data-speed="1" class="active">1x</button>
+        <button data-speed="3">3x</button>
+        <button data-speed="10">10x</button>
+      </div>
+      <div class="btn-group">
+        <button data-view="normal" class="active" title="Normal world view">Normal</button>
+        <button data-view="danger" title="Danger Forecast: feud friction zones, snap risks, armed threat vectors &amp; dark ambush corridors">Danger</button>
+        <button data-view="turf" title="Turf story view: estate lots &amp; owners, feuds, Stone Gaol, Cemetery, uneasy cairns &amp; public right-of-way roads">Turf</button>
+      </div>
+      <button id="btn-bubbles" class="active" title="Toggle overhead thought bubbles">Bubbles</button>
+      <button type="button" id="btn-custom-names" title="Configure persistent custom villager names (Priority Founders or Mixed Deck)">Names</button>
+      <button type="button" id="btn-save-load" title="IndexedDB Save Slots &amp; Portable .json Town Export/Import">Save / Load</button>
+      <button type="button" id="btn-codex" class="codex-btn" title="Archetypal Codex &amp; Meta Milestones">Codex<span id="codex-dot" class="codex-dot hidden" aria-hidden="true"></span></button>
+      <button type="button" id="btn-cam-reset" class="cam-reset-btn" title="Reset Camera View to 1.0x (Home or 0)">&#128269; 1.0x</button>
+      <div class="audio-control-group" id="audio-control-group">
+        <button type="button" id="btn-audio-mute" class="audio-toggle-btn" title="Mute Audio (M)" aria-label="Toggle Master Mute">&#128266;</button>
+        <span class="audio-slider-pair" title="Music Volume: 35%">
+          <span class="audio-icon" aria-hidden="true">&#127925;</span>
+          <input type="range" id="bgm-volume" class="audio-volume-slider" min="0" max="100" value="35" title="Music Volume: 35%" aria-label="Music Volume" />
+        </span>
+        <span class="audio-slider-pair" title="Ambience &amp; SFX: 45%">
+          <span class="audio-icon" aria-hidden="true">&#127794;</span>
+          <input type="range" id="amb-volume" class="audio-volume-slider" min="0" max="100" value="45" title="Ambience &amp; SFX: 45%" aria-label="Ambience and SFX Volume" />
+        </span>
+      </div>
+      <select id="map-archetype-select" class="map-archetype-select" title="Map Archetype for New World" aria-label="Map Archetype">
+        <option value="random">&#127922; Random Map</option>
+        <option value="confluence">Y-Fork Confluence</option>
+        <option value="river_isle">The Eye</option>
+        <option value="oxbow_ns">N-S Oxbow Valley</option>
+        <option value="lake_basin">Highland Lake Basin</option>
+        <option value="crag_pass">Crag Ridge &amp; Ponds</option>
+        <option value="classic_valley">Classic River Valley</option>
+      </select>
+      <button id="btn-reset" class="danger">New World</button>
+      <button type="button" id="btn-return-menu" class="return-menu-btn" title="Auto-save &amp; return to Main Menu">Main Menu</button>
+    </div>
+  </header>
+
+  <div id="eureka-toast" class="eureka-hud-toast hidden" role="status" aria-live="polite"></div>
+  <div id="codex-toast" class="codex-toast hidden" role="status" aria-live="polite"></div>
+
+  <main class="workspace">
+    <div class="canvas-wrap">
+      <canvas id="sim-canvas"></canvas>
+      <div id="tile-hover-tooltip" class="tile-hover-tooltip hidden" aria-hidden="true"></div>
+      <button type="button" id="civic-fun-pill" class="civic-fun-pill" title="Open Civic &amp; Fun Placement Toolbar">
+        &#127917; Civic &amp; Fun &bull; &#129689; <span id="civic-fun-pill-marks">45</span>
+      </button>
+      <div id="civic-fun-bar" class="civic-fun-bar hidden" aria-label="Civic and Fun Placeables Toolbar">
+        <div id="civic-fun-list" class="civic-fun-list"></div>
+        <span id="civic-fun-status" class="civic-fun-status hidden" role="status" aria-live="polite"></span>
+        <button type="button" id="btn-civic-fun-hide" class="dvr-btn" title="Close placement toolbar (Esc)">&times;</button>
+      </div>
+      <button type="button" id="vignette-pill" class="vignette-pill" title="Open Chronicle Stage Vignette Replay">
+        &#127916; Stage (<span id="vignette-pill-count">0</span>)
+      </button>
+    </div>
+
+    <aside class="sidebar">
+      <section class="panel inspector-panel">
+        <div class="sidebar-tabs">
+          <button class="tab-btn active" data-tab="inspector">Inspector</button>
+          <button class="tab-btn" data-tab="roster" id="tab-btn-roster">Roster (<span id="ui-roster-count">14</span>)</button>
+          <button class="tab-btn" data-tab="stats">World Stats</button>
+        </div>
+        <div id="inspector-content" class="empty-state">
+          Click any NPC, Estate Wall/Yard, Roster entry, Crime Scene, Memorial Cairn, or storage structure to inspect Property Deeds, Callings, 36-Trait cards, forensics, bonds, and life journals.
+        </div>
+        <div id="roster-content" class="roster-view hidden">
+          <div id="roster-pills" class="roster-pills" role="group" aria-label="Roster quick filters">
+            <button type="button" class="roster-pill active" data-roster-filter="all">All</button>
+            <button type="button" class="roster-pill" data-roster-filter="dark">Dark / Suspects</button>
+            <button type="button" class="roster-pill" data-roster-filter="authority">Authority</button>
+            <button type="button" class="roster-pill" data-roster-filter="fringe">Exiles / Youth</button>
+          </div>
+          <div class="roster-search-row">
+            <input type="text" id="roster-search" class="roster-search-input" placeholder="Filter by villager or clan name..." autocomplete="off" />
+            <button type="button" id="roster-pin-summary" class="roster-pin-summary" title="Pinned Persons of Interest on Map (click to clear all pins)">&#128204; 0/5</button>
+          </div>
+          <div id="roster-clan-bar" class="roster-clan-bar" role="group" aria-label="Active Clans summary"></div>
+          <div id="roster-list" class="roster-list"></div>
+          <div id="roster-commonfolk-drawer" class="roster-commonfolk-drawer hidden">
+            <button type="button" id="roster-commonfolk-toggle" class="roster-commonfolk-toggle" aria-expanded="false">
+              <span class="rcf-chevron" id="roster-commonfolk-chevron">&#9656;</span>
+              <span class="rcf-title">Commonfolk (<span id="ui-commonfolk-count">0</span>)</span>
+              <span class="rcf-hint" id="ui-commonfolk-hint">Collapsed</span>
+            </button>
+            <div id="roster-commonfolk-list" class="roster-commonfolk-list hidden"></div>
+          </div>
+        </div>
+        <div id="stats-content" class="stats-view hidden"></div>
+      </section>
+
+      <section class="panel log-panel">
+        <div class="log-header-row">
+          <h2>World Chronicle</h2>
+          <div class="dev-log-bar">
+            <button type="button" id="btn-copy-log" class="dev-btn" title="Copy behind-the-scenes Black Box flight recorder report to clipboard">Copy Dev Log</button>
+            <button type="button" id="btn-export-log" class="dev-btn" title="Download full .log audit file (Shortcut: Shift+L)">Export .log</button>
+          </div>
+        </div>
+        <div id="chronicle-filters" class="chronicle-filters" role="group" aria-label="Chronicle category filters">
+          <button type="button" id="btn-chronicle-all" class="filter-chip cat-all" title="All Events: Show 100% of Chronicle entries with zero category filtering">
+            <span>All</span>
+          </button>
+          <label class="filter-chip cat-crime" title="Crime &amp; Justice: Murders, tribunals, exiles, thefts &amp; arson">
+            <input type="checkbox" data-chronicle-cat="crime" checked />
+            <span class="cat-dot"></span><span>Crime</span>
+          </label>
+          <label class="filter-chip cat-drama" title="Drama &amp; Feuds: Trauma traits, skirmishes, betrayals, confrontations &amp; wildfires">
+            <input type="checkbox" data-chronicle-cat="drama" checked />
+            <span class="cat-dot"></span><span>Drama</span>
+          </label>
+          <label class="filter-chip cat-life" title="Life &amp; Kin: Births, callings, marriages, adoptions, deaths &amp; cairns">
+            <input type="checkbox" data-chronicle-cat="life" checked />
+            <span class="cat-dot"></span><span>Life</span>
+          </label>
+          <label class="filter-chip cat-season" title="Seasons &amp; Weather: Seasonal shifts, blizzards, rain &amp; droughts">
+            <input type="checkbox" data-chronicle-cat="season" checked />
+            <span class="cat-dot"></span><span>Seasons</span>
+          </label>
+          <label class="filter-chip cat-build is-off" title="Build &amp; Decay: Construction, stone upgrades, wall rot &amp; rack decay (collapsed ×N)">
+            <input type="checkbox" data-chronicle-cat="build" />
+            <span class="cat-dot"></span><span>Build/Rot</span>
+          </label>
+        </div>
+        <div id="event-log" class="log-list"></div>
+      </section>
+    </aside>
+  </main>
+
+  <div id="custom-names-modal" class="custom-names-modal hidden" role="dialog" aria-modal="true" aria-labelledby="custom-names-title">
+    <div class="custom-names-dialog">
+      <div class="custom-names-head">
+        <span id="custom-names-title">Custom Villager Name Pool</span>
+        <button type="button" id="custom-names-close-x" class="rename-inline-btn" title="Close">✕</button>
+      </div>
+      <div class="custom-names-mode-row">
+        <button type="button" class="custom-names-mode-btn active" data-name-mode="founders" title="Use custom names first for Day-1 founders and wandering homesteaders">Priority Founders</button>
+        <button type="button" class="custom-names-mode-btn" data-name-mode="mixed" title="Shuffle custom names into generational births across the run">Mixed Deck</button>
+      </div>
+      <textarea id="custom-names-textarea" class="custom-names-textarea" rows="5" placeholder="Enter custom names (one per line or comma-separated, max 18 chars each)..."></textarea>
+      <div class="custom-names-footer">
+        <span id="custom-names-status" class="custom-names-status">0 custom names saved</span>
+        <div class="custom-names-actions">
+          <button type="button" id="btn-custom-names-clear">Clear</button>
+          <button type="button" id="btn-custom-names-save" class="primary">Save Pool</button>
+          <button type="button" id="btn-custom-names-close">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="save-load-modal" class="custom-names-modal hidden" role="dialog" aria-modal="true" aria-label="Save and Load Towns">
+    <div class="custom-names-dialog" style="width:440px;">
+      <div class="custom-names-head">
+        <span>Save / Load Towns</span>
+      </div>
+      <div id="save-slots-list" class="save-slots-list"></div>
+      <div class="custom-names-footer">
+        <span id="save-load-status" class="custom-names-status">Saves stored locally in IndexedDB.</span>
+        <div class="custom-names-actions">
+          <button type="button" id="btn-save-export-json">Export .json</button>
+          <label class="save-import-label" for="input-save-import-json">Import .json</label>
+          <input type="file" id="input-save-import-json" accept=".json,application/json" style="display:none;" />
+          <button type="button" id="btn-save-load-close">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="vignette-modal" class="vig-modal hidden" role="dialog" aria-modal="true" aria-label="Chronicle Stage Vignette Replay">
+    <div class="vig-dialog">
+      <div class="vig-head">
+        <span class="vig-head-left">
+          <span id="vig-cat-badge" class="vig-cat-badge">STAGE</span>
+          <span id="vig-headline" class="vig-headline">Chronicle Vignette</span>
+        </span>
+        <button type="button" id="btn-vig-close" class="rename-inline-btn" title="Close Stage (Esc)">&#10005;</button>
+      </div>
+      <div id="vig-sub" class="vig-sub">Day 1, 08:00 &bull; Town Plaza</div>
+      <div class="vig-stage-wrap">
+        <canvas id="vignette-stage-canvas" width="512" height="288"></canvas>
+      </div>
+      <div id="vig-bark" class="vig-bark-box"></div>
+      <div class="vig-controls">
+        <div class="vig-nav">
+          <button type="button" id="btn-vig-prev" class="vig-btn" title="Older vignette">&#9664; Prev</button>
+          <button type="button" id="btn-vig-replay" class="vig-btn is-primary" title="Replay choreography">&#8635; Replay</button>
+          <button type="button" id="btn-vig-next" class="vig-btn" title="Newer vignette">Next &#9654;</button>
+        </div>
+        <span id="vig-counter" class="vig-counter">0 / 0</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="main-menu-overlay" class="main-menu-overlay" role="dialog" aria-modal="true" aria-label="Illmanor Main Menu">
+    <div class="main-menu-card">
+      <div class="main-menu-header">
+        <div class="main-menu-title-row">
+          <h1 class="main-menu-title">ILLMANOR</h1>
+          <span id="menu-version-badge" class="menu-version-badge">v2.5.2</span>
+        </div>
+        <p class="main-menu-tagline">An Autonomous Medieval Society Sandbox</p>
+      </div>
+      <div class="main-menu-stack">
+        <button type="button" id="btn-menu-continue" class="menu-btn menu-btn-primary is-disabled" disabled>
+          <span class="menu-btn-title">Continue Valley</span>
+          <span id="menu-continue-sub" class="menu-btn-sub">No saved valley</span>
+        </button>
+
+        <button type="button" id="btn-menu-new-valley" class="menu-btn">
+          <span class="menu-btn-title">New Valley</span>
+          <span class="menu-btn-sub">Choose layout, seed &amp; starting vibe</span>
+        </button>
+        <div id="menu-new-valley-drawer" class="menu-drawer hidden">
+          <div class="menu-setting-row">
+            <label for="menu-layout-select">Map Layout</label>
+            <select id="menu-layout-select" class="map-archetype-select menu-select">
+              <option value="random">&#127922; Random</option>
+              <option value="confluence">Y-Fork Confluence</option>
+              <option value="river_isle">The Eye</option>
+              <option value="oxbow_ns">N-S Oxbow Valley</option>
+              <option value="lake_basin">Highland Lake Basin</option>
+              <option value="crag_pass">Crag Ridge &amp; Ponds</option>
+              <option value="classic_valley">Classic River Valley</option>
+            </select>
+          </div>
+          <div class="menu-setting-row">
+            <label for="menu-seed-input">World Seed</label>
+            <input type="text" id="menu-seed-input" class="menu-input" placeholder="Blank = random seed" maxlength="48" autocomplete="off" />
+          </div>
+          <div class="menu-setting-row">
+            <span>Starting Vibe</span>
+            <div id="menu-vibe-group" class="menu-vibe-group" role="group" aria-label="Starting Vibe">
+              <button type="button" class="menu-vibe-btn active" data-menu-vibe="standard">Standard</button>
+              <button type="button" class="menu-vibe-btn" data-menu-vibe="high_drama" title="Slightly elevated odds for dark catalysts and [Turf-Builder] founders">High Drama</button>
+            </div>
+          </div>
+          <button type="button" id="btn-menu-start-valley" class="menu-btn menu-btn-accent">
+            <span class="menu-btn-title">Start Valley</span>
+          </button>
+        </div>
+
+        <button type="button" id="btn-menu-codex" class="menu-btn">
+          <span class="menu-btn-title">Archetypal Codex</span>
+          <span id="menu-codex-sub" class="menu-btn-sub">0 / 36 Discovered</span>
+        </button>
+
+        <button type="button" id="btn-menu-settings" class="menu-btn">
+          <span class="menu-btn-title">Settings</span>
+          <span class="menu-btn-sub">Audio &amp; default simulation speed</span>
+        </button>
+        <div id="menu-settings-drawer" class="menu-drawer hidden">
+          <div class="menu-setting-row">
+            <label for="menu-bgm-volume">Music Volume</label>
+            <div class="menu-slider-wrap">
+              <input type="range" id="menu-bgm-volume" class="audio-volume-slider menu-slider" min="0" max="100" value="35" />
+              <span id="menu-bgm-val" class="menu-val">35%</span>
+            </div>
+          </div>
+          <div class="menu-setting-row">
+            <label for="menu-amb-volume">SFX &amp; Ambience</label>
+            <div class="menu-slider-wrap">
+              <input type="range" id="menu-amb-volume" class="audio-volume-slider menu-slider" min="0" max="100" value="45" />
+              <span id="menu-amb-val" class="menu-val">45%</span>
+            </div>
+          </div>
+          <div class="menu-setting-row">
+            <label for="menu-default-speed">Default Speed</label>
+            <select id="menu-default-speed" class="map-archetype-select menu-select">
+              <option value="0.5">0.5x</option>
+              <option value="1" selected>1x</option>
+              <option value="2">2x</option>
+              <option value="3">3x</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="codex-modal" class="custom-names-modal hidden" role="dialog" aria-modal="true" aria-label="Archetypal Codex">
+    <div class="custom-names-dialog codex-dialog">
+      <div class="custom-names-head">
+        <span>Archetypal Codex <span id="codex-completion-pill" class="codex-completion-pill">0 / 34 Discovered</span></span>
+        <button type="button" id="btn-codex-close-x" class="rename-inline-btn" title="Close (Esc)">&#10005;</button>
+      </div>
+      <div id="codex-stats-strip" class="codex-stats-strip"></div>
+      <div id="codex-tabs" class="codex-tabs" role="tablist"></div>
+      <div id="codex-grid" class="codex-grid"></div>
+      <div class="custom-names-footer">
+        <span id="codex-status" class="custom-names-status">Meta discoveries persist locally in your browser.</span>
+        <div class="custom-names-actions">
+          <button type="button" id="btn-codex-reset">Reset Codex</button>
+          <button type="button" id="btn-codex-close" class="primary">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="new-world-modal" class="custom-names-modal hidden" role="dialog" aria-modal="true" aria-label="Start New World">
+    <div class="custom-names-dialog codex-new-world-dialog">
+      <div class="custom-names-head">
+        <span>New World Setup</span>
+        <button type="button" id="btn-nw-close-x" class="rename-inline-btn" title="Cancel (Esc)">&#10005;</button>
+      </div>
+      <div class="nw-field-row">
+        <label for="nw-archetype-select">Map Archetype</label>
+        <select id="nw-archetype-select" class="map-archetype-select">
+          <option value="random">&#127922; Random Map</option>
+          <option value="confluence">Y-Fork Confluence</option>
+          <option value="river_isle">The Eye</option>
+          <option value="oxbow_ns">N-S Oxbow Valley</option>
+          <option value="lake_basin">Highland Lake Basin</option>
+          <option value="crag_pass">Crag Ridge &amp; Ponds</option>
+          <option value="classic_valley">Classic River Valley</option>
+        </select>
+      </div>
+      <div class="nw-perks-head">
+        <span>Opt-In Meta Perks</span>
+        <span id="nw-perks-progress" class="custom-names-status">All perks default to OFF</span>
+      </div>
+      <div id="nw-perks-list" class="perk-list"></div>
+      <div class="custom-names-footer">
+        <span class="custom-names-status">Default simulation stays 100% deterministic with perks OFF.</span>
+        <div class="custom-names-actions">
+          <button type="button" id="btn-nw-cancel">Cancel</button>
+          <button type="button" id="btn-nw-start" class="primary">Start New World</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="src/config.js?v=262"></script>
+  <script src="src/meta.js?v=262"></script>
+  <script src="src/logger.js?v=262"></script>
+  <script src="src/audio.js?v=262"></script>
+  <script src="src/traits.js?v=262"></script>
+  <script src="src/appearances.js?v=262"></script>
+  <script src="src/stage_renderer.js?v=262"></script>
+  <script src="src/world.js?v=262"></script>
+  <script src="src/world_path.js?v=262"></script>
+  <script src="src/world_env.js?v=262"></script>
+  <script src="src/world_estates.js?v=262"></script>
+  <script src="src/world_politics.js?v=262"></script>
+  <script src="src/world_crime.js?v=262"></script>
+  <script src="src/npc.js?v=262"></script>
+  <script src="src/npc_movement.js?v=262"></script>
+  <script src="src/npc_survival.js?v=262"></script>
+  <script src="src/npc_estates.js?v=262"></script>
+  <script src="src/npc_social.js?v=262"></script>
+  <script src="src/npc_crime.js?v=262"></script>
+  <script src="src/save.js?v=262"></script>
+  <script src="src/dvr.js?v=262"></script>
+  <script src="src/renderer.js?v=262"></script>
+  <script src="src/ui.js?v=262"></script>
+  <script src="src/main.js?v=262"></script>
+</body>
+</html>

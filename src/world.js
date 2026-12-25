@@ -1,0 +1,3744 @@
+window.Sim = window.Sim || {};
+
+Sim.CHRONICLE_CATEGORIES = ['crime', 'drama', 'life', 'season', 'build'];
+
+Sim.classifyChronicleCategory = function classifyChronicleCategory(text, rawCategory = '') {
+  const s = String(text || '');
+  if (/^SENTENCE CARRIED OUT\b/i.test(s)) {
+    return 'crime';
+  }
+  if (rawCategory === 'crime' || rawCategory === 'drama' || rawCategory === 'life' ||
+      rawCategory === 'season' || rawCategory === 'build') {
+    return rawCategory;
+  }
+  if (/\b(SENTENCE CARRIED OUT|WRONGFUL EXECUTION|TYRANT OVERTHROWN|REEVE'S PARDON|CORRUPT COMMUTATION|CORRUPT PARDON|CORRUPT SENTENCING|MURDER|CRIME SCENE|EYEWITNESS|TRIBUNAL|JUSTICE|SALEM TRAGEDY|COLD CASE|ARSON|IMPRISONED|GAOL|ALERT|EXILE SPOTTED|Outcast|Outlands|raided|mugged|burgling|pilfer|drive off)\b/i.test(s)) {
+    return 'crime';
+  }
+  if (/\b(HEARTH ELECTION|BY-ELECTION|COUNCIL|HEARTH TITHE|TRAUMA AWAKENED|BETRAYAL|STRAY EMBER|DROUGHT WILDFIRE|STRUCTURE FIRE|has caught fire|caught fire at|extinguished the major|beat out the major|burned out near|burned to death in the blaze|TERRITORY FEUD|confronted|skirmish|brawl|slain in combat|combat wounds|desecrated|ENGINE ERROR)\b/i.test(s)) {
+    return 'drama';
+  }
+  if (/\b(WANDERING HOMESTEADERS|HALLOWED GROUND|Pariah Cairn|Homestead Grave|re-interred|welcomed a child|came of age|became a respected Elder|courted, bonded|adopted|Memorial Cairn|gifted food|passed away|starved to death|froze to death|completed their gaol sentence|reformed)\b/i.test(s)) {
+    return 'life';
+  }
+  if (/\b(Spring thaw|Summer heat|Autumn winds|DEEP WINTER|BLIZZARD|steady rain|heavy snow|dry heatwave|skies clear|strangers awaken)\b/i.test(s)) {
+    return 'season';
+  }
+  return 'build';
+};
+
+Sim.getBuildDecayTemplate = function getBuildDecayTemplate(text, category) {
+  if (category !== 'build' || !text) return '';
+  const s = String(text);
+  if (!/(rotted apart|collapsed into the river|burned to ash|burned down|burned and plunged|ignited!|berries rotted inside)/i.test(s)) {
+    return '';
+  }
+  return s
+    .replace(/\s+(?:at|near)\s+\(\d+\s*,\s*\d+\)/gi, '')
+    .replace(/\(\d+\s*,\s*\d+\)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+};
+
+Sim.World = class World {
+  constructor(logCallback, opts = null) {
+    this.w = Sim.CONFIG.GRID_W;
+    this.h = Sim.CONFIG.GRID_H;
+    this.areaScale = (this.w * this.h) / (64 * 42);
+    this._externalLogCb = typeof logCallback === 'function' ? logCallback : null;
+    this._chronicleListener = null;
+    this.maxChronicle = 200;
+    this.chronicle = [];
+    this._nextChronicleId = 0;
+    this.log = (text, category = '', meta = null) => this.addLog(text, category, meta);
+
+    this.tickCount = 0;
+    this.selectedNpcId = 0;
+    this._intentTraceNpcId = 0;
+    this._intentTraceTick = -1;
+    this._intentTraceCount = 0;
+    this._intentTrace = [
+      { label: '', score: 0, status: '', reason: '' },
+      { label: '', score: 0, status: '', reason: '' },
+      { label: '', score: 0, status: '', reason: '' },
+      { label: '', score: 0, status: '', reason: '' }
+    ];
+    this.day = 1;
+    this.year = 1;
+    this.season = 'Spring';
+    this.seasonProgress = (8 / 24) / (Sim.CONFIG.DAYS_PER_SEASON || 7);
+    this.snowCover = 0;
+    this.hour = 8;
+    this.ambientTemp = 11;
+
+    this.weather = 'Clear';
+    this.weatherTimer = 250;
+    this.windAngle = Math.random() * Math.PI * 2;
+    this.windSpeed = 0.4;
+
+    this.recentEvents = [];
+    this.crimeScenes = [];
+    this.activeCases = [];
+    this.recentClosedCases = [];
+    this.recentAutopsies = [];
+    this.nextCaseId = 0;
+    this.activeBlazes = [];
+    this.nextBlazeId = 0;
+    this._droughtFireCooldown = 160;
+    this._estateFireAlertTick = Object.create(null);
+    this._lastTribunalTick = -1;
+    this.hasPendingThiefTribunal = false;
+    this.heatDelta = new Float32Array(this.w * this.h);
+    this.snowGrid = new Float32Array(this.w * this.h);
+    this.riverY = new Int16Array(this.w);
+    this.riverY.fill(-1);
+    this.mapArchetype = 'classic_valley';
+    this.worldSeed = (opts && opts.seed != null) ? String(opts.seed).trim() : '';
+    this.startingVibe = (opts && opts.vibe === 'high_drama') ? 'high_drama' : 'standard';
+    this.spawnAnchorX = this.w >> 1;
+    this.spawnAnchorY = this.h >> 1;
+    this.landCompGrid = new Uint8Array(this.w * this.h);
+    this._primaryLandComp = 1;
+    this._landCompDirty = true;
+    this._hasBridgeCached = false;
+
+    // Pre-allocated zero-GC room flood-fill, estate union, & 2-tile homestead lot buffers
+    const maxCells = this.w * this.h;
+    this._roomVis = new Uint8Array(maxCells);
+    this._roomQx = new Int16Array(maxCells);
+    this._roomQy = new Int16Array(maxCells);
+    this._compIdx = new Int16Array(maxCells);
+    this.roomGrid = new Int16Array(maxCells);
+    this.structureEstateGrid = new Int16Array(maxCells);
+    this.ruinEstateGrid = new Int16Array(maxCells);
+    this._prevStructEstateGrid = new Int16Array(maxCells);
+    this.lotEstateGrid = new Int16Array(maxCells);
+    this.estateGrid = this.lotEstateGrid;
+    this.lotContestedGrid = new Uint8Array(maxCells);
+    this._commonfolkPrivateGrid = new Uint8Array(maxCells);
+    this._adjWallCountGrid = new Uint8Array(maxCells);
+    this._bhSiteScanFailUntil = 0;
+    this.lightGrid = new Uint8Array(maxCells);
+    this.porchLanternGrid = new Uint8Array(maxCells);
+    this.trafficGrid = new Uint16Array(maxCells);
+    this.roadGrid = new Uint8Array(maxCells);
+    this.cemeteryGrid = new Uint8Array(maxCells);
+    // v1.2.2: Decaying crime-heat tint + fixed 96-slot story marker ring buffer for the Crime story view (zero per-frame allocation!)
+    this.crimeHeatGrid = new Float32Array(maxCells);
+    this.MAX_STORY_MARKERS = 96;
+    this.storyMarkers = new Array(this.MAX_STORY_MARKERS);
+    for (let i = 0; i < this.MAX_STORY_MARKERS; i++) {
+      this.storyMarkers[i] = { active: false, kind: 0, x: 0, y: 0, tick: 0, day: 0, npcId: 0 };
+    }
+    this._storyMarkerHead = 0;
+    this._lastMigrationDay = -99;
+    this._lastCommonerMigrationDay = 0;
+    this.lightDirty = true;
+    this._lastLightEvalTick = -999;
+    this._lastLightDuskMask = -1;
+    this._roomEstateId = new Int16Array(512);
+    this._estateParent = new Int16Array(512);
+    this._rootPreferredEstId = new Int16Array(512);
+    this._usedEstateIds = new Uint8Array(512);
+    this._healDoorX = new Int16Array(16);
+    this._healDoorY = new Int16Array(16);
+    this._inZeroDoorHealPass = false;
+    this._pruningOrphans = false;
+    this._estateById = new Array(512);
+    this._nextEstateId = 0;
+    this.estateHistory = Object.create(null);
+    this.abandonedSites = [];
+    this._nextAbandonedSiteId = 1;
+    this._inConnectivityPass = false;
+    this._estateResCache = Object.create(null);
+    this._estateResCacheTick = -999;
+    this._litRoomHearth = new Uint8Array(512);
+    this._litEstateHearth = new Uint8Array(512);
+    this._clanCenterX = new Int16Array(128);
+    this._clanCenterY = new Int16Array(128);
+    this._clanCenterCount = 0;
+    this._lastClanCenterTick = -99;
+    this._npcsRef = null;
+    this.rooms = [];
+    this._roomsRevision = 0;
+    this.estates = [];
+    this.gaolEstateId = 0;
+    this.gaol = null;
+    this.gaolProject = null;
+    this.tavernEstateId = 0;
+    this.tavern = null;
+    this._roomsRevision = 0;
+    this.tavernProject = null;
+    this.tavernCharterPassed = false;
+    this.tavernCharterCooldownUntilDay = 0;
+    this.lastTavernVote = null;
+    this.tavernAle = 0;
+    this.tavernAleCap = 60;
+    this.mootEstateId = 0;
+    this.mootHall = null;
+    this.mootHallProject = null;
+    this.townMootPoint = null;
+    this.activeVoteSession = null;
+    this._nextVoteSessionId = 1;
+    this.lastMootSummary = null;
+    this.activeTribunalHearing = null;
+    this.boardingHalls = [];
+    this.boardingHallProject = null;
+    this.cemetery = null;
+    this.cairnBlockedAnnexCount = 0;
+    this.lastCemeteryVote = null;
+    this._activeCairns = [];
+    this._regSlotGrid = new Int16Array(maxCells);
+    this._tileRegistryById = new Array(128);
+    this.initTileRegistries();
+    this.funAuraGrid = new Uint8Array(maxCells);
+    this.funAuraDirty = true;
+    this.civicMarks = 45;
+    this.frontierGroundsVoucher = 0;
+    this._dailyCraftMarks = 0;
+    this._dailyCraftMarksDay = 1;
+    this.playerProps = [];
+    this._nextPlayerPropId = 1;
+    this._mutatingPlayerProp = false;
+    this.arenas = [];
+    this.activeArenaBout = null;
+    this._nextArenaBoutId = 1;
+    this._nextArenaBoutTick = 0;
+    this.MAX_TOMATO_THROWS = 12;
+    this.tomatoThrows = new Array(this.MAX_TOMATO_THROWS);
+    for (let ti = 0; ti < this.MAX_TOMATO_THROWS; ti++) {
+      this.tomatoThrows[ti] = { active: false, fromX: 0, fromY: 0, toX: 0, toY: 0, startTick: 0, durationTicks: 14, throwerId: 0, targetId: 0 };
+    }
+    this._tomatoThrowHead = 0;
+    this.seasonalDecor = [];
+    this._nextSeasonalDecorId = 1;
+    this.seasonalDecorGrid = new Int16Array(maxCells);
+    this.yearFestivalMask = 0;
+    this.festivalMaskYear = 0;
+    this._vipIds = new Int16Array(8);
+    this._vipThreatLevel = new Uint8Array(8);
+    this._vipCount = 0;
+    this._vipCacheTick = -1;
+    this._lastBlacksmithEurekaDay = -99;
+    this._lastAlchemistEurekaDay = -99;
+    this.alchemyFormulas = { poultice: false, frostTonic: false, calmingDraught: false };
+    this.societies = [];
+    this.nextSocietyId = 1;
+    this._syndicateExileTruceUntil = 0;
+    this._syndicateReformCdUntilDay = 0;
+    this._cultReformCdUntilDay = 0;
+    this.activeFuneral = null;
+    this._reinterringCairn = false;
+    this.pendingPariahBurials = [];
+    this.council = this.createCouncilState();
+    this.outlands = [];
+    this.exileAlertTimer = 0;
+    this.exileAlertTargetId = 0;
+    this.exileAlertX = -1;
+    this.exileAlertY = -1;
+    this.watchDispatchKind = '';
+    this.watchDispatchTargetId = 0;
+    this.watchDispatchCaseId = 0;
+    this.watchDispatchX = -1;
+    this.watchDispatchY = -1;
+    this.watchDispatchUntil = 0;
+    this.watchDispatchReporterId = 0;
+    this._specCovTick = -1;
+    this._specCov = {
+      freeProvisioners: 0,
+      freeNonMonopolyCultivators: 0,
+      freeGroveTenders: 0,
+      freeMasons: 0,
+      freeVillagers: 0,
+      freeNonSleuthWatchmen: 0,
+      freeGravetenders: 0,
+      freeSleuths: 0,
+      livingNonExiled: 0
+    };
+    this._lastAlertedExileTick = Object.create(null);
+    this.feudPairs = Object.create(null);
+    this.brawlTruceUntil = Object.create(null);
+    this._dangerForecastTick = -999;
+    this._dangerForecastCache = null;
+    this._announcedManors = Object.create(null);
+    this.paddocks = [];
+    this._nextPaddockId = 0;
+    this.MAX_WILDLIFE = Sim.CONFIG.MAX_WILDLIFE || 14;
+    this.wildlife = new Array(this.MAX_WILDLIFE);
+    for (let wi = 0; wi < this.MAX_WILDLIFE; wi++) {
+      this.wildlife[wi] = {
+        slot: wi,
+        id: 0,
+        active: false,
+        kind: 'deer',
+        x: 0,
+        y: 0,
+        rx: 0,
+        ry: 0,
+        tx: 0,
+        ty: 0,
+        hp: 20,
+        maxHp: 20,
+        state: 'grazing',
+        moveCd: 0,
+        fleeTicks: 0,
+        facing: 1,
+        targetedById: 0,
+        spawnDay: 1
+      };
+    }
+    this._nextWildlifeId = 0;
+    this._wildlifeRespawnCd = 90;
+    this._waterTileCount = 0;
+    this.MAX_FISH_SHOALS = Sim.CONFIG.MAX_FISH_SHOALS || 18;
+    this.fishShoals = new Array(this.MAX_FISH_SHOALS);
+    for (let fi = 0; fi < this.MAX_FISH_SHOALS; fi++) {
+      this.fishShoals[fi] = {
+        slot: fi,
+        id: 0,
+        active: false,
+        x: 0,
+        y: 0,
+        stock: 0,
+        maxStock: 5,
+        driftCd: 0
+      };
+    }
+    this._nextShoalId = 0;
+    this.clans = [];
+    this.nextClanId = 1;
+    this._clanFoundCooldownUntilDay = 0;
+    this._nextMarriageTick = 0;
+    this._nextBetrothalTick = 0;
+    this._clanById = Object.create(null);
+    this._survivedWinterCount = 0;
+    this._knowledgeLostEstates = Object.create(null);
+    this._lastWildEurekaDay = -99;
+    this.onEurekaEvent = null;
+    this._generatingMap = false;
+    this.terrainDirty = true;
+    this.terrainDirtySoft = false;
+    this._activeBurningCount = 0;
+    this.recentDeathsByName = Object.create(null);
+    this.maxPinned = 5;
+    this.pinnedIds = [];
+    this._pinColorSlot = Object.create(null);
+
+    this.stats = {
+      deaths: { starvation: 0, cold: 0, fire: 0, combat: 0, execution: 0, oldAge: 0 },
+      totalDeaths: 0,
+      sumDeathAge: 0,
+      bubbleCounts: Object.create(null),
+      lifetimeCured: 0,
+      lifetimeRotted: 0,
+      thefts: 0,
+      skirmishes: 0,
+      giftsShared: 0,
+      bushCount: 0,
+      treeCount: 0,
+      ripeBerries: 0,
+      storedBerries: 0,
+      storedRations: 0,
+      enclosedHomes: 0,
+      totalRooms: 0,
+      multiRoomEstates: 0,
+      stoneManors: 0,
+      turfFeuds: 0,
+      bedsBuilt: 0,
+      indoorTiles: 0,
+      memorials: 0,
+      murders: 0,
+      tribunals: 0,
+      tribunalGuilty: 0,
+      tribunalInnocent: 0,
+      theftTribunals: 0,
+      exiles: 0,
+      tribunalExiles: 0,
+      porchLanterns: 0,
+      streetLamps: 0,
+      litLamps: 0,
+      snuffedLamps: 0,
+      dirtPaths: 0,
+      cobbleRoads: 0,
+      saplingsPlanted: 0,
+      imprisonments: 0,
+      rehabilitated: 0,
+      outlandsExiles: 0,
+      exileIncursions: 0,
+      exileAlerts: 0,
+      consecratedCairns: 0,
+      homesteadCairns: 0,
+      pariahCairns: 0,
+      reinterredCairns: 0,
+      cemeteryConsecrated: 0,
+      clansFounded: 0,
+      cairnDesecrations: 0,
+      councilElections: 0,
+      councilLobbyActs: 0,
+      councilBribes: 0,
+      councilPardons: 0,
+      councilTithes: 0,
+      tyrantOverthrows: 0,
+      corruptRulings: 0,
+      migrants: 0,
+      migrationWaves: 0,
+      eurekaAwakenings: 0,
+      knowledgeLost: 0,
+      storedGrain: 0,
+      storedSmokedMeat: 0,
+      storedLeather: 0,
+      storedRawMeat: 0,
+      storedRawHide: 0,
+      fishShoals: 0,
+      fishCatches: 0,
+      storedRawFish: 0,
+      storedSmokedFish: 0,
+      fishingDocks: 0,
+      fishTraps: 0,
+      fishTrapRaids: 0,
+      wildGame: 0,
+      hunts: 0,
+      poachings: 0,
+      avgFun: 65,
+      civicMarksEarned: 0,
+      pillorySentences: 0,
+      tomatoThrows: 0,
+      arenaBouts: 0,
+      seasonalDecorCount: 0,
+      seasonalDecorPlaced: 0,
+      storedWood: 0,
+      storedStone: 0,
+      herbPatches: 0,
+      storedHerbs: 0,
+      storedPoultices: 0,
+      storedFrostTonics: 0,
+      storedCalmingDraughts: 0,
+      remediesDistilled: 0,
+      remediesUsed: 0,
+      storedNightshade: 0,
+      storedPoisonVials: 0,
+      toxinsBrewed: 0,
+      poisonsSold: 0,
+      poisonMurders: 0,
+      cropPlots: 0,
+      paddocks: 0,
+      seedLedgers: 0,
+      psycheSnaps: 0,
+      tavernBuilt: 0,
+      societiesFounded: 0,
+      societyExtortions: 0,
+      societyRituals: 0,
+      societyExposures: 0,
+      societiesDismantled: 0,
+      ringleadersUnmasked: 0,
+      tavernAle: 0,
+      tavernBrawls: 0,
+      tavernVotesPassed: 0,
+      tavernVotesRejected: 0,
+      tavernMugsServed: 0
+    };
+    this.honoredNames = Object.create(null);
+
+    this.grid = [];
+    if (opts && opts.skipGenerate) {
+      this._generatingMap = true;
+      this._isDvrProxy = true;
+      const T = Sim.CONFIG.TILES;
+      for (let y = 0; y < this.h; y++) {
+        const row = [];
+        for (let x = 0; x < this.w; x++) {
+          row.push(this.createTile(T.GRASS));
+        }
+        this.grid.push(row);
+      }
+      this.terrainDirty = true;
+    } else {
+      this.generateMap((opts && opts.mapArchetype) || 'random');
+      this.recalculateRooms();
+      this.recalculateLightGrid();
+      this.refreshEcoCounts();
+      this.ambientTemp = this.computeTargetAmbientTemp();
+      if (this.rollYearFestivalMask) this.rollYearFestivalMask(false);
+    }
+  }
+
+  setChronicleListener(fn) {
+    this._chronicleListener = typeof fn === 'function' ? fn : null;
+  }
+
+  // kind: 1 = Murder, 2 = Arson, 3 = Theft, 4 = Exile Incursion Sighting
+  stampCrimeHeat(x, y, severity = 'low') {
+    if (!this.inBounds(x, y) || !this.crimeHeatGrid) return;
+    const sev = severity || 'low';
+    const heat = sev === 'high' ? 1.45 : (sev === 'medium' ? 0.85 : 0.38);
+    const radius = sev === 'high' ? 5 : (sev === 'medium' ? 4 : 3);
+    const hg = this.crimeHeatGrid;
+    const denom = radius + 1;
+    for (let dy = -radius; dy <= radius; dy++) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= this.h) continue;
+      for (let dx = -radius; dx <= radius; dx++) {
+        const nx = x + dx;
+        if (nx < 0 || nx >= this.w) continue;
+        const d = Math.hypot(dx, dy);
+        if (d > radius + 0.01) continue;
+        const idx = ny * this.w + nx;
+        const falloff = 1 - (d / denom);
+        hg[idx] = Math.min(2.0, hg[idx] + heat * falloff);
+      }
+    }
+  }
+
+  recordStoryEvent(kind, x, y, npcId = 0) {
+    if (!this.inBounds(x, y) || !this.storyMarkers) return;
+    const m = this.storyMarkers[this._storyMarkerHead];
+    this._storyMarkerHead = (this._storyMarkerHead + 1) % this.MAX_STORY_MARKERS;
+    m.active = true;
+    m.kind = kind;
+    m.x = x;
+    m.y = y;
+    m.tick = this.tickCount;
+    m.day = this.day;
+    m.npcId = npcId || 0;
+
+    const sev = (kind === 1 || kind === 2) ? 'high' : (kind === 4 ? 'medium' : 'low');
+    this.stampCrimeHeat(x, y, sev);
+  }
+
+  decayCrimeHeat() {
+    const hg = this.crimeHeatGrid;
+    if (!hg) return;
+    for (let i = 0; i < hg.length; i++) {
+      const v = hg[i];
+      if (v > 0) hg[i] = v < 0.015 ? 0 : v * 0.992;
+    }
+    // Story markers expire after 4 in-game days
+    const maxAge = 4 * 24 * Sim.CONFIG.TICKS_PER_HOUR;
+    for (let i = 0; i < this.storyMarkers.length; i++) {
+      const m = this.storyMarkers[i];
+      if (m.active && (this.tickCount - m.tick) > maxAge) m.active = false;
+    }
+  }
+
+  getStoryEventsAt(x, y) {
+    const out = [];
+    if (!this.storyMarkers) return out;
+    for (let i = 0; i < this.storyMarkers.length; i++) {
+      const m = this.storyMarkers[i];
+      if (m.active && Math.abs(m.x - x) <= 1 && Math.abs(m.y - y) <= 1) out.push(m);
+    }
+    out.sort((a, b) => b.tick - a.tick);
+    return out;
+  }
+
+  isPinned(npcId) {
+    return Boolean(npcId && this.pinnedIds.indexOf(npcId) !== -1);
+  }
+
+  getPinColorSlot(npcId) {
+    return (npcId && this._pinColorSlot[npcId] !== undefined) ? this._pinColorSlot[npcId] : 0;
+  }
+
+  togglePin(npcId) {
+    if (!npcId) return false;
+    const idx = this.pinnedIds.indexOf(npcId);
+    if (idx !== -1) {
+      this.pinnedIds.splice(idx, 1);
+      delete this._pinColorSlot[npcId];
+      return false;
+    }
+    if (this.pinnedIds.length >= this.maxPinned) {
+      const evictedId = this.pinnedIds.shift();
+      delete this._pinColorSlot[evictedId];
+    }
+    // Pick first unused color slot 0..4 so existing pinned rings never shift colors!
+    let chosenSlot = 0;
+    for (let s = 0; s < this.maxPinned; s++) {
+      let used = false;
+      for (let i = 0; i < this.pinnedIds.length; i++) {
+        if (this._pinColorSlot[this.pinnedIds[i]] === s) {
+          used = true;
+          break;
+        }
+      }
+      if (!used) {
+        chosenSlot = s;
+        break;
+      }
+    }
+    this.pinnedIds.push(npcId);
+    this._pinColorSlot[npcId] = chosenSlot;
+    return true;
+  }
+
+  removePin(npcId) {
+    const idx = this.pinnedIds.indexOf(npcId);
+    if (idx === -1) return false;
+    this.pinnedIds.splice(idx, 1);
+    delete this._pinColorSlot[npcId];
+    return true;
+  }
+
+  clearPins() {
+    this.pinnedIds.length = 0;
+    this._pinColorSlot = Object.create(null);
+  }
+
+  addLog(text, category = '', meta = null) {
+    if (!text) return null;
+    const normCat = Sim.classifyChronicleCategory(text, category);
+    let pos = null;
+    if (meta && Array.isArray(meta.pos) && meta.pos.length >= 2) {
+      pos = [meta.pos[0] | 0, meta.pos[1] | 0];
+    } else {
+      const m = /\((\d+)\s*,\s*(\d+)\)/.exec(text);
+      if (m) {
+        pos = [Number(m[1]), Number(m[2])];
+      }
+    }
+    const npcId = (meta && meta.npcId) ? (meta.npcId | 0) : 0;
+    const timeStr = this.getTimeString();
+    const dedupeKey = Sim.getBuildDecayTemplate(text, normCat);
+
+    // v1.0.3: Collapse repetitive build/decay/burn spam within 150 ticks into a single xN entry!
+    if (dedupeKey) {
+      for (let i = 0; i < this.chronicle.length; i++) {
+        const prev = this.chronicle[i];
+        if ((this.tickCount - prev.lastTick) > 150) break;
+        if (prev.category === 'build' && prev.dedupeKey === dedupeKey) {
+          prev.repeatCount = (prev.repeatCount || 1) + 1;
+          prev.lastTick = this.tickCount;
+          prev.timeStr = timeStr;
+          prev.text = text;
+          if (pos) prev.pos = pos;
+          if (npcId) prev.npcId = npcId;
+          if (i > 0) {
+            this.chronicle.splice(i, 1);
+            this.chronicle.unshift(prev);
+          }
+          if (this._chronicleListener) {
+            this._chronicleListener(prev, true, null);
+          } else if (this._externalLogCb) {
+            this._externalLogCb(text, normCat, prev, true);
+          }
+          return prev;
+        }
+      }
+    }
+
+    const entry = {
+      id: ++this._nextChronicleId,
+      tick: this.tickCount,
+      lastTick: this.tickCount,
+      timeStr,
+      text,
+      category: normCat,
+      pos,
+      npcId,
+      vignetteId: (meta && meta.vignetteId) ? (meta.vignetteId | 0) : 0,
+      repeatCount: 1,
+      dedupeKey
+    };
+
+    this.chronicle.unshift(entry);
+    let evicted = null;
+    if (this.chronicle.length > this.maxChronicle) {
+      evicted = this.chronicle.pop();
+    }
+
+    if (this._chronicleListener) {
+      this._chronicleListener(entry, false, evicted);
+    } else if (this._externalLogCb) {
+      this._externalLogCb(text, normCat, entry, false);
+    }
+    return entry;
+  }
+
+  seedInitialAcquaintanceJitter(npcs) {
+    if (!Array.isArray(npcs) || npcs.length < 2) return 0;
+    let seeded = 0;
+    for (let i = 0; i < npcs.length; i++) {
+      const a = npcs[i];
+      if (!a || !a.alive || a.isCommonfolk || (a.getStage && a.getStage() === 'Child')) continue;
+      for (let j = i + 1; j < npcs.length; j++) {
+        const b = npcs[j];
+        if (!b || !b.alive || b.isCommonfolk || (b.getStage && b.getStage() === 'Child')) continue;
+        const lo = a.id < b.id ? a.id : b.id;
+        const hi = a.id < b.id ? b.id : a.id;
+        const h = (((lo * 73856093) ^ (hi * 19349663)) >>> 0) & 0xFFFF;
+        // Tiny deterministic offset (-0.06..+0.09) to break Day-4 lockstep courtship symmetry
+        const delta = ((h % 151) - 60) / 1000;
+        if (a.trust && a.trust[b.id] === undefined) a.trust[b.id] = delta;
+        if (b.trust && b.trust[a.id] === undefined) b.trust[a.id] = delta;
+        seeded++;
+      }
+    }
+    return seeded;
+  }
+
+  recordDeath(causeKey, ageDays, npcName = '') {
+    if (this.stats.deaths[causeKey] !== undefined) {
+      this.stats.deaths[causeKey]++;
+    }
+    this.stats.totalDeaths++;
+    this.stats.sumDeathAge += (ageDays || 0);
+    if (npcName) {
+      this.recentDeathsByName[npcName] = this.day;
+    }
+  }
+
+  transferDeceasedOwnership(deadNpc, npcs = null, log = null) {
+    if (!deadNpc) return 0;
+    if (deadNpc.name) {
+      this.recentDeathsByName[deadNpc.name] = this.day;
+    }
+    const roster = npcs || this._npcsRef;
+    const emitLog = (typeof log === 'function') ? log : (this.addLog ? this.addLog.bind(this) : null);
+    const deadEid = (deadNpc.homeRoomId > 0 && this.getEstateIdForRoom) ? this.getEstateIdForRoom(deadNpc.homeRoomId) : 0;
+    const deadEst = (deadEid > 0 && this.getEstateById) ? this.getEstateById(deadEid) : null;
+    const isResidentialEst = Boolean(
+      deadEst && (this.isResidentialEstate ? this.isResidentialEstate(deadEst) : (!deadEst.isGaol && !deadEst.isMootHall && !deadEst.isTavern && !deadEst.isBoardingHall))
+    );
+
+    let heir = null;
+    let heirId = 0;
+    let pendingYouthHeir = null;
+    const isCriminalVacancy = Boolean(deadNpc.isExiled || deadNpc.isCondemned);
+    const tierDesc = (this.getEstateTierName && deadEst) ? this.getEstateTierName(deadEst) : (deadEst && deadEst.isStoneManor ? 'Stone Manor' : 'Estate');
+    const isMultiOrManor = Boolean(deadEst && (deadEst.isStoneManor || (deadEst.roomCount || 1) >= 2));
+
+    if (roster && !isCriminalVacancy) {
+      // 1. Living spouse first
+      const spId = deadNpc.partnerId || deadNpc.spouseId || 0;
+      if (spId > 0) {
+        const sp = roster[spId - 1];
+        if (sp && sp.alive && !sp.isOffMap && !sp.isExiled && !sp.isImprisoned && !sp.isCondemned) {
+          heir = sp;
+        }
+      }
+      // 2. Oldest living adult child; if only Youth children exist, record pendingHeirId on estate
+      if (!heir) {
+        let bestAdultKid = null;
+        let bestYouthKid = null;
+        for (let i = 0; i < roster.length; i++) {
+          const cand = roster[i];
+          if (!cand || !cand.alive || cand === deadNpc || cand.isOffMap || cand.isExiled || cand.isImprisoned || cand.isCondemned) continue;
+          const isChild = (deadNpc.childIds && deadNpc.childIds.indexOf(cand.id) !== -1) ||
+                          (cand.parentIds && (cand.parentIds[0] === deadNpc.id || cand.parentIds[1] === deadNpc.id));
+          if (!isChild) continue;
+          const isYouth = cand.getStage ? (cand.getStage() === 'Child') : ((cand.ageDays || 0) < 12);
+          if (!isYouth) {
+            if (!bestAdultKid || (cand.ageDays || 0) > (bestAdultKid.ageDays || 0) ||
+                ((cand.ageDays || 0) === (bestAdultKid.ageDays || 0) && cand.id < bestAdultKid.id)) {
+              bestAdultKid = cand;
+            }
+          } else {
+            if (!bestYouthKid || (cand.ageDays || 0) > (bestYouthKid.ageDays || 0) ||
+                ((cand.ageDays || 0) === (bestYouthKid.ageDays || 0) && cand.id < bestYouthKid.id)) {
+              bestYouthKid = cand;
+            }
+          }
+        }
+        if (bestAdultKid) heir = bestAdultKid;
+        else if (bestYouthKid && isResidentialEst && deadEst) pendingYouthHeir = bestYouthKid;
+      }
+      // 3. Living co-resident kin / housemate in the same estate/room
+      if (!heir && !pendingYouthHeir && deadEid > 0) {
+        let bestMate = null;
+        let bestRank = -1;
+        for (let i = 0; i < roster.length; i++) {
+          const o = roster[i];
+          if (!o || !o.alive || o === deadNpc || o.isOffMap || o.isExiled || o.isImprisoned || o.isCondemned) continue;
+          const oEid = (o.homeRoomId > 0 && this.getEstateIdForRoom) ? this.getEstateIdForRoom(o.homeRoomId) : 0;
+          if (oEid !== deadEid && o.homeRoomId !== deadNpc.homeRoomId) continue;
+          const sameClan = (deadNpc.clanId > 0 && o.clanId === deadNpc.clanId) ? 2 : 0;
+          const isAdult = (o.getStage && o.getStage() !== 'Child') ? 1 : 0;
+          const rank = sameClan + isAdult;
+          if (!bestMate || rank > bestRank || (rank === bestRank && (o.ageDays || 0) > (bestMate.ageDays || 0))) {
+            bestMate = o;
+            bestRank = rank;
+          }
+        }
+        if (bestMate) heir = bestMate;
+      }
+      // 4. Closest living high-trust clan kin (for multi-room estates / Stone Manors)
+      if (!heir && !pendingYouthHeir && isResidentialEst && deadEst && isMultiOrManor && deadNpc.clanId > 0) {
+        let bestClanKin = null;
+        let bestClanScore = -9999;
+        for (let i = 0; i < roster.length; i++) {
+          const o = roster[i];
+          if (!o || !o.alive || o === deadNpc || o.isOffMap || o.isExiled || o.isImprisoned || o.isCondemned) continue;
+          if (o.clanId !== deadNpc.clanId || o.isCommonfolk) continue;
+          if (o.getStage && o.getStage() === 'Child') continue;
+          const tDead = (deadNpc.getTrust ? deadNpc.getTrust(o.id) : 0);
+          const tKin = (o.getTrust ? o.getTrust(deadNpc.id) : 0);
+          const combinedTrust = tDead + tKin;
+          if (Math.max(tDead, tKin) < 0.15 && combinedTrust < 0.25) continue;
+          const dist = Math.abs((o.x || 0) - (deadNpc.x || 0)) + Math.abs((o.y || 0) - (deadNpc.y || 0));
+          const score = combinedTrust * 40 - dist * 0.25 + (o.hasTrait && o.hasTrait('turf_builder') ? 6 : 0);
+          if (score > bestClanScore) {
+            bestClanScore = score;
+            bestClanKin = o;
+          }
+        }
+        if (bestClanKin) heir = bestClanKin;
+      }
+    }
+
+    if (heir) heirId = heir.id;
+
+    // Transfer or vacate residential estate deterministically
+    if (isResidentialEst && deadEst) {
+      let hasOtherLivingResident = false;
+      if (roster) {
+        for (let i = 0; i < roster.length; i++) {
+          const o = roster[i];
+          if (!o || !o.alive || o === deadNpc || o.isOffMap || o.isExiled || o.isCondemned || o.isImprisoned) continue;
+          if (o.homeRoomId > 0 && this.getEstateIdForRoom(o.homeRoomId) === deadEid) {
+            hasOtherLivingResident = true;
+            break;
+          }
+        }
+      }
+
+      if (heir) {
+        const heirEid = (heir.homeRoomId > 0 && this.getEstateIdForRoom) ? this.getEstateIdForRoom(heir.homeRoomId) : 0;
+        if (heirEid !== deadEid && this.assignNpcToEstate && this.findEstateFloorTile) {
+          const shouldMoveIn = heirEid <= 0 ||
+            !this.compareEstatesForConsolidation ||
+            this.compareEstatesForConsolidation(deadEid, heirEid) >= 0;
+          if (shouldMoveIn) {
+            const spot = this.findEstateFloorTile(deadEst);
+            if (spot) {
+              this.assignNpcToEstate(heir, deadEst, spot.room, spot.fx, spot.fy, roster);
+              if (heirEid > 0 && this.releaseVacatedEstateIfEmpty) {
+                this.releaseVacatedEstateIfEmpty(heirEid, roster, emitLog);
+              }
+            }
+          }
+        }
+        // Reassign bed/storage ownership inside the estate from deceased to heir
+        if (deadEst.roomIds && this.getRoomById) {
+          for (let ri = 0; ri < deadEst.roomIds.length; ri++) {
+            const rm = this.getRoomById(deadEst.roomIds[ri]);
+            if (!rm) continue;
+            for (let y = rm.minY; y <= rm.maxY; y++) {
+              const row = this.grid[y];
+              if (!row) continue;
+              for (let x = rm.minX; x <= rm.maxX; x++) {
+                const t = row[x];
+                if (!t || !t.isIndoors || t.roomId !== rm.id) continue;
+                if (t.bedOwnerId === deadNpc.id) t.bedOwnerId = heirId;
+                if (t.storage && t.storage.ownerId === deadNpc.id) t.storage.ownerId = heirId;
+              }
+            }
+          }
+        }
+        deadEst.isVacant = false;
+        deadEst.pendingHeirId = 0;
+        deadEst.ownerId = heirId;
+        if (!Array.isArray(deadEst.owners)) deadEst.owners = [];
+        deadEst.owners = deadEst.owners.filter((id) => id !== deadNpc.id);
+        if (deadEst.owners.indexOf(heirId) === -1) deadEst.owners.push(heirId);
+        const hist = this.estateHistory && this.estateHistory[deadEid];
+        if (hist) {
+          hist.isVacant = false;
+          hist.pendingHeirId = 0;
+          hist.ownerId = heirId;
+          hist.owners = deadEst.owners.slice();
+        }
+        this._estateResCacheTick = -999;
+        if (emitLog) {
+          const cx = (deadEst.minX + deadEst.maxX) >> 1;
+          const cy = (deadEst.minY + deadEst.maxY) >> 1;
+          emitLog(`${heir.name} inherited ${deadNpc.name}'s ${tierDesc} (Estate #${deadEid}).`, 'life', {
+            pos: [cx, cy],
+            npcId: heir.id,
+            vignetteId: null
+          });
+        }
+        // Contested Claims on Multi-Room Estates / Stone Manors
+        if (isMultiOrManor && roster) {
+          for (let i = 0; i < roster.length; i++) {
+            const rival = roster[i];
+            if (!rival || !rival.alive || rival === deadNpc || rival === heir || rival.isOffMap || rival.isExiled || rival.isImprisoned) continue;
+            if (rival.getStage && rival.getStage() === 'Child') continue;
+            const isAdultChild = (deadNpc.childIds && deadNpc.childIds.indexOf(rival.id) !== -1) ||
+                                 (rival.parentIds && (rival.parentIds[0] === deadNpc.id || rival.parentIds[1] === deadNpc.id));
+            const isClanKin = deadNpc.clanId > 0 && rival.clanId === deadNpc.clanId && !rival.isCommonfolk;
+            if (!isAdultChild && !isClanKin) continue;
+            const intense = Boolean(rival.hasTrait && (rival.hasTrait('turf_builder') || rival.hasTrait('vengeful') || rival.hasTrait('covetous')));
+            const drop = intense ? -0.38 : -0.22;
+            if (rival.adjustTrust) rival.adjustTrust(heir.id, drop);
+            if (rival.addJournal) rival.addJournal(this, `Resented ${heir.name} inheriting ${deadNpc.name}'s ${tierDesc}`);
+            if (intense || (rival.getTrust && rival.getTrust(heir.id) <= -0.35)) {
+              const rivalEid = (rival.homeRoomId > 0 && this.getEstateIdForRoom) ? this.getEstateIdForRoom(rival.homeRoomId) : 0;
+              if (rival.turfFeuds) rival.turfFeuds[heir.id] = this.day;
+              if (heir.turfFeuds) heir.turfFeuds[rival.id] = this.day;
+              if (this.feudPairs && rivalEid > 0 && rivalEid !== deadEid) {
+                const pk = `${Math.min(rivalEid, deadEid)}:${Math.max(rivalEid, deadEid)}`;
+                this.feudPairs[pk] = this.day;
+              }
+              if (rival.triggerTerritoryFeud && rivalEid !== deadEid) {
+                rival.triggerTerritoryFeud(this, roster, deadEid, (deadEst.minX + deadEst.maxX) >> 1, (deadEst.minY + deadEst.maxY) >> 1, emitLog);
+              }
+              if (emitLog) {
+                emitLog(`CONTESTED INHERITANCE! ${rival.name} resented ${heir.name} inheriting ${deadNpc.name}'s ${tierDesc}!`, 'drama', {
+                  pos: [(deadEst.minX + deadEst.maxX) >> 1, (deadEst.minY + deadEst.maxY) >> 1],
+                  npcId: rival.id,
+                  vignetteId: null
+                });
+              }
+            }
+          }
+        }
+        // Immediate squatter collision check if heir is nearby
+        if (this.findEstateSquatter && heir.confrontEstateSquatter) {
+          const sq = this.findEstateSquatter(deadEid, roster, heir.id);
+          if (sq && (Math.abs((heir.x || 0) - sq.x) + Math.abs((heir.y || 0) - sq.y)) <= 10) {
+            heir.confrontEstateSquatter(this, deadEst, sq, roster, emitLog);
+          }
+        }
+      } else if (pendingYouthHeir) {
+        deadEst.pendingHeirId = pendingYouthHeir.id;
+        deadEst.ownerId = 0;
+        deadEst.owners = Array.isArray(deadEst.owners) ? deadEst.owners.filter((id) => id !== deadNpc.id) : [];
+        if (!hasOtherLivingResident) deadEst.isVacant = true;
+        const hist = this.estateHistory && this.estateHistory[deadEid];
+        if (hist) {
+          hist.pendingHeirId = pendingYouthHeir.id;
+          hist.ownerId = 0;
+          hist.owners = deadEst.owners.slice();
+          if (!hasOtherLivingResident) hist.isVacant = true;
+        }
+        this._estateResCacheTick = -999;
+        if (emitLog) {
+          const cx = (deadEst.minX + deadEst.maxX) >> 1;
+          const cy = (deadEst.minY + deadEst.maxY) >> 1;
+          emitLog(`Estate #${deadEid} held in trust for Youth heir ${pendingYouthHeir.name}.`, 'life', {
+            pos: [cx, cy],
+            npcId: pendingYouthHeir.id,
+            vignetteId: null
+          });
+        }
+      } else if (!hasOtherLivingResident && this.markEstateVacant) {
+        deadEst.pendingHeirId = 0;
+        const hist = this.estateHistory && this.estateHistory[deadEid];
+        if (hist) hist.pendingHeirId = 0;
+        this.markEstateVacant(deadEid, roster, emitLog, 'death');
+      }
+    }
+
+    const stores = this._storageTiles || [];
+    for (let si = 0; si < stores.length; si++) {
+      const sp = stores[si];
+      if (!this.inBounds(sp.x, sp.y)) continue;
+      const st = this.grid[sp.y][sp.x].storage;
+      if (st && st.ownerId === deadNpc.id) {
+        st.ownerId = heirId;
+      }
+    }
+    // Register any unfinished build plot held by the deceased as a salvageable abandoned site
+    if (deadNpc.homeProject && this.registerAbandonedSite) {
+      this.registerAbandonedSite(deadNpc.homeProject, deadNpc.id, 'owner_dead', roster);
+    }
+    this.cleanupDeadOrExiledNpcRefs(deadNpc.id, roster, false, heirId);
+    return heirId;
+  }
+
+  cleanupDeadOrExiledNpcRefs(npcId, roster = null, isExileOnly = false, heirId = 0) {
+    if (!npcId || npcId <= 0) return;
+    const list = roster || this._npcsRef || [];
+    for (let i = 0; i < list.length; i++) {
+      const o = list[i];
+      if (!o || o.id === npcId || !o.alive) continue;
+      if (o.combatTargetId === npcId) {
+        o.combatTargetId = 0;
+        o.combatTimer = 0;
+        o._lethalFightTargetId = 0;
+      }
+      if (o._lethalFightTargetId === npcId) o._lethalFightTargetId = 0;
+      if (o.healTargetId === npcId) {
+        o.healTargetId = 0;
+        o.healLockUntil = 0;
+      }
+      if (o.pursuitTargetId === npcId) o.pursuitTargetId = 0;
+      if (o.arrestTargetId === npcId) o.arrestTargetId = 0;
+      if (o.detainedById === npcId) {
+        o.detainedById = 0;
+        o._escortTicks = 0;
+      }
+      if (o.escortPrisonerId === npcId) {
+        o.escortPrisonerId = 0;
+        o._escortTicks = 0;
+      }
+      if (o._guardingVipId === npcId) {
+        o._guardingVipId = 0;
+        o._guardVipUntil = 0;
+      }
+      if (o.vendettaTargetId === npcId) o.vendettaTargetId = 0;
+      if (o._huntingExileId === npcId) {
+        o._huntingExileId = 0;
+        o._huntingExileUntil = 0;
+      }
+      if (o._stalkTargetId === npcId) {
+        o._stalkTargetId = 0;
+        o._stalkTetherUntil = 0;
+      }
+      if (o._courtTargetId === npcId) {
+        o._courtTargetId = 0;
+        o._courtingUntil = 0;
+      }
+      if (o._comfortTargetId === npcId) o._comfortTargetId = 0;
+      if (o._lobbyTargetId === npcId) {
+        o._lobbyTargetId = 0;
+        o._lobbyUntil = 0;
+        o._lobbyIssue = null;
+      }
+      if (o._shadowTargetId === npcId) {
+        o._shadowTargetId = 0;
+        o._shadowUntil = 0;
+      }
+      if (o._profileTargetId === npcId) o._profileTargetId = 0;
+      if (o._gaolRationTargetId === npcId) o._gaolRationTargetId = 0;
+      if (o._rationDeliveryClaimedBy === npcId) {
+        o._rationDeliveryClaimedBy = 0;
+        o._rationDeliveryClaimUntil = 0;
+      }
+      if (o.convoPartnerId === npcId) {
+        o.convoPartnerId = 0;
+        o.convoFrames = 0;
+      }
+    }
+
+    if (this.exileAlertTargetId === npcId) {
+      this.exileAlertTimer = Math.min(this.exileAlertTimer || 0, 20);
+      this.exileAlertTargetId = 0;
+    }
+    if (this.watchDispatchTargetId === npcId) {
+      this.watchDispatchTargetId = 0;
+      if (this.watchDispatchKind !== 'crime_scene') {
+        this.watchDispatchUntil = 0;
+      }
+    }
+
+    // Clean or transfer specialist prop & storage ownership fields via O(K) registries
+    const replacementOwner = heirId > 0 ? heirId : 0;
+    if (this._morgueSlabs) {
+      for (let i = 0; i < this._morgueSlabs.length; i++) {
+        const p = this._morgueSlabs[i];
+        const t = this.inBounds(p.x, p.y) ? this.grid[p.y][p.x] : null;
+        if (t && t.morgueOwnerId === npcId) {
+          t.morgueOwnerId = replacementOwner;
+          if (!replacementOwner && !t.orphanedSinceTick) t.orphanedSinceTick = this.tickCount;
+        }
+      }
+    }
+    if (this._armoryRacks) {
+      for (let i = 0; i < this._armoryRacks.length; i++) {
+        const p = this._armoryRacks[i];
+        const t = this.inBounds(p.x, p.y) ? this.grid[p.y][p.x] : null;
+        if (!t) continue;
+        if (t.armory && t.armory.ownerId === npcId) t.armory.ownerId = replacementOwner;
+        if (t.armoryOwnerId === npcId) t.armoryOwnerId = replacementOwner;
+      }
+    }
+    const ledgerRegs = [this._caseLedgers, this._seedLedgers, this._forgeLedgers, this._alchemyLedgers];
+    for (let r = 0; r < ledgerRegs.length; r++) {
+      const reg = ledgerRegs[r];
+      if (!reg) continue;
+      for (let i = 0; i < reg.length; i++) {
+        const p = reg[i];
+        const t = this.inBounds(p.x, p.y) ? this.grid[p.y][p.x] : null;
+        if (!t) continue;
+        if (t.ledgerOwnerId === npcId) t.ledgerOwnerId = replacementOwner;
+        if (t.ledgerAuthorId === npcId) t.ledgerAuthorId = replacementOwner;
+        if (t.alchemyOwnerId === npcId) t.alchemyOwnerId = replacementOwner;
+      }
+    }
+    const alchRegs = [this._alembics, this._apothecaryShelves];
+    for (let r = 0; r < alchRegs.length; r++) {
+      const reg = alchRegs[r];
+      if (!reg) continue;
+      for (let i = 0; i < reg.length; i++) {
+        const p = reg[i];
+        const t = this.inBounds(p.x, p.y) ? this.grid[p.y][p.x] : null;
+        if (!t) continue;
+        if (t.alchemyOwnerId === npcId) {
+          t.alchemyOwnerId = replacementOwner;
+          if (!replacementOwner && !t.orphanedSinceTick) t.orphanedSinceTick = this.tickCount;
+        }
+        if (t.apothecary && t.apothecary.ownerId === npcId) {
+          t.apothecary.ownerId = replacementOwner;
+        }
+      }
+    }
+    if (isExileOnly && this._storageTiles) {
+      for (let i = 0; i < this._storageTiles.length; i++) {
+        const p = this._storageTiles[i];
+        const t = this.inBounds(p.x, p.y) ? this.grid[p.y][p.x] : null;
+        if (t && t.storage && t.storage.ownerId === npcId) {
+          t.storage.ownerId = replacementOwner;
+        }
+      }
+    }
+  }
+
+  recordBubble(categoryKey) {
+    if (!categoryKey) return;
+    this.stats.bubbleCounts[categoryKey] = (this.stats.bubbleCounts[categoryKey] || 0) + 1;
+  }
+
+  generateMap(requestedArchetype = 'random') {
+    this._generatingMap = true;
+    const T = Sim.CONFIG.TILES;
+    const archList = (Sim.CONFIG && Sim.CONFIG.MAP_ARCHETYPES) || [{ id: 'classic_valley', name: 'Classic River Valley' }];
+    let chosenArch = '';
+    if (requestedArchetype && requestedArchetype !== 'random') {
+      for (let i = 0; i < archList.length; i++) {
+        if (archList[i].id === requestedArchetype) {
+          chosenArch = archList[i].id;
+          break;
+        }
+      }
+    }
+    if (!chosenArch) {
+      chosenArch = archList[Math.floor(Math.random() * archList.length)].id;
+    }
+    this.mapArchetype = chosenArch;
+    if (this.riverY) this.riverY.fill(-1);
+    this.grid = [];
+    if (this.trafficGrid) this.trafficGrid.fill(0);
+    if (this.roadGrid) this.roadGrid.fill(0);
+    if (this.cemeteryGrid) this.cemeteryGrid.fill(0);
+    if (this.crimeHeatGrid) this.crimeHeatGrid.fill(0);
+    if (this.storyMarkers) {
+      for (let i = 0; i < this.storyMarkers.length; i++) this.storyMarkers[i].active = false;
+    }
+    this._storyMarkerHead = 0;
+    this._lastMigrationDay = -99;
+    this._lastCommonerMigrationDay = 0;
+    this.stats.dirtPaths = 0;
+    this.stats.cobbleRoads = 0;
+    this.gaolEstateId = 0;
+    this.gaol = null;
+    this.gaolProject = null;
+    this.tavernEstateId = 0;
+    this.tavern = null;
+    this._roomsRevision = 0;
+    this.tavernProject = null;
+    this.tavernCharterPassed = false;
+    this.tavernCharterCooldownUntilDay = 0;
+    this.lastTavernVote = null;
+    this.tavernAle = 0;
+    this.tavernAleCap = 60;
+    this.mootEstateId = 0;
+    this.mootHall = null;
+    this.mootHallProject = null;
+    this.townMootPoint = null;
+    this.activeVoteSession = null;
+    this._nextVoteSessionId = 1;
+    this.lastMootSummary = null;
+    this.activeTribunalHearing = null;
+    this.boardingHalls = [];
+    this.boardingHallProject = null;
+    this.cemetery = null;
+    this.cairnBlockedAnnexCount = 0;
+    this.lastCemeteryVote = null;
+    this._activeCairns = [];
+    this.initTileRegistries();
+    if (this._vipIds) this._vipIds.fill(0);
+    if (this._vipThreatLevel) this._vipThreatLevel.fill(0);
+    this._vipCount = 0;
+    this._vipCacheTick = -1;
+    this._lastBlacksmithEurekaDay = -99;
+    this._lastAlchemistEurekaDay = -99;
+    this.alchemyFormulas = { poultice: false, frostTonic: false, calmingDraught: false };
+    this.societies = [];
+    this.nextSocietyId = 1;
+    this._syndicateExileTruceUntil = 0;
+    this._syndicateReformCdUntilDay = 0;
+    this._cultReformCdUntilDay = 0;
+    this.activeFuneral = null;
+    this._reinterringCairn = false;
+    this.pendingPariahBurials = [];
+    this.council = this.createCouncilState();
+    this.outlands = [];
+    this.exileAlertTimer = 0;
+    this.exileAlertTargetId = 0;
+    this.watchDispatchKind = '';
+    this.watchDispatchTargetId = 0;
+    this.watchDispatchCaseId = 0;
+    this.watchDispatchX = -1;
+    this.watchDispatchY = -1;
+    this.watchDispatchUntil = 0;
+    this.watchDispatchReporterId = 0;
+    this._specCovTick = -1;
+
+    this.recentClosedCases = [];
+    this.recentAutopsies = [];
+    for (let y = 0; y < this.h; y++) {
+      const row = [];
+      for (let x = 0; x < this.w; x++) {
+        row.push(this.createTile(T.GRASS));
+      }
+      this.grid.push(row);
+    }
+
+    const W = this.w;
+    const H = this.h;
+    const carveDisc = (cx, cy, r, tileDef) => {
+      const rr = r * r;
+      const y0 = Math.max(0, Math.floor(cy - r));
+      const y1 = Math.min(H - 1, Math.ceil(cy + r));
+      const x0 = Math.max(0, Math.floor(cx - r));
+      const x1 = Math.min(W - 1, Math.ceil(cx + r));
+      for (let y = y0; y <= y1; y++) {
+        const dy = y - cy;
+        for (let x = x0; x <= x1; x++) {
+          const dx = x - cx;
+          if (dx * dx + dy * dy <= rr) {
+            this.setTile(x, y, tileDef);
+          }
+        }
+      }
+    };
+    const carveOrganicChannel = (x0, y0, x1, y1, rBase, amp, freq, phase, tileDef = T.WATER) => {
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      const len = Math.max(1, Math.hypot(dx, dy));
+      const nx = -dy / len;
+      const ny = dx / len;
+      const steps = Math.ceil(len * 1.4);
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const env = Math.sin(t * Math.PI);
+        const wobble = Math.sin(t * Math.PI * freq + phase) * amp * env;
+        const cx = x0 + dx * t + nx * wobble;
+        const cy = y0 + dy * t + ny * wobble;
+        const r = Math.max(1.0, rBase + Math.sin(t * Math.PI * 2.3 + phase * 0.7) * 0.35);
+        carveDisc(cx, cy, r, tileDef);
+      }
+    };
+
+    const ridgePoints = [];
+    if (chosenArch === 'confluence') {
+      const jx = Math.round(W * (0.48 + Math.random() * 0.08));
+      const jy = Math.round(H * (0.44 + Math.random() * 0.12));
+      const nwY = Math.round(H * (0.16 + Math.random() * 0.12));
+      const swY = Math.round(H * (0.72 + Math.random() * 0.12));
+      const eastY = Math.round(H * (0.44 + Math.random() * 0.12));
+      carveOrganicChannel(-1, nwY, jx, jy, 1.35, 3.2, 2.0, Math.random() * 6.28, T.WATER);
+      carveOrganicChannel(-1, swY, jx, jy, 1.35, 3.2, 2.0, Math.random() * 6.28, T.WATER);
+      carveOrganicChannel(jx, jy, W, eastY, 1.95, 3.8, 2.1, Math.random() * 6.28, T.WATER);
+      carveDisc(jx, jy, 2.6, T.WATER);
+    } else if (chosenArch === 'river_isle') {
+      const entryY = Math.round(H * (0.46 + Math.random() * 0.08));
+      const exitY = Math.round(H * (0.46 + Math.random() * 0.08));
+      const splitX = Math.round(W * (0.20 + Math.random() * 0.04));
+      const joinX = Math.round(W * (0.76 + Math.random() * 0.04));
+      const northPeakY = Math.round(H * (0.17 + Math.random() * 0.04));
+      const southPeakY = Math.round(H * (0.79 + Math.random() * 0.04));
+      const phN = Math.random() * 6.28;
+      const phS = Math.random() * 6.28;
+      carveOrganicChannel(-1, entryY, splitX, entryY, 1.7, 2.0, 1.5, phN, T.WATER);
+      carveOrganicChannel(joinX, exitY, W, exitY, 1.7, 2.0, 1.5, phS, T.WATER);
+      for (let x = splitX; x <= joinX; x++) {
+        const t = (x - splitX) / Math.max(1, joinX - splitX);
+        const arch = Math.sin(t * Math.PI);
+        const baseY = entryY + (exitY - entryY) * t;
+        const yN = baseY - arch * (baseY - northPeakY) + Math.sin(t * Math.PI * 3 + phN) * 1.1 * arch;
+        const yS = baseY + arch * (southPeakY - baseY) + Math.cos(t * Math.PI * 3 + phS) * 1.1 * arch;
+        carveDisc(x, yN, 1.35, T.WATER);
+        carveDisc(x, yS, 1.35, T.WATER);
+      }
+      // Guarantee clean dry heart island core
+      const islMidX = (splitX + joinX) * 0.5;
+      const islMidY = (entryY + exitY) * 0.5;
+      for (let y = Math.floor(islMidY - 8); y <= Math.ceil(islMidY + 8); y++) {
+        for (let x = Math.floor(islMidX - 15); x <= Math.ceil(islMidX + 15); x++) {
+          if (this.inBounds(x, y) && this.grid[y][x].type === T.WATER) {
+            this.setTile(x, y, T.GRASS);
+          }
+        }
+      }
+    } else if (chosenArch === 'oxbow_ns') {
+      const ph1 = Math.random() * Math.PI * 2;
+      const ph2 = Math.random() * Math.PI * 2;
+      const amp1 = W * (0.14 + Math.random() * 0.04);
+      for (let y = 0; y < H; y++) {
+        const t = y / Math.max(1, H - 1);
+        const bend = Math.sin(t * Math.PI * 2 + ph1);
+        const cx = W * 0.50 + bend * amp1 + Math.cos(t * Math.PI * 3 + ph2) * 3.5;
+        const r = Math.abs(bend) > 0.72 ? 2.0 : 1.55;
+        carveDisc(cx, y, r, T.WATER);
+      }
+    } else if (chosenArch === 'lake_basin') {
+      const lx = Math.round(W * (0.46 + Math.random() * 0.08));
+      const ly = Math.round(H * (0.46 + Math.random() * 0.08));
+      const rx = 12.5 + Math.random() * 2.5;
+      const ry = 8.0 + Math.random() * 2.0;
+      const p1 = Math.random() * 6.28;
+      const p2 = Math.random() * 6.28;
+      for (let y = Math.max(2, Math.floor(ly - ry - 4)); y <= Math.min(H - 3, Math.ceil(ly + ry + 4)); y++) {
+        for (let x = Math.max(2, Math.floor(lx - rx - 4)); x <= Math.min(W - 3, Math.ceil(lx + rx + 4)); x++) {
+          const dx = (x - lx) / rx;
+          const dy = (y - ly) / ry;
+          const ang = Math.atan2(dy, dx);
+          const shore = 1.0 + 0.14 * Math.sin(ang * 3 + p1) + 0.09 * Math.cos(ang * 5 + p2);
+          if (dx * dx + dy * dy <= shore * shore) {
+            this.setTile(x, y, T.WATER);
+          }
+        }
+      }
+      // Winding inlet creek from North/West & outlet creek to South/East
+      if (Math.random() < 0.5) {
+        carveOrganicChannel(Math.round(lx - 8 + Math.random() * 16), -1, lx, Math.round(ly - ry * 0.6), 1.15, 4.0, 2.2, p1, T.WATER);
+      } else {
+        carveOrganicChannel(-1, Math.round(ly - 8 + Math.random() * 16), Math.round(lx - rx * 0.6), ly, 1.15, 4.0, 2.2, p1, T.WATER);
+      }
+      if (Math.random() < 0.5) {
+        carveOrganicChannel(lx, Math.round(ly + ry * 0.6), Math.round(lx - 10 + Math.random() * 20), H, 1.35, 4.2, 2.2, p2, T.WATER);
+      } else {
+        carveOrganicChannel(Math.round(lx + rx * 0.6), ly, W, Math.round(ly - 8 + Math.random() * 16), 1.35, 4.2, 2.2, p2, T.WATER);
+      }
+    } else if (chosenArch === 'crag_pass') {
+      const diag = Math.random() < 0.55;
+      const sx = diag ? Math.round(W * (0.30 + Math.random() * 0.10)) : Math.round(W * (0.46 + Math.random() * 0.08));
+      const ex = diag ? Math.round(W * (0.58 + Math.random() * 0.10)) : Math.round(sx + (Math.random() - 0.5) * 6);
+      const ridgePh1 = Math.random() * Math.PI * 2;
+      const ridgePh2 = Math.random() * Math.PI * 2;
+      const numPasses = Math.random() < 0.5 ? 2 : 3;
+      const passYs = numPasses === 2
+        ? [Math.round(H * 0.30), Math.round(H * 0.70)]
+        : [Math.round(H * 0.22), Math.round(H * 0.50), Math.round(H * 0.78)];
+      const passHalfH = 3.5; // 7-8 tile wide walkable canyon passes
+      const spineXAt = (y) => {
+        const t = y / Math.max(1, H - 1);
+        return sx + (ex - sx) * t + Math.sin(t * Math.PI * 2.2 + ridgePh1) * 3.0;
+      };
+
+      // 1. Stamp 2-3 thick, organic contiguous T.CLIFF highland massifs (5-9 tiles wide)
+      for (let y = 0; y < H; y++) {
+        let minPassDist = 999;
+        for (let pi = 0; pi < passYs.length; pi++) {
+          const pd = Math.abs(y - passYs[pi]);
+          if (pd < minPassDist) minPassDist = pd;
+        }
+        if (minPassDist < passHalfH) continue;
+        const t = y / Math.max(1, H - 1);
+        const rcx = spineXAt(y);
+        const baseHalfW = 2.8 + 1.2 * Math.sin(t * Math.PI * 4.5 + ridgePh2) + 0.6 * Math.cos(t * Math.PI * 7.0 + ridgePh1);
+        const taper = minPassDist < passHalfH + 3.0 ? Math.max(0.45, (minPassDist - passHalfH + 0.8) / 3.8) : 1.0;
+        const halfW = baseHalfW * taper;
+        for (let x = Math.max(0, Math.floor(rcx - halfW - 1)); x <= Math.min(W - 1, Math.ceil(rcx + halfW + 1)); x++) {
+          if (Math.abs(x - rcx) <= halfW) {
+            this.setTile(x, y, T.CLIFF);
+          }
+        }
+      }
+
+      // 2. Cellular smoothing, re-punching wide canyon passes & sealing any hollow interior pockets
+      const passZones = passYs.map((py) => ({ y: py, cx: Math.round(spineXAt(py)), halfH: 4, halfW: 9 }));
+      this.smoothAndSealCliffs(passZones);
+
+      // 3. Place 2-3 spring-fed ponds nestled against cliff coves/flanks (strictly clear of canyon passes!)
+      const pondCount = 2 + (Math.random() < 0.5 ? 1 : 0);
+      for (let p = 0; p < pondCount; p++) {
+        const sideLeft = (p % 2 === 0);
+        let py = Math.round(H * (0.16 + (p / Math.max(1, pondCount - 1)) * 0.66));
+        // Nudge pond vertically away from canyon pass mouths
+        for (let tries = 0; tries < 6; tries++) {
+          let nearPass = false;
+          for (let pi = 0; pi < passYs.length; pi++) {
+            if (Math.abs(py - passYs[pi]) < 6) { nearPass = true; break; }
+          }
+          if (!nearPass) break;
+          py = Math.max(6, Math.min(H - 7, py + (py < H * 0.5 ? 4 : -4)));
+        }
+        const rcx = spineXAt(py);
+        const px = sideLeft
+          ? Math.max(8, Math.round(rcx - 10 - Math.random() * 6))
+          : Math.min(W - 9, Math.round(rcx + 10 + Math.random() * 6));
+        const prx = 3.2 + Math.random() * 1.2;
+        const pry = 2.2 + Math.random() * 0.8;
+        for (let y = Math.max(2, Math.floor(py - pry - 1)); y <= Math.min(H - 3, Math.ceil(py + pry + 1)); y++) {
+          for (let x = Math.max(2, Math.floor(px - prx - 1)); x <= Math.min(W - 3, Math.ceil(px + prx + 1)); x++) {
+            if (this.grid[y][x].type === T.CLIFF) continue;
+            const nd = ((x - px) / prx) ** 2 + ((y - py) / pry) ** 2;
+            if (nd <= 1.0 + Math.sin(x * 1.1 + y * 0.9) * 0.18) {
+              this.setTile(x, y, T.WATER);
+            }
+          }
+        }
+        const creekEndX = sideLeft ? Math.max(2, px - 8) : Math.min(W - 3, px + 8);
+        const creekEndY = Math.max(3, Math.min(H - 4, py + Math.round((Math.random() - 0.5) * 10)));
+        // Only carve creek away from cliffs & pass mouths
+        for (let s = 0; s <= 12; s++) {
+          const ft = s / 12;
+          const cx = Math.round(px + (creekEndX - px) * ft);
+          const cy = Math.round(py + (creekEndY - py) * ft + Math.sin(ft * Math.PI * 2) * 1.5);
+          if (this.inBounds(cx, cy) && this.grid[cy][cx].type !== T.CLIFF) {
+            this.setTile(cx, cy, T.WATER);
+          }
+        }
+      }
+
+      // 4. Final guarantee: re-punch wide canyon passes & seal any pockets created by ponds
+      this.smoothAndSealCliffs(passZones);
+
+      // 5. Collect talus skirt anchor points (1-2 tiles outside T.CLIFF base, clear of pass bottlenecks)
+      for (let y = 3; y < H - 3; y++) {
+        let inPassMouth = false;
+        for (let pi = 0; pi < passYs.length; pi++) {
+          if (Math.abs(y - passYs[pi]) <= 3) { inPassMouth = true; break; }
+        }
+        if (inPassMouth) continue;
+        for (let x = 3; x < W - 3; x++) {
+          if (this.grid[y][x].type !== T.GRASS) continue;
+          let nearCliff = false;
+          for (let dy = -2; dy <= 2 && !nearCliff; dy++) {
+            for (let dx = -2; dx <= 2; dx++) {
+              if (this.inBounds(x + dx, y + dy) && this.grid[y + dy][x + dx].type === T.CLIFF) {
+                nearCliff = true;
+                break;
+              }
+            }
+          }
+          if (nearCliff) ridgePoints.push([x, y]);
+        }
+      }
+    } else {
+      // Upgraded classic_valley: meandering E-W river with swells and a central dry sandbar/shoal
+      let ry = Math.floor(H * (0.42 + Math.random() * 0.16));
+      const ph = Math.random() * Math.PI * 2;
+      const barCenterX = Math.round(W * (0.44 + Math.random() * 0.12));
+      for (let x = 0; x < W; x++) {
+        const wave = Math.sin((x / W) * Math.PI * 2.5 + ph) * 3.8;
+        const localY = Math.max(7, Math.min(H - 8, Math.round(ry + wave)));
+        const nearBar = Math.abs(x - barCenterX) <= 5;
+        const halfW = nearBar ? 2 : (Math.sin((x / W) * Math.PI * 5 + ph) > 0.55 ? 2 : 1);
+        for (let dy = -halfW; dy <= halfW; dy++) {
+          if (this.inBounds(x, localY + dy)) this.setTile(x, localY + dy, T.WATER);
+        }
+        ry = Math.max(8, Math.min(H - 9, ry + (Math.random() < 0.12 ? (Math.random() < 0.5 ? -1 : 1) : 0)));
+      }
+      // Small dry sandbar/shoal where the river widens
+      let barY = -1;
+      let wSum = 0, wCnt = 0;
+      for (let y = 0; y < H; y++) {
+        if (this.grid[y][barCenterX].type === T.WATER) { wSum += y; wCnt++; }
+      }
+      if (wCnt > 0) barY = Math.round(wSum / wCnt);
+      if (barY >= 4 && barY < H - 4) {
+        for (let x = barCenterX - 3; x <= barCenterX + 2; x++) {
+          for (let y = barY - 1; y <= barY; y++) {
+            if (Math.abs(x - barCenterX) === 3 && y === barY) continue;
+            if (this.inBounds(x, y)) this.setTile(x, y, (Math.abs(x - barCenterX) <= 1 ? T.GRASS : T.DIRT));
+          }
+        }
+      }
+    }
+
+    // Subtle corner headland cliff outcrops on lake_basin, oxbow_ns, and confluence (far from central meadows & water)
+    if (chosenArch === 'lake_basin' || chosenArch === 'oxbow_ns' || chosenArch === 'confluence') {
+      const cornerSpots = [
+        [Math.round(W * 0.10), Math.round(H * 0.12)],
+        [Math.round(W * 0.90), Math.round(H * 0.12)],
+        [Math.round(W * 0.10), Math.round(H * 0.88)],
+        [Math.round(W * 0.90), Math.round(H * 0.88)]
+      ];
+      let placed = 0;
+      const targetOutcrops = 1 + (Math.random() < 0.5 ? 1 : 0);
+      for (let ci = cornerSpots.length - 1; ci > 0; ci--) {
+        const j = Math.floor(Math.random() * (ci + 1));
+        const tmp = cornerSpots[ci]; cornerSpots[ci] = cornerSpots[j]; cornerSpots[j] = tmp;
+      }
+      for (let ci = 0; ci < cornerSpots.length && placed < targetOutcrops; ci++) {
+        const ox = cornerSpots[ci][0];
+        const oy = cornerSpots[ci][1];
+        if (Math.hypot(ox - W * 0.5, oy - H * 0.5) < 22) continue;
+        let hasWater = false;
+        for (let y = Math.max(0, oy - 4); y <= Math.min(H - 1, oy + 4) && !hasWater; y++) {
+          for (let x = Math.max(0, ox - 5); x <= Math.min(W - 1, ox + 5); x++) {
+            if (this.grid[y][x].type === T.WATER) { hasWater = true; break; }
+          }
+        }
+        if (hasWater) continue;
+        const rx = 3.0 + Math.random() * 1.5;
+        const ry = 2.2 + Math.random() * 1.0;
+        const ph = Math.random() * 6.28;
+        for (let y = Math.max(1, Math.floor(oy - ry - 1)); y <= Math.min(H - 2, Math.ceil(oy + ry + 1)); y++) {
+          for (let x = Math.max(1, Math.floor(ox - rx - 1)); x <= Math.min(W - 2, Math.ceil(ox + rx + 1)); x++) {
+            const ang = Math.atan2((y - oy) / ry, (x - ox) / rx);
+            const rMod = 1.0 + 0.18 * Math.sin(ang * 3 + ph);
+            if (((x - ox) / rx) ** 2 + ((y - oy) / ry) ** 2 <= rMod * rMod) {
+              this.setTile(x, y, T.CLIFF);
+            }
+          }
+        }
+        placed++;
+      }
+      if (placed > 0) this.smoothAndSealCliffs([]);
+    }
+
+    // Populate legacy riverY only for horizontal-ish river archetypes
+    if (this.riverY) {
+      if (chosenArch === 'classic_valley' || chosenArch === 'confluence' || chosenArch === 'river_isle') {
+        for (let x = 0; x < W; x++) {
+          let wSum = 0, wCnt = 0;
+          for (let y = 0; y < H; y++) {
+            if (this.grid[y][x].type === T.WATER) { wSum += y; wCnt++; }
+          }
+          this.riverY[x] = wCnt > 0 ? Math.round(wSum / wCnt) : (H >> 1);
+        }
+      } else {
+        this.riverY.fill(-1);
+      }
+    }
+
+    // Guarantee every major landmass sector (>= 20 tiles) is reachable via shallow stone fords
+    this.ensureAllLandSectorsConnected();
+
+    // Pick smart founding camp anchor BEFORE flora/mineral clustering so the clearing stays clean
+    const anchor = this.findFoundingCampAnchor();
+    this.spawnAnchorX = anchor.x;
+    this.spawnAnchorY = anchor.y;
+
+    // Biome micro-clustering (natural groves, bluff mineral clusters, fertile shoreline herbs & berries)
+    this.populateBiomeFloraAndMinerals(chosenArch, ridgePoints);
+
+    // Final safety clear on the immediate camp core so founders & future 11x7 Moot Hall always have breathing room
+    for (let dy = -3; dy <= 3; dy++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        const cx = this.spawnAnchorX + dx;
+        const cy = this.spawnAnchorY + dy;
+        if (!this.inBounds(cx, cy)) continue;
+        const ct = this.grid[cy][cx];
+        if (ct.type !== T.CLIFF && this.isHardNaturalObstacle(ct.type)) {
+          this.setTile(cx, cy, T.GRASS);
+        }
+      }
+    }
+    this._landCompDirty = true;
+    this.recalculateLandConnectivity();
+    this._generatingMap = false;
+    this.seedInitialWildlife();
+    if (this.seedInitialFishShoals) this.seedInitialFishShoals();
+  }
+
+  smoothAndSealCliffs(passZones = []) {
+    const T = Sim.CONFIG.TILES;
+    const W = this.w;
+    const H = this.h;
+    const snap = new Uint8Array(W * H);
+
+    // 2 passes of cellular smoothing: fill 1-tile fissures, prune isolated 1-tile rock stubs
+    for (let pass = 0; pass < 2; pass++) {
+      for (let y = 0; y < H; y++) {
+        const rOff = y * W;
+        for (let x = 0; x < W; x++) {
+          snap[rOff + x] = this.grid[y][x].type === T.CLIFF ? 1 : 0;
+        }
+      }
+      for (let y = 1; y < H - 1; y++) {
+        for (let x = 1; x < W - 1; x++) {
+          const tp = this.grid[y][x].type;
+          if (tp === T.WATER) continue;
+          let ortho = 0;
+          if (snap[(y - 1) * W + x]) ortho++;
+          if (snap[(y + 1) * W + x]) ortho++;
+          if (snap[y * W + x - 1]) ortho++;
+          if (snap[y * W + x + 1]) ortho++;
+          let n8 = ortho;
+          if (snap[(y - 1) * W + x - 1]) n8++;
+          if (snap[(y - 1) * W + x + 1]) n8++;
+          if (snap[(y + 1) * W + x - 1]) n8++;
+          if (snap[(y + 1) * W + x + 1]) n8++;
+          if (tp !== T.CLIFF && (n8 >= 5 || ortho >= 3)) {
+            this.setTile(x, y, T.CLIFF);
+          } else if (tp === T.CLIFF && ortho <= 1) {
+            this.setTile(x, y, T.GRASS);
+          }
+        }
+      }
+    }
+
+    // Re-punch explicit wide canyon passes so smoothing never narrows them
+    for (let pi = 0; pi < passZones.length; pi++) {
+      const pz = passZones[pi];
+      for (let y = Math.max(1, pz.y - pz.halfH); y <= Math.min(H - 2, pz.y + pz.halfH); y++) {
+        for (let x = Math.max(1, pz.cx - pz.halfW); x <= Math.min(W - 2, pz.cx + pz.halfW); x++) {
+          const tp = this.grid[y][x].type;
+          if (tp === T.CLIFF || tp === T.WATER) {
+            this.setTile(x, y, T.GRASS);
+          }
+        }
+      }
+    }
+
+    // Cleanup lone single-tile cliff spurs BEFORE final pocket sealing so no 1-tile gap opens afterward
+    for (let y = 1; y < H - 1; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        if (this.grid[y][x].type !== T.CLIFF) continue;
+        let ortho = 0;
+        if (this.grid[y - 1][x].type === T.CLIFF) ortho++;
+        if (this.grid[y + 1][x].type === T.CLIFF) ortho++;
+        if (this.grid[y][x - 1].type === T.CLIFF) ortho++;
+        if (this.grid[y][x + 1].type === T.CLIFF) ortho++;
+        if (ortho === 0) this.setTile(x, y, T.GRASS);
+      }
+    }
+
+    // Seal hollow walkable pockets inside massifs & ensure zero isolated dry land pockets
+    for (let iter = 0; iter < 8; iter++) {
+      this._landCompDirty = true;
+      this.recalculateLandConnectivity();
+      const comp = this.landCompGrid;
+      const prim = this._primaryLandComp;
+      const sizes = new Int32Array(256);
+      for (let i = 0; i < comp.length; i++) {
+        if (comp[i] > 0) sizes[comp[i]]++;
+      }
+      let changed = false;
+      for (let cid = 1; cid < 256; cid++) {
+        if (cid === prim || sizes[cid] === 0) continue;
+        // Check if this disconnected pocket is small & bounded by T.CLIFF
+        let touchesCliff = false;
+        let touchesWater = false;
+        for (let y = 0; y < H; y++) {
+          const rOff = y * W;
+          for (let x = 0; x < W; x++) {
+            if (comp[rOff + x] !== cid) continue;
+            if (x > 0 && this.grid[y][x - 1].type === T.CLIFF) touchesCliff = true;
+            if (x + 1 < W && this.grid[y][x + 1].type === T.CLIFF) touchesCliff = true;
+            if (y > 0 && this.grid[y - 1][x].type === T.CLIFF) touchesCliff = true;
+            if (y + 1 < H && this.grid[y + 1][x].type === T.CLIFF) touchesCliff = true;
+            if (x > 0 && this.grid[y][x - 1].type === T.WATER) touchesWater = true;
+            if (x + 1 < W && this.grid[y][x + 1].type === T.WATER) touchesWater = true;
+            if (y > 0 && this.grid[y - 1][x].type === T.WATER) touchesWater = true;
+            if (y + 1 < H && this.grid[y + 1][x].type === T.WATER) touchesWater = true;
+          }
+        }
+        if (sizes[cid] < 40 && touchesCliff) {
+          // Fill hollow pocket solid with T.CLIFF
+          for (let y = 0; y < H; y++) {
+            const rOff = y * W;
+            for (let x = 0; x < W; x++) {
+              if (comp[rOff + x] === cid) this.setTile(x, y, T.CLIFF);
+            }
+          }
+          changed = true;
+        } else if (sizes[cid] < 12 && touchesWater && !touchesCliff) {
+          // Tiny stranded 1-tile sand/grass speck inside a pond/river -> submerge cleanly
+          for (let y = 0; y < H; y++) {
+            const rOff = y * W;
+            for (let x = 0; x < W; x++) {
+              if (comp[rOff + x] === cid) this.setTile(x, y, T.WATER);
+            }
+          }
+          changed = true;
+        } else if (sizes[cid] >= 40 && touchesCliff && !touchesWater) {
+          // Large severed highland sector: carve a clean 6-tile canyon pass to primary landmass
+          let bx = -1, by = -1, bdx = 1, bdy = 0, bestLen = 999;
+          const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+          for (let y = 3; y < H - 3; y += 2) {
+            for (let x = 3; x < W - 3; x += 2) {
+              if (comp[y * W + x] !== cid) continue;
+              for (let d = 0; d < 4; d++) {
+                const dx = dirs[d][0], dy = dirs[d][1];
+                let sx2 = x + dx, sy2 = y + dy, len = 0;
+                while (len < 16 && this.inBounds(sx2, sy2) && this.grid[sy2][sx2].type === T.CLIFF) {
+                  len++; sx2 += dx; sy2 += dy;
+                }
+                if (len >= 1 && len < bestLen && this.inBounds(sx2, sy2) && comp[sy2 * W + sx2] === prim) {
+                  bestLen = len; bx = x; by = y; bdx = dx; bdy = dy;
+                }
+              }
+            }
+          }
+          if (bx >= 0) {
+            for (let k = 0; k <= bestLen + 1; k++) {
+              const cx2 = bx + bdx * k;
+              const cy2 = by + bdy * k;
+              for (let w = -2; w <= 2; w++) {
+                const px = cx2 + (bdx === 0 ? w : 0);
+                const py = cy2 + (bdy === 0 ? w : 0);
+                if (this.inBounds(px, py) && this.grid[py][px].type === T.CLIFF) {
+                  this.setTile(px, py, T.GRASS);
+                }
+              }
+            }
+            changed = true;
+          }
+        }
+      }
+      if (!changed) break;
+    }
+    this._landCompDirty = true;
+    this.recalculateLandConnectivity();
+  }
+
+  ensureAllLandSectorsConnected() {
+    const T = Sim.CONFIG.TILES;
+    const W = this.w;
+    const H = this.h;
+    for (let iter = 0; iter < 8; iter++) {
+      this._landCompDirty = true;
+      this.recalculateLandConnectivity();
+      const comp = this.landCompGrid;
+      const prim = this._primaryLandComp;
+      const sizes = new Int32Array(256);
+      for (let i = 0; i < comp.length; i++) {
+        if (comp[i] > 0) sizes[comp[i]]++;
+      }
+      let targetComp = 0;
+      let targetSize = 0;
+      for (let cid = 1; cid < 256; cid++) {
+        if (cid === prim) continue;
+        if (sizes[cid] >= 20 && sizes[cid] > targetSize) {
+          targetSize = sizes[cid];
+          targetComp = cid;
+        }
+      }
+      if (targetComp === 0) break;
+
+      let bestFord = null;
+      let bestScore = -99999;
+      const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (let y = 2; y < H - 2; y += 2) {
+        const rOff = y * W;
+        for (let x = 2; x < W - 2; x += 2) {
+          if (comp[rOff + x] !== targetComp) continue;
+          for (let d = 0; d < 4; d++) {
+            const dx = dirs[d][0];
+            const dy = dirs[d][1];
+            let sx = x + dx;
+            let sy = y + dy;
+            if (!this.inBounds(sx, sy) || this.grid[sy][sx].type !== T.WATER) continue;
+            let len = 0;
+            let reached = false;
+            while (len < 7 && this.inBounds(sx, sy)) {
+              if (this.grid[sy][sx].type === T.WATER) {
+                len++;
+                sx += dx;
+                sy += dy;
+              } else {
+                if (comp[sy * W + sx] === prim) reached = true;
+                break;
+              }
+            }
+            if (!reached || len < 1 || len > 7) continue;
+            const midX = x + dx * (len * 0.5);
+            const midY = y + dy * (len * 0.5);
+            const centerPen = Math.hypot(midX - W * 0.5, midY - H * 0.5) * 0.35;
+            const edgePen = (midX < 8 || midX > W - 9 || midY < 8 || midY > H - 9) ? 18 : 0;
+            const sc = 100 - len * 12 - centerPen - edgePen;
+            if (sc > bestScore) {
+              bestScore = sc;
+              bestFord = { x, y, dx, dy, len, fx: sx, fy: sy };
+            }
+          }
+        }
+      }
+      if (!bestFord) {
+        // Fallback: bridge nearest pair of tiles across narrow water gap up to 14 tiles
+        for (let y = 3; y < H - 3 && !bestFord; y += 3) {
+          for (let x = 3; x < W - 3 && !bestFord; x += 3) {
+            if (comp[y * W + x] !== targetComp) continue;
+            for (let d = 0; d < 4; d++) {
+              const dx = dirs[d][0], dy = dirs[d][1];
+              let sx = x + dx, sy = y + dy, len = 0;
+              while (len < 14 && this.inBounds(sx, sy) && this.grid[sy][sx].type === T.WATER) {
+                len++; sx += dx; sy += dy;
+              }
+              if (len >= 1 && len <= 14 && this.inBounds(sx, sy) && comp[sy * W + sx] === prim) {
+                bestFord = { x, y, dx, dy, len, fx: sx, fy: sy };
+                break;
+              }
+            }
+          }
+        }
+      }
+      if (!bestFord) break;
+      for (let k = 1; k <= bestFord.len; k++) {
+        const bx = bestFord.x + bestFord.dx * k;
+        const by = bestFord.y + bestFord.dy * k;
+        if (this.inBounds(bx, by)) this.setTile(bx, by, T.STONE_BRIDGE);
+      }
+      if (this.isHardNaturalObstacle(this.grid[bestFord.y][bestFord.x].type)) this.setTile(bestFord.x, bestFord.y, T.GRASS);
+      if (this.isHardNaturalObstacle(this.grid[bestFord.fy][bestFord.fx].type)) this.setTile(bestFord.fy, bestFord.fx, T.GRASS);
+    }
+    this._landCompDirty = true;
+    this.recalculateLandConnectivity();
+  }
+
+  findFoundingCampAnchor() {
+    const T = Sim.CONFIG.TILES;
+    const W = this.w;
+    const H = this.h;
+    if (this._landCompDirty) this.recalculateLandConnectivity();
+    const prim = this._primaryLandComp;
+    const comp = this.landCompGrid;
+
+    let bestX = W >> 1;
+    let bestY = H >> 1;
+    let bestScore = -99999;
+
+    for (let pass = 0; pass < 2 && bestScore < -90000; pass++) {
+      const maxWater = pass === 0 ? 0 : 4;
+      const maxHard = pass === 0 ? 2 : 12;
+      for (let cy = 10; cy <= H - 11; cy += 2) {
+        for (let cx = 12; cx <= W - 13; cx += 2) {
+          if (comp[cy * W + cx] !== prim || this.grid[cy][cx].type === T.WATER) continue;
+          let waterCnt = 0;
+          let hardCnt = 0;
+          let grassCnt = 0;
+          let abort = false;
+          for (let dy = -5; dy <= 4 && !abort; dy++) {
+            const ry = cy + dy;
+            for (let dx = -7; dx <= 6; dx++) {
+              const rx = cx + dx;
+              const tp = this.grid[ry][rx].type;
+              if (tp === T.WATER || tp === T.CLIFF) {
+                waterCnt++;
+                if (waterCnt > maxWater) { abort = true; break; }
+              } else if (this.isHardNaturalObstacle(tp)) {
+                hardCnt++;
+                if (hardCnt > maxHard) { abort = true; break; }
+              } else if (tp === T.GRASS || tp === T.DIRT) {
+                grassCnt++;
+              }
+            }
+          }
+          if (abort) continue;
+          // Compute approximate distance to water
+          let nearWaterBonus = 0;
+          if (this.isNearWater(cx, cy, 12)) {
+            nearWaterBonus = this.isNearWater(cx, cy, 6) ? 10 : 18;
+          }
+          const dCenter = Math.hypot(cx - W * 0.5, cy - H * 0.5);
+          const sc = grassCnt * 0.35 + nearWaterBonus - hardCnt * 8 - waterCnt * 6 - dCenter * 0.55;
+          if (sc > bestScore) {
+            bestScore = sc;
+            bestX = cx;
+            bestY = cy;
+          }
+        }
+      }
+    }
+    if (bestScore < -90000) {
+      // Ultimate safe dry tile fallback on primary component
+      for (let y = 4; y < H - 4; y++) {
+        for (let x = 4; x < W - 4; x++) {
+          if (comp[y * W + x] === prim && this.grid[y][x].type !== T.WATER && !this.isHardNaturalObstacle(this.grid[y][x].type)) {
+            return { x, y };
+          }
+        }
+      }
+    }
+    return { x: bestX, y: bestY };
+  }
+
+  populateBiomeFloraAndMinerals(chosenArch, ridgePoints) {
+    const T = Sim.CONFIG.TILES;
+    const W = this.w;
+    const H = this.h;
+    const ax = this.spawnAnchorX;
+    const ay = this.spawnAnchorY;
+    const areaScale = this.areaScale || ((W * H) / (64 * 42));
+    const inCampClear = (x, y, rx = 6, ry = 5) => Math.abs(x - ax) <= rx && Math.abs(y - ay) <= ry;
+
+    // 1. Natural timber groves with open meadow clearings
+    const groveCount = Math.round(16 * areaScale);
+    for (let g = 0; g < groveCount; g++) {
+      let cx = 4 + Math.floor(Math.random() * (W - 8));
+      let cy = 4 + Math.floor(Math.random() * (H - 8));
+      for (let t = 0; t < 8; t++) {
+        const tx = 4 + Math.floor(Math.random() * (W - 8));
+        const ty = 4 + Math.floor(Math.random() * (H - 8));
+        if (this.grid[ty][tx].type !== T.WATER && !inCampClear(tx, ty, 9, 7)) {
+          cx = tx; cy = ty; break;
+        }
+      }
+      const rad = 4 + Math.floor(Math.random() * 4);
+      const count = 14 + Math.floor(Math.random() * 10);
+      for (let i = 0; i < count; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = Math.sqrt(Math.random()) * rad;
+        const tx = Math.round(cx + Math.cos(ang) * dist);
+        const ty = Math.round(cy + Math.sin(ang) * dist);
+        if (!this.inBounds(tx, ty) || inCampClear(tx, ty, 6, 5)) continue;
+        if (this.grid[ty][tx].type === T.GRASS) {
+          this.setTile(tx, ty, T.TREE);
+        }
+      }
+    }
+
+    // 2. Rock & Tier-2 mineral clusters biased to outer bluffs (or crag ridge spine)
+    const placeRockCluster = (tileDef, count, rad, useRidge) => {
+      for (let c = 0; c < count; c++) {
+        let cx = 4 + Math.floor(Math.random() * (W - 8));
+        let cy = 4 + Math.floor(Math.random() * (H - 8));
+        if (useRidge && ridgePoints && ridgePoints.length > 0) {
+          const rp = ridgePoints[Math.floor(Math.random() * ridgePoints.length)];
+          cx = rp[0];
+          cy = rp[1];
+        } else {
+          for (let t = 0; t < 12; t++) {
+            const tx = 4 + Math.floor(Math.random() * (W - 8));
+            const ty = 4 + Math.floor(Math.random() * (H - 8));
+            const isOuter = (Math.abs(ty - H * 0.5) >= H * 0.24 || tx < W * 0.22 || tx > W * 0.78);
+            if (isOuter && this.grid[ty][tx].type !== T.WATER && !inCampClear(tx, ty, 10, 8)) {
+              cx = tx; cy = ty; break;
+            }
+          }
+        }
+        for (let i = 0; i < rad; i++) {
+          const tx = cx + Math.floor((Math.random() - 0.5) * 4);
+          const ty = cy + Math.floor((Math.random() - 0.5) * 4);
+          if (!this.inBounds(tx, ty) || inCampClear(tx, ty, 7, 5)) continue;
+          const tp = this.grid[ty][tx].type;
+          if (tp === T.GRASS || tp === T.DIRT || (useRidge && tp === T.TREE)) {
+            this.setTile(tx, ty, tileDef);
+          }
+        }
+      }
+    };
+    const isCrag = chosenArch === 'crag_pass';
+    // On crag_pass, cluster balanced talus boulders & ore/granite veins in cliff-base aprons (avoiding canyon flooding!)
+    placeRockCluster(T.STONE_NODE, Math.round((isCrag ? 7 : 8) * areaScale), isCrag ? 5 : 6, isCrag);
+    placeRockCluster(T.IRON_ORE, Math.max(4, Math.round((isCrag ? 5 : 4) * areaScale)), isCrag ? 3 : 4, isCrag);
+    placeRockCluster(T.GRANITE_NODE, Math.max(4, Math.round((isCrag ? 4 : 4) * areaScale)), isCrag ? 3 : 4, isCrag);
+    placeRockCluster(T.IRONWOOD_TREE, Math.max(5, Math.round(5 * areaScale)), 5, false);
+
+    // 3. Berry thickets biased toward fertile water margins & grove edges
+    const berryClusters = Math.round(16 * areaScale);
+    for (let c = 0; c < berryClusters; c++) {
+      let cx = -1, cy = -1;
+      for (let t = 0; t < 24; t++) {
+        const tx = 3 + Math.floor(Math.random() * (W - 6));
+        const ty = 3 + Math.floor(Math.random() * (H - 6));
+        if (this.grid[ty][tx].type !== T.GRASS || inCampClear(tx, ty, 3, 3)) continue;
+        if (this.isNearWater(tx, ty, 5)) { cx = tx; cy = ty; break; }
+        let nearTree = false;
+        for (let dy = -2; dy <= 2 && !nearTree; dy++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            if (this.inBounds(tx + dx, ty + dy) && this.grid[ty + dy][tx + dx].type === T.TREE) {
+              nearTree = true; break;
+            }
+          }
+        }
+        if (nearTree && t > 8) { cx = tx; cy = ty; break; }
+      }
+      if (cx < 0) continue;
+      for (let i = 0; i < 6; i++) {
+        const tx = cx + Math.floor((Math.random() - 0.5) * 6);
+        const ty = cy + Math.floor((Math.random() - 0.5) * 6);
+        if (!this.inBounds(tx, ty) || inCampClear(tx, ty, 3, 3)) continue;
+        if (this.grid[ty][tx].type === T.GRASS) {
+          this.setTile(tx, ty, T.BERRY_BUSH);
+        }
+      }
+    }
+
+    // 4. Medicinal herb patches along shorelines & forest margins
+    this.scatterHerbPatches(Math.max(9, Math.round(9 * areaScale)));
+  }
+
+  pickFoundingSpawnTiles(count) {
+    const T = Sim.CONFIG.TILES;
+    const W = this.w;
+    const H = this.h;
+    if (this._landCompDirty) this.recalculateLandConnectivity();
+    const prim = this._primaryLandComp;
+    const comp = this.landCompGrid;
+    const ax = this.spawnAnchorX;
+    const ay = this.spawnAnchorY;
+    const out = [];
+    const seen = new Uint8Array(W * H);
+
+    const isGoodSpawn = (x, y) => {
+      if (!this.inBounds(x, y)) return false;
+      const idx = y * W + x;
+      if (seen[idx]) return false;
+      if (comp[idx] !== prim) return false;
+      const t = this.grid[y][x];
+      return Boolean(t && t.type && t.type.walkable && t.type !== T.WATER && !this.isHardNaturalObstacle(t.type));
+    };
+
+    for (let rad = 0; rad <= 16 && out.length < count; rad++) {
+      for (let dy = -rad; dy <= rad && out.length < count; dy++) {
+        for (let dx = -rad; dx <= rad && out.length < count; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== rad) continue;
+          const x = ax + dx;
+          const y = ay + dy;
+          if (isGoodSpawn(x, y)) {
+            seen[y * W + x] = 1;
+            out.push({ x, y });
+          }
+        }
+      }
+    }
+    // Safety sweep if tight camp area
+    for (let y = 2; y < H - 2 && out.length < count; y++) {
+      for (let x = 2; x < W - 2 && out.length < count; x++) {
+        if (isGoodSpawn(x, y)) {
+          seen[y * W + x] = 1;
+          out.push({ x, y });
+        }
+      }
+    }
+    return out;
+  }
+
+  createTile(tileDef) {
+    const T = Sim.CONFIG.TILES;
+    const safeDef = tileDef || T.GRASS;
+    let baseMoisture = 0.32;
+    if (safeDef === T.WATER) baseMoisture = 1.0;
+    else if (safeDef === T.WOOD_BRIDGE || safeDef === T.STONE_BRIDGE) baseMoisture = 0.56 + (Math.random() - 0.5) * 0.06;
+    else if (safeDef === T.TREE) baseMoisture = 0.48;
+    else if (safeDef === T.STONE_GRANARY) baseMoisture = 0.14;
+
+    const tile = {
+      type: safeDef,
+      temp: 18,
+      moisture: baseMoisture,
+      fuel: safeDef.fuel || 0,
+      integrity: safeDef.maxIntegrity || 100,
+      onFire: false,
+      blazeId: 0,
+      lastBlazeId: 0,
+      lastBlazeTick: -99,
+      berries: safeDef === T.BERRY_BUSH ? 3 : 0,
+      regrowTimer: 0,
+      isIndoors: false,
+      roomId: 0,
+      doorRoomId: 0,
+      doorRoomIdB: 0,
+      bedOwnerId: 0,
+      builderId: 0,
+      builderName: '',
+      lampLit: Boolean(safeDef.isLamp) && (this.hour >= 18.0 || this.hour < 6.0),
+      lampOutReason: '',
+      lampEstateId: 0,
+      isCivicLamp: false,
+      lampSnuffedUntil: 0,
+      lampSnuffedById: 0,
+      lampSnuffedTick: -999,
+      porchBuilderId: 0,
+      porchBuilderName: '',
+      traffic: 0,
+      isRoadDirt: false,
+      orphanedTicks: 0,
+      hadTreeStump: false,
+      crimeScene: null,
+      memorialFor: '',
+      memorial: null,
+      burialKind: '',
+      isConsecrated: false,
+      homesteadEstateId: 0,
+      _blockedExpansion: false,
+      cropStage: 0,
+      cropEstateId: 0,
+      cultivatorId: 0,
+      cultivatorName: '',
+      plotId: 0,
+      plotMinX: 0,
+      plotMinY: 0,
+      plotMaxX: 0,
+      plotMaxY: 0,
+      untendedTicks: 0,
+      ledgerDiscipline: '',
+      ledgerAuthorName: '',
+      ledgerEstateId: 0,
+      charges: safeDef === T.HERB_PATCH ? (T.HERB_PATCH.maxCharges || 3) : 0,
+      alchemyOwnerId: 0,
+      alchemyOwnerName: '',
+      alchemyEstateId: 0,
+      societyId: 0,
+      storage: null,
+      armory: null,
+      forgeStock: null,
+      apothecary: null,
+      alembicStock: null,
+      alchemyStats: null,
+      fishTrap: safeDef.isFishTrap ? { rawFish: 0, cap: 2, progress: 0, ownerId: 0, ownerName: '' } : null,
+      pierCatches: 0
+    };
+
+    if (safeDef.isStorage) {
+      tile.storage = {
+        berries: 0,
+        rations: 0, // Preserved dried berries!
+        wood: 0,
+        stone: 0,
+        grain: 0,
+        smokedMeat: 0,
+        curedLeather: 0,
+        rawMeat: 0,
+        rawHide: 0,
+        rawFish: 0,
+        smokedFish: 0,
+        ore: 0,
+        ingot: 0,
+        hardwood: 0,
+        ashlar: 0,
+        herbs: 0,
+        poultice: 0,
+        frostTonic: 0,
+        calmingDraught: 0,
+        nightshade: 0,
+        poisonVial: 0,
+        estateId: 0,
+        isEstateLarder: false,
+        spoilProgress: 0,
+        dryProgress: 0,
+        meatSmokeProgress: 0,
+        hideTanProgress: 0,
+        fishSmokeProgress: 0,
+        smokemasterUntil: 0,
+        ownerId: 0,
+        campX: -1,
+        campY: -1
+      };
+    }
+    if (safeDef.isArmoryRack) {
+      tile.armory = {
+        ironAxes: 0,
+        ironBlades: 0,
+        leatherJerkins: 0,
+        ironMails: 0,
+        sabBlades: 0,
+        sabMails: 0,
+        ownerId: 0,
+        estateId: 0
+      };
+    }
+    if (safeDef.isBloomery || safeDef.isAnvil) {
+      tile.forgeStock = { ore: 0, wood: 0, ingot: 0, curedLeather: 0 };
+    }
+    if (safeDef.isApothecaryShelf) {
+      tile.apothecary = {
+        herbs: 0,
+        poultice: 0,
+        frostTonic: 0,
+        calmingDraught: 0,
+        nightshade: 0,
+        poisonVial: 0,
+        ownerId: 0,
+        estateId: 0
+      };
+    }
+    if (safeDef.isAlembic) {
+      tile.alembicStock = { herbs: 0, berries: 0, grain: 0, nightshade: 0, distillingKind: '', progress: 0 };
+    }
+    if (safeDef.isAlchemyLedger) {
+      tile.alchemyStats = {
+        poulticesDistilled: 0,
+        tonicsDistilled: 0,
+        draughtsDistilled: 0,
+        livesMended: 0,
+        psychesStabilized: 0,
+        toxinsBrewed: 0,
+        poisonsSold: 0,
+        unaccountedNightshade: 0,
+        missingTinctures: 0,
+        auditSuspectId: 0,
+        auditedBySleuthId: 0,
+        discoveredFormulas: []
+      };
+    }
+
+    return tile;
+  }
+
+  awardCivicMarks(amount, reason = '', isCraftCap = false) {
+    const amt = Math.max(0, amount | 0);
+    if (amt <= 0) return 0;
+    if (isCraftCap) {
+      if (this._dailyCraftMarksDay !== this.day) {
+        this._dailyCraftMarksDay = this.day;
+        this._dailyCraftMarks = 0;
+      }
+      const rem = Math.max(0, 18 - (this._dailyCraftMarks || 0));
+      if (rem <= 0) return 0;
+      const grant = Math.min(amt, rem);
+      this._dailyCraftMarks = (this._dailyCraftMarks || 0) + grant;
+      this.civicMarks = (this.civicMarks || 0) + grant;
+      if (this.stats) this.stats.civicMarksEarned = (this.stats.civicMarksEarned || 0) + grant;
+      return grant;
+    }
+    this.civicMarks = (this.civicMarks || 0) + amt;
+    if (this.stats) this.stats.civicMarksEarned = (this.stats.civicMarksEarned || 0) + amt;
+    return amt;
+  }
+
+  getFunAuraAt(x, y) {
+    if (!this.funAuraGrid || !this.inBounds(x, y)) return 0;
+    return this.funAuraGrid[(y | 0) * this.w + (x | 0)] || 0;
+  }
+
+  setTile(x, y, tileDef, preserveStorage = null, builderNpc = null, softTerrainDirty = false) {
+    if (!this.inBounds(x, y) || !tileDef) return;
+    const T = Sim.CONFIG.TILES;
+    const prev = (this.grid[y] && this.grid[y][x]) ? this.grid[y][x] : null;
+    const prevTemp = prev ? prev.temp : this.ambientTemp;
+    const prevBarrier = prev ? (this.isEnclosureBarrier(prev.type) || prev.type === T.WATER) : false;
+    const nextBarrier = this.isEnclosureBarrier(tileDef) || tileDef === T.WATER;
+    const prevFurn = prev ? Boolean(prev.type.isBed || prev.type.isHearth || prev.type.isStorage || prev.type.isStoneFloor || prev.type.isMorgueSlab || prev.type.isLoftStairs) : false;
+    const nextFurn = Boolean(tileDef.isBed || tileDef.isHearth || tileDef.isStorage || tileDef.isStoneFloor || tileDef.isMorgueSlab || tileDef.isLoftStairs);
+    if ((prev && (prev.type.isFunProp || prev.type.isArenaFloor)) || tileDef.isFunProp || tileDef.isArenaFloor) {
+      this.funAuraDirty = true;
+    }
+    const dCellIdx = y * this.w + x;
+    if (this.seasonalDecorGrid && this.seasonalDecorGrid[dCellIdx] > 0 &&
+        ((tileDef !== T.GRASS && tileDef !== T.DIRT && tileDef !== T.ASH) ||
+         (prev && prev.onFire && tileDef === T.ASH))) {
+      if (this.removeSeasonalDecorAt) this.removeSeasonalDecorAt(x, y);
+    }
+
+    const tile = this.createTile(tileDef);
+    if (tileDef === T.CAMPFIRE) {
+      tile.temp = 360;
+      tile.fuel = Math.max(tile.fuel || 0, T.CAMPFIRE.fuel || 170);
+      tile._fireMinUntilTick = this.tickCount + 90;
+    }
+    else if (tileDef === T.HEARTH) tile.temp = 240;
+    else if (tileDef === T.BLOOMERY) tile.temp = 220;
+    else tile.temp = prevTemp;
+
+    if (builderNpc && typeof builderNpc === 'object') {
+      tile.builderId = builderNpc.id || 0;
+      tile.builderName = builderNpc.name || '';
+    } else if (prev && prev.builderId > 0) {
+      const keepBuilder = this.isWallTile(tileDef) || this.isAnyDoorTile(tileDef) ||
+                          this.isSpecialistPropTile(tileDef) ||
+                          tileDef === T.HEARTH || tileDef === T.BED || tileDef === T.CAMPFIRE ||
+                          tileDef === T.STONE_BRIDGE || tileDef === T.WOOD_BRIDGE ||
+                          Boolean(tileDef.isStorage || tileDef.isFloor || tileDef.isLamp);
+      if (keepBuilder) {
+        tile.builderId = prev.builderId;
+        tile.builderName = prev.builderName || '';
+      }
+    }
+
+    if (!this._generatingMap && (
+      tileDef === T.WATER || (prev && prev.type === T.WATER) ||
+      tileDef === T.WOOD_BRIDGE || tileDef === T.STONE_BRIDGE ||
+      (prev && (prev.type === T.WOOD_BRIDGE || prev.type === T.STONE_BRIDGE))
+    )) {
+      this._hasBridgeCacheTick = -999;
+      if (tileDef === T.WATER || (prev && prev.type === T.WATER)) {
+        this._landCompDirty = true;
+      }
+    }
+
+    const cellIdx = y * this.w + x;
+    const prevIsWall = Boolean(prev && this.isWallTile(prev.type));
+    const nextIsWall = this.isWallTile(tileDef);
+    if (!this._generatingMap && this.porchLanternGrid) {
+      if (prevIsWall && nextIsWall && this.porchLanternGrid[cellIdx] > 0) {
+        tile.porchBuilderId = prev.porchBuilderId || prev.builderId || 0;
+        tile.porchBuilderName = prev.porchBuilderName || prev.builderName || '';
+        tile.lampOutReason = prev.lampOutReason || '';
+        tile.lampSnuffedUntil = prev.lampSnuffedUntil || 0;
+        tile.lampSnuffedById = prev.lampSnuffedById || 0;
+        tile.lampSnuffedTick = prev.lampSnuffedTick !== undefined ? prev.lampSnuffedTick : -999;
+      } else if (this.porchLanternGrid[cellIdx] > 0) {
+        this.porchLanternGrid[cellIdx] = 0;
+        this.lightDirty = true;
+      }
+    }
+    if (!this._generatingMap) {
+      const prevWasLamp = Boolean(prev && prev.type.isLamp);
+      const nextIsLamp = Boolean(tileDef.isLamp);
+      if (nextIsLamp) {
+        if (prev && prev.isCivicLamp) {
+          tile.isCivicLamp = true;
+          tile.lampEstateId = 0;
+        } else if (prev && prev.lampEstateId > 0) {
+          tile.lampEstateId = prev.lampEstateId;
+        } else if (this.lotEstateGrid && this.lotEstateGrid[cellIdx] > 0) {
+          tile.lampEstateId = this.lotEstateGrid[cellIdx];
+        }
+      }
+      if (!prevWasLamp && nextIsLamp) {
+        this.stats.streetLamps = (this.stats.streetLamps || 0) + 1;
+      } else if (prevWasLamp && !nextIsLamp) {
+        this.stats.streetLamps = Math.max(0, (this.stats.streetLamps || 0) - 1);
+      }
+    }
+    if (!this._generatingMap && (
+        Boolean(tileDef.isLamp || tileDef === T.CAMPFIRE || tileDef === T.HEARTH || tileDef === T.BLOOMERY || tileDef === T.MEMORIAL) ||
+        Boolean(prev && (prev.type.isLamp || prev.type === T.CAMPFIRE || prev.type === T.HEARTH || prev.type === T.BLOOMERY || prev.type === T.MEMORIAL)) ||
+        prevBarrier || nextBarrier)) {
+      this.lightDirty = true;
+    }
+
+    if (prev && (prev.blazeId > 0 || prev.lastBlazeId > 0)) {
+      tile.lastBlazeId = prev.blazeId > 0 ? prev.blazeId : prev.lastBlazeId;
+      tile.lastBlazeTick = prev.blazeId > 0 ? this.tickCount : prev.lastBlazeTick;
+    }
+
+    if (!this._generatingMap && (tileDef === T.GRASS || tileDef === T.TREE || tileDef === T.BERRY_BUSH || tileDef === T.WATER)) {
+      this.ruinEstateGrid[y * this.w + x] = 0;
+    }
+
+    if (!this._generatingMap) {
+      if (prev && (prev.type === T.TREE || prev.hadTreeStump) &&
+          (tileDef === T.GRASS || tileDef === T.DIRT || tileDef === T.ASH)) {
+        tile.hadTreeStump = true;
+      }
+      if (this.roadGrid) {
+        const prevRoad = this.roadGrid[cellIdx];
+        if (tileDef === T.COBBLE_ROAD) {
+          if (prevRoad === 1) this.stats.dirtPaths = Math.max(0, (this.stats.dirtPaths || 0) - 1);
+          if (prevRoad !== 2) this.stats.cobbleRoads = (this.stats.cobbleRoads || 0) + 1;
+          this.roadGrid[cellIdx] = 2;
+        } else if (tileDef === T.DIRT && prevRoad === 1) {
+          tile.isRoadDirt = true;
+        } else if (prevRoad > 0) {
+          if (prevRoad === 1) this.stats.dirtPaths = Math.max(0, (this.stats.dirtPaths || 0) - 1);
+          else if (prevRoad === 2) this.stats.cobbleRoads = Math.max(0, (this.stats.cobbleRoads || 0) - 1);
+          this.roadGrid[cellIdx] = 0;
+          if (this.trafficGrid && tileDef !== T.GRASS && tileDef !== T.DIRT) {
+            this.trafficGrid[cellIdx] = 0;
+          }
+        }
+      }
+
+      // v1.2.0: Maintain active cairn index & inflict -0.65 desecration trust penalty if a cairn is destroyed without re-interment!
+      const prevWasMemorial = Boolean(prev && prev.type === T.MEMORIAL);
+      const nextIsMemorial = tileDef === T.MEMORIAL;
+      if (prevWasMemorial && !nextIsMemorial) {
+        if (this._activeCairns) {
+          for (let ci = this._activeCairns.length - 1; ci >= 0; ci--) {
+            if (this._activeCairns[ci].x === x && this._activeCairns[ci].y === y) {
+              this._activeCairns.splice(ci, 1);
+            }
+          }
+        }
+        if (!this._reinterringCairn) {
+          this.handleCairnDesecration(x, y, prev, builderNpc);
+        }
+      } else if (!prevWasMemorial && nextIsMemorial) {
+        if (!this._activeCairns) this._activeCairns = [];
+        let exists = false;
+        for (let ci = 0; ci < this._activeCairns.length; ci++) {
+          if (this._activeCairns[ci].x === x && this._activeCairns[ci].y === y) {
+            exists = true;
+            break;
+          }
+        }
+        if (!exists) this._activeCairns.push({ x, y });
+      }
+      // v1.7.2 / v1.7.8a: Clear stale specialist prop errands when a prop tile is destroyed/overwritten
+      const prevWasSpecProp = Boolean(prev && this.isSpecialistPropTile(prev.type));
+      if (prevWasSpecProp && prev.type !== tileDef && this._npcsRef) {
+        for (let ni = 0; ni < this._npcsRef.length; ni++) {
+          const on = this._npcsRef[ni];
+          if (!on || !on.alive) continue;
+          if ((on._errandDomain === 'morgue_slab' || on._errandDomain === 'eureka_ledger') &&
+              on._errandSpotX === x && on._errandSpotY === y && on.clearWorkErrand) {
+            on.clearWorkErrand(on._errandDomain);
+          }
+        }
+      }
+    }
+    this._syncTileRegistry(x, y, cellIdx, prev ? prev.type : null, tileDef);
+
+    if (prev && !prevBarrier && !nextBarrier) {
+      tile.isIndoors = prev.isIndoors;
+      tile.roomId = prev.roomId;
+    }
+    if (prev && prev.crimeScene && tileDef !== T.WATER) {
+      tile.crimeScene = prev.crimeScene;
+    }
+
+    if (preserveStorage && tile.storage) {
+      tile.storage.berries = preserveStorage.berries || 0;
+      tile.storage.rations = preserveStorage.rations || 0;
+      tile.storage.wood = preserveStorage.wood || 0;
+      tile.storage.stone = preserveStorage.stone || 0;
+      tile.storage.grain = preserveStorage.grain || 0;
+      tile.storage.smokedMeat = preserveStorage.smokedMeat || 0;
+      tile.storage.curedLeather = preserveStorage.curedLeather || 0;
+      tile.storage.rawFish = preserveStorage.rawFish || 0;
+      tile.storage.smokedFish = preserveStorage.smokedFish || 0;
+      tile.storage.fishSmokeProgress = preserveStorage.fishSmokeProgress || 0;
+      tile.storage.ore = preserveStorage.ore || 0;
+      tile.storage.ingot = preserveStorage.ingot || 0;
+      tile.storage.hardwood = preserveStorage.hardwood || 0;
+      tile.storage.ashlar = preserveStorage.ashlar || 0;
+      tile.storage.estateId = preserveStorage.estateId || 0;
+      tile.storage.isEstateLarder = Boolean(preserveStorage.isEstateLarder);
+      tile.storage.smokemasterUntil = preserveStorage.smokemasterUntil || 0;
+      tile.storage.ownerId = preserveStorage.ownerId || 0;
+      tile.storage.campX = preserveStorage.campX !== undefined ? preserveStorage.campX : -1;
+      tile.storage.campY = preserveStorage.campY !== undefined ? preserveStorage.campY : -1;
+    } else if (tile.storage && builderNpc && builderNpc.id && !tile.storage.ownerId) {
+      tile.storage.ownerId = builderNpc.id;
+    }
+    this.grid[y][x] = tile;
+    if (Sim.DVR && Sim.DVR.onTileChange && !this._generatingMap) {
+      Sim.DVR.onTileChange(this.tickCount, cellIdx, tileDef.id);
+    }
+    if (softTerrainDirty && !prevBarrier && !nextBarrier) {
+      this.terrainDirtySoft = true;
+    } else {
+      this.terrainDirty = true;
+    }
+
+    if (!this._generatingMap && !this._recalculatingRooms && (!prev || prev.type !== tileDef)) {
+      if (prevBarrier || nextBarrier || ((prev && prev.isIndoors) && (prevFurn || nextFurn))) {
+        this.recalculateRooms();
+      }
+    }
+    if (!this._generatingMap && !this._mutatingPlayerProp && prev && prev.playerPropId > 0 && !tileDef.isPlayerPlaceable) {
+      if (this.destroyPlayerProp) {
+        this.destroyPlayerProp(prev.playerPropId, {
+          reason: prev.onFire ? 'fire' : 'destroyed',
+          skipX: x,
+          skipY: y
+        });
+      }
+    }
+  }
+
+  renameNpc(npc, rawNewName, npcs = null) {
+    if (!npc) return false;
+    const newName = String(rawNewName || '').replace(/\s+/g, ' ').trim().slice(0, 18);
+    if (!newName || newName === npc.name) return false;
+    const oldName = npc.name;
+    const roster = npcs || this._npcsRef || [];
+
+    npc.name = newName;
+    npc._plateKey = '';
+    npc._pinLabelKey = '';
+    if (npc.bubble) npc.bubble.boxW = 0;
+
+    if (this.recentDeathsByName && this.recentDeathsByName[oldName] !== undefined && !npc.alive) {
+      this.recentDeathsByName[newName] = this.recentDeathsByName[oldName];
+      delete this.recentDeathsByName[oldName];
+    }
+    if (this.honoredNames && this.honoredNames[oldName]) {
+      this.honoredNames[newName] = true;
+      delete this.honoredNames[oldName];
+    }
+
+    // Update Dynasty Houses founded by this villager
+    const newHouseName = `House of ${newName}`;
+    for (let e = 0; e < this.estates.length; e++) {
+      const est = this.estates[e];
+      if (!est) continue;
+      if (est.founderId === npc.id) {
+        est.founderName = newName;
+        est.houseName = newHouseName;
+      }
+    }
+    if (this.estateHistory) {
+      for (const eidStr in this.estateHistory) {
+        const hist = this.estateHistory[eidStr];
+        if (!hist) continue;
+        if (hist.founderId === npc.id) {
+          hist.founderName = newName;
+          hist.houseName = newHouseName;
+        }
+        if (hist.lastOwnerIds && hist.lastOwnerIds.indexOf(npc.id) !== -1 && hist.lastOwnerNames) {
+          hist.lastOwnerNames = hist.lastOwnerNames.split(oldName).join(newName);
+        }
+      }
+    }
+
+    // Update Tile builders, Porch lantern builders & Memorial Cairns
+    for (let y = 0; y < this.h; y++) {
+      const row = this.grid[y];
+      for (let x = 0; x < this.w; x++) {
+        const t = row[x];
+        if (t.builderId === npc.id || t.builderName === oldName) t.builderName = newName;
+        if (t.porchBuilderId === npc.id || t.porchBuilderName === oldName) t.porchBuilderName = newName;
+        if (t.cultivatorId === npc.id || t.cultivatorName === oldName) t.cultivatorName = newName;
+        if (t.ledgerAuthorName === oldName && (t.builderId === npc.id || t.cultivatorId === npc.id)) {
+          t.ledgerAuthorName = newName;
+        }
+        if (t.type === Sim.CONFIG.TILES.MEMORIAL) {
+          if (t.memorialFor === oldName) t.memorialFor = newName;
+          if (t.memorial) {
+            if (t.memorial.name === oldName) t.memorial.name = newName;
+            if (t.memorial.erectedBy === oldName) t.memorial.erectedBy = newName;
+          }
+        }
+      }
+    }
+
+    // Update peer references, children's parent tuples & Dynasty House members
+    for (let i = 0; i < roster.length; i++) {
+      const o = roster[i];
+      if (!o) continue;
+      if (o.dynastyFounderId === npc.id) {
+        o.dynastyHouseName = newHouseName;
+      }
+      if (o.latePartnerName === oldName) o.latePartnerName = newName;
+      if (o.griefTargetName === oldName) o.griefTargetName = newName;
+      if (o.pendingMemorial && o.pendingMemorial.name === oldName) o.pendingMemorial.name = newName;
+      if (o.parents && o.parentIds) {
+        if (o.parentIds[0] === npc.id) o.parents[0] = newName;
+        if (o.parentIds[1] === npc.id) o.parents[1] = newName;
+      } else if (o.parents) {
+        if (o.parents[0] === oldName) o.parents[0] = newName;
+        if (o.parents[1] === oldName) o.parents[1] = newName;
+      }
+    }
+
+    // Update open Tribunal dockets, Crime Scenes, & active Blazes
+    if (this.activeCases) {
+      for (let i = 0; i < this.activeCases.length; i++) {
+        const c = this.activeCases[i];
+        if (!c) continue;
+        if (c.topSuspectId === npc.id) c.topSuspectName = newName;
+        if (c.victimId === npc.id) {
+          c.victimName = c.crimeType === 'arson'
+            ? String(c.victimName || newName).split(oldName).join(newName)
+            : newName;
+        } else if (c.crimeType === 'arson' && c.victimName && c.victimName.indexOf(oldName) !== -1) {
+          c.victimName = c.victimName.split(oldName).join(newName);
+        }
+      }
+    }
+    if (this.crimeScenes) {
+      for (let i = 0; i < this.crimeScenes.length; i++) {
+        const cs = this.crimeScenes[i];
+        if (!cs) continue;
+        if (cs.victimId === npc.id) cs.victimName = newName;
+      }
+    }
+    if (this.activeBlazes) {
+      for (let i = 0; i < this.activeBlazes.length; i++) {
+        const b = this.activeBlazes[i];
+        if (b && b.actorId === npc.id) b.actorName = newName;
+      }
+    }
+
+    this._estateResCacheTick = -999;
+    this._dangerForecastTick = -999;
+    this.refreshEstateResidentCache(roster);
+
+    const dyn = this.getNpcDynastyInfo(npc, roster);
+    if (Sim.Logger) {
+      Sim.Logger.record('RENAME', `Renamed villager ${oldName} -> ${newName}`, {
+        oldName,
+        newName,
+        npcId: npc.id,
+        calling: npc.calling || 'Villager',
+        houseName: dyn ? dyn.houseName : null,
+        day: this.day
+      }, this);
+    }
+    return true;
+  }
+
+  getDangerForecast(npcs = null, force = false) {
+    const roster = npcs || this._npcsRef || [];
+    if (!force && this._dangerForecastCache && (this.tickCount - (this._dangerForecastTick || -999)) < 20) {
+      return this._dangerForecastCache;
+    }
+    this._dangerForecastTick = this.tickCount;
+    this.refreshEstateResidentCache(roster);
+
+    const hotspots = [];
+    let tensionScore = 0;
+    const coolDays = Sim.CONFIG.FEUD_COOL_DAYS || 18;
+
+    // 1. Feuding Estate Border Flashpoints
+    if (this.feudPairs) {
+      for (const pairKey in this.feudPairs) {
+        const ageDays = this.day - this.feudPairs[pairKey];
+        if (ageDays >= coolDays) continue;
+        const sep = pairKey.indexOf(':');
+        if (sep <= 0) continue;
+        const ea = Number(pairKey.slice(0, sep));
+        const eb = Number(pairKey.slice(sep + 1));
+        const estA = this.getEstateById(ea);
+        const estB = this.getEstateById(eb);
+        if (!estA || !estB) continue;
+
+        const resA = this._estateResCache[ea];
+        const resB = this._estateResCache[eb];
+        const sideInfoA = (this.formatFeudSideLabel && ea >= 1000) ? this.formatFeudSideLabel(ea, roster) : null;
+        const sideInfoB = (this.formatFeudSideLabel && eb >= 1000) ? this.formatFeudSideLabel(eb, roster) : null;
+        const nameA = sideInfoA ? sideInfoA.label : ((resA && resA.leadOwnerName) ? resA.leadOwnerName : `Estate #${ea}`);
+        const nameB = sideInfoB ? sideInfoB.label : ((resB && resB.leadOwnerName) ? resB.leadOwnerName : `Estate #${eb}`);
+        const titleA = sideInfoA ? sideInfoA.shortLabel : `Estate #${ea}`;
+        const titleB = sideInfoB ? sideInfoB.shortLabel : `Estate #${eb}`;
+
+        const ax0 = estA.lotMinX !== undefined ? estA.lotMinX : estA.minX - 2;
+        const ay0 = estA.lotMinY !== undefined ? estA.lotMinY : estA.minY - 2;
+        const ax1 = estA.lotMaxX !== undefined ? estA.lotMaxX : estA.maxX + 2;
+        const ay1 = estA.lotMaxY !== undefined ? estA.lotMaxY : estA.maxY + 2;
+        const bx0 = estB.lotMinX !== undefined ? estB.lotMinX : estB.minX - 2;
+        const by0 = estB.lotMinY !== undefined ? estB.lotMinY : estB.minY - 2;
+        const bx1 = estB.lotMaxX !== undefined ? estB.lotMaxX : estB.maxX + 2;
+        const by1 = estB.lotMaxY !== undefined ? estB.lotMaxY : estB.maxY + 2;
+
+        const gapX = Math.max(0, Math.max(ax0 - bx1, bx0 - ax1));
+        const gapY = Math.max(0, Math.max(ay0 - by1, by0 - ay1));
+        const lotDist = gapX + gapY;
+        const midX = Math.round(((estA.minX + estA.maxX) * 0.5 + (estB.minX + estB.maxX) * 0.5) * 0.5);
+        const midY = Math.round(((estA.minY + estA.maxY) * 0.5 + (estB.minY + estB.maxY) * 0.5) * 0.5);
+
+        let risk = Math.max(20, 62 - lotDist * 3 - ageDays * 2);
+        if (lotDist <= 2) risk += 18;
+        tensionScore += Math.round(risk * 0.35);
+
+        hotspots.push({
+          kind: 'feud',
+          score: risk,
+          riskLabel: risk >= 65 ? 'High Clash Risk' : 'Turf Friction',
+          riskColor: risk >= 65 ? '#f87171' : '#fbbf24',
+          title: (ea >= 1000 || eb >= 1000) ? `${titleA} & ${titleB}` : `Estate #${ea} & #${eb} Border`,
+          detail: `${nameA} vs ${nameB} (Active ${ageDays}d / ${coolDays}d cool)`,
+          x: Math.max(0, Math.min(this.w - 1, midX)),
+          y: Math.max(0, Math.min(this.h - 1, midY)),
+          estateId: ea,
+          npcId: 0
+        });
+      }
+    }
+
+    // 2. Volatile Armed Citizens, Active Stalkers & Outlands Raiders
+    const isDarkNow = this.isNightDark ? this.isNightDark() : (this.hour >= 19.5 || this.hour < 5.5);
+    let snuffedSpot = null;
+    for (let i = 0; i < roster.length; i++) {
+      const n = roster[i];
+      if (!n || !n.alive || n.isOffMap || n.isImprisoned) continue;
+      let worstGrudge = 0;
+      for (const k in n.trust) {
+        if (n.trust[k] < worstGrudge) worstGrudge = n.trust[k];
+      }
+      const isRaider = n.isExiled;
+      const isCond = n.isCondemned;
+      const isStalking = n._stalkTargetId > 0 && this.tickCount < (n._stalkTetherUntil || 0);
+      const isVolatileTrait = n.hasTrait && (n.hasTrait('bloodthirsty') || n.hasTrait('vengeful') || n.hasTrait('pyromaniac') || n.hasTrait('brawler'));
+      const armedRisk = (n.tool && n.tool !== 'none') ? 10 : 0;
+
+      if (!isRaider && !isCond && !isStalking && !isVolatileTrait && worstGrudge > -0.60) continue;
+
+      let risk = 22 + armedRisk;
+      if (isCond) risk += 38;
+      if (isRaider) risk += 34;
+      if (isStalking || n.combatTargetId > 0) risk += 28;
+      if (n.hasTrait && n.hasTrait('bloodthirsty') && (n.darkUrge || 0) >= 0.45) risk += 24;
+      if (n.hasTrait && n.hasTrait('pyromaniac') && (n.pyroUrge || 0) >= 0.50) risk += 20;
+      if (n.vendettaTargetId > 0 || worstGrudge <= -0.60) risk += 16;
+
+      tensionScore += isRaider || isCond || isStalking ? 20 : 9;
+
+      const reason = isCond
+        ? 'Condemned fugitive at large'
+        : (isRaider
+          ? 'Banished outcast inside valley bounds'
+          : (isStalking
+            ? 'Actively stalking a target'
+            : (n.hasTrait('bloodthirsty')
+              ? `Armed ${(Sim.CONFIG.TOOLS[n.tool] || Sim.CONFIG.TOOLS.none).name} • Bloodthirsty`
+              : (n.hasTrait('pyromaniac') ? 'Restless Pyromaniac urge' : 'Deep grudge (< -0.60)'))));
+      hotspots.push({
+        kind: 'volatile',
+        score: risk,
+        riskLabel: risk >= 64 ? 'Imminent Threat' : 'Volatile Agent',
+        riskColor: risk >= 64 ? '#ef4444' : '#fb923c',
+        title: `${n.name} (${n.getRoleLabel ? n.getRoleLabel() : (n.calling || 'Villager')})`,
+        detail: `${reason} at (${n.x},${n.y})`,
+        x: n.x,
+        y: n.y,
+        npcId: n.id,
+        estateId: 0
+      });
+    }
+
+    // 2b. v1.3.0 Fraying Psyche Snap Risks (clean or stressed villagers with psyche < 25 + deep grudge < -0.75)
+    for (let i = 0; i < roster.length; i++) {
+      const n = roster[i];
+      if (!n || !n.isFrayingSnapRisk || !n.isFrayingSnapRisk(roster)) continue;
+      let worstGrudge = 0;
+      let worstEnemy = null;
+      for (const k in n.trust) {
+        const peer = roster[Number(k) - 1];
+        if (!peer || !peer.alive || peer.isOffMap) continue;
+        if (n.trust[k] < worstGrudge) {
+          worstGrudge = n.trust[k];
+          worstEnemy = peer;
+        }
+      }
+      if (!worstEnemy || worstGrudge >= -0.75) continue;
+      const pVal = Math.round(n.psyche || 0);
+      tensionScore += 14;
+      hotspots.push({
+        kind: 'snap',
+        score: 76 + (25 - pVal) * 1.4,
+        riskLabel: 'SNAP RISK',
+        riskColor: '#f43f5e',
+        title: `${n.name} — Psyche Fraying (${pVal}%)`,
+        detail: `Psyche ${pVal}/100 • Bitter grudge vs ${worstEnemy.name} (${worstGrudge.toFixed(2)})`,
+        x: n.x,
+        y: n.y,
+        npcId: n.id,
+        estateId: 0
+      });
+    }
+
+    // 3. Dark Ambush Corridors (Snuffed lamps or dark paths beside feuding yards)
+    if (this.porchLanternGrid || this.roadGrid) {
+      let darkPathCount = 0;
+      let sampleX = -1;
+      let sampleY = -1;
+      for (let y = 1; y < this.h - 1; y++) {
+        const rOff = y * this.w;
+        for (let x = 1; x < this.w - 1; x++) {
+          const idx = rOff + x;
+          const tile = this.grid[y][x];
+          const snuffed = (tile.type.isLamp && tile.lampOutReason === 'snuffed') || (this.porchLanternGrid && this.porchLanternGrid[idx] === 2);
+          if (snuffed && !snuffedSpot) {
+            snuffedSpot = { x, y };
+          }
+          const isPath = (this.roadGrid && this.roadGrid[idx] > 0) || tile.traffic >= 0.30;
+          const lv = this.lightGrid ? this.lightGrid[idx] : 0;
+          if (isPath && lv < 51 && isDarkNow) {
+            let nearFeud = false;
+            const lotEid = this.lotEstateGrid ? this.lotEstateGrid[idx] : 0;
+            if (lotEid > 0 && this._estateResCache[lotEid] && this._estateResCache[lotEid].feudEstateIds.length > 0) {
+              nearFeud = true;
+            }
+            if (nearFeud) {
+              darkPathCount++;
+              if (sampleX < 0) { sampleX = x; sampleY = y; }
+            }
+          }
+        }
+      }
+      if (snuffedSpot) {
+        tensionScore += 18;
+        hotspots.push({
+          kind: 'ambush',
+          score: 58,
+          riskLabel: 'Sabotaged Light',
+          riskColor: '#c084fc',
+          title: `Snuffed Lamp Blind Spot (${snuffedSpot.x},${snuffedSpot.y})`,
+          detail: 'Deliberately darkened corridor—watch for night ambush',
+          x: snuffedSpot.x,
+          y: snuffedSpot.y,
+          npcId: 0,
+          estateId: 0
+        });
+      } else if (darkPathCount >= 2 && sampleX >= 0) {
+        tensionScore += 12;
+        hotspots.push({
+          kind: 'ambush',
+          score: 42 + Math.min(20, darkPathCount * 2),
+          riskLabel: 'Ambush Corridor',
+          riskColor: '#a855f7',
+          title: `Unlit Feud Corridor (${sampleX},${sampleY})`,
+          detail: `${darkPathCount} dark road tiles bordering feuding lots`,
+          x: sampleX,
+          y: sampleY,
+          npcId: 0,
+          estateId: 0
+        });
+      }
+    }
+
+    if (this.activeCases && this.activeCases.length > 0) {
+      tensionScore += this.activeCases.length * 14;
+    }
+
+    hotspots.sort((a, b) => b.score - a.score);
+    const topHotspots = hotspots.slice(0, 3);
+    const clampedScore = Math.max(0, Math.min(100, tensionScore));
+    const tensionLevel = clampedScore >= 68
+      ? 'Critical'
+      : (clampedScore >= 42 ? 'Elevated' : (clampedScore >= 18 ? 'Guarded' : 'Low'));
+    const tensionColor = clampedScore >= 68
+      ? '#ef4444'
+      : (clampedScore >= 42 ? '#f97316' : (clampedScore >= 18 ? '#fbbf24' : '#4ade80'));
+
+    this._dangerForecastCache = {
+      tensionScore: clampedScore,
+      tensionLevel,
+      tensionColor,
+      hotspots: topHotspots
+    };
+    return this._dangerForecastCache;
+  }
+
+  hasLivingVillageAdult() {
+    const roster = this._npcsRef;
+    if (!roster || roster.length === 0) return true;
+    for (let i = 0; i < roster.length; i++) {
+      const o = roster[i];
+      if (o && o.alive && o.getStage() !== 'Child' && !o.isExiled && !o.isCondemned) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  getTimeString() {
+    const hh = String(Math.floor(this.hour)).padStart(2, '0');
+    const mm = String(Math.floor((this.hour % 1) * 60)).padStart(2, '0');
+    return `Y${this.year} ${this.season} (D${this.day}), ${hh}:${mm}`;
+  }
+
+  step() {
+    this.tickCount++;
+    this.recentEvents.length = 0;
+
+    let rolledMidnight = false;
+    const prevHour = this.hour;
+    this.hour += 1 / Sim.CONFIG.TICKS_PER_HOUR;
+    if (this.hour >= 24) {
+      this.hour -= 24;
+      this.day++;
+      rolledMidnight = true;
+      this.updateSeasonFromDay(true);
+    } else {
+      const dps = Sim.CONFIG.DAYS_PER_SEASON || 7;
+      const dayInSeason = ((this.day - 1) % dps) + (this.hour / 24);
+      this.seasonProgress = Math.max(0, Math.min(1, dayInSeason / dps));
+    }
+    if (prevHour < 18.0 && this.hour >= 18.0) {
+      this.onDuskLampCycleStart();
+    } else if (prevHour < 6.0 && this.hour >= 6.0) {
+      this.lightDirty = true;
+    }
+
+    const targetAmbient = this.computeTargetAmbientTemp();
+    this.ambientTemp += (targetAmbient - this.ambientTemp) * 0.12;
+
+    if (this.exileAlertTimer > 0) {
+      this.exileAlertTimer--;
+      if (this.exileAlertTimer === 0) {
+        this.exileAlertTargetId = 0;
+      }
+    }
+    if (this.watchDispatchUntil > 0 && this.tickCount >= this.watchDispatchUntil) {
+      this.watchDispatchKind = '';
+      this.watchDispatchTargetId = 0;
+      this.watchDispatchUntil = 0;
+    }
+
+    if (rolledMidnight) {
+      this.stepDailyRoadDecay();
+      this.stepOutlandsDaily(this.log);
+      this.trySpawnWanderingHomesteaders(this._npcsRef, this.log);
+      this.trySpawnBoardingCommoners(this._npcsRef, this.log);
+      if (this.evaluateBoardingLoftGraduation) this.evaluateBoardingLoftGraduation(this._npcsRef, this.log);
+      if (this.evaluateAbandonedBuildSites) this.evaluateAbandonedBuildSites(this._npcsRef, this.log);
+      if (this.evaluateEncroachmentGrievances) this.evaluateEncroachmentGrievances(this._npcsRef, this.log);
+      this.pruneGhostFeudPairs(this._npcsRef);
+      this.evaluateEmergentClans(this._npcsRef, this.log);
+      this.evaluateCouncilElections(this._npcsRef, this.log);
+      this.evaluateCemeteryProposal(this._npcsRef, this.log);
+      this.evaluateTavernCharterProposal(this._npcsRef, this.log);
+      if (Sim.Logger && this._npcsRef) {
+        Sim.Logger.recordDailySnapshot(this, this._npcsRef);
+      }
+    }
+
+    if ((this.tickCount % 60 === 0) && this._npcsRef) {
+      if (this.pruneOrphanedDoorsAndLamps) this.pruneOrphanedDoorsAndLamps(this._npcsRef);
+      this.evaluateCivicCallingVacancies(this._npcsRef, this.log);
+    }
+    if (this.activeVoteSession && this._npcsRef) {
+      this.stepActiveVoteSession(this._npcsRef, this.log);
+    }
+    if (this.activeTribunalHearing && this._npcsRef) {
+      this.stepActiveTribunalHearing(this._npcsRef, this.log);
+    }
+    if ((this.tickCount % 70 === 0) && this._npcsRef) {
+      this.evaluateEmergentClans(this._npcsRef, this.log);
+      this.stepCouncilDecrees(this._npcsRef, this.log);
+    }
+    if ((this.tickCount % 90 === 0) && this._npcsRef) {
+      this.stepSocieties(this._npcsRef, this.log);
+    }
+    if (this.tickCount % 35 === 0) {
+      this.decayCrimeHeat();
+    }
+
+    if ((this.tickCount % 20 === 0) && this._npcsRef && this._activeCairns && this._activeCairns.length > 0) {
+      this.stepMorbidUnease(this._npcsRef);
+    }
+    if ((this.tickCount % 20 === 0) && this._npcsRef) {
+      this.stepCultivatorPlots(this._npcsRef);
+    }
+    if ((this.tickCount % 10 === 0) && this.stepFishShoalsAndTraps) {
+      this.stepFishShoalsAndTraps(this._npcsRef);
+    }
+
+    if ((this.hour >= 19.0 || this.hour < 3.5) && (this.tickCount % 45 === 0) && this._npcsRef) {
+      this.trySpawnNocturnalExileIncursion(this._npcsRef, this.log);
+    }
+
+    this.windAngle += (Math.random() - 0.5) * 0.08;
+    this.windSpeed = Math.max(0.1, Math.min(1.55, this.windSpeed + (Math.random() - 0.49) * 0.06));
+
+    this.weatherTimer--;
+    if (this.weatherTimer <= 0) {
+      const roll = Math.random();
+      const prev = this.weather;
+      if (this.season === 'Winter') {
+        // ~56% Snow & Blizzard cycles in Winter so real storms visibly blanket the valley!
+        this.weather = roll < 0.44 ? 'Clear' : 'Snow';
+        if (this.weather === 'Snow' && Math.random() < 0.42) {
+          this.windSpeed = Math.max(this.windSpeed, 1.05 + Math.random() * 0.45);
+        }
+      } else if (this.season === 'Spring') {
+        if (roll < 0.46) this.weather = 'Clear';
+        else if (roll < 0.92) this.weather = 'Rain';
+        else this.weather = 'Drought';
+      } else if (this.season === 'Summer') {
+        if (roll < 0.52) this.weather = 'Clear';
+        else if (roll < 0.70) this.weather = 'Rain';
+        else this.weather = 'Drought';
+      } else {
+        // Autumn
+        if (roll < 0.50) this.weather = 'Clear';
+        else if (roll < 0.90) this.weather = 'Rain';
+        else this.weather = 'Drought';
+      }
+
+      this.weatherTimer = 180 + Math.floor(Math.random() * 220);
+      if (this.weather !== prev) {
+        if (this.weather === 'Rain') this.log('Dark clouds roll in—steady rain begins soaking the land.', 'season');
+        else if (this.weather === 'Snow') {
+          this.log(
+            this.windSpeed > 1.0
+              ? 'BLIZZARD! Fierce winter gusts drive heavy snowdrifts across the valley!'
+              : 'Bitter grey clouds gather—heavy snow begins blanketing the valley.',
+            'season'
+          );
+        }
+        else if (this.weather === 'Drought') this.log('A dry heatwave settles in; moisture is evaporating fast.', 'season');
+        else this.log('The skies clear up.', 'season');
+      }
+    }
+
+    this.stepCrimeScenes();
+    this.stepWildlife(this._npcsRef);
+    this.stepDroughtWildfire();
+    if (this.funAuraDirty && this.recomputeFunAuraGrid) this.recomputeFunAuraGrid();
+    if (this.tomatoThrows) {
+      for (let ti = 0; ti < this.tomatoThrows.length; ti++) {
+        const tm = this.tomatoThrows[ti];
+        if (tm && tm.active && this.tickCount >= tm.startTick + tm.durationTicks + 12) {
+          tm.active = false;
+        }
+      }
+    }
+    if (this.stepDuelingArenas) this.stepDuelingArenas(this._npcsRef, this.log);
+    this.stepPhysics();
+  }
+
+  trySpawnWanderingHomesteaders(npcs = null, log = null) {
+    const roster = npcs || this._npcsRef;
+    if (!roster || this.day < 45) return false;
+    if ((this.day - (this._lastMigrationDay || -99)) < 15) return false;
+    if (roster.length >= (Sim.CONFIG.MAX_POP || 60) + 40) return false;
+
+    let living = 0;
+    const fertile = [];
+    for (let i = 0; i < roster.length; i++) {
+      const n = roster[i];
+      if (!n || !n.alive || n.isOffMap || n.isExiled) continue;
+      living++;
+      if (n.isImprisoned || n.isCondemned || !n.isMarriageEligible || !n.isMarriageEligible()) continue;
+      const sp = n.partnerId > 0 ? roster[n.partnerId - 1] : null;
+      if (sp && sp.alive) continue;
+      fertile.push(n);
+    }
+    let hasUnrelatedPair = false;
+    for (let i = 0; i < fertile.length && !hasUnrelatedPair; i++) {
+      for (let j = i + 1; j < fertile.length; j++) {
+        if (!fertile[i].isCloseKin(fertile[j])) {
+          hasUnrelatedPair = true;
+          break;
+        }
+      }
+    }
+    if (living > 8 && hasUnrelatedPair) return false;
+
+    let vacantEstates = 0;
+    let targetEst = null;
+    for (let e = 0; e < this.estates.length; e++) {
+      const est = this.estates[e];
+      if (!est || est.isGaol) continue;
+      const res = this.getEstateResidentsInfo(est.id, roster);
+      if (res && res.isAbandoned) {
+        vacantEstates++;
+        if (!targetEst) targetEst = est;
+      }
+    }
+    if (vacantEstates === 0 || !targetEst) return false;
+    if (Math.random() > 0.45) return false;
+
+    const T = Sim.CONFIG.TILES;
+    const tcx = (targetEst.minX + targetEst.maxX) >> 1;
+    const tcy = (targetEst.minY + targetEst.maxY) >> 1;
+    let bestX = -1;
+    let bestY = -1;
+    let bestScore = -99999;
+    const considerEdge = (ex, ey) => {
+      if (this.isSafeWalkableBorderTile ? !this.isSafeWalkableBorderTile(ex, ey) : !this.inBounds(ex, ey)) return;
+      const t = this.grid[ey][ex];
+      if (!t.type.walkable || t.onFire || t.isIndoors || t.type === T.WATER || t.type.isDoor) return;
+      const roadBonus = this.hasNearbyRoadTile(ex, ey, 3) ? 30 : 0;
+      const sc = roadBonus - (Math.abs(ex - tcx) + Math.abs(ey - tcy)) * 0.5;
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestX = ex;
+        bestY = ey;
+      }
+    };
+    for (let x = 1; x < this.w - 1; x += 2) {
+      considerEdge(x, 1);
+      considerEdge(x, this.h - 2);
+    }
+    for (let y = 1; y < this.h - 1; y += 2) {
+      considerEdge(1, y);
+      considerEdge(this.w - 2, y);
+    }
+    if (bestX < 0) return false;
+
+    const settlers = [];
+    for (let k = 0; k < 2; k++) {
+      let sx = bestX;
+      let sy = bestY;
+      if (k === 1) {
+        for (let d = 0; d < 4; d++) {
+          const nx = bestX + (d === 0 ? 1 : (d === 1 ? -1 : 0));
+          const ny = bestY + (d === 2 ? 1 : (d === 3 ? -1 : 0));
+          if (this.inBounds(nx, ny) && this.grid[ny][nx].type.walkable && this.grid[ny][nx].type !== T.WATER) {
+            sx = nx;
+            sy = ny;
+            break;
+          }
+        }
+      }
+      const wantG = Math.random() < 0.5 ? 'F' : 'M';
+      const name = Sim.pickUniqueName
+        ? Sim.pickUniqueName(roster, this, { isFounderOrMigrant: true, gender: wantG })
+        : Sim.CONFIG.NAMES[Math.floor(Math.random() * Sim.CONFIG.NAMES.length)];
+      const isFem = (Sim.Appearances && Sim.Appearances.getGenderForName) ? (Sim.Appearances.getGenderForName(name) === 'F' ? 1 : 0) : (wantG === 'F' ? 1 : 0);
+      const npc = new Sim.NPC(roster.length + 1, name, sx, sy, {
+        gen: 1,
+        ageDays: 16 + Math.random() * 10,
+        birthDay: this.day,
+        homeX: tcx,
+        homeY: tcy,
+        isFemale: isFem
+      });
+      npc._world = this;
+      npc._npcs = roster;
+      npc.hunger = 82;
+      npc.warmth = 82;
+      npc.inventory.berries = 3;
+      npc.inventory.wood = 1;
+      npc.homePlanCooldown = 0;
+      npc._migrantGraceUntil = this.tickCount + (Sim.CONFIG.TICKS_PER_DAY || 840) * 2;
+      npc.addJournal(this, 'Arrived in the valley as a wandering homesteader seeking a vacant home');
+      roster.push(npc);
+      settlers.push(npc);
+    }
+    if (settlers.length === 2) {
+      settlers[0].adjustTrust(settlers[1].id, 0.20);
+      settlers[1].adjustTrust(settlers[0].id, 0.20);
+    }
+
+    this._lastMigrationDay = this.day;
+    this.stats.migrants = (this.stats.migrants || 0) + settlers.length;
+    this.stats.migrationWaves = (this.stats.migrationWaves || 0) + 1;
+    this._estateResCacheTick = -999;
+
+    if (Sim.Logger) {
+      Sim.Logger.record('MIGRATION', `Wandering homesteaders ${settlers.map((s) => s.name).join(' & ')} arrived at (${bestX},${bestY}) seeking ${vacantEstates} vacant estate${vacantEstates === 1 ? '' : 's'}`, {
+        subtype: 'wandering_homesteaders',
+        settlers: settlers.map((s) => s.name),
+        settlerIds: settlers.map((s) => s.id),
+        livingPop: living,
+        unrelatedFertilePair: hasUnrelatedPair,
+        vacantEstates,
+        targetEstateId: targetEst.id,
+        entryPos: [bestX, bestY],
+        pos: [bestX, bestY]
+      }, this);
+    }
+    const emitLog = log || this.log;
+    if (emitLog) {
+      emitLog(
+        `WANDERING HOMESTEADERS! ${settlers.map((s) => s.name).join(' & ')} arrived along the valley road at (${bestX},${bestY}), bringing fresh bloodlines to claim vacant homes!`,
+        'life',
+        { pos: [bestX, bestY], npcId: settlers[0].id }
+      );
+    }
+    return true;
+  }
+
+  getPopulationPyramid(npcs = null) {
+    const roster = npcs || this._npcsRef || [];
+    let alive = 0;
+    let mainCastAdults = 0;
+    let commonfolkCount = 0;
+    for (let i = 0; i < roster.length; i++) {
+      const n = roster[i];
+      if (!n || !n.alive || n.isOffMap || n.isExiled) continue;
+      alive++;
+      if (n.isCommonfolk) {
+        commonfolkCount++;
+      } else if (!n.getStage || n.getStage() !== 'Child') {
+        mainCastAdults++;
+      }
+    }
+    return { alive, mainCastAdults, commonfolkCount };
+  }
+
+  trySpawnBoardingCommoners(npcs = null, log = null) {
+    const roster = npcs || this._npcsRef;
+    if (!roster || this.day < 12) return false;
+    if ((this.day - (this._lastCommonerMigrationDay || 0)) < 10) return false;
+    if (!this.boardingHalls || this.boardingHalls.length === 0) return false;
+    const pyr = this.getPopulationPyramid(roster);
+    const maxPop = Sim.CONFIG.MAX_POP || 56;
+    if (pyr.commonfolkCount >= 10 || pyr.alive >= maxPop - 4) return false;
+
+    const T = Sim.CONFIG.TILES;
+    const hall = this.boardingHalls[0];
+    if (!hall) return false;
+    const tcx = hall.stairsX >= 0 ? hall.stairsX : (this.w >> 1);
+    const tcy = hall.stairsY >= 0 ? hall.stairsY : (this.h >> 1);
+    let bestX = -1;
+    let bestY = -1;
+    let bestScore = -99999;
+    const considerEdge = (ex, ey) => {
+      if (this.isSafeWalkableBorderTile ? !this.isSafeWalkableBorderTile(ex, ey) : !this.inBounds(ex, ey)) return;
+      const t = this.grid[ey][ex];
+      if (!t || !t.type.walkable || t.onFire || t.isIndoors || t.type === T.WATER || t.type.isDoor) return;
+      const roadBonus = (this.hasNearbyRoadTile && this.hasNearbyRoadTile(ex, ey, 3)) ? 25 : 0;
+      const sc = roadBonus - (Math.abs(ex - tcx) + Math.abs(ey - tcy)) * 0.5;
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestX = ex;
+        bestY = ey;
+      }
+    };
+    for (let x = 2; x < this.w - 2; x += 2) {
+      considerEdge(x, 1);
+      considerEdge(x, this.h - 2);
+    }
+    for (let y = 2; y < this.h - 2; y += 2) {
+      considerEdge(1, y);
+      considerEdge(this.w - 2, y);
+    }
+    if (bestX < 0) return false;
+
+    const count = (pyr.alive <= maxPop - 6 && pyr.commonfolkCount <= 8) ? 2 : 1;
+    const newcomers = [];
+    for (let k = 0; k < count; k++) {
+      let sx = bestX;
+      let sy = bestY;
+      if (k === 1) {
+        for (let d = 0; d < 4; d++) {
+          const nx = bestX + (d === 0 ? 1 : (d === 1 ? -1 : 0));
+          const ny = bestY + (d === 2 ? 1 : (d === 3 ? -1 : 0));
+          if (this.inBounds(nx, ny) && this.grid[ny][nx].type.walkable && this.grid[ny][nx].type !== T.WATER) {
+            sx = nx;
+            sy = ny;
+            break;
+          }
+        }
+      }
+      const wantG = Math.random() < 0.5 ? 'F' : 'M';
+      const name = Sim.pickUniqueName
+        ? Sim.pickUniqueName(roster, this, { isFounderOrMigrant: false, gender: wantG })
+        : Sim.CONFIG.NAMES[Math.floor(Math.random() * Sim.CONFIG.NAMES.length)];
+      const isFem = (Sim.Appearances && Sim.Appearances.getGenderForName) ? (Sim.Appearances.getGenderForName(name) === 'F' ? 1 : 0) : (wantG === 'F' ? 1 : 0);
+      const cf = new Sim.NPC(roster.length + 1, name, sx, sy, {
+        gen: 1,
+        ageDays: 16 + Math.random() * 10,
+        birthDay: this.day,
+        homeX: tcx,
+        homeY: tcy,
+        isCommonfolk: true,
+        isFemale: isFem
+      });
+      cf._world = this;
+      cf._npcs = roster;
+      cf.hunger = 80;
+      cf.warmth = 80;
+      cf.inventory.berries = 3;
+      cf._migrantGraceUntil = this.tickCount + (Sim.CONFIG.TICKS_PER_DAY || 840) * 2;
+      if (this.getAssignedBoardingHall) {
+        const assigned = this.getAssignedBoardingHall(cf, roster);
+        if (assigned) {
+          cf.lodgingEstateId = assigned.estateId;
+          cf.homeRoomId = assigned.roomId;
+          cf.houseX = assigned.stairsX;
+          cf.houseY = assigned.stairsY;
+        }
+      }
+      cf.addJournal(this, 'Arrived seeking lodging at the valley Boarding Hall');
+      roster.push(cf);
+      newcomers.push(cf);
+    }
+
+    this._lastCommonerMigrationDay = this.day;
+    this.stats.migrants = (this.stats.migrants || 0) + newcomers.length;
+    this.stats.migrationWaves = (this.stats.migrationWaves || 0) + 1;
+    if (Sim.Logger) {
+      Sim.Logger.record('MIGRATION', `Commonfolk laborers ${newcomers.map((s) => s.name).join(' & ')} arrived at (${bestX},${bestY}) for Boarding Hall work`, {
+        subtype: 'boarding_commoners',
+        settlers: newcomers.map((s) => s.name),
+        settlerIds: newcomers.map((s) => s.id),
+        livingPop: pyr.alive + newcomers.length,
+        commonfolkCount: pyr.commonfolkCount + newcomers.length,
+        entryPos: [bestX, bestY],
+        pos: [bestX, bestY]
+      }, this);
+    }
+    const emitLog = log || this.log;
+    if (emitLog) {
+      emitLog(
+        `COMMONFOLK ARRIVAL: ${newcomers.map((s) => s.name).join(' & ')} arrived seeking bunk & work at the Boarding Hall.`,
+        'life',
+        { pos: [bestX, bestY], npcId: newcomers[0].id }
+      );
+    }
+    return true;
+  }
+
+  evaluateCivicCallingVacancies(npcs, log = null) {
+    if (!npcs || npcs.length === 0) return null;
+    const pyr = this.getPopulationPyramid ? this.getPopulationPyramid(npcs) : null;
+    const counts = Object.create(null);
+    let adultCount = 0;
+    for (let i = 0; i < npcs.length; i++) {
+      const n = npcs[i];
+      if (!n || !n.alive || n.isOffMap || n.isExiled || n.isCondemned || n.isImprisoned) continue;
+      if (n.getStage && n.getStage() === 'Child') continue;
+      adultCount++;
+      const c = n.geniusRole ? n.geniusRole : (n.calling || 'Villager');
+      counts[c] = (counts[c] || 0) + 1;
+    }
+
+    const isUnassigned = (n) => !n.calling || n.calling === 'Villager' || n.calling === 'None' || n.calling === 'Drifter';
+    const isProtected = (n) => {
+      if (n.geniusRole) return true;
+      if (this.council && this.council.formed && this.council.reeveId === n.id) return true;
+      const c = n.calling || '';
+      if (c === 'Healer' && (counts['Healer'] || 0) <= 1) return true;
+      if (c === 'Watchman' && (counts['Watchman'] || 0) <= 1) return true;
+      if (c === 'Hunter' && (counts['Hunter'] || 0) <= 1) return true;
+      if (c === 'Gravetender' && (counts['Gravetender'] || 0) <= 1) return true;
+      if (c === 'Tavernkeep' && (counts['Tavernkeep'] || 0) <= 1) return true;
+      if (c === 'Mason' && (counts['Mason'] || 0) <= 1) return true;
+      return false;
+    };
+
+    const pickAndPromote = (targetRole, scoreFn, sayLine, journalLine, logLine) => {
+      if ((counts[targetRole] || 0) > 0 && targetRole !== 'Hunter') return null;
+      let best = null;
+      let bestScore = -9999;
+      for (let i = 0; i < npcs.length; i++) {
+        const n = npcs[i];
+        if (!n || !n.alive || n.isOffMap || n.isExiled || n.isCondemned || n.isImprisoned) continue;
+        if (n.getStage && n.getStage() === 'Child') continue;
+        if (this.tickCount < (n._callingRetentionUntil || 0)) continue;
+        if (isProtected(n)) continue;
+        const curRole = n.calling || 'Villager';
+        if (curRole === targetRole) continue;
+        let base = 0;
+        if (!n.isCommonfolk && isUnassigned(n)) base = 70;
+        else if (n.isCommonfolk) base = (pyr && pyr.mainCastAdults >= 16) ? 28 : 48;
+        else if ((counts[curRole] || 0) >= 2) base = 35;
+        else continue;
+        const aff = scoreFn(n);
+        if (aff <= -500) continue;
+        const sc = base + aff;
+        if (sc > bestScore) {
+          bestScore = sc;
+          best = n;
+        }
+      }
+      if (!best) return null;
+      const prevRole = best.calling || 'Villager';
+      if (counts[prevRole] > 0) counts[prevRole]--;
+      counts[targetRole] = (counts[targetRole] || 0) + 1;
+      best.calling = targetRole;
+      best.callingLocked = true;
+      best._callingEvalTick = this.tickCount;
+      best._callingRetentionUntil = this.tickCount + 2520;
+      if (best.isCommonfolk && best.promoteFromCommonfolk) {
+        best.promoteFromCommonfolk(this, `filled ${targetRole} vacancy`, log, { keepCallingLock: true });
+      }
+      if (best.addJournal) best.addJournal(this, journalLine);
+      if (best.say) best.say(sayLine, 'eureka', true);
+      if (Sim.Logger) {
+        Sim.Logger.record('CALLING', `${best.name} (${prevRole} -> ${targetRole}) filled civic vacancy [score=${bestScore.toFixed(1)}]`, {
+          subtype: 'civic_vacancy_filled',
+          npc: best.name,
+          npcId: best.id,
+          prevCalling: prevRole,
+          calling: targetRole,
+          score: +bestScore.toFixed(1)
+        }, this);
+      }
+      const emitLog = (typeof log === 'function') ? log : this.log;
+      if (emitLog) {
+        emitLog(logLine(best, prevRole), 'life', { pos: [best.x, best.y], npcId: best.id });
+      }
+      return best;
+    };
+
+    let filledTavernkeep = null;
+    if (this.tavern && this.tavernEstateId > 0 && (counts['Tavernkeep'] || 0) === 0) {
+      filledTavernkeep = pickAndPromote(
+        'Tavernkeep',
+        (n) => {
+          let s = ((n.dna && n.dna.sociability) || 0.5) * 5;
+          if (n.hasTrait) {
+            if (n.hasTrait('glutton')) s += 15;
+            if (n.hasTrait('smokemaster')) s += 15;
+            if (n.hasTrait('gossip')) s += 15;
+            if (n.hasTrait('peacemaker')) s += 15;
+            if (n.hasTrait('ascetic')) s -= 20;
+            if (n.hasTrait('recluse')) s -= 20;
+          }
+          return s;
+        },
+        'I will tend the Mead Hall kegs and keep our hearths lively!',
+        'Took charge of the Civic Mead Hall as Tavernkeep',
+        (b) => `TAVERNKEEP APPOINTED: ${b.name} stepped up behind the bar at the Grand Mead Hall!`
+      );
+    }
+
+    let filledGravetender = null;
+    if ((counts['Gravetender'] || 0) === 0 && adultCount >= 8) {
+      filledGravetender = pickAndPromote(
+        'Gravetender',
+        (n) => {
+          let s = (1 - ((n.dna && n.dna.sociability) || 0.5)) * 4 + ((n.dna && n.dna.caution) || 0.5) * 3;
+          if (n.hasTrait) {
+            if (n.hasTrait('stoic')) s += 18;
+            if (n.hasTrait('ascetic')) s += 18;
+            if (n.hasTrait('inquisitor')) s += 18;
+            if (n.hasTrait('caretaker')) s += 18;
+            if (n.hasTrait('cold_blooded')) s += 10;
+            if (n.hasTrait('doomsayer')) s += 10;
+            if (n.hasTrait('recluse')) s += 10;
+            if (n.hasTrait('slothful')) s -= 15;
+            if (n.hasTrait('coward')) s -= 15;
+          }
+          return s;
+        },
+        'Someone must honor the fallen and keep the graves tended.',
+        'Assumed duty as the village Gravetender',
+        (b) => `GRAVETENDER SUCCESSION: ${b.name} took up the spade as the village's new Gravetender.`
+      );
+    }
+
+    let filledWatchman = null;
+    if ((counts['Watchman'] || 0) === 0 && adultCount >= 6) {
+      filledWatchman = pickAndPromote(
+        'Watchman',
+        (n) => {
+          if (n.witnessedThefts && n.witnessedThefts > 0) return -999;
+          if (n.hasTrait && (n.hasTrait('pacifist') || n.hasTrait('coward'))) return -999;
+          let s = ((n.dna && n.dna.caution) || 0.5) * 5 + ((n.dna && n.dna.aggression) || 0.5) * 3;
+          if (n.hasTrait) {
+            if (n.hasTrait('inquisitor')) s += 20;
+            if (n.hasTrait('loyal')) s += 16;
+            if (n.hasTrait('stoic')) s += 14;
+            if (n.hasTrait('paranoid')) s += 12;
+            if (n.hasTrait('iron_hide')) s += 12;
+            if (n.hasTrait('night_owl')) s += 10;
+            if (n.hasTrait('brawler')) s += 8;
+          }
+          return s;
+        },
+        'Someone has to walk the beat and keep the peace!',
+        'Took up the lantern as a village Watchman',
+        (b) => `WATCHMAN APPOINTED: ${b.name} stepped up to guard the valley as Watchman!`
+      );
+    }
+
+    let filledMason = null;
+    if ((counts['Mason'] || 0) === 0 && adultCount >= 6) {
+      filledMason = pickAndPromote(
+        'Mason',
+        (n) => {
+          let s = ((n.dna && n.dna.industriousness) || 0.5) * 6 + ((n.dna && n.dna.caution) || 0.5) * 2;
+          if (n.hasTrait) {
+            if (n.hasTrait('master_mason')) s += 22;
+            if (n.hasTrait('bridgewright')) s += 20;
+            if (n.hasTrait('workaholic')) s += 16;
+            if (n.hasTrait('pathfinder')) s += 10;
+            if (n.hasTrait('iron_hide')) s += 8;
+            if (n.hasTrait('slothful')) s -= 20;
+          }
+          return s;
+        },
+        'Someone must keep our bridges, roads, and stonework standing strong!',
+        'Stepped up as village Mason',
+        (b) => `MASON APPOINTED: ${b.name} took up hammer and chisel as village Mason!`
+      );
+    }
+
+    let filledHunter = null;
+    const isWaterRich = Sim.isWaterRichMap ? Sim.isWaterRichMap(this) : false;
+    const hunterTarget = Math.min(3, (adultCount >= 18 ? 2 : 1) + (isWaterRich ? 1 : 0));
+    if (adultCount >= 6 && (counts['Hunter'] || 0) < hunterTarget) {
+      filledHunter = pickAndPromote(
+        'Hunter',
+        (n) => {
+          if (n.hasTrait && n.hasTrait('pacifist')) return -999;
+          let s = (n.darkUrge || 0) * 20 + ((n.dna && n.dna.aggression) || 0.5) * 8;
+          if (n.hasTrait) {
+            if (n.hasTrait('bloodthirsty')) s += 28;
+            if (n.hasTrait('poacher')) s += 22;
+            if (n.hasTrait('cold_blooded')) s += 18;
+            if (n.hasTrait('pathfinder')) s += 18;
+            if (n.hasTrait('brawler')) s += 16;
+            if (n.hasTrait('vengeful')) s += 14;
+            if (n.hasTrait('fleet_footed')) s += 12;
+            if (n.hasTrait('iron_hide')) s += 8;
+            if (n.hasTrait('slothful')) s -= 15;
+            if (n.hasTrait('coward')) s -= 400;
+          }
+          return s;
+        },
+        'The woods are full of game—I will take up the hunt.',
+        'Took up the hunt as village Hunter',
+        (b) => `HUNTER APPOINTED: ${b.name} took up blade and trail to hunt wild game for the valley!`
+      );
+    }
+
+    let filledHealer = null;
+    if ((counts['Healer'] || 0) === 0 && adultCount >= 6) {
+      filledHealer = pickAndPromote(
+        'Healer',
+        (n) => {
+          if (n.hasTrait && (n.hasTrait('bloodthirsty') || n.hasTrait('cold_blooded') || n.hasTrait('pyromaniac'))) return -999;
+          let s = ((n.dna && n.dna.empathy) || 0.5) * 14 + ((n.dna && n.dna.caution) || 0.5) * 6;
+          if (n.hasTrait) {
+            if (n.hasTrait('caretaker')) s += 24;
+            if (n.hasTrait('pacifist')) s += 18;
+            if (n.hasTrait('ascetic')) s += 12;
+            if (n.hasTrait('stoic')) s += 8;
+            if (n.hasTrait('slothful')) s -= 15;
+          }
+          return s;
+        },
+        'Someone must tend the wounded and keep our herbs ready.',
+        'Assumed duty as village Healer',
+        (b) => `HEALER APPOINTED: ${b.name} stepped forward to tend the sick and wounded as village Healer!`
+      );
+    }
+
+    return { tavernkeep: filledTavernkeep, gravetender: filledGravetender, watchman: filledWatchman, mason: filledMason, hunter: filledHunter, healer: filledHealer };
+  }
+
+  getSpecialistCoverage(npcs = null) {
+    if (this._specCovTick === this.tickCount && this._specCov) return this._specCov;
+    const cov = this._specCov || (this._specCov = {
+      freeProvisioners: 0,
+      freeNonMonopolyCultivators: 0,
+      freeGroveTenders: 0,
+      freeHunters: 0,
+      freeMasons: 0,
+      freeVillagers: 0,
+      freeNonSleuthWatchmen: 0,
+      freeGravetenders: 0,
+      freeSleuths: 0,
+      livingNonExiled: 0
+    });
+    cov.freeProvisioners = 0;
+    cov.freeNonMonopolyCultivators = 0;
+    cov.freeGroveTenders = 0;
+    cov.freeHunters = 0;
+    cov.freeMasons = 0;
+    cov.freeVillagers = 0;
+    cov.freeNonSleuthWatchmen = 0;
+    cov.freeGravetenders = 0;
+    cov.freeSleuths = 0;
+    cov.livingNonExiled = 0;
+    const roster = npcs || this._npcsRef || [];
+    for (let i = 0; i < roster.length; i++) {
+      const o = roster[i];
+      if (!o || !o.alive || o.isOffMap || o.isExiled || o.isImprisoned || o.isCondemned) continue;
+      cov.livingNonExiled++;
+      if (o.getStage && o.getStage() === 'Child') continue;
+      const fit = (o.hp === undefined || o.hp >= 35) &&
+                  (o.warmth === undefined || o.warmth >= 28) &&
+                  (o.hunger === undefined || o.hunger >= 20);
+      const role = o.calling;
+      if (role === 'Provisioner') cov.freeProvisioners++;
+      else if (role === 'Grove Tender') cov.freeGroveTenders++;
+      else if (role === 'Hunter' && fit) cov.freeHunters++;
+      else if (role === 'Mason') cov.freeMasons++;
+      else if (role === 'Villager') cov.freeVillagers++;
+      else if (role === 'Gravetender' && fit) cov.freeGravetenders++;
+      else if (role === 'Watchman' && o.geniusRole !== 'Sleuth' && fit) cov.freeNonSleuthWatchmen++;
+      if (o.geniusRole === 'Sleuth' && fit) cov.freeSleuths++;
+      if (o.geniusRole === 'Cultivator' && (!o.isBornCorruptGenius || !o.isBornCorruptGenius())) {
+        cov.freeNonMonopolyCultivators++;
+      }
+    }
+    this._specCovTick = this.tickCount;
+    return cov;
+  }
+
+  resetIntentTrace(npcId, tick) {
+    this._intentTraceNpcId = npcId | 0;
+    this._intentTraceTick = tick | 0;
+    this._intentTraceCount = 0;
+    const arr = this._intentTrace;
+    for (let i = 0; i < arr.length; i++) {
+      arr[i].label = '';
+      arr[i].score = 0;
+      arr[i].status = '';
+      arr[i].reason = '';
+    }
+  }
+
+  pushIntentTrace(label, score, status, reason) {
+    const arr = this._intentTrace;
+    const maxLen = arr.length;
+    const s = score | 0;
+    if (this._intentTraceCount < maxLen) {
+      const slot = arr[this._intentTraceCount++];
+      slot.label = label;
+      slot.score = s;
+      slot.status = status;
+      slot.reason = reason;
+      return;
+    }
+    let replaceIdx = -1;
+    let lowestScore = 999999;
+    for (let i = 0; i < maxLen; i++) {
+      if (arr[i].status === 'selected') continue;
+      if (arr[i].score < lowestScore) {
+        lowestScore = arr[i].score;
+        replaceIdx = i;
+      }
+    }
+    if (replaceIdx >= 0 && (status === 'selected' || s > lowestScore)) {
+      const slot = arr[replaceIdx];
+      slot.label = label;
+      slot.score = s;
+      slot.status = status;
+      slot.reason = reason;
+    }
+  }
+
+  // v2.3.0: Opt-in Meta Unlock perks applied strictly at new-world setup (zero RNG/state impact when OFF)
+  applyMetaPerks(activePerks, npcs = null) {
+    if (!activePerks || typeof activePerks !== 'object') return false;
+    const useTreasury = Boolean(activePerks.civic_treasury);
+    const useFrontier = Boolean(activePerks.frontier_grounds);
+    const useArtisan = Boolean(activePerks.seasoned_founders);
+    const useDrama = Boolean(activePerks.high_drama_seed);
+    if (!useTreasury && !useFrontier && !useArtisan && !useDrama) return false;
+
+    if (useTreasury) {
+      this.civicMarks = (this.civicMarks || 45) + 25;
+    }
+    if (useFrontier) {
+      this.frontierGroundsVoucher = 1;
+    }
+    if (Array.isArray(npcs) && npcs.length > 0) {
+      const cap = Math.min(12, npcs.length);
+      if (useArtisan) {
+        let picked = null;
+        for (let i = 0; i < cap; i++) {
+          const n = npcs[i];
+          if (!n || !n.alive || n.isCommonfolk) continue;
+          if (!n.hasDarkTrait || !n.hasDarkTrait()) { picked = n; break; }
+        }
+        if (!picked) picked = npcs[0];
+        if (picked && picked.dna) {
+          picked.dna.craft = Math.max(picked.dna.craft || 0, 0.92);
+          picked.dna.diligence = Math.max(picked.dna.diligence || 0, 0.86);
+          if (picked.addTrait && !picked.hasTrait('master_mason') && !picked.hasTrait('smokemaster')) {
+            if (!picked.addTrait('master_mason', this, null)) {
+              picked.addTrait('smokemaster', this, null);
+            }
+          }
+        }
+      }
+      if (useDrama) {
+        const darkPool = ['pyromaniac', 'covetous', 'homewrecker', 'poacher', 'cold_blooded', 'bloodthirsty'];
+        let granted = false;
+        for (let i = cap - 1; i >= 0 && !granted; i--) {
+          const n = npcs[i];
+          if (!n || !n.alive || n.isCommonfolk || (n.hasDarkTrait && n.hasDarkTrait()) || (n.hasTrait && n.hasTrait('pacifist'))) continue;
+          for (let di = 0; di < darkPool.length; di++) {
+            if (n.addTrait && n.addTrait(darkPool[di], this, null)) {
+              granted = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  // v2.4.2: Optional High-Drama starting vibe (strictly opt-in; zero RNG/state impact when 'standard')
+  applyStartingVibe(vibe, npcs = null) {
+    if (vibe !== 'high_drama' || !Array.isArray(npcs) || npcs.length === 0) return false;
+    this.startingVibe = 'high_drama';
+    const cap = Math.min(12, npcs.length);
+    const darkPool = ['pyromaniac', 'covetous', 'homewrecker', 'poacher', 'cold_blooded', 'bloodthirsty'];
+    const darkCandidates = [];
+    let hasTurfBuilder = false;
+    const tbCandidates = [];
+
+    for (let i = 0; i < cap; i++) {
+      const n = npcs[i];
+      if (!n || !n.alive || n.isCommonfolk) continue;
+      if (n.hasTrait && n.hasTrait('turf_builder')) hasTurfBuilder = true;
+      else tbCandidates.push(n);
+      if ((!n.hasDarkTrait || !n.hasDarkTrait()) && (!n.hasTrait || !n.hasTrait('pacifist'))) {
+        darkCandidates.push(n);
+      }
+    }
+
+    let applied = false;
+    if (darkCandidates.length > 0) {
+      const target = darkCandidates[Math.floor(Math.random() * darkCandidates.length) % darkCandidates.length];
+      const startIdx = Math.floor(Math.random() * darkPool.length) % darkPool.length;
+      for (let oi = 0; oi < darkPool.length; oi++) {
+        const traitId = darkPool[(startIdx + oi) % darkPool.length];
+        if (target && target.addTrait && target.addTrait(traitId, this, null)) {
+          applied = true;
+          break;
+        }
+      }
+    }
+    if (!hasTurfBuilder && tbCandidates.length > 0) {
+      const tbTarget = tbCandidates[Math.floor(Math.random() * tbCandidates.length) % tbCandidates.length];
+      if (tbTarget && tbTarget.addTrait && tbTarget.addTrait('turf_builder', this, null)) {
+        applied = true;
+      }
+    }
+    return applied || hasTurfBuilder;
+  }
+
+  sortIntentTrace() {
+    const arr = this._intentTrace;
+    const n = this._intentTraceCount;
+    for (let i = 0; i < n - 1; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const ai = arr[i];
+        const aj = arr[j];
+        const swap = (aj.status === 'selected' && ai.status !== 'selected') ||
+                     (ai.status !== 'selected' && aj.status !== 'selected' && aj.score > ai.score);
+        if (swap) {
+          const tl = ai.label, ts = ai.score, tst = ai.status, tr = ai.reason;
+          ai.label = aj.label; ai.score = aj.score; ai.status = aj.status; ai.reason = aj.reason;
+          aj.label = tl; aj.score = ts; aj.status = tst; aj.reason = tr;
+        }
+      }
+    }
+  }
+};
+
+// v2.4.2: Opt-in deterministic seed helpers (NEVER alter Math.random when seed is blank/omitted)
+Sim.hashSeedString = function hashSeedString(seed) {
+  const str = String(seed == null ? '' : seed).trim();
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+};
+
+Sim.makeMulberry32 = function makeMulberry32(seedInt) {
+  let a = seedInt >>> 0;
+  return function mulberry32() {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+Sim.withSeededRandom = function withSeededRandom(seed, fn) {
+  const s = (seed === null || seed === undefined) ? '' : String(seed).trim();
+  if (!s) return fn();
+  const prevRandom = Math.random;
+  Math.random = Sim.makeMulberry32(Sim.hashSeedString(s));
+  try {
+    return fn();
+  } finally {
+    Math.random = prevRandom;
+  }
+};
+
+Sim.createSeededValley = function createSeededValley(opts = null) {
+  const cfg = Sim.CONFIG || {};
+  const mapArchetype = (opts && typeof opts.mapArchetype === 'string' && opts.mapArchetype) ? opts.mapArchetype : 'random';
+  const seed = (opts && opts.seed != null) ? String(opts.seed).trim() : '';
+  const vibe = (opts && opts.vibe === 'high_drama') ? 'high_drama' : 'standard';
+  const activePerks = (opts && opts.activePerks && typeof opts.activePerks === 'object') ? opts.activePerks : null;
+  const logCallback = (opts && typeof opts.logCallback === 'function') ? opts.logCallback : null;
+
+  return Sim.withSeededRandom(seed, () => {
+    const world = new Sim.World(logCallback, { mapArchetype, seed, vibe });
+    const npcs = [];
+    world._npcsRef = npcs;
+
+    let spawned = 0;
+    let sumSpawnX = 0;
+    let sumSpawnY = 0;
+    const mainCastCount = cfg.MAIN_CAST_INITIAL || 12;
+    const targetInitial = cfg.INITIAL_NPCS || 26;
+    const spawnSpots = world.pickFoundingSpawnTiles ? world.pickFoundingSpawnTiles(targetInitial) : [];
+    for (let si = 0; si < spawnSpots.length && spawned < targetInitial; si++) {
+      const sp = spawnSpots[si];
+      const wantGender = (spawned % 2 === 0) ? 'F' : 'M';
+      const pickedName = Sim.pickUniqueName
+        ? Sim.pickUniqueName(npcs, world, { isFounderOrMigrant: true, gender: wantGender })
+        : (cfg.NAMES ? cfg.NAMES[spawned % cfg.NAMES.length] : `Villager${spawned + 1}`);
+      const isFemale = (Sim.Appearances && Sim.Appearances.getGenderForName)
+        ? (Sim.Appearances.getGenderForName(pickedName) === 'F' ? 1 : 0)
+        : (wantGender === 'F' ? 1 : 0);
+      const isCommonfolk = spawned >= mainCastCount;
+      npcs.push(new Sim.NPC(spawned + 1, pickedName, sp.x, sp.y, isCommonfolk ? { isCommonfolk: true, isFemale } : { isFemale }));
+      sumSpawnX += sp.x;
+      sumSpawnY += sp.y;
+      spawned++;
+    }
+    if (spawned > 0 && world.seedInitialAcquaintanceJitter) {
+      world.seedInitialAcquaintanceJitter(npcs);
+    }
+    const mainLen = Math.min(mainCastCount, npcs.length);
+    if (Sim.balanceMainCastFounders) {
+      Sim.balanceMainCastFounders(world, npcs, mainLen);
+    } else {
+      for (let i = 0; i < mainLen; i++) npcs[i].refreshCalling(world, npcs, false);
+    }
+    if (Sim.ensureStartingFestiveCommonfolk) {
+      Sim.ensureStartingFestiveCommonfolk(npcs);
+    }
+    if (vibe === 'high_drama' && world.applyStartingVibe) {
+      world.applyStartingVibe(vibe, npcs);
+    }
+    if (activePerks && world.applyMetaPerks) {
+      world.applyMetaPerks(activePerks, npcs);
+    }
+    return { world, npcs, sumSpawnX, sumSpawnY, mainLen, spawned };
+  });
+};

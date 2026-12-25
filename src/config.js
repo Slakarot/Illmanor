@@ -1,0 +1,875 @@
+window.Sim = window.Sim || {};
+
+Sim.CONFIG = {
+  GRID_W: 112,
+  GRID_H: 68,
+  TILE_SIZE: 16,
+  INITIAL_NPCS: 26,
+  MAIN_CAST_INITIAL: 12,
+  COMMONFOLK_INITIAL: 14,
+  BOARDING_HALL_CAPACITY: 16,
+  BOARDING_HALL_MAX: 3,
+  MAX_POP: 56,
+  TICKS_PER_HOUR: 35, // v1.2.1: 840-tick day (24 * 35) for temporal breathing room
+  TICKS_PER_DAY: 840,
+  MAX_CARRY: 8,   // Adult/Elder carry limit in bare hands
+  CHILD_CARRY: 4, // Child carry limit (0-12d)
+  AGE_ADULT: 12,
+  CHILD_MAX_AGE: 12,
+  AGE_MARRIAGE: 14,
+  ELDER_MIN_AGE: 70, // v1.2.1: Extended adulthood; Elder stage at ~70d, natural lifespan 80-100d
+  LIFESPAN_MIN: 80,
+  LIFESPAN_MAX: 100,
+  COUNCIL_MIN_DAY: 6,
+  COUNCIL_MIN_ADULTS: 7,
+  COUNCIL_TERM_DAYS: 15,
+  FEUD_COOL_DAYS: 18,
+  EXILE_ALERT_COOLDOWN: 140,
+  CHARITY_COOLDOWN_TICKS: 240,
+  RAID_COOLDOWN_TICKS: 200,
+  ROUTINE_CHORE_LOCK_TICKS: 26,
+  FALLOW_DECAY_TICKS: 2940,
+  DAYS_PER_SEASON: 7,
+  SEASONS: ['Spring', 'Summer', 'Autumn', 'Winter'],
+  MAX_BUSHES: 380,
+  MAX_HERB_PATCHES: 34,
+  MAX_TREES: 1180,
+  MAX_WILDLIFE: 14,
+  WILDLIFE_TARGET_WARM: 12,
+  WILDLIFE_TARGET_AUTUMN: 10,
+  WILDLIFE_TARGET_WINTER: 6,
+  MAX_FISH_SHOALS: 18,
+  MAP_ARCHETYPES: [
+    { id: 'confluence',     name: 'Y-Fork Confluence' },
+    { id: 'river_isle',     name: 'The Eye' },
+    { id: 'oxbow_ns',       name: 'N-S Oxbow Valley' },
+    { id: 'lake_basin',     name: 'Highland Lake Basin' },
+    { id: 'crag_pass',      name: 'Crag Ridge & Ponds' },
+    { id: 'classic_valley', name: 'Classic River Valley' }
+  ],
+  COMMONFOLK_PALETTE: ['#6b6357', '#746c5c', '#5e6658', '#6e5c4f', '#5c646d', '#7a6f5d', '#635b52', '#5b6356'],
+  COMMONFOLK_MILD_TRAITS: ['stoic', 'caretaker', 'peacemaker', 'fleet_footed', 'gossip', 'glutton', 'ascetic', 'frostborn', 'smokemaster', 'festive'],
+
+  SEASONAL_THEMES: {
+    Spring: 'Vernal Bloom',
+    Summer: 'Midsummer Fair',
+    Autumn: 'Harvest Eve',
+    Winter: 'Yule & Wintertide'
+  },
+
+  SEASONAL_DECOR_LIST: [
+    { id: 'spring_egg_basket',      kindId: 1,  season: 'Spring', name: 'Easter Egg Basket',           lit: false, funAura: 7,  funRadius: 4 },
+    { id: 'spring_bunting_post',    kindId: 2,  season: 'Spring', name: 'Spring Ribbon Bunting Post',  lit: false, funAura: 8,  funRadius: 4 },
+    { id: 'spring_blossom_planter', kindId: 3,  season: 'Spring', name: 'Vernal Blossom Planter',      lit: false, funAura: 7,  funRadius: 4 },
+    { id: 'summer_paper_lantern',   kindId: 4,  season: 'Summer', name: 'Midsummer Paper Lantern',     lit: true,  lightRadius: 3, lightIntensity: 195, lightTone: 'amber',  funAura: 8,  funRadius: 4 },
+    { id: 'summer_fair_pennant',    kindId: 5,  season: 'Summer', name: 'Striped Fairground Pennant',  lit: false, funAura: 8,  funRadius: 4 },
+    { id: 'autumn_jackolantern',    kindId: 6,  season: 'Autumn', name: "Carved Jack-o'-Lantern",      lit: true,  lightRadius: 3, lightIntensity: 185, lightTone: 'orange', funAura: 9,  funRadius: 4 },
+    { id: 'autumn_scarecrow',       kindId: 7,  season: 'Autumn', name: 'Harvest Scarecrow',           lit: false, funAura: 8,  funRadius: 4 },
+    { id: 'autumn_skull_lantern',   kindId: 8,  season: 'Autumn', name: 'Flickering Skull Lantern',    lit: true,  lightRadius: 3, lightIntensity: 175, lightTone: 'orange', funAura: 7,  funRadius: 4 },
+    { id: 'winter_door_wreath',     kindId: 9,  season: 'Winter', name: 'Evergreen Pine & Berry Wreath', lit: false, funAura: 8, funRadius: 4 },
+    { id: 'winter_garland_post',    kindId: 10, season: 'Winter', name: 'Festive Lit Garland Post',    lit: true,  lightRadius: 3, lightIntensity: 205, lightTone: 'warm',   funAura: 9,  funRadius: 4 },
+    { id: 'winter_yule_tree',       kindId: 11, season: 'Winter', name: 'Trimmed Yule Tree',           lit: true,  lightRadius: 4, lightIntensity: 225, lightTone: 'warm',   funAura: 16, funRadius: 5, maxCount: 1 }
+  ],
+
+  TOOLS: {
+    none:       { id: 'none',       name: 'Bare Hands', rank: 0, dmg: 6,  chopCd: 4, quarryCd: 7, woundType: 'blunt' },
+    wood_club:   { id: 'wood_club',   name: 'Wood Club',   rank: 1, dmg: 11, chopCd: 4, quarryCd: 7, woundType: 'blunt' },
+    fishing_rod: { id: 'fishing_rod', name: 'Fishing Rod', rank: 1, dmg: 8,  chopCd: 4, quarryCd: 7, isFishingRod: true, woundType: 'blunt' },
+    stone_axe:   { id: 'stone_axe',   name: 'Stone Axe',   rank: 2, dmg: 18, chopCd: 2, quarryCd: 4, woundType: 'slash' },
+    iron_axe:   { id: 'iron_axe',   name: 'Iron Axe',   rank: 3, dmg: 22, chopCd: 1, quarryCd: 2, canHarvestTier2: true, woundType: 'iron_cleave' },
+    iron_blade: { id: 'iron_blade', name: 'Iron Blade', rank: 4, dmg: 29, chopCd: 3, quarryCd: 6, woundType: 'iron_blade' }
+  },
+
+  ARMOR: {
+    none:           { id: 'none',           name: 'None',           rank: 0, dmgMult: 1.0,  coldMult: 1.0 },
+    leather_jerkin: { id: 'leather_jerkin', name: 'Leather Jerkin', rank: 1, dmgMult: 0.78, coldMult: 0.84 },
+    iron_mail:      { id: 'iron_mail',      name: 'Iron Mail',      rank: 2, dmgMult: 0.58, coldMult: 0.90 }
+  },
+
+  TILES: {
+    DIRT:          { id: 0,  name: 'Dirt',           color: '#33281e', ignition: Infinity, fuel: 0,   cooling: 0.09,  maxIntegrity: 0,   walkable: true },
+    GRASS:         { id: 1,  name: 'Grass',          color: '#1e2d22', ignition: 185,      fuel: 30,  cooling: 0.08,  maxIntegrity: 0,   walkable: true },
+    WATER:         { id: 2,  name: 'Water',          color: '#10253b', ignition: Infinity, fuel: 0,   cooling: 0.25,  maxIntegrity: 0,   walkable: false },
+    TREE:          { id: 3,  name: 'Tree',           color: '#142419', ignition: 235,      fuel: 130, cooling: 0.06,  maxIntegrity: 100, walkable: true,  isResourceNode: true, resourceTier: 1, resourceYield: 'Wood (Timber)', harvestReq: 'Any Tool / Hand-Chop', resourceStateKind: 'felled' },
+    BERRY_BUSH:    { id: 4,  name: 'Berry Bush',     color: '#243b1c', ignition: 195,      fuel: 45,  cooling: 0.07,  maxIntegrity: 0,   walkable: true,  isResourceNode: true, resourceTier: 1, resourceYield: 'Wild Berries', harvestReq: 'Hand-Foraged', resourceStateKind: 'berries', maxCharges: 3 },
+    STONE_NODE:    { id: 5,  name: 'Boulder',        color: '#4b5563', ignition: Infinity, fuel: 0,   cooling: 0.10,  maxIntegrity: 0,   walkable: true,  isResourceNode: true, isHardObstacle: true, resourceTier: 1, resourceYield: 'Cut Stone', harvestReq: 'Any Tool / Quarry', resourceStateKind: 'quarry' },
+    WOOD_WALL:     { id: 6,  name: 'Wood Wall',      color: '#5c3a1e', ignition: 185,      fuel: 175, cooling: 0.045, maxIntegrity: 100, walkable: false, isWall: true, isSolidWall: true, wallTier: 1 },
+    STONE_WALL:    { id: 7,  name: 'Stone Wall',     color: '#64707d', ignition: Infinity, fuel: 0,   cooling: 0.05,  maxIntegrity: 300, walkable: false, isWall: true, isSolidWall: true, isMasonryWall: true, wallTier: 1 },
+    CAMPFIRE:      { id: 8,  name: 'Campfire',       color: '#d95b16', ignition: Infinity, fuel: 170, cooling: 0.02,  maxIntegrity: 0,   walkable: true },
+    ASH:           { id: 9,  name: 'Ash',            color: '#1c1c1f', ignition: Infinity, fuel: 0,   cooling: 0.09,  maxIntegrity: 0,   walkable: true },
+    WOOD_BRIDGE:   { id: 10, name: 'Wood Bridge',    color: '#6e4419', ignition: 230,      fuel: 110, cooling: 0.14,  maxIntegrity: 115, walkable: true },
+    STONE_BRIDGE:  { id: 11, name: 'Stone Bridge',   color: '#7c8794', ignition: Infinity, fuel: 0,   cooling: 0.16,  maxIntegrity: 400, walkable: true },
+    WOOD_CRATE:    { id: 12, name: 'Wood Crate',     color: '#784418', ignition: 180,      fuel: 140, cooling: 0.06,  maxIntegrity: 95,  walkable: true,  isStorage: true, isStorageTile: true, propKind: 'storage', cap: 30 },
+    DRYING_RACK:   { id: 13, name: 'Drying Rack',    color: '#853a16', ignition: 195,      fuel: 95,  cooling: 0.07,  maxIntegrity: 90,  walkable: true,  isStorage: true, isStorageTile: true, propKind: 'storage', cap: 16 },
+    STONE_GRANARY: { id: 14, name: 'Stone Granary',  color: '#8b97a6', ignition: Infinity, fuel: 0,   cooling: 0.11,  maxIntegrity: 350, walkable: true,  isStorage: true, isStorageTile: true, propKind: 'storage', cap: 60 },
+    WOOD_DOOR:     { id: 15, name: 'Wood Door',      color: '#8f5e1e', ignition: 195,      fuel: 120, cooling: 0.04,  maxIntegrity: 110, walkable: true,  isDoor: true, isHouseDoor: true, doorTier: 1 },
+    HEARTH:        { id: 16, name: 'Stone Hearth',   color: '#c2591b', ignition: Infinity, fuel: 240, cooling: 0.018, maxIntegrity: 250, walkable: false, isHearth: true },
+    MEMORIAL:      { id: 17, name: 'Memorial Cairn', color: '#64748b', ignition: Infinity, fuel: 0,   cooling: 0.09,  maxIntegrity: 500, walkable: true,  isMemorial: true, propKind: 'memorial' },
+    BED:           { id: 18, name: 'Straw Bed',      color: '#b45309', ignition: 180,      fuel: 85,  cooling: 0.038, maxIntegrity: 105, walkable: true,  isBed: true },
+    WOOD_FLOOR:    { id: 19, name: 'Timber Floor',   color: '#473628', ignition: 215,      fuel: 70,  cooling: 0.042, maxIntegrity: 150, walkable: true,  isFloor: true },
+    STONE_FLOOR:   { id: 20, name: 'Manor Flagstone',color: '#4b5563', ignition: Infinity, fuel: 0,   cooling: 0.035, maxIntegrity: 320, walkable: true,  isFloor: true, isStoneFloor: true },
+    TORCH_POST:    { id: 21, name: 'Torch Post',     color: '#d97706', ignition: 195,      fuel: 70,  cooling: 0.08,  maxIntegrity: 95,  walkable: false, isLamp: true, lightRadius: 3 },
+    STONE_BRAZIER: { id: 22, name: 'Stone Brazier',  color: '#f59e0b', ignition: Infinity, fuel: 0,   cooling: 0.07,  maxIntegrity: 280, walkable: false, isLamp: true, isWeatherproofLamp: true, lightRadius: 4 },
+    COBBLE_ROAD:   { id: 23, name: 'Cobble Road',    color: '#525b66', ignition: Infinity, fuel: 0,   cooling: 0.14,  maxIntegrity: 450, walkable: true,  isRoad: true },
+    IRON_BAR_WALL: { id: 24, name: 'Iron-Barred Wall', color: '#475569', ignition: Infinity, fuel: 0, cooling: 0.055, maxIntegrity: 380, walkable: false, isWall: true, isSolidWall: false, isMasonryWall: true, isGaolWall: true, wallTier: 2 },
+    CELL_DOOR:     { id: 25, name: 'Locked Cell Door', color: '#334155', ignition: Infinity, fuel: 0, cooling: 0.045, maxIntegrity: 340, walkable: true,  isDoor: true, isHouseDoor: false, isCellDoor: true, doorTier: 2 },
+    CROP_PLOT:     { id: 26, name: 'Cultivated Crop Plot', color: '#4a3723', ignition: 205,      fuel: 55, cooling: 0.08, maxIntegrity: 110, walkable: true,  isCropPlot: true, propKind: 'crop_plot' },
+    LIVESTOCK_PADDOCK: { id: 27, name: 'Livestock Paddock', color: '#2b3d26', ignition: 210,  fuel: 50, cooling: 0.08, maxIntegrity: 120, walkable: true,  isPaddock: true, propKind: 'paddock' },
+    SEED_LEDGER:   { id: 28, name: 'Seed Ledger Desk', color: '#6d4c2f', ignition: 175,      fuel: 90, cooling: 0.04, maxIntegrity: 135, walkable: true,  isSeedLedger: true, isSpecialistProp: true, propKind: 'seed_ledger' },
+    CASE_LEDGER:   { id: 29, name: 'Case Ledger Desk', color: '#4c3b6d', ignition: 175,      fuel: 90, cooling: 0.04, maxIntegrity: 135, walkable: true,  isCaseLedger: true, isSpecialistProp: true, propKind: 'case_ledger' },
+    BREWING_VAT:   { id: 30, name: 'Brewing Vat',      color: '#92400e', ignition: 190,      fuel: 110, cooling: 0.04, maxIntegrity: 180, walkable: true, isBrewingVat: true, propKind: 'brewing_vat' },
+    TAVERN_TABLE:  { id: 31, name: 'Mead Hall Table',  color: '#78350f', ignition: 185,      fuel: 90, cooling: 0.04, maxIntegrity: 140, walkable: true, isTavernTable: true, propKind: 'tavern_table' },
+    BAR_COUNTER:   { id: 32, name: 'Mead Hall Bar',    color: '#6b3410', ignition: 185,      fuel: 100, cooling: 0.04, maxIntegrity: 150, walkable: true, isBarCounter: true, propKind: 'tavern_table' },
+    MORGUE_SLAB:   { id: 33, name: 'Autopsy Morgue Slab', color: '#64748b', ignition: Infinity, fuel: 0, cooling: 0.05, maxIntegrity: 280, walkable: true, isMorgueSlab: true, isSpecialistProp: true, propKind: 'morgue_slab' },
+    IRON_ORE:      { id: 34, name: 'Iron Ore Vein',       color: '#7c4a32', ignition: Infinity, fuel: 0,   cooling: 0.10,  maxIntegrity: 0,   walkable: true,  isOreNode: true, isResourceNode: true, isHardObstacle: true, resourceTier: 2, resourceYield: 'Raw Iron Ore', harvestReq: 'Stone Axe+ Required', resourceStateKind: 'quarry' },
+    IRONWOOD_TREE: { id: 35, name: 'Ironwood Tree',       color: '#2b1f1a', ignition: 320,      fuel: 150, cooling: 0.06,  maxIntegrity: 160, walkable: true,  isIronwood: true, isResourceNode: true, isHardObstacle: true, resourceTier: 2, resourceYield: 'Hardwood Timber', harvestReq: 'Iron Axe Required', resourceStateKind: 'felled' },
+    GRANITE_NODE:  { id: 36, name: 'Granite Outcrop',     color: '#64748b', ignition: Infinity, fuel: 0,   cooling: 0.10,  maxIntegrity: 0,   walkable: true,  isGraniteNode: true, isResourceNode: true, isHardObstacle: true, resourceTier: 2, resourceYield: 'Dressed Ashlar Granite', harvestReq: 'Iron Axe Required', resourceStateKind: 'quarry' },
+    FORGE_LEDGER:  { id: 37, name: 'Forge Blueprint Desk', color: '#7c2d12', ignition: 195,     fuel: 90,  cooling: 0.04,  maxIntegrity: 160, walkable: true,  isForgeLedger: true, isSpecialistProp: true, propKind: 'forge' },
+    BLOOMERY:      { id: 38, name: 'Stone Bloomery',      color: '#b45309', ignition: Infinity, fuel: 260, cooling: 0.018, maxIntegrity: 320, walkable: false, isBloomery: true, isSpecialistProp: true, propKind: 'forge' },
+    ANVIL:         { id: 39, name: 'Forging Anvil',       color: '#475569', ignition: Infinity, fuel: 0,   cooling: 0.06,  maxIntegrity: 380, walkable: true,  isAnvil: true, isSpecialistProp: true, propKind: 'forge' },
+    ARMORY_RACK:   { id: 40, name: 'Armory Rack',         color: '#6b4226', ignition: 220,      fuel: 100, cooling: 0.05,  maxIntegrity: 220, walkable: true,  isArmoryRack: true, isSpecialistProp: true, propKind: 'forge' },
+    HARDWOOD_WALL: { id: 41, name: 'Hardwood Wall',       color: '#4a2b18', ignition: 310,      fuel: 140, cooling: 0.04,  maxIntegrity: 220, walkable: false, isWall: true, isSolidWall: true, isTier2Wall: true, isHardwoodWall: true, wallTier: 2 },
+    ASHLAR_WALL:   { id: 42, name: 'Ashlar Masonry Wall', color: '#8b95a5', ignition: Infinity, fuel: 0,   cooling: 0.032, maxIntegrity: 500, walkable: false, isWall: true, isSolidWall: true, isMasonryWall: true, isTier2Wall: true, isAshlarWall: true, wallTier: 2 },
+    IRON_DOOR:     { id: 43, name: 'Iron-Bound Door',     color: '#475569', ignition: Infinity, fuel: 0,   cooling: 0.038, maxIntegrity: 380, walkable: true,  isDoor: true, isHouseDoor: true, isIronDoor: true, doorTier: 2 },
+    HERB_PATCH:       { id: 44, name: 'Wild Herb Patch',        color: '#1f4d36', ignition: 195,      fuel: 35,  cooling: 0.08,  maxIntegrity: 0,   walkable: true,  isHerbPatch: true, isResourceNode: true, resourceTier: 1, resourceYield: 'Medicinal Herbs', harvestReq: 'Hand-Foraged', resourceStateKind: 'charges', maxCharges: 3 },
+    ALEMBIC:          { id: 45, name: 'Distilling Alembic',     color: '#0d9488', ignition: Infinity, fuel: 0,   cooling: 0.05,  maxIntegrity: 220, walkable: true,  isAlembic: true, isSpecialistProp: true, propKind: 'alchemy' },
+    APOTHECARY_SHELF: { id: 46, name: 'Apothecary Shelf',       color: '#115e59', ignition: 185,      fuel: 85,  cooling: 0.05,  maxIntegrity: 150, walkable: true,  isApothecaryShelf: true, isSpecialistProp: true, propKind: 'alchemy', cap: 24 },
+    ALCHEMY_LEDGER:   { id: 47, name: 'Alchemy Formulary Desk', color: '#134e4a', ignition: 175,      fuel: 90,  cooling: 0.04,  maxIntegrity: 140, walkable: true,  isAlchemyLedger: true, isSpecialistProp: true, propKind: 'alchemy' },
+    LOFT_STAIRS:      { id: 48, name: 'Boarding Loft Stairs',   color: '#78350f', ignition: 195,      fuel: 100, cooling: 0.045, maxIntegrity: 160, walkable: true,  isLoftStairs: true, isSpecialistProp: true, propKind: 'boarding_hall' },
+    DEAD_DROP:        { id: 49, name: 'Syndicate Dead Drop',    color: '#b45309', ignition: 225,      fuel: 80,  cooling: 0.05,  maxIntegrity: 140, walkable: true,  isDeadDrop: true, isSpecialistProp: true, propKind: 'dead_drop' },
+    OCCULT_SHRINE:    { id: 50, name: 'Twilight Cult Shrine',   color: '#581c87', ignition: Infinity, fuel: 0,   cooling: 0.06,  maxIntegrity: 260, walkable: true,  isOccultShrine: true, isSpecialistProp: true, propKind: 'occult_shrine' },
+    COUNCIL_DAIS:     { id: 51, name: 'Council Dais',           color: '#854d0e', ignition: Infinity, fuel: 0,   cooling: 0.05,  maxIntegrity: 320, walkable: true,  isCouncilDais: true, isSpecialistProp: true, propKind: 'moot_hall' },
+    BALLOT_URN:       { id: 52, name: 'Ballot Urn',             color: '#92400e', ignition: Infinity, fuel: 0,   cooling: 0.05,  maxIntegrity: 300, walkable: true,  isBallotUrn: true, isSpecialistProp: true, propKind: 'moot_hall' },
+    MOOT_BENCH:       { id: 53, name: 'Moot Hall Pew',          color: '#713f12', ignition: Infinity, fuel: 0,   cooling: 0.045, maxIntegrity: 260, walkable: true,  isMootBench: true, isSpecialistProp: true, propKind: 'moot_hall' },
+    HALL_CARPET:      { id: 54, name: 'Moot Hall Runner',       color: '#7f1d1d', ignition: Infinity, fuel: 0,   cooling: 0.045, maxIntegrity: 260, walkable: true,  isFloor: true, isHallCarpet: true },
+    FISHING_DOCK:     { id: 55, name: 'Timber Fishing Pier',    color: '#784824', ignition: 230,      fuel: 95,  cooling: 0.14,  maxIntegrity: 160, walkable: true,  isFishingDock: true, isSpecialistProp: true, propKind: 'fishing_dock' },
+    FISH_TRAP:        { id: 56, name: 'Wicker Fish Trap',       color: '#8f6b32', ignition: 220,      fuel: 65,  cooling: 0.16,  maxIntegrity: 120, walkable: false, isFishTrap: true, isSpecialistProp: true, propKind: 'fish_trap' },
+    CLIFF:            { id: 57, name: 'Granite Crag Cliff',     color: '#475569', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 0,   walkable: false, isCliff: true, isHardObstacle: true, isResourceNode: false },
+    FLOWER_TROUGH:    { id: 58, name: 'Flower Trough',          color: '#be185d', ignition: 205,      fuel: 40,  cooling: 0.08,  maxIntegrity: 120, walkable: true,  isFunProp: true, isPlayerPlaceable: true, propKind: 'fun_prop', funAura: 10, funRadius: 5, placeKey: 'flower_trough', cost: 15 },
+    CARVED_LANTERN:   { id: 59, name: 'Carved Lantern Post',    color: '#f59e0b', ignition: Infinity, fuel: 0,   cooling: 0.07,  maxIntegrity: 220, walkable: false, isLamp: true, isWeatherproofLamp: true, lightRadius: 4, isFunProp: true, isPlayerPlaceable: true, propKind: 'fun_prop', funAura: 9, funRadius: 5, placeKey: 'carved_lantern', cost: 15 },
+    FOUNDERS_STATUE:  { id: 60, name: 'Founders Statue',        color: '#94a3b8', ignition: Infinity, fuel: 0,   cooling: 0.07,  maxIntegrity: 500, walkable: false, isFunProp: true, isPlayerPlaceable: true, propKind: 'fun_prop', funAura: 18, funRadius: 5, placeKey: 'founders_statue', cost: 30 },
+    DICE_TABLE:       { id: 61, name: 'Dice & Board Table',     color: '#92400e', ignition: 195,      fuel: 80,  cooling: 0.05,  maxIntegrity: 160, walkable: true,  isFunProp: true, isPlayerPlaceable: true, propKind: 'fun_prop', funAura: 8, funRadius: 4, placeKey: 'dice_table', cost: 35 },
+    BARD_STAGE:       { id: 62, name: 'Bard Stage',             color: '#7c2d12', ignition: 205,      fuel: 90,  cooling: 0.05,  maxIntegrity: 190, walkable: true,  isFunProp: true, isPlayerPlaceable: true, propKind: 'fun_prop', funAura: 12, funRadius: 5, placeKey: 'bard_stage', cost: 45 },
+    ARCHERY_BUTT:     { id: 63, name: 'Archery Butt',           color: '#a16207', ignition: 200,      fuel: 70,  cooling: 0.06,  maxIntegrity: 160, walkable: false, isFunProp: true, isPlayerPlaceable: true, propKind: 'fun_prop', funAura: 6, funRadius: 4, placeKey: 'archery_butt', cost: 40 },
+    PILLORY:          { id: 64, name: 'Oak Pillory',            color: '#78350f', ignition: 215,      fuel: 95,  cooling: 0.05,  maxIntegrity: 240, walkable: true,  isPillory: true, isFunProp: true, isPlayerPlaceable: true, propKind: 'pillory', funAura: 4, funRadius: 4, placeKey: 'pillory', cost: 60 },
+    ARENA_POST:       { id: 65, name: 'Dueling Arena Post',     color: '#78350f', ignition: Infinity, fuel: 0,   cooling: 0.07,  maxIntegrity: 400, walkable: false, isArenaPerimeter: true, isPlayerPlaceable: true, propKind: 'arena', placeKey: 'arena', cost: 100 },
+    ARENA_SAND:       { id: 66, name: 'Dueling Arena Sand',     color: '#b49463', ignition: Infinity, fuel: 0,   cooling: 0.10,  maxIntegrity: 400, walkable: true,  isArenaFloor: true, isPlayerPlaceable: true, propKind: 'arena', funAura: 8, funRadius: 5, placeKey: 'arena', cost: 100 }
+  },
+
+  PLACEABLES: [
+    { id: 'flower_trough',   name: 'Flower Trough',        shortName: 'Flowers',  icon: '\uD83C\uDF3A', w: 1, h: 1, cost: 15,  maxCount: 12, tileKey: 'FLOWER_TROUGH',   funAura: 10, funRadius: 5, allowTavernIndoor: false, desc: 'Passive +Fun plaza planter (diminishing returns within 6 tiles).' },
+    { id: 'carved_lantern',  name: 'Carved Lantern Post',  shortName: 'Lantern',  icon: '\uD83C\uDFEE', w: 1, h: 1, cost: 15,  maxCount: 12, tileKey: 'CARVED_LANTERN',  funAura: 9,  funRadius: 5, allowTavernIndoor: false, desc: 'Weatherproof warm night lamp + passive +Fun aura.' },
+    { id: 'founders_statue', name: 'Founders Statue',      shortName: 'Statue',   icon: '\uD83D\uDDFF', w: 1, h: 1, cost: 30,  maxCount: 3,  tileKey: 'FOUNDERS_STATUE', funAura: 18, funRadius: 5, allowTavernIndoor: false, desc: 'Strong civic pride monument (+Fun aura, radius 5).' },
+    { id: 'dice_table',      name: 'Dice & Board Table',   shortName: 'Dice',     icon: '\uD83C\uDFB2', w: 1, h: 1, cost: 35,  maxCount: 4,  tileKey: 'DICE_TABLE',      funAura: 8,  funRadius: 4, allowTavernIndoor: true,  desc: 'Off-duty villagers gather to roll dice (+16..20 Fun). Fits outdoors or inside Mead Hall.' },
+    { id: 'bard_stage',      name: 'Bard Stage',           shortName: 'Bard',     icon: '\uD83C\uDFB6', w: 2, h: 1, cost: 45,  maxCount: 2,  tileKey: 'BARD_STAGE',      funAura: 12, funRadius: 5, allowTavernIndoor: false, desc: '2x1 timber stage for lute performances & crowds (+18..22 Fun).' },
+    { id: 'archery_butt',    name: 'Archery Butt',         shortName: 'Archery',  icon: '\uD83C\uDFF9', w: 1, h: 2, cost: 40,  maxCount: 3,  tileKey: 'ARCHERY_BUTT',    funAura: 6,  funRadius: 4, allowTavernIndoor: false, desc: '1x2 range for Hunter & Watchman practice (+16 Fun) & onlookers.' },
+    { id: 'pillory',         name: 'Oak Pillory',          shortName: 'Pillory',  icon: '\uD83C\uDF45', w: 1, h: 1, cost: 60,  maxCount: 2,  tileKey: 'PILLORY',         funAura: 4,  funRadius: 4, allowTavernIndoor: false, desc: 'Public stocks for minor offenders; passersby throw rotten tomatoes (+14 Fun).' },
+    { id: 'arena',           name: 'Dueling Arena',        shortName: 'Arena',    icon: '\u2694\uFE0F', w: 5, h: 5, cost: 100, maxCount: 1,  tileKey: 'ARENA_SAND',      funAura: 8,  funRadius: 5, allowTavernIndoor: false, desc: '5x5 sanded ring for non-lethal bouts, spectators (+20 Fun) & +5 Marks.' }
+  ],
+
+  SYNDICATE_NAMES: [
+    'Ashen Coin', 'Black Ledger', 'Briar Syndicate', 'Cinder Knives',
+    'Hollow Lantern', 'Iron Debtors', 'Night Tithe', 'Pale Toll'
+  ],
+
+  CULT_NAMES: [
+    'Dusk Vigil', 'Hollow Choir', 'Ember Witness', 'Pale Solstice',
+    'Shroud of Ash', 'Twilight Pact', 'Veiled Hearth', 'Waking Eclipse'
+  ],
+
+  // Optional starter priority list (easy to hand-edit!):
+  // Accepts objects like { name: 'Ariel', gender: 'F' }, { name: 'Justin', gender: 'M' }, { name: 'Josh', gender: 'M' }
+  // OR shorthand strings like 'Ariel:F', 'Justin:M', 'Josh:M'.
+  CUSTOM_NAMES: [
+    // { name: 'Ariel', gender: 'F' },
+    // { name: 'Justin', gender: 'M' },
+    // { name: 'Josh', gender: 'M' },
+  ],
+
+  NAMES_MALE: [
+    'Alder', 'Corin', 'Dael', 'Fenn', 'Garrick', 'Hollis', 'Joren', 'Kael',
+    'Nolan', 'Orin', 'Perrin', 'Quinn', 'Rowan', 'Soren', 'Vane', 'Zev',
+    'Ash', 'Bram', 'Dorian', 'Flint', 'Hale', 'Jude', 'Josh', 'Justin',
+    'Alaric', 'Baird', 'Beren', 'Caelen', 'Calder', 'Cassian', 'Cedric', 'Darian',
+    'Draven', 'Eamon', 'Edric', 'Eldon', 'Emrys', 'Evander', 'Faelan', 'Galen',
+    'Gideon', 'Gunnar', 'Hadrian', 'Halvar', 'Idris', 'Jorik', 'Kaelen', 'Kestrel',
+    'Kieran', 'Leif', 'Linden', 'Lorcan', 'Lucian', 'Magnus', 'Malakor', 'Merek',
+    'Niall', 'Osric', 'Oswin', 'Phelan', 'Ragnar', 'Ronan', 'Rook', 'Silas',
+    'Stellan', 'Thane', 'Theron', 'Torin', 'Tormund', 'Ulric', 'Wulfric', 'Wystan',
+    'Yorick', 'Aelfric', 'Ansel', 'Arden', 'Arne', 'Arvid', 'Asbjorn', 'Athel',
+    'Audun', 'Balder', 'Balthazar', 'Bastian', 'Beorn', 'Bertram', 'Birger', 'Borin',
+    'Brand', 'Breccan', 'Cadoc', 'Cathal', 'Cerdic', 'Ciaran', 'Colm', 'Conall',
+    'Corvus', 'Dagr', 'Declan', 'Drystan', 'Dunstan', 'Eadgar', 'Eadric', 'Ebbe',
+    'Egil', 'Einar', 'Eirik', 'Elric', 'Enda', 'Erlend', 'Erling', 'Esben',
+    'Ewan', 'Eyvind', 'Falk', 'Fenris', 'Fergus', 'Finnian', 'Fionn', 'Folke',
+    'Freyr', 'Frode', 'Garth', 'Gavin', 'Gethin', 'Godfrey', 'Godwin', 'Gorm',
+    'Grim', 'Guthrie', 'Hakon', 'Halden', 'Halldor', 'Harald', 'Hawthorn', 'Henrik',
+    'Hereward', 'Holger', 'Hrolf', 'Hugin', 'Ivar', 'Ivor', 'Jarl', 'Jarvis',
+    'Jonas', 'Jorah', 'Jorin', 'Kaspar', 'Kenric', 'Ketil', 'Kjell', 'Knut',
+    'Krag', 'Kristen', 'Laird', 'Leifur', 'Lief', 'Lochlan', 'Lothar', 'Ludvig',
+    'Maddock', 'Malkin', 'Marius', 'Mirek', 'Mordecai', 'Morgan', 'Munin', 'Nils',
+    'Njord', 'Oddvar', 'Odin', 'Olaf', 'Olav', 'Olen', 'Orm', 'Orvar',
+    'Osmund', 'Oswald', 'Otis', 'Ottar', 'Ove', 'Padraig', 'Raimund', 'Ralf',
+    'Randolph', 'Rasmus', 'Raoul', 'Reidar', 'Rhys', 'Roald', 'Roar', 'Roderick',
+    'Roland', 'Rory', 'Runar', 'Rupert', 'Sander', 'Seamus', 'Seward', 'Sigmund',
+    'Sigurd', 'Sindre', 'Stig', 'Storm', 'Sturla', 'Svend', 'Sverre', 'Taran',
+    'Tarek', 'Tarkin', 'Teague', 'Tiernan', 'Torben', 'Tristan', 'Trygve', 'Tybalt',
+    'Uffe', 'Valdemar', 'Vali', 'Varg', 'Vemund', 'Viggo', 'Vilhelm', 'Vitus',
+    'Walden', 'Warden', 'Wayland', 'Wilfred', 'Wolfram', 'Yngvar', 'Zander'
+  ],
+
+  NAMES_FEMALE: [
+    'Ariel', 'Iris', 'Solveig', 'Miriam', 'Astrid', 'Rigmor', 'Salome', 'Sorcha',
+    'Petra', 'Orla', 'Revna', 'Kelda', 'Willa', 'Agnes', 'Aveline', 'Samira',
+    'Valka', 'Nanna', 'Melisende', 'Giselle', 'Bryn', 'Elara', 'Lyra', 'Maren',
+    'Talia', 'Wren', 'Yara', 'Cora', 'Elowen', 'Greta', 'Ivy', 'Kira',
+    'Lark', 'Brigid', 'Dagmar', 'Edda', 'Eira', 'Enid', 'Freya', 'Hester',
+    'Ingrid', 'Isolde', 'Linnea', 'Maeve', 'Morwen', 'Nadia', 'Nyx', 'Odette',
+    'Rhian', 'Runa', 'Sabine', 'Sable', 'Selene', 'Seren', 'Sigrid', 'Sylvi',
+    'Tamsin', 'Vesper', 'Ysolde', 'Aeliana', 'Ailith', 'Alva', 'Bodil', 'Branwen',
+    'Camille', 'Carys', 'Cyra', 'Deirdre', 'Edith', 'Elin', 'Elys', 'Estrid',
+    'Farah', 'Fianna', 'Frida', 'Gerda', 'Gudrun', 'Gunnvor', 'Gwyneth', 'Heida',
+    'Helga', 'Hilda', 'Hildur', 'Ida', 'Kari', 'Katla', 'Laelia', 'Leocadia',
+    'Liv', 'Lovisa', 'Magda', 'Malin', 'Marenna', 'Matilda', 'Mildred', 'Moira',
+    'Morag', 'Nessa', 'Nora', 'Oda', 'Olwen', 'Ragna', 'Ragnhild', 'Rosamund',
+    'Saffron', 'Saga', 'Signe', 'Siobhan', 'Skadi', 'Sunniva', 'Sybil', 'Thyra',
+    'Tove', 'Turid', 'Una', 'Unni', 'Valdis', 'Vedis', 'Winifred', 'Ylva',
+    'Yrsa', 'Zora', 'Aria', 'Clara', 'Elena', 'Flora', 'Helena', 'Juno',
+    'Luna', 'Mara', 'Sera'
+  ],
+
+  NAMES: [],
+
+  NAME_PREFIXES: [
+    'Al', 'Ar', 'As', 'Bal', 'Bar', 'Bel', 'Ber', 'Bor', 'Bran', 'Bryn',
+    'Cal', 'Cor', 'Cym', 'Dag', 'Dal', 'Dar', 'Dor', 'Drav', 'Dun', 'Ed',
+    'Eir', 'El', 'Em', 'Er', 'Fael', 'Fen', 'Fin', 'For', 'Gal', 'Gar',
+    'Grim', 'Gun', 'Hal', 'Har', 'Hel', 'Her', 'Hild', 'Hol', 'Id', 'Ing',
+    'Is', 'Jor', 'Kael', 'Kar', 'Kel', 'Kier', 'Kor', 'Loch', 'Lor', 'Mal',
+    'Mar', 'Mor', 'Nor', 'Od', 'Or', 'Os', 'Rag', 'Rav', 'Ren', 'Rhon',
+    'Sig', 'Sol', 'Sor', 'Stel', 'Tor', 'Ul', 'Val', 'Var', 'Vig', 'Wul'
+  ],
+
+  NAME_SUFFIXES: [
+    'a', 'ald', 'an', 'ar', 'ard', 'ben', 'bjorn', 'brand', 'da', 'dan',
+    'dar', 'dis', 'dor', 'drid', 'en', 'er', 'eric', 'eth', 'fast', 'fin',
+    'frey', 'frid', 'gard', 'gar', 'ger', 'grim', 'gunn', 'hal', 'hild', 'ia',
+    'ic', 'id', 'ik', 'il', 'in', 'ir', 'is', 'la', 'leif', 'len',
+    'lin', 'lor', 'mar', 'mir', 'mond', 'mund', 'na', 'nar', 'nor', 'ny',
+    'olf', 'on', 'or', 'ora', 'ric', 'rid', 'rik', 'run', 'sa', 'sten',
+    'ulf', 'var', 'ven', 'ver', 'vig', 'win', 'wyn', 'ya', 'yn'
+  ]
+};
+
+// v1.7.8a: Prebaked flat Uint8Array tile-flag LUT indexed by tile ID (O(1), zero allocation)
+Sim.TILE_FLAGS = {
+  WALL:            1 << 0, // WOOD_WALL | STONE_WALL | IRON_BAR_WALL | HARDWOOD_WALL | ASHLAR_WALL
+  SOLID_WALL:      1 << 1, // Solid opaque walls (excludes IRON_BAR_WALL barred windows)
+  HOUSE_DOOR:      1 << 2, // WOOD_DOOR | IRON_DOOR (residential/interior doors — NEVER CELL_DOOR)
+  ANY_DOOR:        1 << 3, // WOOD_DOOR | IRON_DOOR | CELL_DOOR
+  RESOURCE_NODE:   1 << 4, // TREE | BERRY_BUSH | STONE_NODE | IRON_ORE | IRONWOOD_TREE | GRANITE_NODE
+  HARD_OBSTACLE:   1 << 5, // STONE_NODE | IRON_ORE | IRONWOOD_TREE | GRANITE_NODE
+  SPECIALIST_PROP: 1 << 6, // SEED_LEDGER | CASE_LEDGER | MORGUE_SLAB | FORGE_LEDGER | BLOOMERY | ANVIL | ARMORY_RACK
+  STORAGE:         1 << 7  // WOOD_CRATE | DRYING_RACK | STONE_GRANARY
+};
+
+Sim.TILE_FLAG_LUT = new Uint8Array(128);
+Sim.FORBIDDEN_SLEEP_LUT = new Uint8Array(128);
+Sim.bakeTileFlagLut = function bakeTileFlagLut() {
+  const lut = Sim.TILE_FLAG_LUT;
+  const fLut = Sim.FORBIDDEN_SLEEP_LUT;
+  lut.fill(0);
+  fLut.fill(0);
+  const F = Sim.TILE_FLAGS;
+  const tiles = Sim.CONFIG && Sim.CONFIG.TILES;
+  if (!tiles) return lut;
+  const forbiddenMask = F.WALL | F.ANY_DOOR | F.SPECIALIST_PROP | F.STORAGE;
+  for (const key in tiles) {
+    const td = tiles[key];
+    if (!td || typeof td.id !== 'number' || td.id < 0 || td.id >= lut.length) continue;
+    let mask = 0;
+    if (td.isWall) mask |= F.WALL;
+    if (td.isSolidWall) mask |= F.SOLID_WALL;
+    if (td.isHouseDoor) mask |= F.HOUSE_DOOR;
+    if (td.isDoor || td.isHouseDoor || td.isCellDoor) mask |= F.ANY_DOOR;
+    if (td.isResourceNode) mask |= F.RESOURCE_NODE;
+    if (td.isHardObstacle) mask |= F.HARD_OBSTACLE;
+    if (td.isSpecialistProp) mask |= F.SPECIALIST_PROP;
+    if (td.isStorageTile || td.isStorage) mask |= F.STORAGE;
+    lut[td.id] = mask;
+    if ((mask & forbiddenMask) !== 0) {
+      fLut[td.id] = 1;
+    }
+  }
+  const extraForbidden = [
+    tiles.HEARTH, tiles.CAMPFIRE, tiles.LOFT_STAIRS,
+    tiles.MORGUE_SLAB, tiles.SEED_LEDGER, tiles.CASE_LEDGER,
+    tiles.FORGE_LEDGER, tiles.BLOOMERY, tiles.ANVIL, tiles.ARMORY_RACK,
+    tiles.ALEMBIC, tiles.APOTHECARY_SHELF, tiles.ALCHEMY_LEDGER,
+    tiles.BREWING_VAT, tiles.TAVERN_TABLE, tiles.BAR_COUNTER,
+    tiles.MEMORIAL, tiles.DICE_TABLE, tiles.BARD_STAGE, tiles.PILLORY
+  ];
+  for (let i = 0; i < extraForbidden.length; i++) {
+    const td = extraForbidden[i];
+    if (td && typeof td.id === 'number' && td.id >= 0 && td.id < fLut.length) {
+      fLut[td.id] = 1;
+    }
+  }
+  return lut;
+};
+Sim.bakeTileFlagLut();
+
+Sim.CONFIG.SEASONAL_DECOR = Object.create(null);
+Sim.CONFIG.SEASONAL_DECOR_BY_NUM = [];
+if (Array.isArray(Sim.CONFIG.SEASONAL_DECOR_LIST)) {
+  for (let i = 0; i < Sim.CONFIG.SEASONAL_DECOR_LIST.length; i++) {
+    const sd = Sim.CONFIG.SEASONAL_DECOR_LIST[i];
+    Sim.CONFIG.SEASONAL_DECOR[sd.id] = sd;
+    Sim.CONFIG.SEASONAL_DECOR_BY_NUM[sd.kindId] = sd;
+  }
+}
+
+Sim.getTileFlags = function getTileFlags(tpOrTile) {
+  if (!tpOrTile) return 0;
+  const id = typeof tpOrTile.id === 'number'
+    ? tpOrTile.id
+    : (tpOrTile.type && typeof tpOrTile.type.id === 'number'
+      ? tpOrTile.type.id
+      : (typeof tpOrTile === 'number' ? tpOrTile : -1));
+  return (id >= 0 && id < 128) ? Sim.TILE_FLAG_LUT[id] : 0;
+};
+
+Sim.isWallTile = function isWallTile(tpOrTile) {
+  return (Sim.getTileFlags(tpOrTile) & 1) !== 0;
+};
+Sim.isSolidWallTile = function isSolidWallTile(tpOrTile) {
+  return (Sim.getTileFlags(tpOrTile) & 2) !== 0;
+};
+Sim.isHouseDoorTile = function isHouseDoorTile(tpOrTile) {
+  return (Sim.getTileFlags(tpOrTile) & 4) !== 0;
+};
+Sim.isAnyDoorTile = function isAnyDoorTile(tpOrTile) {
+  return (Sim.getTileFlags(tpOrTile) & 8) !== 0;
+};
+Sim.isResourceNodeTile = function isResourceNodeTile(tpOrTile) {
+  return (Sim.getTileFlags(tpOrTile) & 16) !== 0;
+};
+Sim.isHardObstacleTile = function isHardObstacleTile(tpOrTile) {
+  return (Sim.getTileFlags(tpOrTile) & 32) !== 0;
+};
+Sim.isSpecialistPropTile = function isSpecialistPropTile(tpOrTile) {
+  return (Sim.getTileFlags(tpOrTile) & 64) !== 0;
+};
+Sim.isStorageTile = function isStorageTile(tpOrTile) {
+  return (Sim.getTileFlags(tpOrTile) & 128) !== 0;
+};
+
+Sim.isForbiddenSleepTile = function isForbiddenSleepTile(tpOrTile) {
+  if (!tpOrTile) return true;
+  const id = typeof tpOrTile.id === 'number'
+    ? tpOrTile.id
+    : (tpOrTile.type && typeof tpOrTile.type.id === 'number'
+      ? tpOrTile.type.id
+      : (typeof tpOrTile === 'number' ? tpOrTile : -1));
+  return (id < 0 || id >= 128) ? true : Sim.FORBIDDEN_SLEEP_LUT[id] === 1;
+};
+
+Sim.computeEntertainmentSessionTicks = function computeEntertainmentSessionTicks(simSpeed = 1, fps = 60) {
+  const effFps = Math.max(30, Math.min(144, fps || 60));
+  const effSpeed = Math.max(0.5, simSpeed || 1);
+  const ticksPerSec = (effFps / 18) * effSpeed;
+  return Math.max(8, Math.min(140, Math.round(2.7 * ticksPerSec)));
+};
+
+Sim.getMapArchetypeLabel = function getMapArchetypeLabel(id) {
+  const list = Sim.CONFIG && Sim.CONFIG.MAP_ARCHETYPES;
+  if (Array.isArray(list)) {
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === id) return list[i].name;
+    }
+  }
+  return 'Classic River Valley';
+};
+
+Sim.RECENT_NAMES_KEY = 'emergent_sim_recent_names_v1';
+Sim.CONFIG.NAMES = Sim.CONFIG.NAMES_MALE.concat(Sim.CONFIG.NAMES_FEMALE);
+Sim.NAME_GENDER_MAP = Object.create(null);
+
+Sim.parseCustomNameEntry = function parseCustomNameEntry(entry) {
+  if (!entry) return null;
+  let rawName = '';
+  let gender = '';
+  if (typeof entry === 'object') {
+    rawName = String(entry.name || '');
+    const g = String(entry.gender || '').trim().toUpperCase();
+    if (g === 'F' || g === 'FEMALE') gender = 'F';
+    else if (g === 'M' || g === 'MALE') gender = 'M';
+  } else {
+    const s = String(entry).trim();
+    const m = s.match(/^([^:]+?)\s*:\s*([FfMm]|female|male)$/i);
+    if (m) {
+      rawName = m[1];
+      gender = m[2][0].toUpperCase();
+    } else {
+      rawName = s;
+    }
+  }
+  const cleanName = rawName.replace(/\s+/g, ' ').trim().slice(0, 18);
+  if (!cleanName) return null;
+  return { name: cleanName, gender };
+};
+
+Sim.registerCustomNameGender = function registerCustomNameGender(rawName, gender) {
+  if (!rawName) return;
+  const g = String(gender || '').trim().toUpperCase();
+  if (g !== 'F' && g !== 'M') return;
+  const base = String(rawName).trim().split(/\s+/)[0].replace(/[^A-Za-z]/g, '').toLowerCase();
+  if (base) Sim.NAME_GENDER_MAP[base] = g;
+};
+
+Sim.rebuildNameGenderMap = function rebuildNameGenderMap() {
+  const map = Sim.NAME_GENDER_MAP;
+  for (const k in map) delete map[k];
+  const mList = Sim.CONFIG.NAMES_MALE || [];
+  for (let i = 0; i < mList.length; i++) {
+    const base = String(mList[i]).trim().split(/\s+/)[0].replace(/[^A-Za-z]/g, '').toLowerCase();
+    if (base) map[base] = 'M';
+  }
+  const fList = Sim.CONFIG.NAMES_FEMALE || [];
+  for (let i = 0; i < fList.length; i++) {
+    const base = String(fList[i]).trim().split(/\s+/)[0].replace(/[^A-Za-z]/g, '').toLowerCase();
+    if (base) map[base] = 'F';
+  }
+  // Explicitly enforce priority custom starter entries (overrides pooled defaults)
+  const cfgCustom = Sim.CONFIG.CUSTOM_NAMES || [];
+  for (let i = 0; i < cfgCustom.length; i++) {
+    const p = Sim.parseCustomNameEntry(cfgCustom[i]);
+    if (p && p.gender) Sim.registerCustomNameGender(p.name, p.gender);
+  }
+  // Also preserve explicit tags saved in localStorage custom names
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(Sim.CUSTOM_NAMES_KEY || 'emergent_sim_custom_names_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const list = (parsed && Array.isArray(parsed.names)) ? parsed.names : [];
+        for (let i = 0; i < list.length; i++) {
+          const p = Sim.parseCustomNameEntry(list[i]);
+          if (p && p.gender) Sim.registerCustomNameGender(p.name, p.gender);
+        }
+      }
+    }
+  } catch (_) { /* ignore storage errors */ }
+  return map;
+};
+
+Sim.CUSTOM_NAMES_KEY = 'emergent_sim_custom_names_v1';
+Sim.rebuildNameGenderMap();
+
+Sim.isValidGeneratedName = function isValidGeneratedName(prefix, suffix, full) {
+  if (!prefix || !suffix || !full) return false;
+  if (full.length < 4 || full.length > 11) return false;
+  const pLast = prefix.slice(-1).toLowerCase();
+  const sFirst = suffix[0].toLowerCase();
+  const isVowel = (ch) => ch === 'a' || ch === 'e' || ch === 'i' || ch === 'o' || ch === 'u' || ch === 'y';
+
+  if (pLast === sFirst) return false;
+  const seam = pLast + sFirst;
+  if (!isVowel(pLast) && !isVowel(sFirst)) {
+    const allowedClusters = /^(st|nd|ld|ng|rd|rm|rn|rt|rv|rk|rl|sk|sl|sn|sp|sw|tr|dr|br|cr|fr|gr|kr|pr|th|gh|wh|ln|lm|lv|lf|rw|rb|rg|rh|rs)$/;
+    if (!allowedClusters.test(seam)) return false;
+  }
+  const low = full.toLowerCase();
+  if (/[aeiouy]{3}/.test(low)) return false;
+  const consMatch = low.match(/[^aeiouy]{3,}/g);
+  if (consMatch) {
+    for (let i = 0; i < consMatch.length; i++) {
+      const c = consMatch[i];
+      if (c.length > 3) return false;
+      if (!/^(str|ndr|ldr|ngr|lfr|rgr|rnh|rth|lth|nth|rst|ldn|bj|fjr|rnv|rnw|skj)$/.test(c)) return false;
+    }
+  }
+  return true;
+};
+
+Sim.shuffleArrayInPlace = function shuffleArrayInPlace(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+};
+
+Sim.loadRecentNames = function loadRecentNames() {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(Sim.RECENT_NAMES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((s) => typeof s === 'string' && s.length > 0).slice(-60) : [];
+  } catch (_) {
+    return [];
+  }
+};
+
+Sim.recordRecentName = function recordRecentName(name) {
+  if (!name) return;
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const list = Sim.loadRecentNames();
+    const idx = list.indexOf(name);
+    if (idx !== -1) list.splice(idx, 1);
+    list.push(name);
+    while (list.length > 60) list.shift();
+    localStorage.setItem(Sim.RECENT_NAMES_KEY, JSON.stringify(list));
+  } catch (_) { /* ignore storage errors */ }
+};
+
+Sim.sanitizeCustomNamesInput = function sanitizeCustomNamesInput(rawInputOrArray) {
+  const tokens = Array.isArray(rawInputOrArray)
+    ? rawInputOrArray
+    : String(rawInputOrArray || '').split(/[\r\n,;]+/);
+  const seen = Object.create(null);
+  const out = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const parsed = Sim.parseCustomNameEntry(tokens[i]);
+    if (!parsed || !parsed.name) continue;
+    const key = parsed.name.toLowerCase();
+    if (seen[key]) continue;
+    seen[key] = true;
+    if (parsed.gender) Sim.registerCustomNameGender(parsed.name, parsed.gender);
+    out.push(parsed.name);
+  }
+  return out;
+};
+
+Sim.getCustomNameConfig = function getCustomNameConfig() {
+  const cfgList = [];
+  const cfgTagged = [];
+  const cfgEntries = Sim.CONFIG.CUSTOM_NAMES || [];
+  for (let i = 0; i < cfgEntries.length; i++) {
+    const p = Sim.parseCustomNameEntry(cfgEntries[i]);
+    if (!p) continue;
+    if (p.gender) Sim.registerCustomNameGender(p.name, p.gender);
+    cfgList.push(p.name);
+    cfgTagged.push(p.gender ? `${p.name}:${p.gender}` : p.name);
+  }
+  try {
+    if (typeof localStorage === 'undefined') return { names: cfgList, taggedLines: cfgTagged, mode: 'founders' };
+    const raw = localStorage.getItem(Sim.CUSTOM_NAMES_KEY);
+    if (!raw) return { names: cfgList, taggedLines: cfgTagged, mode: 'founders' };
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return { names: cfgList, taggedLines: cfgTagged, mode: 'founders' };
+    const mode = parsed.mode === 'mixed' ? 'mixed' : 'founders';
+    const rawItems = Array.isArray(parsed.names) ? parsed.names : [];
+    const seen = Object.create(null);
+    const names = [];
+    const taggedLines = [];
+    const pushItem = (entry) => {
+      const p = Sim.parseCustomNameEntry(entry);
+      if (!p) return;
+      const key = p.name.toLowerCase();
+      if (seen[key]) return;
+      seen[key] = true;
+      if (p.gender) Sim.registerCustomNameGender(p.name, p.gender);
+      names.push(p.name);
+      taggedLines.push(p.gender ? `${p.name}:${p.gender}` : p.name);
+    };
+    for (let i = 0; i < rawItems.length; i++) pushItem(rawItems[i]);
+    for (let i = 0; i < cfgEntries.length; i++) pushItem(cfgEntries[i]);
+    return { names, taggedLines, mode };
+  } catch (_) {
+    return { names: cfgList, taggedLines: cfgTagged, mode: 'founders' };
+  }
+};
+
+Sim.saveCustomNameConfig = function saveCustomNameConfig(rawInputOrArray, mode = 'founders') {
+  const tokens = Array.isArray(rawInputOrArray)
+    ? rawInputOrArray
+    : String(rawInputOrArray || '').split(/[\r\n,;]+/);
+  const seen = Object.create(null);
+  const storedRaw = [];
+  const cleanNames = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const p = Sim.parseCustomNameEntry(tokens[i]);
+    if (!p) continue;
+    const key = p.name.toLowerCase();
+    if (seen[key]) continue;
+    seen[key] = true;
+    storedRaw.push(p.gender ? `${p.name}:${p.gender}` : p.name);
+    cleanNames.push(p.name);
+  }
+  const cleanMode = mode === 'mixed' ? 'mixed' : 'founders';
+  const payload = { names: storedRaw, mode: cleanMode };
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(Sim.CUSTOM_NAMES_KEY, JSON.stringify(payload));
+    }
+  } catch (_) { /* ignore storage errors */ }
+  Sim.rebuildNameGenderMap();
+  return { names: cleanNames, taggedLines: storedRaw, mode: cleanMode };
+};
+
+Sim.getGeneratedNamePool = function getGeneratedNamePool() {
+  if (Sim._cachedGeneratedNames) return Sim._cachedGeneratedNames;
+  const curatedSet = Object.create(null);
+  const curated = Sim.CONFIG.NAMES || [];
+  for (let i = 0; i < curated.length; i++) {
+    curatedSet[curated[i].toLowerCase()] = true;
+  }
+  const prefixes = Sim.CONFIG.NAME_PREFIXES || [];
+  const suffixes = Sim.CONFIG.NAME_SUFFIXES || [];
+  const seen = Object.create(null);
+  const out = [];
+  for (let i = 0; i < prefixes.length; i++) {
+    const p = prefixes[i];
+    for (let j = 0; j < suffixes.length; j++) {
+      const s = suffixes[j];
+      const combined = p + s;
+      const cap = combined[0].toUpperCase() + combined.slice(1).toLowerCase();
+      const key = cap.toLowerCase();
+      if (curatedSet[key] || seen[key]) continue;
+      if (!Sim.isValidGeneratedName(p, s, cap)) continue;
+      seen[key] = true;
+      out.push(cap);
+    }
+  }
+  Sim._cachedGeneratedNames = out;
+  return out;
+};
+
+Sim.buildWorldNameDeck = function buildWorldNameDeck(world = null) {
+  const recentList = Sim.loadRecentNames();
+  const recentSet = Object.create(null);
+  for (let i = 0; i < recentList.length; i++) recentSet[recentList[i].toLowerCase()] = true;
+
+  const customCfg = Sim.getCustomNameConfig();
+  const customNames = customCfg.names.slice();
+  const customSet = Object.create(null);
+  for (let i = 0; i < customNames.length; i++) customSet[customNames[i].toLowerCase()] = true;
+
+  const founderQueue = customCfg.mode === 'founders'
+    ? Sim.shuffleArrayInPlace(customNames.slice())
+    : [];
+
+  const curated = Sim.CONFIG.NAMES || [];
+  const generated = Sim.getGeneratedNamePool();
+
+  const unseenCurated = [];
+  const seenCurated = [];
+  for (let i = 0; i < curated.length; i++) {
+    const nm = curated[i];
+    if (customSet[nm.toLowerCase()]) continue;
+    if (recentSet[nm.toLowerCase()]) seenCurated.push(nm);
+    else unseenCurated.push(nm);
+  }
+  if (customCfg.mode === 'mixed') {
+    for (let i = 0; i < customNames.length; i++) {
+      const nm = customNames[i];
+      if (recentSet[nm.toLowerCase()]) seenCurated.push(nm);
+      else unseenCurated.push(nm);
+    }
+  }
+
+  const unseenGen = [];
+  const seenGen = [];
+  for (let i = 0; i < generated.length; i++) {
+    const nm = generated[i];
+    if (customSet[nm.toLowerCase()]) continue;
+    if (recentSet[nm.toLowerCase()]) seenGen.push(nm);
+    else unseenGen.push(nm);
+  }
+
+  Sim.shuffleArrayInPlace(unseenCurated);
+  Sim.shuffleArrayInPlace(unseenGen);
+  Sim.shuffleArrayInPlace(seenCurated);
+  Sim.shuffleArrayInPlace(seenGen);
+
+  // Deal priority: unseen curated + mixed custom -> unseen syllabic -> recently-used curated -> recently-used syllabic
+  // Because pop() draws from the end, push lower-priority pools first and higher-priority pools last!
+  const drawStack = [];
+  for (let i = seenGen.length - 1; i >= 0; i--) drawStack.push(seenGen[i]);
+  for (let i = seenCurated.length - 1; i >= 0; i--) drawStack.push(seenCurated[i]);
+  for (let i = unseenGen.length - 1; i >= 0; i--) drawStack.push(unseenGen[i]);
+  for (let i = unseenCurated.length - 1; i >= 0; i--) drawStack.push(unseenCurated[i]);
+
+  const deck = {
+    mode: customCfg.mode,
+    founderQueue: founderQueue.reverse(), // pop() deals index 0 first cleanly
+    drawStack,
+    totalCombinations: curated.length + generated.length + customNames.length
+  };
+  if (world) world._nameDeck = deck;
+  return deck;
+};
+
+Sim.syncCustomNamesIntoWorld = function syncCustomNamesIntoWorld(world) {
+  if (!world) return;
+  const deck = world._nameDeck || Sim.buildWorldNameDeck(world);
+  const customCfg = Sim.getCustomNameConfig();
+  deck.mode = customCfg.mode;
+  const existingSet = Object.create(null);
+  if (deck.founderQueue) {
+    for (let i = 0; i < deck.founderQueue.length; i++) existingSet[deck.founderQueue[i].toLowerCase()] = true;
+  }
+  if (customCfg.mode === 'founders') {
+    const fresh = [];
+    for (let i = 0; i < customCfg.names.length; i++) {
+      fresh.push(customCfg.names[i]);
+    }
+    deck.founderQueue = Sim.shuffleArrayInPlace(fresh).reverse();
+  } else {
+    deck.founderQueue = [];
+    for (let i = 0; i < customCfg.names.length; i++) {
+      const nm = customCfg.names[i];
+      if (!deck.drawStack.includes(nm)) {
+        const idx = Math.floor(Math.random() * (deck.drawStack.length + 1));
+        deck.drawStack.splice(idx, 0, nm);
+      }
+    }
+  }
+};
+
+// Prefer names from the shuffled depletion deck not currently held by living NPCs AND not deceased within 30 days
+Sim.pickUniqueName = function pickUniqueName(npcs, world = null, opts = null) {
+  const deck = (world && world._nameDeck)
+    ? world._nameDeck
+    : Sim.buildWorldNameDeck(world);
+  const curDay = world ? (world.day || 1) : 1;
+  const recentDead = (world && world.recentDeathsByName) ? world.recentDeathsByName : null;
+  const isFounderOrMigrant = Boolean(
+    (opts && opts.isFounderOrMigrant) ||
+    (world && world.tickCount === 0)
+  );
+  const wantGender = (opts && (opts.gender === 'F' || opts.gender === 'M')) ? opts.gender : '';
+
+  const isAvailable = (candidate, ignoreRecentDead = false) => {
+    if (!candidate) return false;
+    if (!ignoreRecentDead && recentDead && recentDead[candidate] !== undefined && (curDay - recentDead[candidate]) <= 30) {
+      return false;
+    }
+    if (npcs) {
+      for (let i = 0; i < npcs.length; i++) {
+        if (npcs[i] && npcs[i].alive && npcs[i].name === candidate) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+
+  const matchesGender = (candidate) => {
+    if (!wantGender) return true;
+    const base = String(candidate).trim().split(/\s+/)[0].replace(/[^A-Za-z]/g, '').toLowerCase();
+    const mapped = Sim.NAME_GENDER_MAP ? Sim.NAME_GENDER_MAP[base] : '';
+    if (mapped) return mapped === wantGender;
+    if (Sim.Appearances && Sim.Appearances.getGenderForName) {
+      return Sim.Appearances.getGenderForName(candidate) === wantGender;
+    }
+    return true;
+  };
+
+  if (isFounderOrMigrant && deck.founderQueue && deck.founderQueue.length > 0) {
+    while (deck.founderQueue.length > 0) {
+      const cand = deck.founderQueue.pop();
+      if (isAvailable(cand, false)) {
+        Sim.recordRecentName(cand);
+        return cand;
+      }
+    }
+  }
+
+  // If explicit gender requested, pull from the matching curated gender pool first for guaranteed exact M/F accuracy
+  if (wantGender) {
+    const gPool = wantGender === 'F' ? (Sim.CONFIG.NAMES_FEMALE || []) : (Sim.CONFIG.NAMES_MALE || []);
+    if (gPool.length > 0) {
+      const start = Math.floor(Math.random() * gPool.length);
+      for (let k = 0; k < gPool.length; k++) {
+        const cand = gPool[(start + k) % gPool.length];
+        if (isAvailable(cand, false)) {
+          Sim.recordRecentName(cand);
+          return cand;
+        }
+      }
+    }
+  }
+
+  // If deck somehow ran low after thousands of births, rebuild it fresh
+  if (!deck.drawStack || deck.drawStack.length === 0) {
+    const rebuilt = Sim.buildWorldNameDeck(world);
+    deck.drawStack = rebuilt.drawStack;
+  }
+
+  const skipped = [];
+  while (deck.drawStack.length > 0) {
+    const cand = deck.drawStack.pop();
+    if (isAvailable(cand, false)) {
+      if (!matchesGender(cand)) { skipped.push(cand); continue; }
+      for (let si = skipped.length - 1; si >= 0; si--) deck.drawStack.push(skipped[si]);
+      Sim.recordRecentName(cand);
+      return cand;
+    }
+  }
+  for (let si = skipped.length - 1; si >= 0; si--) deck.drawStack.push(skipped[si]);
+
+  // Fallback pass allowing names deceased < 30d ago as long as no living NPC holds them
+  const curated = wantGender === 'F'
+    ? (Sim.CONFIG.NAMES_FEMALE || Sim.CONFIG.NAMES)
+    : (wantGender === 'M' ? (Sim.CONFIG.NAMES_MALE || Sim.CONFIG.NAMES) : Sim.CONFIG.NAMES);
+  const start = Math.floor(Math.random() * curated.length);
+  for (let k = 0; k < curated.length; k++) {
+    const cand = curated[(start + k) % curated.length];
+    if (isAvailable(cand, true)) {
+      Sim.recordRecentName(cand);
+      return cand;
+    }
+  }
+
+  return `${curated[start]} II`;
+};
+
+// v2.2.3b: Shared human-readable item formatting & duplicate grouping (camelCase + snake_case)
+Sim.formatItemName = function formatItemName(raw) {
+  if (!raw) return '';
+  let s = String(raw).trim();
+  if (!s) return '';
+  s = s.replace(/_/g, ' ');
+  s = s.replace(/([a-z0-9])([A-Z])/g, '$1 $2');
+  s = s.replace(/\s+/g, ' ').toLowerCase();
+  return s;
+};
+
+Sim.formatItemList = function formatItemList(items) {
+  if (!items) return '';
+  const arr = Array.isArray(items) ? items : [items];
+  const counts = Object.create(null);
+  const order = [];
+  for (let i = 0; i < arr.length; i++) {
+    let raw = arr[i];
+    if (raw === null || raw === undefined) continue;
+    let s = String(raw).trim();
+    if (!s) continue;
+    let n = 1;
+    const m = s.match(/^(\d+)\s*[x×]\s+(.+)$/i);
+    if (m) {
+      n = Math.max(1, parseInt(m[1], 10) || 1);
+      s = m[2];
+    }
+    const name = Sim.formatItemName(s);
+    if (!name) continue;
+    if (counts[name] === undefined) {
+      counts[name] = 0;
+      order.push(name);
+    }
+    counts[name] += n;
+  }
+  const out = [];
+  for (let i = 0; i < order.length; i++) {
+    const nm = order[i];
+    const c = counts[nm];
+    out.push(c > 1 ? `${c}\u00d7 ${nm}` : nm);
+  }
+  return out.join(', ');
+};

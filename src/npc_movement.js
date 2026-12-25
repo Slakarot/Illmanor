@@ -622,6 +622,15 @@
         this.journeyLock = null;
         this._targetX = -1;
         this._targetY = -1;
+        // v2.5.3: Break mutual non-lethal brawl chase rings early before firing LOOP_WARN
+        if (this.combatTargetId > 0 && (this.isNonLethalBrawl || this.isTavernBrawl)) {
+          this.combatTargetId = 0;
+          this.combatTimer = 0;
+          this.isNonLethalBrawl = false;
+          this.isTavernBrawl = false;
+          this._lethalFightTargetId = 0;
+          if (this.extendCd) this.extendCd(Sim.CD.TAVERN_BRAWL, (world.tickCount || 0) + 60);
+        }
       }
       if (this._oscCount >= 8) {
         if (Sim.Logger && Sim.Logger.record) {

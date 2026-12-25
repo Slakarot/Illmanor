@@ -739,16 +739,16 @@
     if (target) {
       if (bestDist <= 1) {
         if ((target.inventory.smokedMeat || 0) > 0) {
-          target.inventory.smokedMeat--;
+          target.inventory.smokedMeat = Math.max(0, target.inventory.smokedMeat - 1);
           this.inventory.smokedMeat = (this.inventory.smokedMeat || 0) + 1;
         } else if ((target.inventory.grain || 0) > 0) {
-          target.inventory.grain--;
+          target.inventory.grain = Math.max(0, target.inventory.grain - 1);
           this.inventory.grain = (this.inventory.grain || 0) + 1;
-        } else if (target.inventory.rations > 0) {
-          target.inventory.rations--;
+        } else if ((target.inventory.rations || 0) > 0) {
+          target.inventory.rations = Math.max(0, target.inventory.rations - 1);
           this.inventory.rations++;
-        } else if (target.inventory.berries > 0) {
-          target.inventory.berries--;
+        } else if ((target.inventory.berries || 0) > 0) {
+          target.inventory.berries = Math.max(0, target.inventory.berries - 1);
           this.inventory.berries++;
         }
         const preTargetHp = Math.round(target.hp || 100);
@@ -2612,6 +2612,30 @@
       return true;
     }
 
+    // v2.5.3: Break mutual chase ring oscillations during brawls before tripping LOOP_WARN
+    if ((this._oscCount || 0) >= 3 && dist > 1) {
+      if (this.isNonLethalBrawl || inTavernBrawl) {
+        this.combatTargetId = 0;
+        this.combatTimer = 0;
+        this.isNonLethalBrawl = false;
+        this.isTavernBrawl = false;
+        this._lethalFightTargetId = 0;
+        this._oscCount = 0;
+        if (this.extendCd) this.extendCd(Sim.CD.TAVERN_BRAWL, (world.tickCount || 0) + 60);
+        if (world && world.recordBrawlTruce) world.recordBrawlTruce(this, enemy, 45);
+        this._didStationaryWork = true;
+        this.moveCooldown = 4;
+        this.action = 'Stepping back from brawl scrum';
+        return true;
+      } else if ((this._oscCount || 0) >= 4) {
+        if (this.stepToSafeNeighbor) this.stepToSafeNeighbor(world);
+        this.combatTargetId = 0;
+        this._lethalFightTargetId = 0;
+        this._oscCount = 0;
+        return true;
+      }
+    }
+
     if (!this.moveToward(world, enemy.x, enemy.y)) {
       this.combatTargetId = 0;
       this._lethalFightTargetId = 0;
@@ -2694,28 +2718,28 @@
     // Loot carried edible food, wood, and superior weapon/tool!
     while (this.freeCarrySpace() <= 0 && this.inventory.stone > 0 &&
            (Sim.NPCHelpers.countEdibleFood(target.inventory) + target.inventory.wood) > 0) {
-      this.inventory.stone--;
+      this.inventory.stone = Math.max(0, this.inventory.stone - 1);
     }
     if ((target.inventory.smokedMeat || 0) > 0 && this.freeCarrySpace() > 0) {
       const takeM = Math.min(this.freeCarrySpace(), target.inventory.smokedMeat);
-      target.inventory.smokedMeat -= takeM;
+      target.inventory.smokedMeat = Math.max(0, target.inventory.smokedMeat - takeM);
       this.inventory.smokedMeat = (this.inventory.smokedMeat || 0) + takeM;
     }
     if ((target.inventory.grain || 0) > 0 && this.freeCarrySpace() > 0) {
       const takeG = Math.min(this.freeCarrySpace(), target.inventory.grain);
-      target.inventory.grain -= takeG;
+      target.inventory.grain = Math.max(0, target.inventory.grain - takeG);
       this.inventory.grain = (this.inventory.grain || 0) + takeG;
     }
-    const takeR = Math.min(this.freeCarrySpace(), target.inventory.rations);
-    target.inventory.rations -= takeR;
+    const takeR = Math.min(this.freeCarrySpace(), Math.max(0, target.inventory.rations || 0));
+    target.inventory.rations = Math.max(0, (target.inventory.rations || 0) - takeR);
     this.inventory.rations += takeR;
 
-    const takeB = Math.min(this.freeCarrySpace(), target.inventory.berries);
-    target.inventory.berries -= takeB;
+    const takeB = Math.min(this.freeCarrySpace(), Math.max(0, target.inventory.berries || 0));
+    target.inventory.berries = Math.max(0, (target.inventory.berries || 0) - takeB);
     this.inventory.berries += takeB;
 
-    const takeW = Math.min(this.freeCarrySpace(), target.inventory.wood);
-    target.inventory.wood -= takeW;
+    const takeW = Math.min(this.freeCarrySpace(), Math.max(0, target.inventory.wood || 0));
+    target.inventory.wood = Math.max(0, (target.inventory.wood || 0) - takeW);
     this.inventory.wood += takeW;
 
     const myRank = (Sim.CONFIG.TOOLS[this.tool] && Sim.CONFIG.TOOLS[this.tool].rank) || 0;
@@ -4160,17 +4184,22 @@
     if (this.hunger < 74 && Sim.NPCHelpers.countEdibleFood(this.inventory) > 0) {
       this.isSleeping = false;
       if ((this.inventory.smokedMeat || 0) > 0) {
-        this.inventory.smokedMeat--;
+        this.inventory.smokedMeat = Math.max(0, this.inventory.smokedMeat - 1);
         this.hunger = Math.min(100, this.hunger + 56);
+      } else if ((this.inventory.smokedFish || 0) > 0) {
+        this.inventory.smokedFish = Math.max(0, this.inventory.smokedFish - 1);
+        this.hunger = Math.min(100, this.hunger + 52);
       } else if ((this.inventory.grain || 0) > 0) {
-        this.inventory.grain--;
+        this.inventory.grain = Math.max(0, this.inventory.grain - 1);
         this.hunger = Math.min(100, this.hunger + 48);
-      } else if (this.inventory.rations > 0) {
-        this.inventory.rations--;
+      } else if ((this.inventory.rations || 0) > 0) {
+        this.inventory.rations = Math.max(0, this.inventory.rations - 1);
         this.hunger = Math.min(100, this.hunger + 44);
-      } else {
-        this.inventory.berries--;
+      } else if ((this.inventory.berries || 0) > 0) {
+        this.inventory.berries = Math.max(0, this.inventory.berries - 1);
         this.hunger = Math.min(100, this.hunger + 35);
+      } else {
+        return false;
       }
       this.action = 'Eating prisoner ration';
       this._didStationaryWork = true;
@@ -4360,22 +4389,26 @@
     const atBars = (world.inBounds(gaol.barX, gaol.barY) && (Math.abs(this.x - gaol.barX) + Math.abs(this.y - gaol.barY) <= 1)) ||
                    (world.inBounds(gaol.doorX, gaol.doorY) && (Math.abs(this.x - gaol.doorX) + Math.abs(this.y - gaol.doorY) <= 1));
     if (atBars) {
-      if (this.inventory.rations > 0) {
-        this.inventory.rations--;
+      if ((this.inventory.rations || 0) > 0) {
+        this.inventory.rations = Math.max(0, this.inventory.rations - 1);
         if (hungryInmate.freeCarrySpace() > 0) hungryInmate.inventory.rations++;
         else hungryInmate.hunger = Math.min(100, hungryInmate.hunger + 44);
-      } else if (this.inventory.berries > 0) {
-        this.inventory.berries--;
+      } else if ((this.inventory.berries || 0) > 0) {
+        this.inventory.berries = Math.max(0, this.inventory.berries - 1);
         if (hungryInmate.freeCarrySpace() > 0) hungryInmate.inventory.berries++;
         else hungryInmate.hunger = Math.min(100, hungryInmate.hunger + 35);
       } else if ((this.inventory.grain || 0) > 0) {
-        this.inventory.grain--;
+        this.inventory.grain = Math.max(0, this.inventory.grain - 1);
         if (hungryInmate.freeCarrySpace() > 0) hungryInmate.inventory.grain = (hungryInmate.inventory.grain || 0) + 1;
         else hungryInmate.hunger = Math.min(100, hungryInmate.hunger + 48);
       } else if ((this.inventory.smokedMeat || 0) > 0) {
-        this.inventory.smokedMeat--;
+        this.inventory.smokedMeat = Math.max(0, this.inventory.smokedMeat - 1);
         if (hungryInmate.freeCarrySpace() > 0) hungryInmate.inventory.smokedMeat = (hungryInmate.inventory.smokedMeat || 0) + 1;
         else hungryInmate.hunger = Math.min(100, hungryInmate.hunger + 56);
+      } else if ((this.inventory.smokedFish || 0) > 0) {
+        this.inventory.smokedFish = Math.max(0, this.inventory.smokedFish - 1);
+        if (hungryInmate.freeCarrySpace() > 0) hungryInmate.inventory.smokedFish = (hungryInmate.inventory.smokedFish || 0) + 1;
+        else hungryInmate.hunger = Math.min(100, hungryInmate.hunger + 52);
       } else {
         releaseClaim();
         this.clearWorkErrand('gaol_custody');
@@ -5320,7 +5353,7 @@
     if (armory && armory.tile.armory && (armory.tile.armory.ironBlades || 0) >= 1) {
       armory.tile.armory.ironBlades--;
     } else if ((this.inventory.ingot || 0) >= 1) {
-      this.inventory.ingot--;
+      this.inventory.ingot = Math.max(0, this.inventory.ingot - 1);
     } else {
       return false;
     }
@@ -5328,11 +5361,11 @@
     buyer.toolSabotaged = false;
     const payR = Math.min(2, buyer.inventory.rations || 0);
     if (payR > 0) {
-      buyer.inventory.rations -= payR;
+      buyer.inventory.rations = Math.max(0, (buyer.inventory.rations || 0) - payR);
       this.inventory.rations += payR;
     } else if ((buyer.inventory.berries || 0) > 0) {
       const payB = Math.min(2, buyer.inventory.berries);
-      buyer.inventory.berries -= payB;
+      buyer.inventory.berries = Math.max(0, (buyer.inventory.berries || 0) - payB);
       this.inventory.berries += payB;
     }
     this.adjustTrust(buyer.id, 0.25);
@@ -5432,7 +5465,7 @@
     this._poisonMeetUntil = 0;
     if (this.clearActivityLock) this.clearActivityLock('poison_deal');
     if (hasPocketVial) {
-      this.inventory.poisonVial--;
+      this.inventory.poisonVial = Math.max(0, (this.inventory.poisonVial || 0) - 1);
       if (this.inventory.poisonVial <= 0) this.poisonVialBrewedById = 0;
     } else if (shelf && shelf.tile && shelf.tile.apothecary && shelf.tile.apothecary.poisonVial >= 1) {
       shelf.tile.apothecary.poisonVial--;
@@ -5443,11 +5476,11 @@
     buyer.poisonVialBrewedById = this.id;
     const payR = Math.min(2, buyer.inventory.rations || 0);
     if (payR > 0) {
-      buyer.inventory.rations -= payR;
+      buyer.inventory.rations = Math.max(0, (buyer.inventory.rations || 0) - payR);
       this.inventory.rations = (this.inventory.rations || 0) + payR;
     } else if ((buyer.inventory.berries || 0) > 0) {
       const payB = Math.min(2, buyer.inventory.berries);
-      buyer.inventory.berries -= payB;
+      buyer.inventory.berries = Math.max(0, (buyer.inventory.berries || 0) - payB);
       this.inventory.berries = (this.inventory.berries || 0) + payB;
     }
     this.adjustTrust(buyer.id, 0.25);
@@ -5503,7 +5536,7 @@
     if (!world || !target || !target.alive || target.isOffMap || (target.poisonedTicks || 0) > 0) return false;
     if (((this.inventory && this.inventory.poisonVial) || 0) < 1) return false;
     const emitLog = typeof log === 'function' ? log : (world.log || null);
-    this.inventory.poisonVial--;
+    this.inventory.poisonVial = Math.max(0, (this.inventory.poisonVial || 0) - 1);
     const brewerId = this.poisonVialBrewedById || (this.geniusRole === 'Alchemist' ? this.id : 0);
     if (this.inventory.poisonVial <= 0) this.poisonVialBrewedById = 0;
 
@@ -5783,9 +5816,10 @@
     }
 
     if (bestD <= 1) {
-      if ((this.inventory.grain || 0) > 0) this.inventory.grain--;
-      else if ((this.inventory.rations || 0) > 0) this.inventory.rations--;
-      else this.inventory.berries--;
+      if ((this.inventory.grain || 0) > 0) this.inventory.grain = Math.max(0, this.inventory.grain - 1);
+      else if ((this.inventory.rations || 0) > 0) this.inventory.rations = Math.max(0, this.inventory.rations - 1);
+      else if ((this.inventory.berries || 0) > 0) this.inventory.berries = Math.max(0, this.inventory.berries - 1);
+      else return false;
 
       rival.foodSicknessTimer = 280;
       if (rival.adjustPsyche) rival.adjustPsyche(-10);
@@ -6197,14 +6231,14 @@
 
       if (isCorruptFixer) {
         let taken = 0;
-        if (target.inventory.rations > 0) {
+        if ((target.inventory.rations || 0) > 0) {
           const g = Math.min(2, target.inventory.rations);
-          target.inventory.rations -= g;
+          target.inventory.rations = Math.max(0, target.inventory.rations - g);
           this.inventory.rations += g;
           taken += g;
-        } else if (target.inventory.berries > 0) {
+        } else if ((target.inventory.berries || 0) > 0) {
           const g = Math.min(2, target.inventory.berries);
-          target.inventory.berries -= g;
+          target.inventory.berries = Math.max(0, target.inventory.berries - g);
           this.inventory.berries += g;
           taken += g;
         }
@@ -6977,7 +7011,7 @@
         const takenParts = [];
         const takePocket = (key, value, label) => {
           while (itemsTaken < 3 && (victim.inventory[key] || 0) > 0) {
-            victim.inventory[key]--;
+            victim.inventory[key] = Math.max(0, (victim.inventory[key] || 0) - 1);
             this.inventory[key] = (this.inventory[key] || 0) + 1;
             itemsTaken++;
             stashGain += value;
@@ -7021,7 +7055,7 @@
           }
         }
         if (itemsTaken === 0 && (victim.inventory.berries || 0) > 0) {
-          victim.inventory.berries--;
+          victim.inventory.berries = Math.max(0, (victim.inventory.berries || 0) - 1);
           this.inventory.berries = (this.inventory.berries || 0) + 1;
           itemsTaken++;
           stashGain += 1;
@@ -7204,7 +7238,7 @@
         }
       } else {
         if (hasDeposit) {
-          this.inventory.poisonVial--;
+          this.inventory.poisonVial = Math.max(0, (this.inventory.poisonVial || 0) - 1);
           soc.poisonVials = (soc.poisonVials || 0) + 1;
         } else if (soc.ironBlades > 0 && this.tool !== 'iron_blade') {
           soc.ironBlades--;

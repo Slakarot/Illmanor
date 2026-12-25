@@ -574,9 +574,9 @@ window.Sim = window.Sim || {};
     const lobbyistScrupulous = lobbyist.hasTrait && lobbyist.hasTrait('peacemaker') && lobbyist.hasTrait('loyal');
     if (!isPassing && officialGreedy && !lobbyistScrupulous &&
         ((lobbyist.inventory.smokedMeat || 0) > 0 || (lobbyist.inventory.grain || 0) > 0 ||
-         lobbyist.inventory.rations > 0 || lobbyist.inventory.berries > 0)) {
+         (lobbyist.inventory.rations || 0) > 0 || (lobbyist.inventory.berries || 0) > 0)) {
       if ((lobbyist.inventory.smokedMeat || 0) > 0) {
-        lobbyist.inventory.smokedMeat--;
+        lobbyist.inventory.smokedMeat = Math.max(0, lobbyist.inventory.smokedMeat - 1);
         bribeItem = 'smoked meat';
         if (official.freeCarrySpace && official.freeCarrySpace() > 0) {
           official.inventory.smokedMeat = (official.inventory.smokedMeat || 0) + 1;
@@ -584,20 +584,20 @@ window.Sim = window.Sim || {};
           official.hunger = Math.min(100, official.hunger + 44);
         }
       } else if ((lobbyist.inventory.grain || 0) > 0) {
-        lobbyist.inventory.grain--;
+        lobbyist.inventory.grain = Math.max(0, lobbyist.inventory.grain - 1);
         bribeItem = 'cured grain';
         if (official.freeCarrySpace && official.freeCarrySpace() > 0) {
           official.inventory.grain = (official.inventory.grain || 0) + 1;
         } else {
           official.hunger = Math.min(100, official.hunger + 36);
         }
-      } else if (lobbyist.inventory.rations > 0) {
-        lobbyist.inventory.rations--;
+      } else if ((lobbyist.inventory.rations || 0) > 0) {
+        lobbyist.inventory.rations = Math.max(0, lobbyist.inventory.rations - 1);
         bribeItem = 'ration';
         if (official.freeCarrySpace && official.freeCarrySpace() > 0) official.inventory.rations++;
         else official.hunger = Math.min(100, official.hunger + 34);
-      } else {
-        lobbyist.inventory.berries--;
+      } else if ((lobbyist.inventory.berries || 0) > 0) {
+        lobbyist.inventory.berries = Math.max(0, lobbyist.inventory.berries - 1);
         bribeItem = 'berries';
         if (official.freeCarrySpace && official.freeCarrySpace() > 0) official.inventory.berries++;
         else official.hunger = Math.min(100, official.hunger + 26);

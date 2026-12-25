@@ -614,7 +614,7 @@ window.Sim = window.Sim || {};
         for (let ki = 0; ki < keys.length && rem > 0; ki++) {
           const k = keys[ki];
           while (rem > 0 && (inv[k] || 0) > 0) {
-            inv[k]--;
+            inv[k] = Math.max(0, (inv[k] || 0) - 1);
             st[k] = (st[k] || 0) + 1;
             rem--;
           }

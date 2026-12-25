@@ -791,6 +791,39 @@ window.Sim = window.Sim || {};
     return Boolean(this.roomHasBloodiedCorpse && this.roomHasBloodiedCorpse(tile.roomId));
   },
 
+  // v2.5.3: Clear stale Alchemist station ownership/estate refs on unenclosed ruin tiles so rebuilt homes recover cleanly
+  clearUnenclosedAlchemistStationRefs() {
+    const T = Sim.CONFIG.TILES;
+    const regs = [this._alembics, this._apothecaryShelves, this._alchemyLedgers];
+    for (let ri = 0; ri < regs.length; ri++) {
+      const reg = regs[ri];
+      if (!reg || reg.length === 0) continue;
+      for (let i = 0; i < reg.length; i++) {
+        const ref = reg[i];
+        if (!ref || !this.inBounds(ref.x, ref.y)) continue;
+        const t = this.grid[ref.y][ref.x];
+        if (!t || (t.type !== T.ALEMBIC && t.type !== T.APOTHECARY_SHELF && t.type !== T.ALCHEMY_LEDGER)) continue;
+        const cellIdx = ref.y * this.w + ref.x;
+        const enclosed = Boolean(t.isIndoors && t.roomId > 0 && (!this.roomGrid || this.roomGrid[cellIdx] > 0));
+        if (!enclosed) {
+          t.alchemyOwnerId = 0;
+          t.alchemyOwnerName = '';
+          t.alchemyEstateId = 0;
+          if (t.apothecary) {
+            t.apothecary.ownerId = 0;
+            t.apothecary.estateId = 0;
+          }
+          if (t.ledgerAuthorId) {
+            t.ledgerAuthorId = 0;
+            t.ledgerAuthorName = '';
+            t.ledgerEstateId = 0;
+          }
+          if (!t.orphanedSinceTick) t.orphanedSinceTick = this.tickCount;
+        }
+      }
+    }
+  },
+
   findAccessibleSpecialistProp(npc, tileType, npcs = null) {
     if (!tileType) return null;
     if (npc && !this.isTileTypeForSpecialist(npc, tileType)) return null;
@@ -811,14 +844,31 @@ window.Sim = window.Sim || {};
       const cellIdx = ref.y * this.w + ref.x;
       const isOutdoorForge = tileType === T.BLOOMERY || tileType === T.ANVIL || tileType === T.ARMORY_RACK;
       const enclosed = isOutdoorForge || Boolean(t.isIndoors && t.roomId > 0 && (!this.roomGrid || this.roomGrid[cellIdx] > 0));
-      if (!enclosed) continue;
+      const isAlchProp = tileType === T.ALEMBIC || tileType === T.APOTHECARY_SHELF || tileType === T.ALCHEMY_LEDGER;
+      if (!enclosed) {
+        if (isAlchProp) {
+          t.alchemyOwnerId = 0;
+          t.alchemyOwnerName = '';
+          t.alchemyEstateId = 0;
+          if (t.apothecary) {
+            t.apothecary.ownerId = 0;
+            t.apothecary.estateId = 0;
+          }
+          if (t.ledgerAuthorId) {
+            t.ledgerAuthorId = 0;
+            t.ledgerAuthorName = '';
+            t.ledgerEstateId = 0;
+          }
+          if (!t.orphanedSinceTick) t.orphanedSinceTick = this.tickCount;
+        }
+        continue;
+      }
       if (this.isWorkstationRoomBloodiedForNpc(npc, t)) continue;
       const propEstId = (t.isIndoors && t.roomId > 0 && this.getEstateIdForRoom)
         ? this.getEstateIdForRoom(t.roomId)
         : (t.forgeEstateId || t.ledgerEstateId || t.morgueEstateId || t.alchemyEstateId || 0);
       const ownerId = this.getSpecialistPropOwnerId(t);
       const ownerObj = (ownerId > 0 && roster) ? roster[ownerId - 1] : null;
-      const isAlchProp = tileType === T.ALEMBIC || tileType === T.APOTHECARY_SHELF || tileType === T.ALCHEMY_LEDGER;
       // v2.5.1: Clear stale Alchemist station ownership left behind in a previous estate after moving homes
       if (isAlchProp && myEstId > 0 && npcId > 0 && ownerId === npcId && propEstId !== myEstId) {
         t.alchemyOwnerId = 0;

@@ -603,6 +603,7 @@ window.Sim = window.Sim || {};
       if (n.inventory) {
         n.inventory.rawFish = n.inventory.rawFish ?? 0;
         n.inventory.smokedFish = n.inventory.smokedFish ?? 0;
+        if (n.clampInventory) n.clampInventory();
       }
       // Re-link condemnedCase reference
       if (nd._condemnedCaseId > 0 && world.activeCases) {

@@ -1064,6 +1064,7 @@ window.Sim = window.Sim || {};
     this.stats.tavernAle = this.tavernAle || 0;
     this._estateResCacheTick = -999;
     this.lightDirty = true;
+    if (this.clearUnenclosedAlchemistStationRefs) this.clearUnenclosedAlchemistStationRefs();
     } finally {
       this._recalculatingRooms = false;
     }

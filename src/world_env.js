@@ -1600,9 +1600,20 @@ window.Sim = window.Sim || {};
           } else if (tile.type === T.WOOD_DOOR && tile.doorRoomId > 0 && tile.doorRoomIdB > 0) {
             rotRate *= 0.05; // Interior partition doorway between two roofed rooms barely rots!
           } else if (tile.type === T.WOOD_DOOR && tile.doorRoomId > 0) {
-            rotRate *= 0.14; // Framed front doorway sheltered under roof eaves
+            const rotEstId = (this.structureEstateGrid && this.structureEstateGrid[cellIdx]) ||
+              (this.getEstateIdForRoom ? this.getEstateIdForRoom(tile.doorRoomId) : 0) ||
+              (((x * 7 + y * 13) & 31) + 1);
+            const estHash = ((Math.imul(rotEstId, 2654435761) >>> 0) % 100) / 100;
+            const wallGrain = (((x * 17 + y * 31) & 7) - 3.5) * 0.018;
+            const wearMult = Math.max(0.55, Math.min(1.18, 0.58 + estHash * 0.56 + wallGrain));
+            rotRate *= 0.10 * wearMult; // Framed front doorway sheltered under roof eaves (staggered per estate)
           } else if (tile.type === T.WOOD_WALL && this.wallBordersIndoorRoom(x, y) > 0) {
-            rotRate *= 0.15; // Roof eaves shield enclosed house walls (matching sheltered WOOD_DOOR 0.14)
+            const rotEstId = (this.structureEstateGrid && this.structureEstateGrid[cellIdx]) ||
+              (((x * 7 + y * 13) & 31) + 1);
+            const estHash = ((Math.imul(rotEstId, 2654435761) >>> 0) % 100) / 100;
+            const wallGrain = (((x * 17 + y * 31) & 7) - 3.5) * 0.018;
+            const wearMult = Math.max(0.55, Math.min(1.18, 0.58 + estHash * 0.56 + wallGrain));
+            rotRate *= 0.11 * wearMult; // Roof eaves shield enclosed house walls (staggered per estate)
           }
           tile.integrity -= rotRate;
           if (tile.integrity <= 0) {

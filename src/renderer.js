@@ -25,6 +25,34 @@ window.Sim = window.Sim || {};
     const BEDCHAMBER_RUG_INNER = ['#991b1b', '#274c77', '#a16207'];
     const BEDCHAMBER_RUG_TRIM  = ['#fca5a5', '#93c5fd', '#fde68a'];
 
+    // v2.5.2a: Zero-GC render-rate pillory tomato FX pool (decoupled from sim tick stepping)
+    const TOMATO_SPLAT_COLORS = ['#dc2626', '#ef4444', '#fca5a5', '#991b1b'];
+    const MAX_TOMATO_FX = 24;
+    const MAX_TOMATO_SLOTS = 16;
+    const tomatoFx = new Array(MAX_TOMATO_FX);
+    for (let i = 0; i < MAX_TOMATO_FX; i++) {
+      tomatoFx[i] = {
+        active: false,
+        fromX: 0,
+        fromY: 0,
+        toX: 0,
+        toY: 0,
+        dist: 1,
+        elapsed: 0,
+        flightDur: 0.55,
+        splatDur: 0.42,
+        spinDir: 1,
+        spinPhase: 0,
+        splatted: false
+      };
+    }
+    let tomatoFxHead = 0;
+    let _seenTomatoWorldRef = null;
+    const _seenTomatoTick = new Int32Array(MAX_TOMATO_SLOTS);
+    _seenTomatoTick.fill(-1);
+    const _seenTomatoThrower = new Int32Array(MAX_TOMATO_SLOTS);
+    const _seenTomatoTarget = new Int32Array(MAX_TOMATO_SLOTS);
+
   function spawnEurekaRing(gx, gy, npcId = 0) {
     if (!eurekaRings || !MAX_EUREKA_RINGS) return;
     const r = eurekaRings[eurekaRingHead];
@@ -104,6 +132,17 @@ window.Sim = window.Sim || {};
     for (let i = 0; i < MAX_PARTICLES; i++) {
       particles[i].active = false;
     }
+  }
+
+  function clearTomatoFx() {
+    for (let i = 0; i < MAX_TOMATO_FX; i++) {
+      tomatoFx[i].active = false;
+    }
+    tomatoFxHead = 0;
+    _seenTomatoWorldRef = null;
+    _seenTomatoTick.fill(-1);
+    _seenTomatoThrower.fill(0);
+    _seenTomatoTarget.fill(0);
   }
 
   function drawRoundedRect(x, y, w, h, r) {
@@ -2575,7 +2614,8 @@ window.Sim = window.Sim || {};
     ctx.restore();
   }
 
-  function draw() {
+  function draw(dt) {
+    const frameDt = (typeof dt === 'number' && dt > 0) ? Math.min(0.05, dt) : (App.frameDt > 0 ? Math.min(0.05, App.frameDt) : (1 / 60));
     const S = cfg.TILE_SIZE;
     const T = cfg.TILES;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -3101,11 +3141,11 @@ window.Sim = window.Sim || {};
     drawCrimeScenesAndCorpses(S);
     drawConversationLinks(S);
     drawVillagerPawns(S);
-    drawTomatoThrows(S);
+    drawTomatoThrows(S, frameDt);
     drawActivePlaceableAnims(S);
 
     // --- PASS 3: SMOKE, TUMBLING LEAVES, SNOWFLAKES, RAIN RIPPLES & WEATHER ATMOSPHERE ---
-    stepAndDrawParticles(false);
+    stepAndDrawParticles(false, frameDt);
 
     if (App.world.weather === 'Rain') {
       ctx.strokeStyle = 'rgba(148, 197, 235, 0.24)';
@@ -3153,7 +3193,7 @@ window.Sim = window.Sim || {};
     drawDynamicLighting(nightWave);
 
     // --- PASS 5: GLOWING WILDFIRE EMBERS, STORY OVERLAYS, SELECTION HIGHLIGHTS & BUBBLES ---
-    stepAndDrawParticles(true);
+    stepAndDrawParticles(true, frameDt);
     if (App.viewMode === 'danger' || App.viewMode === 'crime') {
       drawDangerForecastView(S);
     } else if (App.viewMode === 'turf') {
@@ -4337,20 +4377,32 @@ window.Sim = window.Sim || {};
     }
   }
 
-  function stepAndDrawParticles(embersOnly) {
+  function stepAndDrawParticles(embersOnly, frameDt) {
     const stepMotion = App.simSpeed > 0 && !embersOnly;
+    const dt60 = Math.min(2.5, Math.max(0.2, (frameDt || (1 / 60)) * 60));
     for (let i = 0; i < MAX_PARTICLES; i++) {
       const p = particles[i];
       if (!p.active) continue;
 
       if (stepMotion) {
-        p.life++;
-        if (p.life >= p.maxLife) {
-          p.active = false;
-          continue;
+        if (p.kind === 6) {
+          p.life += dt60;
+          if (p.life >= p.maxLife) {
+            p.active = false;
+            continue;
+          }
+          p.x += p.vx * dt60;
+          p.y += p.vy * dt60;
+          p.vy += 0.08 * dt60;
+        } else {
+          p.life++;
+          if (p.life >= p.maxLife) {
+            p.active = false;
+            continue;
+          }
+          p.x += p.vx;
+          p.y += p.vy;
         }
-        p.x += p.vx;
-        p.y += p.vy;
       }
 
       if (embersOnly && p.kind !== 2) continue;
@@ -4401,6 +4453,12 @@ window.Sim = window.Sim || {};
         ctx.fillStyle = AUTUMN_LEAF_COLORS[p.colorIdx & 3];
         const wLeaf = flutter > 0 ? p.size + 0.6 : p.size * 0.75;
         ctx.fillRect(p.x, p.y, wLeaf, 1.5);
+        ctx.globalAlpha = 1.0;
+      } else if (p.kind === 6) {
+        // Tomato splat pulp/juice droplet
+        ctx.globalAlpha = Math.max(0, (1 - t) * 0.92);
+        ctx.fillStyle = TOMATO_SPLAT_COLORS[p.colorIdx & 3];
+        ctx.fillRect(p.x, p.y, p.size, p.size);
         ctx.globalAlpha = 1.0;
       }
     }
@@ -5717,41 +5775,154 @@ window.Sim = window.Sim || {};
     }
   }
 
-  function drawTomatoThrows(S) {
-    const w = App.world;
+  function syncTomatoFxFromWorld(w) {
     if (!w || !w.tomatoThrows) return;
+    if (_seenTomatoWorldRef !== w) {
+      clearTomatoFx();
+      _seenTomatoWorldRef = w;
+    }
+    const count = Math.min(w.tomatoThrows.length, MAX_TOMATO_SLOTS);
+    const npcs = App.npcs;
     const nowTick = w.tickCount || 0;
-    for (let i = 0; i < w.tomatoThrows.length; i++) {
+    for (let i = 0; i < count; i++) {
       const tm = w.tomatoThrows[i];
-      if (!tm || !tm.active) continue;
-      const age = nowTick - tm.startTick;
-      const dur = tm.durationTicks || 14;
-      if (age < 0 || age > dur + 12) continue;
-      if (age <= dur) {
-        const t = age / dur;
-        const px = ((tm.fromX + (tm.toX - tm.fromX) * t) + 0.5) * S;
-        const arcLift = Math.sin(t * Math.PI) * S * 1.15;
-        const py = ((tm.fromY + (tm.toY - tm.fromY) * t) + 0.5) * S - arcLift;
-        ctx.fillStyle = '#dc2626';
-        ctx.beginPath();
-        ctx.arc(px, py, 2.7, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#16a34a';
-        ctx.fillRect(px - 1, py - 3.2, 2, 1.4);
+      if (!tm || !tm.active) {
+        _seenTomatoTick[i] = -1;
+        _seenTomatoThrower[i] = 0;
+        _seenTomatoTarget[i] = 0;
+        continue;
+      }
+      const thrId = tm.throwerId || 0;
+      const tgtId = tm.targetId || 0;
+      if (_seenTomatoTick[i] === tm.startTick && _seenTomatoThrower[i] === thrId && _seenTomatoTarget[i] === tgtId) {
+        continue;
+      }
+      _seenTomatoTick[i] = tm.startTick;
+      _seenTomatoThrower[i] = thrId;
+      _seenTomatoTarget[i] = tgtId;
+
+      const fx = tomatoFx[tomatoFxHead];
+      tomatoFxHead = (tomatoFxHead + 1) % MAX_TOMATO_FX;
+
+      let fxFromX = tm.fromX;
+      let fxFromY = tm.fromY;
+      if (npcs && thrId > 0) {
+        const thrower = npcs[thrId - 1];
+        if (thrower && thrower.id === thrId && typeof thrower.rx === 'number' && typeof thrower.ry === 'number') {
+          if (Math.abs(thrower.rx - tm.fromX) + Math.abs(thrower.ry - tm.fromY) <= 1.5) {
+            fxFromX = thrower.rx;
+            fxFromY = thrower.ry;
+          }
+        }
+      }
+
+      const dx = tm.toX - fxFromX;
+      const dy = tm.toY - fxFromY;
+      const dist = Math.hypot(dx, dy);
+
+      fx.fromX = fxFromX;
+      fx.fromY = fxFromY;
+      fx.toX = tm.toX;
+      fx.toY = tm.toY;
+      fx.dist = dist;
+      fx.flightDur = 0.42 + Math.min(0.28, dist * 0.05);
+      fx.splatDur = 0.42;
+      fx.spinDir = dx >= 0 ? 1 : -1;
+      fx.spinPhase = ((tm.startTick * 0.73 + (thrId || 1) * 1.17) % 6.2831853);
+      fx.splatted = false;
+
+      const ageTicks = nowTick - tm.startTick;
+      const durTicks = tm.durationTicks || 14;
+      if (ageTicks <= 3) {
+        fx.elapsed = 0;
+      } else if (ageTicks <= durTicks) {
+        fx.elapsed = (ageTicks / durTicks) * fx.flightDur;
       } else {
-        const splatT = (age - dur) / 12;
-        const sx = (tm.toX + 0.5) * S;
-        const sy = (tm.toY + 0.5) * S;
+        fx.elapsed = fx.flightDur + Math.min(fx.splatDur, ((ageTicks - durTicks) / 12) * fx.splatDur);
+        fx.splatted = true;
+      }
+      fx.active = true;
+    }
+  }
+
+  function drawTomatoThrows(S, frameDt) {
+    syncTomatoFxFromWorld(App.world);
+    const dt = (typeof frameDt === 'number' && frameDt > 0) ? Math.min(0.05, frameDt) : (App.frameDt > 0 ? Math.min(0.05, App.frameDt) : (1 / 60));
+    const simSpd = App.simSpeed || 0;
+    const speedScale = simSpd <= 0 ? 0 : Math.min(2.6, Math.max(0.55, Math.pow(simSpd, 0.45)));
+    for (let i = 0; i < MAX_TOMATO_FX; i++) {
+      const fx = tomatoFx[i];
+      if (!fx || !fx.active) continue;
+      if (speedScale > 0) {
+        fx.elapsed += dt * speedScale;
+      }
+      if (fx.elapsed >= fx.flightDur + fx.splatDur) {
+        fx.active = false;
+        continue;
+      }
+      if (fx.elapsed < fx.flightDur) {
+        const t = Math.max(0, Math.min(1, fx.elapsed / fx.flightDur));
+        const arcFrac = 4 * t * (1 - t);
+        const groundX = ((fx.fromX + (fx.toX - fx.fromX) * t) + 0.5) * S;
+        const groundY = ((fx.fromY + (fx.toY - fx.fromY) * t) + 0.5) * S;
+        const arcLift = arcFrac * S * (0.95 + Math.min(0.65, fx.dist * 0.14));
+        const px = groundX;
+        const py = groundY - S * 0.22 - arcLift;
+
+        // Ground shadow ellipse beneath parabolic arc
+        ctx.fillStyle = 'rgba(0,0,0,0.26)';
+        ctx.beginPath();
+        ctx.ellipse(groundX, groundY + 1.5, Math.max(0.8, 2.2 - arcFrac * 0.65), Math.max(0.4, 1.15 - arcFrac * 0.3), 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Spinning, perspective-scaled tomato projectile
+        const scale = 0.92 + arcFrac * 0.34;
+        const angle = fx.spinDir * t * Math.PI * 3.2 + fx.spinPhase;
         ctx.save();
-        ctx.globalAlpha = Math.max(0, 1 - splatT) * 0.88;
+        ctx.translate(px, py);
+        ctx.rotate(angle);
+        ctx.scale(scale, scale);
+        ctx.fillStyle = '#7f1d1d';
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.9, 0, Math.PI * 2);
+        ctx.fill();
         ctx.fillStyle = '#dc2626';
         ctx.beginPath();
-        ctx.arc(sx, sy, 3.2 + splatT * 4.5, 0, Math.PI * 2);
+        ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#fca5a5';
-        ctx.fillRect(sx - 3, sy - 2, 1.8, 1.8);
-        ctx.fillRect(sx + 2, sy + 1, 1.8, 1.8);
+        ctx.fillRect(-1.0, -1.0, 1.1, 0.9);
+        ctx.fillStyle = '#16a34a';
+        ctx.fillRect(-1.1, -3.1, 2.2, 1.2);
         ctx.restore();
+      } else {
+        const sx = (fx.toX + 0.5) * S;
+        const sy = (fx.toY + 0.28) * S;
+        if (!fx.splatted) {
+          fx.splatted = true;
+          for (let k = 0; k < 5; k++) {
+            const ang = fx.spinPhase + k * 1.256637;
+            const spd = 0.55 + (k % 3) * 0.28;
+            spawnParticle(6, sx, sy, Math.cos(ang) * spd, Math.sin(ang) * spd - 0.55, 16 + (k & 1) * 5, k === 2 ? 1.5 : 1.9, k & 3);
+          }
+        }
+        const splatT = Math.max(0, Math.min(1, (fx.elapsed - fx.flightDur) / fx.splatDur));
+        const spread = 1 - (1 - splatT) * (1 - splatT);
+        const dripY = splatT * 2.8;
+        const radOff = 2.6 + spread * 2.8;
+        ctx.globalAlpha = Math.max(0, 1 - splatT) * 0.90;
+        ctx.fillStyle = '#dc2626';
+        ctx.beginPath();
+        ctx.arc(sx, sy + dripY * 0.35, 2.6 + spread * 3.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(sx - radOff - 0.9, sy + dripY * 0.25 - 0.9, 1.8, 1.8);
+        ctx.fillRect(sx + radOff - 0.9, sy + dripY * 0.45 - 0.9, 1.8, 1.8);
+        ctx.fillRect(sx - 1.2, sy - radOff * 0.72 + dripY * 0.15, 1.7, 1.7);
+        ctx.fillRect(sx + 0.6, sy + radOff * 0.78 + dripY * 0.5, 1.7, 1.7);
+        ctx.fillStyle = '#fca5a5';
+        ctx.fillRect(sx - 2.2, sy - 1.4 + dripY * 0.3, 1.3, 1.3);
+        ctx.fillRect(sx + 1.5, sy + 0.8 + dripY * 0.35, 1.2, 1.2);
+        ctx.globalAlpha = 1.0;
       }
     }
   }
@@ -6124,6 +6295,9 @@ window.Sim = window.Sim || {};
       clearPings,
       spawnParticle,
       clearParticles,
+      clearTomatoFx,
+      drawTomatoThrows,
+      _tomatoFxPool: tomatoFx,
       drawRoundedRect,
       isHorizontalBridgeTile,
       bakeTerrainCache,

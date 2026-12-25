@@ -307,6 +307,7 @@ window.Sim = window.Sim || {};
     viewMode: 'normal',
     showBubbles: true,
     frameCounter: 0,
+    frameDt: 1 / 60,
     fpsFrames: 0,
     currentFps: 60,
     lastFpsTime: performance.now(),
@@ -570,7 +571,7 @@ window.Sim = window.Sim || {};
 
   App.ensureSeasonalAtlas = ensureSeasonalAtlas;
   const {
-    clearParticles, clearPings, clearDeathMarkers, clearEurekaRings, draw
+    clearParticles, clearTomatoFx, clearPings, clearDeathMarkers, clearEurekaRings, draw
   } = Sim.initRenderer(App);
   const {
     loadChronicleFilters, setSidebarTab, syncRosterSelectionHighlight,
@@ -1418,6 +1419,7 @@ window.Sim = window.Sim || {};
       const cfListReset = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('roster-commonfolk-list') : null;
       if (cfListReset) cfListReset.innerHTML = '';
       clearParticles();
+      if (clearTomatoFx) clearTomatoFx();
       clearPings();
       clearDeathMarkers();
       if (clearEurekaRings) clearEurekaRings();
@@ -1541,6 +1543,7 @@ window.Sim = window.Sim || {};
     App.lastTerrainBakeTick = -99;
     App.lastTerrainBakeMs = 0;
     App.lastTerrainSeason = '';
+    if (clearTomatoFx) clearTomatoFx();
     App.rosterRowCache = Object.create(null);
     App.commonfolkRowCache = Object.create(null);
     App.rosterEmptyEl = null;
@@ -2136,6 +2139,7 @@ window.Sim = window.Sim || {};
     const now = performance.now();
     const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameMs) / 1000));
     lastFrameMs = now;
+    App.frameDt = dt;
     if (now - App.lastFpsTime >= 1000) {
       App.currentFps = App.fpsFrames;
       if (Sim.Logger) Sim.Logger.setFps(App.currentFps);
@@ -2159,7 +2163,7 @@ window.Sim = window.Sim || {};
         App.stepVignettePlayback(dt);
       }
       updateCamera(dt);
-      draw();
+      draw(dt);
       if (Sim.Audio && Sim.Audio.updateAmbience) Sim.Audio.updateAmbience(App.world, App);
       if (!App.inMainMenu && App.frameCounter % 8 === 0) {
         updateHUD();

@@ -1,5 +1,12 @@
 window.Sim = window.Sim || {};
-Sim.BUILD_VERSION = 'v2.5.2';
+Sim.BUILD_VERSION = 'v2.5.3';
+
+// v2.5.3: Frozen inventory key list for zero-allocation clamping & safe consumption
+Sim.INVENTORY_KEYS = Object.freeze([
+  'berries', 'rations', 'wood', 'stone', 'grain', 'smokedMeat', 'curedLeather',
+  'rawMeat', 'rawHide', 'rawFish', 'smokedFish', 'ore', 'ingot', 'hardwood',
+  'ashlar', 'herbs', 'poultice', 'frostTonic', 'calmingDraught', 'nightshade', 'poisonVial'
+]);
 
 // v2.2.3: Consolidated per-NPC cooldown & lock slots backed by a single flat Int32Array
 Sim.CD = Object.freeze({
@@ -1169,6 +1176,9 @@ Sim.NPC = class NPC {
 
   shouldDeferLedgerFallbackIn3g(world, npcs) {
     if (!world) return false;
+    // v2.5.3: Let active home construction / doorway installation complete before Forge/Specialist Ledger checks!
+    if (this.homeProject) return true;
+    if (this.getActiveTaskCommit && this.getActiveTaskCommit(world) === 'hang_doorway') return true;
     // Dusk or Night window: let Geniuses reach evening Tavern, courtship, reproduction & dark opportunities first
     if (world.hour >= 17.5 || world.hour < 6.0) return true;
     // Missing weapon/tool in clear weather: allow reaching Step 4c tryCraftTool
@@ -1619,11 +1629,11 @@ Sim.NPC = class NPC {
     if (this.isCommonfolk) {
       // Commonfolk Diet: eat berries -> dried rations first; leave smokedMeat & grain for Main Cast unless berry/ration reserves are empty AND hunger <= 24!
       if ((this.inventory.berries || 0) > 0) {
-        this.inventory.berries--;
+        this.inventory.berries = Math.max(0, (this.inventory.berries || 0) - 1);
         this.hunger = Math.min(100, this.hunger + 34);
         if (this.psyche < 75) this.adjustPsyche(isReflex ? 2.5 : 1.5);
-        if (!isReflex && this.hasTrait('glutton') && this.inventory.berries > 0 && sit && sit.campFoodPerPerson >= 4.0 && this.hunger < 92) {
-          this.inventory.berries--;
+        if (!isReflex && this.hasTrait('glutton') && (this.inventory.berries || 0) > 0 && sit && sit.campFoodPerPerson >= 4.0 && this.hunger < 92) {
+          this.inventory.berries = Math.max(0, (this.inventory.berries || 0) - 1);
           this.hunger = Math.min(100, this.hunger + 28);
           this.action = 'Feasting on double berries';
         } else {
@@ -1639,7 +1649,7 @@ Sim.NPC = class NPC {
         return true;
       }
       if ((this.inventory.rations || 0) > 0) {
-        this.inventory.rations--;
+        this.inventory.rations = Math.max(0, (this.inventory.rations || 0) - 1);
         this.hunger = Math.min(100, this.hunger + 42);
         if (this.psyche < 78) this.adjustPsyche(isReflex ? 4.0 : 2.5);
         this.action = isReflex ? 'Eating carried ration' : 'Eating dried rations';
@@ -1650,7 +1660,7 @@ Sim.NPC = class NPC {
         return true;
       }
       if ((this.inventory.smokedFish || 0) > 0) {
-        this.inventory.smokedFish--;
+        this.inventory.smokedFish = Math.max(0, (this.inventory.smokedFish || 0) - 1);
         this.hunger = Math.min(100, this.hunger + 50);
         this.adjustPsyche(8.0);
         this.action = 'Eating smoked fish';
@@ -1659,7 +1669,7 @@ Sim.NPC = class NPC {
       }
       if (this.canCommonfolkEatHighTierNow(w)) {
         if ((this.inventory.grain || 0) > 0) {
-          this.inventory.grain--;
+          this.inventory.grain = Math.max(0, (this.inventory.grain || 0) - 1);
           this.hunger = Math.min(100, this.hunger + 48);
           this.adjustPsyche(7.0);
           this.action = 'Eating emergency grain';
@@ -1667,7 +1677,7 @@ Sim.NPC = class NPC {
           return true;
         }
         if ((this.inventory.smokedMeat || 0) > 0) {
-          this.inventory.smokedMeat--;
+          this.inventory.smokedMeat = Math.max(0, (this.inventory.smokedMeat || 0) - 1);
           this.hunger = Math.min(100, this.hunger + 56);
           this.adjustPsyche(11.0);
           this.action = 'Eating emergency smoked meat';
@@ -1680,7 +1690,7 @@ Sim.NPC = class NPC {
 
     // Main Cast Diet: prefer high-tier fare (smokedMeat -> grain -> cured rations) with satiation/psyche comfort bonus; raw berries strictly emergency (hunger <= 28 when no high-tier food accessible)!
     if ((this.inventory.smokedMeat || 0) > 0) {
-      this.inventory.smokedMeat--;
+      this.inventory.smokedMeat = Math.max(0, (this.inventory.smokedMeat || 0) - 1);
       this.hunger = Math.min(100, this.hunger + 58);
       this.adjustPsyche(14);
       if (stage === 'Child') this.childhoodNutritionScore = Math.min(2.5, (this.childhoodNutritionScore || 0) + 0.16);
@@ -1689,7 +1699,7 @@ Sim.NPC = class NPC {
       return true;
     }
     if ((this.inventory.smokedFish || 0) > 0) {
-      this.inventory.smokedFish--;
+      this.inventory.smokedFish = Math.max(0, (this.inventory.smokedFish || 0) - 1);
       this.hunger = Math.min(100, this.hunger + 54);
       this.adjustPsyche(12);
       if (stage === 'Child') this.childhoodNutritionScore = Math.min(2.5, (this.childhoodNutritionScore || 0) + 0.14);
@@ -1698,7 +1708,7 @@ Sim.NPC = class NPC {
       return true;
     }
     if ((this.inventory.grain || 0) > 0) {
-      this.inventory.grain--;
+      this.inventory.grain = Math.max(0, (this.inventory.grain || 0) - 1);
       this.hunger = Math.min(100, this.hunger + 50);
       this.adjustPsyche(8.5);
       if (stage === 'Child') this.childhoodNutritionScore = Math.min(2.5, (this.childhoodNutritionScore || 0) + 0.08);
@@ -1707,11 +1717,11 @@ Sim.NPC = class NPC {
       return true;
     }
     if ((this.inventory.rations || 0) > 0) {
-      this.inventory.rations--;
+      this.inventory.rations = Math.max(0, (this.inventory.rations || 0) - 1);
       this.hunger = Math.min(100, this.hunger + 44);
       this.adjustPsyche(5.0);
-      if (!isReflex && this.hasTrait('glutton') && this.inventory.rations > 0 && sit && sit.campFoodPerPerson >= 4.5 && this.hunger < 90) {
-        this.inventory.rations--;
+      if (!isReflex && this.hasTrait('glutton') && (this.inventory.rations || 0) > 0 && sit && sit.campFoodPerPerson >= 4.5 && this.hunger < 90) {
+        this.inventory.rations = Math.max(0, (this.inventory.rations || 0) - 1);
         this.hunger = Math.min(100, this.hunger + 32);
         this.action = 'Feasting on double rations';
       } else {
@@ -1725,7 +1735,7 @@ Sim.NPC = class NPC {
       return true;
     }
     if ((this.inventory.berries || 0) > 0 && this.canEatRawBerriesNow(w)) {
-      this.inventory.berries--;
+      this.inventory.berries = Math.max(0, (this.inventory.berries || 0) - 1);
       this.hunger = Math.min(100, this.hunger + 34);
       if (this.psyche < 75) this.adjustPsyche(1.0);
       this.action = 'Eating emergency berries';
@@ -2780,11 +2790,11 @@ Sim.NPC = class NPC {
       this.warmth = Math.min(100, this.warmth + 0.55);
       this.fun = Math.max(0, Math.min(100, (this.fun ?? 65) - 0.004));
       if (this.hunger < 45 && countEdibleFood(this.inventory) > 0) {
-        if ((this.inventory.rations || 0) > 0) { this.inventory.rations--; this.hunger = Math.min(100, this.hunger + 42); }
-        else if ((this.inventory.berries || 0) > 0) { this.inventory.berries--; this.hunger = Math.min(100, this.hunger + 34); }
-        else if ((this.inventory.grain || 0) > 0) { this.inventory.grain--; this.hunger = Math.min(100, this.hunger + 48); }
-        else if ((this.inventory.smokedMeat || 0) > 0) { this.inventory.smokedMeat--; this.hunger = Math.min(100, this.hunger + 56); }
-        else if ((this.inventory.smokedFish || 0) > 0) { this.inventory.smokedFish--; this.hunger = Math.min(100, this.hunger + 52); }
+        if ((this.inventory.rations || 0) > 0) { this.inventory.rations = Math.max(0, this.inventory.rations - 1); this.hunger = Math.min(100, this.hunger + 42); }
+        else if ((this.inventory.berries || 0) > 0) { this.inventory.berries = Math.max(0, this.inventory.berries - 1); this.hunger = Math.min(100, this.hunger + 34); }
+        else if ((this.inventory.grain || 0) > 0) { this.inventory.grain = Math.max(0, this.inventory.grain - 1); this.hunger = Math.min(100, this.hunger + 48); }
+        else if ((this.inventory.smokedMeat || 0) > 0) { this.inventory.smokedMeat = Math.max(0, this.inventory.smokedMeat - 1); this.hunger = Math.min(100, this.hunger + 56); }
+        else if ((this.inventory.smokedFish || 0) > 0) { this.inventory.smokedFish = Math.max(0, this.inventory.smokedFish - 1); this.hunger = Math.min(100, this.hunger + 52); }
       } else {
         this.hunger = Math.max(0, this.hunger - 0.015);
       }
@@ -3428,6 +3438,7 @@ Sim.NPC = class NPC {
     this.recordActionAndJourney(world, prevX, prevY);
     this.nudgeOffDoorwayIfIdle(world);
     this.evaluateStuckWatchdog(world, prevX, prevY);
+    this.clampInventory();
     if (world.selectedNpcId === this.id && this.recordIntentProvenance) {
       this.recordIntentProvenance(world, npcs, stage, curTile);
     }
@@ -4467,7 +4478,8 @@ Sim.NPC = class NPC {
     const geniusDutyFloor = this.getMealBreakFloor(world, npcs, 'genius_duty');
     if (stage !== 'Child' && !this.isExiled && !this.isImprisoned && !sit.dangerNearby &&
         this.hunger >= geniusDutyFloor && this.warmth > 32) {
-      if (this.homeProject && this.homeProject.isWorkshopAnnex && this.workOnHomeProject && this.workOnHomeProject(world, npcs, log)) {
+      if (this.homeProject && (this.homeProject.isWorkshopAnnex || (this.getActiveTaskCommit && this.getActiveTaskCommit(world) === 'hang_doorway')) &&
+          this.workOnHomeProject && this.workOnHomeProject(world, npcs, log)) {
         return;
       }
       const deferLedgerFallback = this.shouldDeferLedgerFallbackIn3g(world, npcs);
@@ -4495,7 +4507,7 @@ Sim.NPC = class NPC {
     const urgentHomelessCustody =
       (this.calling === 'Watchman' && this.patrolTarget && this.patrolTarget.dispatchKind === 'crime_scene') ||
       (this.calling === 'Gravetender' && world.hasPendingGravetenderDuty && world.hasPendingGravetenderDuty());
-    if (stage === 'Adult' && !sit.hasHome && !this.isCommonfolk && !this.isExiled && !urgentHomelessCustody &&
+    if ((stage === 'Adult' || (stage === 'Elder' && Boolean(this.geniusRole))) && !sit.hasHome && !this.isCommonfolk && !this.isExiled && !urgentHomelessCustody &&
         this.calling && this.calling !== 'Villager' && this.calling !== 'Youth' && this.calling !== 'Drifter') {
       if (this.homeProject && this.workOnHomeProject(world, npcs, log)) return;
       if (this.homePlanCooldown <= 0) {
@@ -6095,7 +6107,29 @@ Sim.NPC = class NPC {
     return false;
   }
 
+  consumeInventory(key, amount = 1) {
+    const inv = this.inventory;
+    if (!inv || !key) return 0;
+    const cur = inv[key] || 0;
+    const amt = amount > 0 ? amount : 0;
+    const taken = cur >= amt ? amt : (cur > 0 ? cur : 0);
+    inv[key] = Math.max(0, cur - amt);
+    return taken;
+  }
+
+  clampInventory() {
+    const inv = this.inventory;
+    if (!inv) return;
+    const keys = Sim.INVENTORY_KEYS;
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const v = inv[k];
+      if (v < 0 || v !== v) inv[k] = 0;
+    }
+  }
+
   die(message, log, world = null, causeKey = 'combat', extraMeta = null) {
+    this.clampInventory();
     if (causeKey === 'starvation' && this.hunger > 1) {
       causeKey = this.warmth <= 1 ? 'cold' : (this.lastDamageSource === 'fire' ? 'fire' : 'combat');
     }

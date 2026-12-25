@@ -1961,6 +1961,22 @@ window.Sim = window.Sim || {};
     `, visTab ? '' : 'hidden', { entityKey, structKey, live });
   }
 
+  function formatSocietyMemberRow(memberOrId, soc) {
+    const mn = (typeof memberOrId === 'number')
+      ? (App.npcs && memberOrId > 0 ? App.npcs[memberOrId - 1] : null)
+      : memberOrId;
+    if (!mn) return '';
+    const isLeader = (mn.societyRank === 'leader') || Boolean(soc && soc.leaderId > 0 && soc.leaderId === mn.id);
+    const rankBadge = isLeader ? ' ★' : '';
+    const exposedIds = (soc && Array.isArray(soc.exposedMemberIds)) ? soc.exposedMemberIds : [];
+    const isExposed = Boolean(mn.societyExposed || exposedIds.indexOf(mn.id) >= 0);
+    const visTag = isExposed
+      ? '<span style="color:#f87171;font-weight:700;">[Exposed]</span>'
+      : '<span style="color:#94a3b8;">[Hidden]</span>';
+    const cfTag = mn.isCommonfolk ? ' <span style="color:#64748b;font-size:10px;">(Commonfolk)</span>' : '';
+    return `${formatNpcLink(mn)}${rankBadge} ${visTag}${cfTag}`;
+  }
+
   function renderSocietyPropInspector(x, y, forecastBanner, fcSec, visTab, live, expectedType) {
     const w = App.world;
     const tile = w && w.inBounds(x, y) ? w.grid[y][x] : null;
@@ -1974,19 +1990,14 @@ window.Sim = window.Sim || {};
       setPanelHtml(inspectorEl, `${forecastBanner}<div class="empty-state" style="padding:10px 4px;">${isSynd ? 'Abandoned Dead Drop cache.' : 'Dormant basalt cult shrine.'}</div>`, visTab ? '' : 'hidden', { entityKey, structKey: `${entityKey}:none:${fcSec.structSig}:${visTab}`, live });
       return;
     }
+    const memberIds = Array.isArray(soc.memberIds) ? soc.memberIds : [];
+    const exposedIds = Array.isArray(soc.exposedMemberIds) ? soc.exposedMemberIds : [];
     const leader = soc.leaderId > 0 ? App.npcs[soc.leaderId - 1] : null;
-    const leaderHtml = leader && leader.alive ? formatNpcLink(leader) : '<i>Vacant</i>';
-    const memberHtml = soc.memberIds.length > 0
-      ? soc.memberIds.map((mid) => {
-          const mn = App.npcs[mid - 1];
-          if (!mn || !mn.alive) return '';
-          const visTag = mn.societyExposed
-            ? '<span style="color:#f87171;font-weight:700;">[Exposed]</span>'
-            : '<span style="color:#94a3b8;">[Hidden]</span>';
-          const cfTag = mn.isCommonfolk ? ' <span style="color:#64748b;font-size:10px;">(Commonfolk)</span>' : '';
-          return `${formatNpcLink(mn)} ${mn.societyRank === 'leader' ? '★' : ''} ${visTag}${cfTag}`;
-        }).filter(Boolean).join('<br/>')
-      : '<i>No living members</i>';
+    const leaderHtml = leader
+      ? (leader.alive ? formatNpcLink(leader) : `${formatNpcLink(leader)} <span style="color:#64748b;font-size:10px;">(Deceased)</span>`)
+      : '<i>Vacant</i>';
+    const memberRows = memberIds.map((mid) => formatSocietyMemberRow(mid, soc)).filter(Boolean);
+    const memberHtml = memberRows.length > 0 ? memberRows.join('<br/>') : '<i>No living members</i>';
     const statRows = isSynd
       ? `<div class="meta-box">Stash Value: <b style="color:#4ade80">${soc.stash || 0}</b></div>
          <div class="meta-box">Extortions: <b style="color:#fbbf24">${soc.extortions || 0}</b></div>
@@ -2004,7 +2015,11 @@ window.Sim = window.Sim || {};
       (!soc.dismantled && soc.warrantIssued) ? `<span class="anchor-badge anchor-exposed">Warrant Issued</span>` : '',
       (!soc.dismantled && soc.hqDiscovered) ? `<span class="anchor-badge anchor-watch">HQ Discovered</span>` : ''
     ].filter(Boolean).join(' ');
-    const structKey = `${entityKey}:${soc.id}:${soc.memberIds.join(',')}:${soc.exposedMemberIds.join(',')}:${soc.stash || 0}:${soc.extortions || 0}:${soc.smuggledGearCount || 0}:${soc.tamperingCount || 0}:${soc.intimidationsCount || 0}:${soc.fencedDeals || 0}:${soc.ironBlades || 0}:${soc.leatherArmors || 0}:${soc.poisonVials || 0}:${soc.ritualCount || 0}:${soc.sacrifices || 0}:${invPct}:${soc.linkedClueCount || 0}:${(soc.flippedMemberIds && soc.flippedMemberIds.length) || 0}:${soc.warrantIssued ? 1 : 0}:${soc.hqDiscovered ? 1 : 0}:${soc.dismantled ? 1 : 0}:${fcSec.structSig}:${visTab}`;
+    const memberStateSig = memberIds.map((mid) => {
+      const mn = App.npcs[mid - 1];
+      return mn ? `${mid}:${mn.alive ? 1 : 0}:${mn.societyRank || ''}` : `${mid}:0`;
+    }).join(',');
+    const structKey = `${entityKey}:${soc.id}:${leader ? (leader.alive ? 1 : 0) : -1}:${memberStateSig}:${exposedIds.join(',')}:${soc.stash || 0}:${soc.extortions || 0}:${soc.smuggledGearCount || 0}:${soc.tamperingCount || 0}:${soc.intimidationsCount || 0}:${soc.fencedDeals || 0}:${soc.ironBlades || 0}:${soc.leatherArmors || 0}:${soc.poisonVials || 0}:${soc.ritualCount || 0}:${soc.sacrifices || 0}:${invPct}:${soc.linkedClueCount || 0}:${(soc.flippedMemberIds && soc.flippedMemberIds.length) || 0}:${soc.warrantIssued ? 1 : 0}:${soc.hqDiscovered ? 1 : 0}:${soc.dismantled ? 1 : 0}:${fcSec.structSig}:${visTab}`;
     setPanelHtml(inspectorEl, `
       ${forecastBanner}
       <div class="npc-card-header">
@@ -2015,7 +2030,7 @@ window.Sim = window.Sim || {};
         <div class="meta-box" style="grid-column: span 2;">Ringleader: ${leaderHtml} • HQ: <b>(${soc.hqX}, ${soc.hqY})</b> ${invBadges}</div>
         <div class="meta-box" style="grid-column: span 2;">Conspiracy Investigation: <b style="color:${accent}">${invPct}%</b> (Linked Clues: <b>${soc.linkedClueCount || 0}</b> • Flipped: <b>${(soc.flippedMemberIds && soc.flippedMemberIds.length) || 0}</b>)</div>
         ${statRows}
-        <div class="meta-box" style="grid-column: span 2; line-height:1.5;"><b>Members (${soc.memberIds.length}/6):</b><br/>${memberHtml}</div>
+        <div class="meta-box" style="grid-column: span 2; line-height:1.5;"><b>Members (${memberIds.length}/6):</b><br/>${memberHtml}</div>
       </div>
     `, visTab ? '' : 'hidden', { entityKey, structKey, live });
   }
@@ -2586,6 +2601,7 @@ window.Sim = window.Sim || {};
   }
 
   function escapeLogHtml(str) {
+    if (str === null || str === undefined) return '';
     return String(str)
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
@@ -3540,22 +3556,32 @@ window.Sim = window.Sim || {};
   }
 
   function formatNpcLink(npcObj, suffix = '', isGrudge = false) {
+    if (typeof npcObj === 'number' && App.npcs) {
+      npcObj = npcObj > 0 ? (App.npcs[npcObj - 1] || null) : null;
+    }
     if (!npcObj) return '<span class="npc-dead-ref">None</span>';
+    const safeName = (npcObj.name !== null && npcObj.name !== undefined && npcObj.name !== '') ? String(npcObj.name) : 'Unknown';
+    const safeSuffix = (suffix !== null && suffix !== undefined) ? String(suffix) : '';
     if (!npcObj.alive) {
-      return `<span class="npc-dead-ref">${escapeLogHtml(npcObj.name)} †${escapeLogHtml(suffix)}</span>`;
+      return `<span class="npc-dead-ref">${escapeLogHtml(safeName)} †${escapeLogHtml(safeSuffix)}</span>`;
     }
     const cls = isGrudge ? 'npc-link grudge' : 'npc-link';
-    return `<button type="button" class="${cls}" data-npc-id="${npcObj.id}" data-jump-npc="${npcObj.id}">${escapeLogHtml(npcObj.name)}${escapeLogHtml(suffix)}</button>`;
+    return `<button type="button" class="${cls}" data-npc-id="${npcObj.id}" data-jump-npc="${npcObj.id}">${escapeLogHtml(safeName)}${escapeLogHtml(safeSuffix)}</button>`;
   }
 
-  function formatNpcLinkLiveSuffix(npcObj, statKey, suffix, isGrudge = false, live = null) {
-    if (!npcObj) return '<span class="npc-dead-ref">None</span>';
-    if (!npcObj.alive) {
-      return `<span class="npc-dead-ref">${escapeLogHtml(npcObj.name)} †<span data-stat="${statKey}">${escapeLogHtml(suffix)}</span></span>`;
+  function formatNpcLinkLiveSuffix(npcObj, statKey, suffix = '', isGrudge = false, live = null) {
+    if (typeof npcObj === 'number' && App.npcs) {
+      npcObj = npcObj > 0 ? (App.npcs[npcObj - 1] || null) : null;
     }
-    if (live && statKey) live.texts[statKey] = suffix;
+    if (!npcObj) return '<span class="npc-dead-ref">None</span>';
+    const safeName = (npcObj.name !== null && npcObj.name !== undefined && npcObj.name !== '') ? String(npcObj.name) : 'Unknown';
+    const safeSuffix = (suffix !== null && suffix !== undefined) ? String(suffix) : '';
+    if (!npcObj.alive) {
+      return `<span class="npc-dead-ref">${escapeLogHtml(safeName)} †<span data-stat="${statKey}">${escapeLogHtml(safeSuffix)}</span></span>`;
+    }
+    if (live && statKey) live.texts[statKey] = safeSuffix;
     const cls = isGrudge ? 'npc-link grudge' : 'npc-link';
-    return `<button type="button" class="${cls}" data-npc-id="${npcObj.id}" data-jump-npc="${npcObj.id}">${escapeLogHtml(npcObj.name)}<span data-stat="${statKey}">${escapeLogHtml(suffix)}</span></button>`;
+    return `<button type="button" class="${cls}" data-npc-id="${npcObj.id}" data-jump-npc="${npcObj.id}">${escapeLogHtml(safeName)}<span data-stat="${statKey}">${escapeLogHtml(safeSuffix)}</span></button>`;
   }
 
   function startInlineNpcRename(npcId) {
@@ -3955,7 +3981,7 @@ window.Sim = window.Sim || {};
       partnerHtml = `${formatNpcLink(pt)} <span style="color:#cbd5e1;font-size:10px;">[${stLbl}]</span>${devTxt}`;
       partnerSig = `${pt.id}:${pt.name}:${pt.alive}:${bStage}:${Math.round((n.bondDevotion || 0) / 5)}:${Math.round((n.bondStrain || 0) / 5)}`;
     } else if (n.latePartnerName) {
-      partnerHtml = `<span class="npc-dead-ref">Widowed (${n.latePartnerName} †)</span>`;
+      partnerHtml = `<span class="npc-dead-ref">Widowed (${escapeLogHtml(n.latePartnerName || 'Unknown')} †)</span>`;
       partnerSig = `widow:${n.latePartnerName}`;
     }
 
@@ -4491,7 +4517,7 @@ window.Sim = window.Sim || {};
       const isSynd = npcSoc.type === 'syndicate';
       const cls = isSynd ? 'is-syndicate' : 'is-cult';
       const visText = n.societyExposed ? 'Exposed' : 'Hidden';
-      const rankText = n.societyRank === 'leader' ? 'Ringleader' : 'Member';
+      const rankText = (n.societyRank === 'leader' || npcSoc.leaderId === n.id) ? 'Ringleader' : 'Member';
       societyBannerHtml = `<div class="society-banner ${cls}"><span><b>${isSynd ? 'Syndicate' : 'Cult'}:</b> ${escapeLogHtml(npcSoc.name)} (${rankText} • ${visText})</span><button type="button" class="prop-quick-btn" data-open-prop="${npcSoc.hqX},${npcSoc.hqY}">Jump to HQ</button></div>`;
     }
 
@@ -4551,7 +4577,7 @@ window.Sim = window.Sim || {};
             <span class="stage-badge ${stageClass}" data-stat="npc-stage-age">Gen ${n.gen} • ${stage} (${n.ageDays.toFixed(1)}d)</span>
           </div>
           <div style="display:flex; justify-content:space-between; font-size:10.5px; color:#94a3b8; gap:6px; flex-wrap:wrap;">
-            <span>Clan: <b data-stat="npc-faction" style="color:${faction.color}">${faction.name}</b></span>
+            <span>Clan: <b data-stat="npc-faction" style="color:${faction.color}">${escapeLogHtml((faction && faction.name) || 'Unaligned')}</b></span>
             <span>${npcHomeEid > 0
               ? `<button type="button" class="npc-estate-jump-btn" data-jump-estate="${npcHomeEid}" title="Inspect Estate #${npcHomeEid}"><b data-stat="npc-housing" style="color:${housingColor}">${housing.label}</b></button>`
               : `<b data-stat="npc-housing" style="color:${housingColor}">${housing.label}</b>`}</span>
@@ -5532,6 +5558,10 @@ window.Sim = window.Sim || {};
       updateDvrBarUi,
       setDvrDrawerOpen,
       formatChronicleInnerHtml,
+      escapeLogHtml,
+      formatNpcLink,
+      formatNpcLinkLiveSuffix,
+      formatSocietyMemberRow,
       enterDvrAtSeq,
       jumpDvrToEvent,
       jumpDvrToTick,

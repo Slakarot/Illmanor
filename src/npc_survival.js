@@ -15,7 +15,7 @@
 
     if (this.pocketSpoilTimer >= 1.0) {
       this.pocketSpoilTimer = 0;
-      this.inventory.berries--;
+      this.inventory.berries = Math.max(0, (this.inventory.berries || 0) - 1);
       if (world && world.stats) world.stats.lifetimeRotted++;
       const prev = this.memory.spoilAwareness;
       this.memory.spoilAwareness = Math.min(1.0, this.memory.spoilAwareness + 0.30);
@@ -553,7 +553,7 @@
             const space = T.DRYING_RACK.cap - (st.berries + st.rations);
             const give = Math.min(space, this.inventory.berries - 1);
             if (give > 0) {
-              this.inventory.berries -= give;
+              this.inventory.berries = Math.max(0, (this.inventory.berries || 0) - give);
               st.berries += give;
               st.lastCheckedTick = world.tickCount;
               const stAll = world.stats || {};
@@ -600,7 +600,7 @@
             const space = tile.type.cap - world.getStorageUsed(st);
             const give = Math.min(space, this.inventory.berries - 1);
             if (give > 0) {
-              this.inventory.berries -= give;
+              this.inventory.berries = Math.max(0, (this.inventory.berries || 0) - give);
               st.berries += give;
               this.action = `Stored berries in ${tile.type.name}`;
               this._didStationaryWork = true;
@@ -1534,29 +1534,81 @@
     }
   },
 
+  // v2.5.3: Zero-allocation walkable neighbor resolver for outdoor & indoor fires (never targets unwalkable fire tile itself)
+  findWalkableFireNeighbor(world, fx, fy) {
+    if (!world || !world.inBounds(fx, fy)) return null;
+    const fireTile = world.grid[fy][fx];
+    if (!fireTile || fireTile.onFire) return null;
+    const isInd = Boolean(fireTile.isIndoors && (fireTile.roomId > 0 || (world.roomGrid && world.roomGrid[fy * world.w + fx] > 0)));
+    if (isInd) {
+      const st = this.findIndoorStandTileNear ? this.findIndoorStandTileNear(world, fx, fy) : null;
+      if (st && !(st.x === fx && st.y === fy) && world.inBounds(st.x, st.y) && this.isPassableForPath(world.grid[st.y][st.x])) {
+        return st;
+      }
+      return null;
+    }
+    let bestX = -1;
+    let bestY = -1;
+    let bestScore = Infinity;
+    for (let pass = 0; pass < 2; pass++) {
+      const dirs = pass === 0 ? DIRS_4 : DIRS_8;
+      const len = pass === 0 ? 4 : 8;
+      for (let i = pass === 0 ? 0 : 4; i < len; i++) {
+        const nx = fx + dirs[i][0];
+        const ny = fy + dirs[i][1];
+        if (!world.inBounds(nx, ny) || (nx === fx && ny === fy)) continue;
+        const nt = world.grid[ny][nx];
+        if (!nt || nt.onFire || nt.temp >= 130) continue;
+        if (!this.isPassableForPath(nt)) continue;
+        if (this.isTargetBlacklisted(world, nx, ny)) continue;
+        if (pass === 0 && nx === this.x && ny === this.y) return { x: nx, y: ny };
+        const sc = Math.abs(nx - this.x) + Math.abs(ny - this.y) - (nt.temp >= 14 ? 0.5 : 0);
+        if (sc < bestScore) {
+          bestScore = sc;
+          bestX = nx;
+          bestY = ny;
+        }
+      }
+      if (bestX >= 0) return { x: bestX, y: bestY };
+    }
+    return null;
+  },
+
   // v2.2.1a: Filter out segregated Boarding Halls & locked private estates when searching for an existing fire
   canAccessFireTile(world, npcs, tile, fx = -1, fy = -1) {
     if (!world || !tile || tile.onFire) return false;
-    if (!tile.isIndoors || tile.roomId <= 0) return true;
+    if (!tile.isIndoors || tile.roomId <= 0) {
+      return (fx >= 0 && fy >= 0) ? Boolean(this.findWalkableFireNeighbor(world, fx, fy)) : true;
+    }
     if (this.isRoomBloodiedForMe && this.isRoomBloodiedForMe(world, tile.roomId)) return false;
     const rm = world.rooms && world.rooms[tile.roomId - 1];
     if (rm && rm.isGaolRoom && !this.isImprisoned) return false;
     if (rm && rm.isBoardingHallRoom && !this.isCommonfolk) return false;
-    if (this.isInMyEstate && this.isInMyEstate(world, tile.roomId)) return true;
+    if (this.isInMyEstate && this.isInMyEstate(world, tile.roomId)) {
+      return (fx >= 0 && fy >= 0) ? Boolean(this.findWalkableFireNeighbor(world, fx, fy)) : true;
+    }
     const estId = world.getEstateIdForRoom ? world.getEstateIdForRoom(tile.roomId) : 0;
-    if (estId <= 0) return true;
+    if (estId <= 0) {
+      return (fx >= 0 && fy >= 0) ? Boolean(this.findWalkableFireNeighbor(world, fx, fy)) : true;
+    }
     const estObj = world.getEstateById ? world.getEstateById(estId) : null;
-    if (estObj && (estObj.isTavern || estObj.isMootHall)) return true;
+    if (estObj && (estObj.isTavern || estObj.isMootHall)) {
+      return (fx >= 0 && fy >= 0) ? Boolean(this.findWalkableFireNeighbor(world, fx, fy)) : true;
+    }
     const myEst = (this.homeRoomId > 0 && world.getEstateIdForRoom) ? world.getEstateIdForRoom(this.homeRoomId) : 0;
     if (myEst > 0 && world.areEstatesFeuding && world.areEstatesFeuding(myEst, estId)) return false;
     const res = world.getEstateResidentsInfo ? world.getEstateResidentsInfo(estId, npcs) : null;
-    if (!res || res.isAbandoned) return true;
+    if (!res || res.isAbandoned) {
+      return (fx >= 0 && fy >= 0) ? Boolean(this.findWalkableFireNeighbor(world, fx, fy)) : true;
+    }
     if (res.leadOwnerId > 0 && ((this.isBondedOrCourting && this.isBondedOrCourting(res.leadOwnerId)) || this.getTrust(res.leadOwnerId) >= 0.25)) {
-      return true;
+      return (fx >= 0 && fy >= 0) ? Boolean(this.findWalkableFireNeighbor(world, fx, fy)) : true;
     }
     if (npcs && res.residentIds && this.isBondedOrCourting) {
       for (let i = 0; i < res.residentIds.length; i++) {
-        if (this.isBondedOrCourting(res.residentIds[i])) return true;
+        if (this.isBondedOrCourting(res.residentIds[i])) {
+          return (fx >= 0 && fy >= 0) ? Boolean(this.findWalkableFireNeighbor(world, fx, fy)) : true;
+        }
       }
     }
     return false;
@@ -1665,9 +1717,14 @@
         return true;
       }
       const warmSpot = this.findHomeTile(world, 'hearth') || (wt.x >= 0 && wt.y >= 0 ? { x: wt.x, y: wt.y } : null);
-      const movedHome = (!insideHome && !needsStoke && ht.fuel > 0 && warmSpot)
-        ? this.moveToward(world, warmSpot.x, warmSpot.y)
-        : this.moveAdjacentTo(world, wt.fireX, wt.fireY);
+      const standHome = (!insideHome && this.findIndoorStandTileNear)
+        ? this.findIndoorStandTileNear(world, wt.fireX, wt.fireY)
+        : null;
+      const movedHome = (!insideHome && standHome)
+        ? this.moveToward(world, standHome.x, standHome.y)
+        : ((!insideHome && !needsStoke && ht.fuel > 0 && warmSpot)
+          ? this.moveToward(world, warmSpot.x, warmSpot.y)
+          : this.moveAdjacentTo(world, wt.fireX, wt.fireY));
       if (movedHome) {
         this._wasWarmingAction = true;
         this._activeIntentTag = 'warming';
@@ -1748,7 +1805,7 @@
       const sameRoom = fireTile.isIndoors && cur.isIndoors && fireRm > 0 && myRm === fireRm;
       const inWarmZone = fireTile.isIndoors
         ? sameRoom
-        : ((dist <= 1 || (dist === 2 && Math.abs(wt.fireX - this.x) === 1 && Math.abs(wt.fireY - this.y) === 1)) && cur.temp >= 14);
+        : (dist <= 1 || (dist === 2 && Math.abs(wt.fireX - this.x) === 1 && Math.abs(wt.fireY - this.y) === 1 && cur.temp >= 14));
       if (inWarmZone) {
         if (!cur.isIndoors && (cur.temp < 14 || (world.ambientTemp < 0 && this.warmth < 28 && this.warmth <= (this._prevWarmth || this.warmth)))) {
           const retreat = this.findWarmIndoorRetreatTile(world, npcs);
@@ -1792,12 +1849,21 @@
         this.moveCooldown = 4;
         return true;
       }
-      const movedToFire = (fireTile.isIndoors && fireRm > 0 && this.findIndoorStandTileNear)
-        ? (() => {
-            const st = this.findIndoorStandTileNear(world, wt.fireX, wt.fireY);
-            return st ? this.moveToward(world, st.x, st.y) : false;
-          })()
-        : this.moveAdjacentTo(world, wt.fireX, wt.fireY);
+      const stand = this.findWalkableFireNeighbor(world, wt.fireX, wt.fireY);
+      if (!stand) {
+        this.blacklistTarget(world, wt.fireX, wt.fireY, 150);
+        this._warmingTarget = null;
+        this.clearStaleWarmingAction();
+        return false;
+      }
+      if (this.x === stand.x && this.y === stand.y) {
+        this._wasWarmingAction = false;
+        this._didStationaryWork = true;
+        this.action = 'Warming & chatting by fire';
+        this.moveCooldown = 4;
+        return true;
+      }
+      const movedToFire = this.moveToward(world, stand.x, stand.y);
       if (movedToFire) {
         this._wasWarmingAction = true;
         this._activeIntentTag = 'warming';
@@ -1946,16 +2012,21 @@
     }
 
     if (firePos) {
-      const fireTile = world.grid[firePos.y][firePos.x];
-      this._warmingTarget = {
-        kind: 'fire',
-        x: firePos.x,
-        y: firePos.y,
-        fireX: firePos.x,
-        fireY: firePos.y,
-        roomId: fireTile.roomId || 0
-      };
-      if (this.stepLockedWarmingTarget(world, npcs, log)) return true;
+      const stand = this.findWalkableFireNeighbor(world, firePos.x, firePos.y);
+      if (!stand) {
+        this.blacklistTarget(world, firePos.x, firePos.y, 150);
+      } else {
+        const fireTile = world.grid[firePos.y][firePos.x];
+        this._warmingTarget = {
+          kind: 'fire',
+          x: stand.x,
+          y: stand.y,
+          fireX: firePos.x,
+          fireY: firePos.y,
+          roomId: fireTile.roomId || 0
+        };
+        if (this.stepLockedWarmingTarget(world, npcs, log)) return true;
+      }
     }
 
     // 3. Reuse an extinguished Stone Hearth (1 wood) or existing outdoor Ash firepit (2 wood) within 16 tiles!
@@ -2234,7 +2305,7 @@
       const give = Math.min(space, this.inventory.berries - 1);
       t.storage.berries = (t.storage.berries || 0) + give;
       t.storage.lastCheckedTick = world.tickCount;
-      this.inventory.berries -= give;
+      this.inventory.berries = Math.max(0, (this.inventory.berries || 0) - give);
       deposited += give;
     }
 
@@ -2254,7 +2325,7 @@
         const give = Math.min(space, this.inventory.berries - 2);
         t.storage.berries = (t.storage.berries || 0) + give;
         t.storage.lastCheckedTick = world.tickCount;
-        this.inventory.berries -= give;
+        this.inventory.berries = Math.max(0, (this.inventory.berries || 0) - give);
         deposited += give;
       }
     }
@@ -2612,7 +2683,7 @@
                          (!sleepDest.isBed && curIsValidSleepTile);
     if (!inMyEstateFloor || !arrivedAtBed) {
       if (sleepDest.isBed && this.onCd(Sim.CD.TASK_HYST, world.tickCount) &&
-          (this._taskHystTag === 'cure_fish' || this._taskHystTag === 'seed_ledger') &&
+          (this._taskHystTag === 'cure_fish' || this._taskHystTag === 'seed_ledger' || this._taskHystTag === 'bloomery_stage') &&
           this.warmth > 28 && this.hunger > 25) {
         return false;
       }
@@ -3813,7 +3884,7 @@
             const space = T.DRYING_RACK.cap - (rSt.berries + rSt.rations);
             const give = Math.min(space, this.inventory.berries - 1);
             if (give > 0) {
-              this.inventory.berries -= give;
+              this.inventory.berries = Math.max(0, (this.inventory.berries || 0) - give);
               rSt.berries += give;
               rSt.lastCheckedTick = world.tickCount;
               this._rackCooldownUntil = world.tickCount + 150;
@@ -4737,34 +4808,34 @@
     const stage = this.getStage ? this.getStage() : 'Adult';
     let ate = false;
     if ((inv.smokedMeat || 0) > 0) {
-      inv.smokedMeat--;
+      inv.smokedMeat = Math.max(0, inv.smokedMeat - 1);
       this.hunger = Math.min(100, this.hunger + 58);
       if (this.adjustPsyche) this.adjustPsyche(10);
       if (stage === 'Child') this.childhoodNutritionScore = Math.min(2.5, (this.childhoodNutritionScore || 0) + 0.16);
       this.action = 'Eating emergency smoked meat';
       ate = true;
     } else if ((inv.smokedFish || 0) > 0) {
-      inv.smokedFish--;
+      inv.smokedFish = Math.max(0, inv.smokedFish - 1);
       this.hunger = Math.min(100, this.hunger + 54);
       if (this.adjustPsyche) this.adjustPsyche(9);
       if (stage === 'Child') this.childhoodNutritionScore = Math.min(2.5, (this.childhoodNutritionScore || 0) + 0.14);
       this.action = 'Eating emergency smoked fish';
       ate = true;
     } else if ((inv.grain || 0) > 0) {
-      inv.grain--;
+      inv.grain = Math.max(0, inv.grain - 1);
       this.hunger = Math.min(100, this.hunger + 50);
       if (this.adjustPsyche) this.adjustPsyche(6.5);
       if (stage === 'Child') this.childhoodNutritionScore = Math.min(2.5, (this.childhoodNutritionScore || 0) + 0.08);
       this.action = 'Eating emergency grain';
       ate = true;
     } else if ((inv.rations || 0) > 0) {
-      inv.rations--;
+      inv.rations = Math.max(0, inv.rations - 1);
       this.hunger = Math.min(100, this.hunger + 44);
       if (this.adjustPsyche) this.adjustPsyche(4.0);
       this.action = 'Eating emergency ration';
       ate = true;
     } else if ((inv.berries || 0) > 0) {
-      inv.berries--;
+      inv.berries = Math.max(0, inv.berries - 1);
       this.hunger = Math.min(100, this.hunger + 34);
       if (this.psyche < 75 && this.adjustPsyche) this.adjustPsyche(2.0);
       this.action = 'Eating emergency berries';

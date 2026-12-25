@@ -1850,10 +1850,11 @@
           const isTarget = t.type === T.WOOD_BRIDGE || t.type === T.WOOD_DOOR ||
                            (t.type === T.WOOD_WALL && borderRm > 0);
           if (!isTarget) continue;
-          if (t.integrity >= t.type.maxIntegrity * 0.84) continue;
           const isMyWallOrDoor = (myEstId > 0 && tileEst === myEstId) ||
             (borderRm > 0 && this.isInMyEstate && this.isInMyEstate(world, borderRm)) ||
             (t.type === T.WOOD_DOOR && t.doorRoomId > 0 && this.isInMyEstate && this.isInMyEstate(world, t.doorRoomId));
+          const repairFrac = isMyWallOrDoor ? 0.88 : 0.84;
+          if (t.integrity >= t.type.maxIntegrity * repairFrac) continue;
           const sc = Math.abs(x - this.x) + Math.abs(y - this.y) + (isMyWallOrDoor ? -32 : 0);
           if (sc < bestScore) {
             bestScore = sc;
@@ -1916,7 +1917,7 @@
 
     if (bestD <= 1) {
       const wt = world.grid[bestY][bestX];
-      wt.integrity = Math.min(wt.type.maxIntegrity, wt.integrity + 45);
+      wt.integrity = Math.min(wt.type.maxIntegrity, wt.integrity + 55);
       this.inventory.wood--;
       this._repairWoodReservedUntil = 0;
       this.clearWorkErrand('light_repair');
@@ -2916,11 +2917,13 @@
           if (!this.moveAdjacentTo(world, p.doorX, p.doorY)) {
             p._unreachableHits = (p._unreachableHits || 0) + 1;
             if (p._unreachableHits >= 2) {
+              if (this.clearTaskCommit) this.clearTaskCommit('hang_doorway');
               this.homeProject = null;
               this.homePlanCooldown = 35;
             }
             return false;
           }
+          if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'hang_doorway', 'Heading to hang doorway', 45);
           this.action = 'Heading to hang doorway';
           return true;
         }
@@ -2932,15 +2935,18 @@
           }
         }
         if (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(p.doorX, p.doorY)) {
+          if (this.clearTaskCommit) this.clearTaskCommit('hang_doorway');
           if (this.checkCrimeSceneDiscovery && this.checkCrimeSceneDiscovery(world, npcs, log)) return true;
           this.homeProject = null;
           return false;
         }
         if (!p.isRepair && isTileProtectedFromProject(p.doorX, p.doorY)) {
+          if (this.clearTaskCommit) this.clearTaskCommit('hang_doorway');
           return cancelHomeProject();
         }
         world.setTile(p.doorX, p.doorY, T.WOOD_DOOR, null, this);
-        if (!reusesWoodWall) this.inventory.wood--;
+        if (!reusesWoodWall) this.inventory.wood = Math.max(0, (this.inventory.wood || 0) - 1);
+        if (this.clearTaskCommit) this.clearTaskCommit('hang_doorway');
         p._unreachableHits = 0;
       }
 
@@ -3323,7 +3329,7 @@
           } else if ((t.type === T.WOOD_WALL || t.type === T.WOOD_DOOR) &&
                      (t.doorRoomId === rm.id || t.doorRoomIdB === rm.id || world.wallBordersSpecificRoom(x, y, rm.id))) {
             if (!this.isTargetBlacklisted(world, x, y)) {
-              if (t.integrity < (t.type === T.WOOD_DOOR ? 95 : 85) && !wornPartToPatch &&
+              if (t.integrity < (t.type === T.WOOD_DOOR ? 98 : 88) && !wornPartToPatch &&
                   world.tickCount >= (this._repairWoodworkCooldownUntil || 0)) {
                 wornPartToPatch = { x, y };
               }
@@ -8745,8 +8751,15 @@
           (invWood > 0 && bloomStock.wood < 6 && availOre < 2 && this.freeCarrySpace() < (2 - invOre)) ||
           (this.freeCarrySpace() <= 0 && (invOre > 0 || invWood > 0));
         if (shouldStage) {
+          if (this.onCd && this.onCd(Sim.CD.TASK_HYST, world.tickCount) && this._taskHystTag === 'bedchamber' &&
+              (world.hour >= 21.0 || world.hour < 5.5)) {
+            return false;
+          }
           if (bd > 1) {
             if (this.moveAdjacentTo(world, bloomery.x, bloomery.y) || this.moveToward(world, bloomery.x, bloomery.y)) {
+              if (this.setCd) this.setCd(Sim.CD.TASK_HYST, world.tickCount + 55);
+              this._taskHystTag = 'bloomery_stage';
+              if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'bloomery_stage', 'Staging ore & charcoal at Bloomery', 45);
               this.action = 'Staging ore & charcoal at Bloomery';
               return true;
             }
@@ -8755,17 +8768,19 @@
           let stagedAny = false;
           if (invOre > 0 && bloomStock.ore < 6) {
             const put = Math.min(invOre, 6 - bloomStock.ore);
-            this.inventory.ore -= put;
+            this.inventory.ore = Math.max(0, (this.inventory.ore || 0) - put);
             bloomStock.ore += put;
             stagedAny = true;
           }
           if (invWood > 0 && bloomStock.wood < 8) {
             const put = Math.min(invWood, 8 - bloomStock.wood);
-            this.inventory.wood -= put;
+            this.inventory.wood = Math.max(0, (this.inventory.wood || 0) - put);
             bloomStock.wood += put;
             stagedAny = true;
           }
           if (stagedAny) {
+            if (this.clearTaskCommit) this.clearTaskCommit('bloomery_stage');
+            if (this._taskHystTag === 'bloomery_stage') this._taskHystTag = '';
             this.action = 'Staged forge materials at Bloomery';
             this._didStationaryWork = true;
             this.moveCooldown = 2;
@@ -9771,12 +9786,13 @@
       let alembic = this.findAlchemistStation(world, T.ALEMBIC, npcs);
       let shelf = this.findAlchemistStation(world, T.APOTHECARY_SHELF, npcs);
       let ledger = this.findAlchemistStation(world, T.ALCHEMY_LEDGER, npcs);
-      // v2.5.1: Clear stale relocation cooldown when an Alchemist's Alembic or Shelf was destroyed or left behind after moving homes
-      if (est && (!alembic || !shelf) && this.onCd && this.onCd(Sim.CD.PROP_RELOCATE, world.tickCount)) {
+      // v2.5.1 / v2.5.3: Clear stale relocation cooldown when an Alchemist's Alembic, Shelf or Ledger was destroyed or left behind after moving homes
+      if (est && (!alembic || !shelf || !ledger) && this.onCd && this.onCd(Sim.CD.PROP_RELOCATE, world.tickCount)) {
         let missingInHome = false;
         if (est.roomIds && world.getRoomById) {
           let hasHomeAlem = false;
           let hasHomeShelf = false;
+          let hasHomeLedger = false;
           for (let ri = 0; ri < est.roomIds.length; ri++) {
             const rm = world.getRoomById(est.roomIds[ri]);
             if (!rm) continue;
@@ -9788,10 +9804,11 @@
                 if (!rt || rt.onFire) continue;
                 if (rt.type === T.ALEMBIC) hasHomeAlem = true;
                 else if (rt.type === T.APOTHECARY_SHELF) hasHomeShelf = true;
+                else if (rt.type === T.ALCHEMY_LEDGER) hasHomeLedger = true;
               }
             }
           }
-          missingInHome = (!alembic && !hasHomeAlem) || (!shelf && !hasHomeShelf);
+          missingInHome = (!alembic && !hasHomeAlem) || (!shelf && !hasHomeShelf) || (!ledger && !hasHomeLedger);
         } else {
           missingInHome = true;
         }

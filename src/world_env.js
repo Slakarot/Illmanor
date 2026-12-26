@@ -593,7 +593,7 @@ window.Sim = window.Sim || {};
 
         if (tile.onFire) {
           if (activeBurning <= 24 ||
-              (activeBurning <= 80 ? (((x + y) & 1) === 0) : (((x & 1) === 0) && ((y & 1) === 0)))) {
+              (activeBurning <= 80 ? (((x + y) & 1) === 0) : (((x & 3) === 0) && ((y & 3) === 0)))) {
             this._stampLightSource(x, y, 5, 255, 0);
           }
         }
@@ -706,12 +706,13 @@ window.Sim = window.Sim || {};
 
   rollYearFestivalMask(announce = true) {
     const r = Math.random();
-    const count = r < 0.70 ? 2 : (r < 0.90 ? 1 : 0);
+    // Guarantee every year rolls 1-2 active festival seasons (80% two-season, 20% one-season; never dead 0-mask)
+    const count = r < 0.80 ? 2 : 1;
     let mask = 0;
     if (count === 1) {
       const a = Math.floor(Math.random() * 4) & 3;
       mask = 1 << a;
-    } else if (count === 2) {
+    } else {
       const a = Math.floor(Math.random() * 4) & 3;
       const b = (a + 1 + Math.floor(Math.random() * 3)) & 3;
       mask = (1 << a) | (1 << b);
@@ -744,7 +745,7 @@ window.Sim = window.Sim || {};
     const dps = Sim.CONFIG.DAYS_PER_SEASON || 7;
     const yearLen = dps * 4;
     this.year = Math.floor((this.day - 1) / yearLen) + 1;
-    if (this.festivalMaskYear !== this.year) {
+    if (this.festivalMaskYear !== this.year || !(this.yearFestivalMask > 0)) {
       this.rollYearFestivalMask(announce);
     }
     const dayOfYear = (this.day - 1) % yearLen;
@@ -942,14 +943,126 @@ window.Sim = window.Sim || {};
     }
   },
 
+  isHardFirebreakTile(tp) {
+    if (!tp) return false;
+    const T = Sim.CONFIG.TILES;
+    return tp === T.COBBLE_ROAD || tp === T.STONE_WALL || tp === T.ASHLAR_WALL ||
+           tp === T.STONE_BRIDGE || tp === T.STONE_GRANARY || tp === T.IRON_BAR_WALL ||
+           tp === T.CELL_DOOR || tp === T.WATER || tp === T.CLIFF;
+  },
+
+  getStoredQuenchFlaskCount() {
+    let total = this.mootQuenchFlasks || 0;
+    const shelves = this._apothecaryShelves;
+    if (shelves && shelves.length > 0) {
+      for (let i = 0; i < shelves.length; i++) {
+        const ref = shelves[i];
+        if (!ref) continue;
+        const t = this.inBounds(ref.x, ref.y) ? this.grid[ref.y][ref.x] : null;
+        if (t && !t.onFire && t.apothecary) {
+          total += t.apothecary.quenchFlask || 0;
+        }
+      }
+    }
+    return total;
+  },
+
+  quenchAreaWithFlask(cx, cy, throwerNpc = null, log = null) {
+    if (!this.inBounds(cx, cy)) return 0;
+    const dampTicks = (Sim.CONFIG && Sim.CONFIG.FIRE_DAMP_TICKS) ? Sim.CONFIG.FIRE_DAMP_TICKS : 240;
+    const W = this.w;
+    let doused = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = cy + dy;
+      if (ny < 0 || ny >= this.h) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = cx + dx;
+        if (nx < 0 || nx >= W) continue;
+        const idx = ny * W + nx;
+        const t = this.grid[ny][nx];
+        if (!t) continue;
+        if (t.onFire) {
+          const b = t.blazeId > 0 ? this.getBlazeById(t.blazeId) : null;
+          if (b) {
+            b.extinguishedByVillagers = true;
+            b.lastX = nx;
+            b.lastY = ny;
+          }
+          t.lastBlazeId = t.blazeId;
+          t.lastBlazeTick = this.tickCount;
+          t.blazeId = 0;
+          t.onFire = false;
+          this._activeBurningCount = Math.max(0, (this._activeBurningCount || 0) - 1);
+          doused++;
+        }
+        if (this.fireSmolderGrid) this.fireSmolderGrid[idx] = 0;
+        if (this.fireDampGrid && this.fireDampGrid[idx] < dampTicks) this.fireDampGrid[idx] = dampTicks;
+        if (t.temp > 38) t.temp = 38;
+        t.moisture = Math.min(1.0, (t.moisture || 0.3) + 0.55);
+      }
+    }
+    this.lightDirty = true;
+    this.terrainDirty = true;
+    if (doused > 0) {
+      this.stats.firesQuenched = (this.stats.firesQuenched || 0) + 1;
+      const emitLog = typeof log === 'function' ? log : this.log;
+      if (emitLog) {
+        const who = throwerNpc ? throwerNpc.name : 'A responder';
+        emitLog(
+          `\uD83E\uDDEA FIRE QUENCHED! ${who} hurled a Quench Flask at (${cx},${cy}), dousing ${doused} burning tile${doused > 1 ? 's' : ''} and dampening the ground!`,
+          'drama',
+          { pos: [cx, cy], npcId: throwerNpc ? throwerNpc.id : 0 }
+        );
+      }
+    }
+    return doused;
+  },
+
+  douseTileWithBucket(tx, ty, responderNpc = null, log = null) {
+    if (!this.inBounds(tx, ty)) return false;
+    const t = this.grid[ty][tx];
+    if (!t || !t.onFire) return false;
+    const idx = ty * this.w + tx;
+    const b = t.blazeId > 0 ? this.getBlazeById(t.blazeId) : null;
+    if (b) {
+      b.extinguishedByVillagers = true;
+      b.lastX = tx;
+      b.lastY = ty;
+    }
+    t.lastBlazeId = t.blazeId;
+    t.lastBlazeTick = this.tickCount;
+    t.blazeId = 0;
+    t.onFire = false;
+    this._activeBurningCount = Math.max(0, (this._activeBurningCount || 0) - 1);
+    if (this.fireSmolderGrid) this.fireSmolderGrid[idx] = 0;
+    if (this.fireDampGrid && this.fireDampGrid[idx] < 160) this.fireDampGrid[idx] = 160;
+    if (t.temp > 40) t.temp = 40;
+    t.moisture = Math.min(1.0, (t.moisture || 0.3) + 0.50);
+    this.stats.bucketDouses = (this.stats.bucketDouses || 0) + 1;
+    this.lightDirty = true;
+    if (b && b.activeBurningTiles <= 1) {
+      const emitLog = typeof log === 'function' ? log : this.log;
+      if (emitLog) {
+        const who = responderNpc ? responderNpc.name : 'Watchman';
+        emitLog(`\uD83E\uDEA3 FIRE DOUSED! ${who} doused the last flames at (${tx},${ty}) with a river bucket.`, 'drama', { pos: [tx, ty], npcId: responderNpc ? responderNpc.id : 0 });
+      }
+    }
+    return true;
+  },
+
   // v1.1.5: Single Unified Fire Ignition Funnel — 100% of fire starts route here so ZERO fires ever start silently!
   igniteTile(x, y, cause = 'ember', actor = null, npcs = null, log = null) {
     if (!this.inBounds(x, y)) return null;
     const T = Sim.CONFIG.TILES;
     const tile = this.grid[y][x];
+    const cellIdx = y * this.w + x;
     if (tile.onFire) {
       return tile.blazeId > 0 ? this.getBlazeById(tile.blazeId) : null;
     }
+    // v2.8.2: Hard Stone Firebreaks (Cobble Roads, Stone Walls, etc.) & damp quenched tiles cannot ignite!
+    if (this.isHardFirebreakTile(tile.type)) return null;
+    if (this.fireDampGrid && this.fireDampGrid[cellIdx] > 0) return null;
+    const smolderGrace = (Sim.CONFIG && Sim.CONFIG.FIRE_SMOLDER_TICKS) ? Sim.CONFIG.FIRE_SMOLDER_TICKS : 75;
     if (this.boardingHalls && this.boardingHalls.length > 0) {
       const fEid = this.structureEstateGrid ? (this.structureEstateGrid[y * this.w + x] || 0) : 0;
       for (let bi = 0; bi < this.boardingHalls.length; bi++) {
@@ -969,6 +1082,8 @@ window.Sim = window.Sim || {};
         this._activeBurningCount = (this._activeBurningCount || 0) + 1;
         if (tile.temp < 540) tile.temp = 540;
         if (tile.fuel <= 0) tile.fuel = 85;
+        else if (tile.fuel < 36) tile.fuel = 36;
+        if (this.fireSmolderGrid) this.fireSmolderGrid[cellIdx] = Math.max(60, smolderGrace - 15);
         tile.blazeId = parentBlaze.id;
         parentBlaze.burnedTiles++;
         parentBlaze.lastX = x;
@@ -987,6 +1102,8 @@ window.Sim = window.Sim || {};
       this._activeBurningCount = (this._activeBurningCount || 0) + 1;
       tile.temp = 540;
       if (tile.fuel <= 0) tile.fuel = 90;
+      else if (tile.fuel < 36) tile.fuel = 36;
+      if (this.fireSmolderGrid) this.fireSmolderGrid[cellIdx] = smolderGrace;
       const blaze = this.createBlaze('drought', x, y, null);
       tile.blazeId = blaze.id;
       if (this.stampCrimeHeat) this.stampCrimeHeat(x, y, 'high');
@@ -1019,7 +1136,8 @@ window.Sim = window.Sim || {};
       this._activeBurningCount = (this._activeBurningCount || 0) + 1;
       tile.temp = 540;
       if (tile.fuel <= 0) tile.fuel = 95;
-      else if (tile.fuel < 28) tile.fuel = 28;
+      else if (tile.fuel < 36) tile.fuel = 36;
+      if (this.fireSmolderGrid) this.fireSmolderGrid[cellIdx] = smolderGrace;
       tile._fireMinUntilTick = this.tickCount + 12;
 
       const blaze = this.createBlaze(isCultPyre ? 'cult_pyre' : 'arson', x, y, actor);
@@ -1145,6 +1263,8 @@ window.Sim = window.Sim || {};
     this._activeBurningCount = (this._activeBurningCount || 0) + 1;
     if (tile.temp < 540) tile.temp = 540;
     if (tile.fuel <= 0) tile.fuel = 85;
+    else if (tile.fuel < 36) tile.fuel = 36;
+    if (this.fireSmolderGrid) this.fireSmolderGrid[cellIdx] = smolderGrace;
     if (cause === 'cult_pyre') {
       if (tile.fuel < 28) tile.fuel = 28;
       tile._fireMinUntilTick = this.tickCount + 12;
@@ -1282,6 +1402,8 @@ window.Sim = window.Sim || {};
       this.activeBlazes[bi].activeBurningTiles = 0;
     }
 
+    const prevBurning = this._activeBurningCount || 0;
+    const fireStride = prevBurning > 80 ? 3 : (prevBurning > 24 ? 2 : 1);
     for (let y = 0; y < this.h; y++) {
       for (let x = 0; x < W; x++) {
         const tile = this.grid[y][x];
@@ -1356,6 +1478,11 @@ window.Sim = window.Sim || {};
             tile.orphanedTicks = 0;
           }
         } else if (tile.onFire) {
+          const fIdx = y * W + x;
+          const isSmoldering = Boolean(this.fireSmolderGrid && this.fireSmolderGrid[fIdx] > 0);
+          if (isSmoldering) {
+            this.fireSmolderGrid[fIdx]--;
+          }
           tile.temp = 540;
           tile.moisture = 0;
           // Burning crates full of wood/berries burn hotter and longer!
@@ -1366,7 +1493,7 @@ window.Sim = window.Sim || {};
             tile.storage.berries = 0;
             tile.storage.rations = 0;
           }
-          tile.fuel -= 0.70;
+          tile.fuel -= isSmoldering ? 0.22 : 0.70;
 
           if (!tile.isIndoors && (this.weather === 'Rain' || this.weather === 'Snow') &&
               this.tickCount >= (tile._fireMinUntilTick || 0) && Math.random() < 0.04) {
@@ -1380,6 +1507,7 @@ window.Sim = window.Sim || {};
             tile.lastBlazeTick = this.tickCount;
             tile.blazeId = 0;
             tile.onFire = false;
+            if (this.fireSmolderGrid) this.fireSmolderGrid[fIdx] = 0;
             tile.temp = 65;
           } else if (tile.fuel <= 0) {
             const wasWall = this.isWallTile(tile.type) || this.isAnyDoorTile(tile.type);
@@ -1390,6 +1518,7 @@ window.Sim = window.Sim || {};
               b.lastX = x;
               b.lastY = y;
             }
+            if (this.fireSmolderGrid) this.fireSmolderGrid[fIdx] = 0;
             this.setTile(x, y, wasBridge ? T.WATER : T.ASH, null, null, !wasWall && !wasBridge && !wasStorage);
             if (wasWall || wasStorage || wasBridge) {
               this.recentEvents.push({ type: 'wall_fire', x, y });
@@ -1398,13 +1527,18 @@ window.Sim = window.Sim || {};
           }
         }
 
-        if (tile.temp > 75) {
+        const rIdxH = y * W + x;
+        const stillSmoldering = Boolean(tile.onFire && this.fireSmolderGrid && this.fireSmolderGrid[rIdxH] > 0);
+        const isLitHearthChk = tile.type === T.HEARTH && tile.fuel > 0;
+        const blockBreakOut = !isLitHearthChk && tile.type !== T.BLOOMERY && this.isHardFirebreakTile(tile.type);
+        if (tile.temp > 75 && !stillSmoldering && !blockBreakOut && (!tile.onFire || fireStride === 1 || ((x + y + this.tickCount) % fireStride) === 0)) {
           // Controlled indoor stone hearth radiates gently; outdoor hearths & campfires warm adjacent tiles!
-          const isLitHearth = tile.type === T.HEARTH && tile.fuel > 0;
+          const isLitHearth = isLitHearthChk;
           const isIndoorOpenFire = tile.type === T.CAMPFIRE && tile.isIndoors;
-          const transferCoeff = isLitHearth
+          const strideBoost = tile.onFire ? fireStride : 1;
+          const transferCoeff = (isLitHearth
             ? (tile.isIndoors ? 0.011 : 0.022)
-            : (isIndoorOpenFire ? 0.036 : 0.025);
+            : (isIndoorOpenFire ? 0.036 : (tile.onFire ? 0.018 : 0.025))) * strideBoost;
 
           for (let dy = -1; dy <= 1; dy++) {
             const ny = y + dy;
@@ -1416,11 +1550,17 @@ window.Sim = window.Sim || {};
 
               const neighbor = this.grid[ny][nx];
               if (neighbor.temp >= tile.temp) continue;
+              // v2.8.2: Hard Stone Firebreaks (Cobble Roads & Stone Walls) block fire spread & damp tiles reject fire heat!
+              if (tile.onFire && this.isHardFirebreakTile(neighbor.type)) continue;
+              if (tile.onFire && this.fireDampGrid && this.fireDampGrid[ny * W + nx] > 0) continue;
               // v1.1.8: Solid exterior walls block outdoor campfires/curing fires from leaking heat/embers into indoor BED/WOOD_FLOOR tiles!
               if (!tile.isIndoors && neighbor.isIndoors && !tile.onFire) continue;
               if (dx !== 0 && dy !== 0) {
                 const shA = this.grid[y][nx];
                 const shB = this.grid[ny][x];
+                if (tile.onFire && (this.isHardFirebreakTile(shA.type) || this.isHardFirebreakTile(shB.type))) {
+                  continue;
+                }
                 const wallA = !shA.onFire && this.isSolidWallTile(shA.type);
                 const wallB = !shB.onFire && this.isSolidWallTile(shB.type);
                 if ((wallA && wallB) || (!tile.isIndoors && neighbor.isIndoors && (wallA || wallB))) {
@@ -1432,7 +1572,7 @@ window.Sim = window.Sim || {};
               if (isLitHearth && neighbor.temp >= hearthCap) continue;
 
               const dist = (dx !== 0 && dy !== 0) ? 1.414 : 1.0;
-              const distWeight = dist === 1.0 ? 1.0 : 0.55;
+              const distWeight = dist === 1.0 ? 1.0 : (tile.onFire ? 0.38 : 0.55);
               const dot = (dx / dist) * wx + (dy / dist) * wy;
               const windFactor = (tile.isIndoors || isLitHearth)
                 ? 1.0
@@ -1632,32 +1772,52 @@ window.Sim = window.Sim || {};
           }
         }
 
+        // v2.8.2: Decay damp/fireproof cooldown & clear stale smolder timers on extinguished tiles
+        if (this.fireDampGrid && this.fireDampGrid[cellIdx] > 0) {
+          this.fireDampGrid[cellIdx]--;
+          if (tile.temp > 55) tile.temp = Math.max(45, tile.temp - 2.5);
+        }
+        if (!tile.onFire && this.fireSmolderGrid && this.fireSmolderGrid[cellIdx] > 0) {
+          this.fireSmolderGrid[cellIdx] = 0;
+        }
+
         // Physical Ignition (100% routed through world.igniteTile — Never Silent!)
-        if (!tile.onFire && tile.type.ignition < Infinity) {
+        if (!tile.onFire && tile.type.ignition < Infinity &&
+            !this.isHardFirebreakTile(tile.type) &&
+            !(this.fireDampGrid && this.fireDampGrid[cellIdx] > 0)) {
           const effectiveIgnition = tile.type.ignition + tile.moisture * 145;
           if (tile.temp >= effectiveIgnition) {
             // v1.1.8: Indoor tiles can ONLY ignite if an actual burning tile (onFire) or indoor open CAMPFIRE is adjacent — never from outdoor curing fires behind solid walls!
-            let canIgnite = true;
-            if (tile.isIndoors) {
-              canIgnite = false;
-              for (let idy = -1; idy <= 1 && !canIgnite; idy++) {
-                const iny = y + idy;
-                if (iny < 0 || iny >= this.h) continue;
-                for (let idx2 = -1; idx2 <= 1; idx2++) {
-                  const inx = x + idx2;
-                  if (inx < 0 || inx >= W) continue;
-                  const adjT = this.grid[iny][inx];
-                  if (adjT.onFire && (idx2 === 0 || idy === 0 || adjT.isIndoors)) {
-                    canIgnite = true;
-                    break;
+            // v2.8.2: Also block ignition while every adjacent burning tile is still in its smolder grace window or solely behind a diagonal stone firebreak!
+            let canIgnite = false;
+            let sawAnyFire = false;
+            for (let idy = -1; idy <= 1 && !canIgnite; idy++) {
+              const iny = y + idy;
+              if (iny < 0 || iny >= this.h) continue;
+              for (let idx2 = -1; idx2 <= 1; idx2++) {
+                if (idx2 === 0 && idy === 0) continue;
+                const inx = x + idx2;
+                if (inx < 0 || inx >= W) continue;
+                const adjT = this.grid[iny][inx];
+                if (adjT.isIndoors && adjT.type === T.CAMPFIRE && tile.isIndoors) {
+                  canIgnite = true;
+                  break;
+                }
+                if (adjT.onFire) {
+                  sawAnyFire = true;
+                  if (tile.isIndoors && !(idx2 === 0 || idy === 0 || adjT.isIndoors)) continue;
+                  if (this.fireSmolderGrid && this.fireSmolderGrid[iny * W + inx] > 0) continue;
+                  if (idx2 !== 0 && idy !== 0) {
+                    const bA = this.grid[y][inx];
+                    const bB = this.grid[iny][x];
+                    if (this.isHardFirebreakTile(bA.type) || this.isHardFirebreakTile(bB.type)) continue;
                   }
-                  if (adjT.isIndoors && adjT.type === T.CAMPFIRE) {
-                    canIgnite = true;
-                    break;
-                  }
+                  canIgnite = true;
+                  break;
                 }
               }
             }
+            if (!sawAnyFire && !tile.isIndoors) canIgnite = true;
             if (canIgnite) {
               this.igniteTile(x, y, 'spread', null);
               if (isWoodenStruct) {
@@ -1829,6 +1989,7 @@ window.Sim = window.Sim || {};
     let sPoultices = 0;
     let sFrostTonics = 0;
     let sCalmingDraughts = 0;
+    let sQuenchFlasks = this.mootQuenchFlasks || 0;
     let sNightshade = 0;
     let sPoisonVials = 0;
     if (this._apothecaryShelves) {
@@ -1840,6 +2001,7 @@ window.Sim = window.Sim || {};
           sPoultices += stTile.apothecary.poultice || 0;
           sFrostTonics += stTile.apothecary.frostTonic || 0;
           sCalmingDraughts += stTile.apothecary.calmingDraught || 0;
+          sQuenchFlasks += stTile.apothecary.quenchFlask || 0;
           sNightshade += stTile.apothecary.nightshade || 0;
           sPoisonVials += stTile.apothecary.poisonVial || 0;
         }
@@ -1868,6 +2030,7 @@ window.Sim = window.Sim || {};
     this.stats.storedPoisonVials = sPoisonVials;
     this.stats.storedFrostTonics = sFrostTonics;
     this.stats.storedCalmingDraughts = sCalmingDraughts;
+    this.stats.storedQuenchFlasks = sQuenchFlasks;
     this.stats.cropPlots = cropPlots;
     this.stats.paddocks = this.paddocks ? this.paddocks.length : 0;
     this.stats.seedLedgers = seedLedgers;
@@ -1876,7 +2039,10 @@ window.Sim = window.Sim || {};
     this.finalizeBlazes();
 
     const duskMask = this.isExteriorLampHours() ? 1 : 0;
-    if (this.lightDirty || duskMask !== this._lastLightDuskMask || (this.tickCount - this._lastLightEvalTick) >= (duskMask ? 12 : 36)) {
+    const lightMinInterval = burningTotal > 40 ? 4 : 0;
+    if ((this.lightDirty && (lightMinInterval === 0 || (this.tickCount - this._lastLightEvalTick) >= lightMinInterval)) ||
+        duskMask !== this._lastLightDuskMask ||
+        (this.tickCount - this._lastLightEvalTick) >= (duskMask ? 12 : 36)) {
       this.recalculateLightGrid();
     }
   },
@@ -2049,7 +2215,7 @@ window.Sim = window.Sim || {};
     const food = this.getTotalVillageEdibleFood();
     if ((food.rawBerries + food.grain) < needed) return 0;
     const grainSurplusOk = food.grain >= needed + 4 && (food.total - needed) >= Math.min(safetyFloor, 18);
-    const berryMeadOk = food.grain < needed && food.rawBerries >= needed + 4 && (food.total - needed) >= Math.min(safetyFloor, 16);
+    const berryMeadOk = food.rawBerries >= needed + 4 && (food.total - needed) >= Math.min(safetyFloor, 16);
     if ((food.total - needed) < safetyFloor && !grainSurplusOk && !berryMeadOk) return 0;
 
     const stores = this._storageTiles || [];
@@ -2278,18 +2444,58 @@ window.Sim = window.Sim || {};
     const t = this.grid[y][x];
     if (!t || t.isIndoors || t.onFire || t.temp >= 90) return false;
     const tp = t.type;
-    if (!tp || !tp.walkable || tp === T.WATER || this.isWallTile(tp) || this.isAnyDoorTile(tp)) return false;
+    if (!tp || !tp.walkable || tp === T.WATER || tp === T.CLIFF || tp.isFloor || tp === T.BED ||
+        this.isWallTile(tp) || this.isAnyDoorTile(tp)) return false;
     if (tp === T.CAMPFIRE || tp === T.HEARTH || tp === T.BLOOMERY || tp.isStorage) return false;
     const idx = y * this.w + x;
     if (this.roomGrid && this.roomGrid[idx] > 0) return false;
+    if (this.structureEstateGrid && this.structureEstateGrid[idx] > 0) return false;
     if (outerOnly) {
       const inOuterBand = x < Math.round(this.w * 0.30) || x > Math.round(this.w * 0.70) ||
                           y < Math.round(this.h * 0.28) || y > Math.round(this.h * 0.72);
       if (!inOuterBand) return false;
-      if (this.structureEstateGrid && this.structureEstateGrid[idx] > 0) return false;
       if (this.lotEstateGrid && this.lotEstateGrid[idx] > 0) return false;
     }
     return true;
+  },
+
+  ejectWildlifeFromIndoors(an) {
+    if (!an || !an.active || !this.inBounds(an.x, an.y)) return false;
+    const T = Sim.CONFIG.TILES;
+    const t = this.grid[an.y][an.x];
+    const tp = t && t.type;
+    const idx = an.y * this.w + an.x;
+    const trapped = !t || t.isIndoors || !tp || !tp.walkable || tp.isFloor || tp === T.BED ||
+      tp === T.WATER || tp === T.CLIFF || this.isWallTile(tp) || this.isAnyDoorTile(tp) ||
+      (this.roomGrid && this.roomGrid[idx] > 0) ||
+      (this.structureEstateGrid && this.structureEstateGrid[idx] > 0);
+    if (!trapped) return false;
+    for (let rad = 1; rad <= 14; rad++) {
+      for (let dy = -rad; dy <= rad; dy++) {
+        for (let dx = -rad; dx <= rad; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== rad) continue;
+          const nx = an.x + dx;
+          const ny = an.y + dy;
+          if (this.isValidWildlifeTile(nx, ny, false)) {
+            an.x = nx; an.y = ny;
+            an.rx = nx; an.ry = ny;
+            an.tx = nx; an.ty = ny;
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  },
+
+  ejectAllIndoorWildlife() {
+    if (!this.wildlife) return 0;
+    let moved = 0;
+    for (let i = 0; i < this.wildlife.length; i++) {
+      const an = this.wildlife[i];
+      if (an && an.active && this.ejectWildlifeFromIndoors(an)) moved++;
+    }
+    return moved;
   },
 
   spawnWildlifeInSlot(slotObj, kind = '', preferOuter = true) {
@@ -2410,6 +2616,7 @@ window.Sim = window.Sim || {};
         if (!freeSlot) freeSlot = an;
         continue;
       }
+      this.ejectWildlifeFromIndoors(an);
       const curT = this.grid[an.y][an.x];
       if (curT && curT.onFire) {
         an.hp -= 8;

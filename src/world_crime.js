@@ -580,9 +580,13 @@ window.Sim = window.Sim || {};
 
   initiateGaolArrest(culprit, sentenceDays, reason, preferredOfficer = null, npcs = null, log = null, opts = null) {
     const isTribunalOrOverride = Boolean(opts && (opts.tribunalSentence || opts.overridePillory));
-    if (!culprit || !culprit.alive || culprit.isImprisoned) return false;
+    const convertingRemand = Boolean(isTribunalOrOverride && culprit && culprit.isImprisoned && (culprit.remandCaseId > 0 || (opts && opts.fromRemand)));
+    if (!culprit || !culprit.alive || (culprit.isImprisoned && !convertingRemand)) return false;
     if (culprit.inPillory && !isTribunalOrOverride) return false;
     const roster = npcs || this._npcsRef || [];
+    if (convertingRemand) {
+      return this.imprisonConvict(culprit, sentenceDays, reason, preferredOfficer, roster, log, opts);
+    }
     if (culprit.inPillory && isTribunalOrOverride) {
       if (this.releaseFromPillory) {
         this.releaseFromPillory(culprit, 'tribunal_override', roster, log);
@@ -757,6 +761,11 @@ window.Sim = window.Sim || {};
     const gaol = this.gaol;
     const isShortDetention = Boolean(opts && opts.shortDetention);
     const remandCaseId = (opts && opts.remandCaseId) ? opts.remandCaseId : 0;
+    const alreadyInCell = Boolean(
+      convict.isImprisoned && this.inBounds(convict.x, convict.y) &&
+      this.grid[convict.y] && this.grid[convict.y][convict.x] &&
+      this.grid[convict.y][convict.x].roomId === gaol.roomId
+    );
     const clampedDays = isShortDetention
       ? Math.max(1, Math.min(2, sentenceDays || 1))
       : Math.max(2, Math.min(8, sentenceDays || 4));
@@ -853,11 +862,11 @@ window.Sim = window.Sim || {};
       convict.tool = 'none';
     }
 
-    // Place convict onto an unoccupied interior cell tile (prefer bed or center cell floor)
-    let destX = gaol.cellX;
-    let destY = gaol.cellY;
+    // Place convict onto an unoccupied interior cell tile (keep current cell tile if converting an active remand)
+    let destX = alreadyInCell ? convict.x : gaol.cellX;
+    let destY = alreadyInCell ? convict.y : gaol.cellY;
     const rm = this.getRoomById(gaol.roomId);
-    if (rm && rm.tiles && rm.tiles.length > 0) {
+    if (!alreadyInCell && rm && rm.tiles && rm.tiles.length > 0) {
       let picked = false;
       for (let i = 0; i < rm.tiles.length; i++) {
         const idx = rm.tiles[i];
@@ -961,8 +970,11 @@ window.Sim = window.Sim || {};
           pos: [destX, destY]
         }, this);
       } else {
+        const shortSubtype = (opts && opts.arrestSubtype)
+          ? opts.arrestSubtype
+          : (/poach/i.test(convict.jailReason) ? 'poaching_arrest' : (/theft|pilfer|steal|market/i.test(convict.jailReason) ? 'theft_arrest' : 'drunk_disorderly_arrest'));
         Sim.Logger.record(isShortDetention ? 'GAOL' : 'IMPRISONED', `${convict.name} locked in Stone Gaol for ${clampedDays}d (${convict.jailReason})`, {
-          subtype: isShortDetention ? 'drunk_disorderly_arrest' : 'imprisoned',
+          subtype: isShortDetention ? shortSubtype : 'imprisoned',
           convict: convict.name,
           convictId: convict.id,
           calling: convict.calling,
@@ -1952,9 +1964,12 @@ window.Sim = window.Sim || {};
         const isRemandedForThisCase = Boolean(bestSuspect.isImprisoned && bestSuspect.remandCaseId === c.id);
 
         // v2.0.1: Convene Tribunal hearing inside the Civic Moot Hall before delivering verdict!
+        // v2.7.0d: Never summon an off-map exiled suspect to the Moot Hall (prevents 12-tick cancel/re-convene loop)
         let hearingOfficer = null;
         if (this.mootEstateId > 0 && this.mootHall && !c._mootHearingDone) {
-          if (!this.activeTribunalHearing) {
+          if (bestSuspect.isOffMap) {
+            c._mootHearingDone = true;
+          } else if (!this.activeTribunalHearing) {
             let bestWatch = null;
             let bestWatchD = 9999;
             let bestAcc = null;
@@ -1996,11 +2011,11 @@ window.Sim = window.Sim || {};
             }
             continue;
           }
-          if (this.activeTribunalHearing.caseId === c.id) {
+          if (!bestSuspect.isOffMap && this.activeTribunalHearing && this.activeTribunalHearing.caseId === c.id) {
             const h = this.activeTribunalHearing;
             const dX = h.daisPos[0];
             const dY = h.daisPos[1];
-            const accusedPresent = bestSuspect.isImprisoned || (Math.max(Math.abs(bestSuspect.x - dX), Math.abs(bestSuspect.y - dY)) <= 4);
+            const accusedPresent = bestSuspect.isImprisoned || bestSuspect.inPillory || (Math.max(Math.abs(bestSuspect.x - dX), Math.abs(bestSuspect.y - dY)) <= 4);
             const offObj = h.officerId > 0 ? npcs[h.officerId - 1] : null;
             const accObj = h.leadAccuserId > 0 ? npcs[h.leadAccuserId - 1] : null;
             const offPresent = Boolean(offObj && offObj.alive && Math.max(Math.abs(offObj.x - dX), Math.abs(offObj.y - dY)) <= 4);
@@ -2383,7 +2398,7 @@ window.Sim = window.Sim || {};
             if (isTownWatch || isAccuser) {
               a.adjustTrust(bestSuspect.id, -0.95);
               const refusesExecution = a.hasTrait && (a.hasTrait('pacifist') || a.hasTrait('coward'));
-              if (a.hp >= 35 && !refusesExecution) {
+              if (!bestSuspect.isOffMap && a.hp >= 35 && !refusesExecution) {
                 a.combatTargetId = bestSuspect.id;
                 a.combatTimer = 220;
                 a.isNonLethalBrawl = false;
@@ -2427,6 +2442,7 @@ window.Sim = window.Sim || {};
           this.initiateGaolArrest(bestSuspect, gaolDays, crimeDesc, hearingOfficer || leadAccuser, npcs, log, {
             tribunalSentence: true,
             overridePillory: true,
+            fromRemand: isRemandedForThisCase,
             immediate: Boolean(bestSuspect.inPillory || isRemandedForThisCase)
           });
         } else {
@@ -3619,16 +3635,25 @@ window.Sim = window.Sim || {};
     const roster = npcs || this._npcsRef || [];
     const c = this.getCaseById ? this.getCaseById(h.caseId) : null;
     const acc = h.accusedId > 0 ? roster[h.accusedId - 1] : null;
-    if (!c || c.resolved || !acc || !acc.alive || acc.isOffMap) {
+    if (!c || c.resolved || !acc || !acc.alive) {
       this.activeTribunalHearing = null;
       for (let pi = 0; pi < roster.length; pi++) {
         if (roster[pi] && roster[pi].isPresidingOnDais) roster[pi].isPresidingOnDais = false;
       }
       return;
     }
+    if (acc.isOffMap) {
+      c._mootHearingDone = true;
+      this.activeTribunalHearing = null;
+      for (let pi = 0; pi < roster.length; pi++) {
+        if (roster[pi] && roster[pi].isPresidingOnDais) roster[pi].isPresidingOnDais = false;
+      }
+      this.evaluateTribunals(roster, log || this.log);
+      return;
+    }
     const dX = h.daisPos[0];
     const dY = h.daisPos[1];
-    const accusedPresent = acc.isImprisoned || (Math.max(Math.abs(acc.x - dX), Math.abs(acc.y - dY)) <= 4);
+    const accusedPresent = acc.isImprisoned || acc.inPillory || (Math.max(Math.abs(acc.x - dX), Math.abs(acc.y - dY)) <= 4);
     const offObj = h.officerId > 0 ? roster[h.officerId - 1] : null;
     const accObj = h.leadAccuserId > 0 ? roster[h.leadAccuserId - 1] : null;
     const offPresent = Boolean(offObj && offObj.alive && Math.max(Math.abs(offObj.x - dX), Math.abs(offObj.y - dY)) <= 4);
@@ -3819,6 +3844,41 @@ window.Sim = window.Sim || {};
       pilProp.lastUsedTick = this.tickCount;
     }
     return true;
+  },
+
+  // v2.8.0a: Zoning Ordinance petty-violation enforcement (halt encroachment + 5-Mark fine + repeat Pillory/detention)
+  handleZoningViolation(offender, zoneId, x, y, npcs = null, log = null) {
+    if (!this.zoningOrdinanceActive || !offender || !offender.alive) return null;
+    if (zoneId !== 1 && zoneId !== 3 && zoneId !== 4) return null;
+    const roster = npcs || this._npcsRef || [];
+    const emitLog = (typeof log === 'function') ? log : this.log;
+    const zoneName = zoneId === 1 ? 'Revelry Plaza' : (zoneId === 3 ? 'Craft District' : 'Commons Preserve');
+
+    if (this.stats) this.stats.zoningViolations = (this.stats.zoningViolations || 0) + 1;
+    offender._zoningOffenses = (offender._zoningOffenses || 0) + 1;
+    if (offender.homeProject) offender.homeProject = null;
+
+    const fine = 5;
+    this.civicMarks = (this.civicMarks || 0) + fine;
+    const isRepeat = offender._zoningOffenses >= 2;
+    if (isRepeat && this.initiateGaolArrest) {
+      this.initiateGaolArrest(offender, 1, `zoning violation in ${zoneName}`, null, roster, emitLog, {
+        shortDetention: true,
+        pilloryTicks: 240,
+        arrestSubtype: 'zoning_violation'
+      });
+      if (emitLog) {
+        emitLog(`ZONING VIOLATION! Repeat encroacher ${offender.name} cited for building in ${zoneName} (+${fine} Marks fine) — Watchmen dispatched for Oak Pillory stocks!`, 'crime', { pos: [x, y], npcId: offender.id });
+      }
+    } else if (emitLog) {
+      emitLog(`ZONING VIOLATION! Watchmen halted ${offender.name}'s encroachment in ${zoneName} and levied a ${fine}-Mark fine.`, 'crime', { pos: [x, y], npcId: offender.id });
+    }
+    if (Sim.Logger) {
+      Sim.Logger.record('CRIME', `Zoning violation: ${offender.name} encroached on ${zoneName} (offense #${offender._zoningOffenses})`, {
+        subtype: 'zoning_violation', zoneId, zoneName, fine, repeat: isRepeat, pos: [x, y]
+      }, this);
+    }
+    return { enforced: true, repeat: isRepeat, fine, zoneId, zoneName };
   }
   });
 })();

@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Illmanor — v2.5.3</title>
-  <link rel="stylesheet" href="style.css?v=265" />
+  <title>Illmanor — v2.8.2</title>
+  <link rel="stylesheet" href="style.css?v=281" />
   <style>
     .rename-inline-btn { background:transparent; border:1px solid #334155; color:#94a3b8; border-radius:4px; font-size:10px; padding:1px 5px; cursor:pointer; line-height:1.2; margin-left:4px; }
     .rename-inline-btn:hover { color:#fde68a; border-color:#f59e0b; background:#1e293b; }
@@ -48,6 +48,7 @@
       <div class="stat"><span class="label">POPULATION</span> <span id="ui-pop">14</span></div>
       <div class="stat"><span class="label">COUNCIL</span> <span id="ui-council" class="council-hud-pill">Unseated</span></div>
       <div class="stat"><span class="label">MARKS</span> <span id="ui-marks" class="marks-hud-pill">&#129689; 45</span></div>
+      <div class="stat hidden" id="ui-market-wrap"><span class="label">MARKET</span> <span id="ui-market" class="market-hud-pill"></span></div>
       <div class="stat"><span class="label">FPS</span> <span id="ui-fps">60</span></div>
     </div>
     <div class="controls">
@@ -108,9 +109,50 @@
         <span id="civic-fun-status" class="civic-fun-status hidden" role="status" aria-live="polite"></span>
         <button type="button" id="btn-civic-fun-hide" class="dvr-btn" title="Close placement toolbar (Esc)">&times;</button>
       </div>
+      <button type="button" id="zoning-pill" class="zoning-pill" title="Open District Zoning Town-Planning Brush">
+        &#128506; Zoning
+      </button>
+      <div id="zoning-bar" class="zoning-bar hidden" aria-label="District Zoning Town-Planning Brush">
+        <button type="button" class="zone-btn" data-zone-tool="1" title="Revelry / Plaza: Mead Hall, market stalls, games &amp; decor; discourages private homes"><span class="zone-dot" style="background:#f59e0b"></span>Plaza</button>
+        <button type="button" class="zone-btn" data-zone-tool="2" title="Estates / Residential: Cottages, longhouses &amp; manors; keeps noisy industry out"><span class="zone-dot" style="background:#38bdf8"></span>Estates</button>
+        <button type="button" class="zone-btn" data-zone-tool="3" title="Craft / Industry: Drying racks, granaries, forges &amp; outdoor depots"><span class="zone-dot" style="background:#ea580c"></span>Craft</button>
+        <button type="button" class="zone-btn" data-zone-tool="4" title="Commons / Preserve: No-build greenbelt protecting groves, riverbanks &amp; footpaths"><span class="zone-dot" style="background:#22c55e"></span>Commons</button>
+        <button type="button" class="zone-btn is-clear" data-zone-tool="clear" title="Clear / Salvage: Mark unclaimed ruins &amp; clutter for demolition (never targets owned homes)">&#9935; Clear</button>
+        <button type="button" class="zone-btn is-erase" data-zone-tool="erase" title="Erase / Unzone tiles back to Free-for-All (also right-drag)">&#9003; Erase</button>
+        <span class="zone-sep" aria-hidden="true"></span>
+        <button type="button" class="zone-size-btn" data-zone-size="1" title="1x1 brush">1&times;1</button>
+        <button type="button" class="zone-size-btn active" data-zone-size="3" title="3x3 brush">3&times;3</button>
+        <button type="button" class="zone-size-btn" data-zone-size="5" title="5x5 brush">5&times;5</button>
+        <button type="button" id="btn-zone-overlay" class="zone-size-btn" title="Toggle district zoning overlay visibility">Overlay</button>
+        <span id="zone-ordinance-pill" class="zone-ordinance-pill" title="Moot Hall Zoning Ordinance charter status">Advisory</span>
+        <button type="button" id="btn-zoning-hide" class="dvr-btn" title="Close Zoning brush (Esc)">&times;</button>
+      </div>
+      <div id="survey-banner" class="survey-banner hidden" role="status" aria-live="polite">
+        <span class="survey-banner-text">&#128506; <b>Survey Valley Mode</b> — Paint initial districts, then summon your founders.</span>
+        <button type="button" id="btn-summon-settlers" class="summon-settlers-btn">Summon Settlers</button>
+      </div>
       <button type="button" id="vignette-pill" class="vignette-pill" title="Open Chronicle Stage Vignette Replay">
         &#127916; Stage (<span id="vignette-pill-count">0</span>)
       </button>
+      <div id="crossroads-overlay" class="crossroads-overlay hidden" role="dialog" aria-label="Valley Gate Crossroads Arrival">
+        <div class="cr-head">
+          <div class="cr-head-left">
+            <span class="cr-title">&#9876; Valley Gate Crossroads</span>
+            <span id="cr-scout-badge" class="cr-scout-badge hidden"></span>
+          </div>
+          <div class="cr-head-right">
+            <span id="cr-timer-label" class="cr-timer-label">Auto-resolve in 20s</span>
+            <button type="button" id="btn-cr-pause-now" class="cr-pause-btn" title="Pause simulation while inspecting travelers">&#9208; Pause</button>
+          </div>
+        </div>
+        <div class="cr-timer-track"><div id="cr-timer-fill" class="cr-timer-fill" style="width:100%"></div></div>
+        <div id="cr-bands" class="cr-bands-grid"></div>
+        <div class="cr-footer">
+          <label class="cr-pause-opt" title="Automatically pause simulation whenever a Valley Gate Crossroads arrives"><input type="checkbox" id="chk-cr-pause-arrive" /> Pause on Gate Arrival</label>
+          <span class="cr-foot-note">Unanswered arrivals auto-resolve when the horn fades.</span>
+          <button type="button" id="btn-cr-bar-gate" class="cr-bar-btn" title="Turn away all waiting traveler bands">Bar the Gate</button>
+        </div>
+      </div>
     </div>
 
     <aside class="sidebar">
@@ -294,6 +336,10 @@
               <button type="button" class="menu-vibe-btn" data-menu-vibe="high_drama" title="Slightly elevated odds for dark catalysts and [Turf-Builder] founders">High Drama</button>
             </div>
           </div>
+          <label class="menu-check-row" title="Generate terrain first and paint districts before founders arrive">
+            <input type="checkbox" id="menu-survey-checkbox" />
+            <span>Survey Valley Before Settlers Arrive</span>
+          </label>
           <button type="button" id="btn-menu-start-valley" class="menu-btn menu-btn-accent">
             <span class="menu-btn-title">Start Valley</span>
           </button>
@@ -379,6 +425,10 @@
         <span id="nw-perks-progress" class="custom-names-status">All perks default to OFF</span>
       </div>
       <div id="nw-perks-list" class="perk-list"></div>
+      <label class="nw-survey-row" title="Generate terrain first and paint districts before founders arrive">
+        <input type="checkbox" id="nw-survey-checkbox" />
+        <span>Survey Valley Before Settlers Arrive</span>
+      </label>
       <div class="custom-names-footer">
         <span class="custom-names-status">Default simulation stays 100% deterministic with perks OFF.</span>
         <div class="custom-names-actions">
@@ -389,29 +439,29 @@
     </div>
   </div>
 
-  <script src="src/config.js?v=265"></script>
-  <script src="src/meta.js?v=265"></script>
-  <script src="src/logger.js?v=265"></script>
-  <script src="src/audio.js?v=265"></script>
-  <script src="src/traits.js?v=265"></script>
-  <script src="src/appearances.js?v=265"></script>
-  <script src="src/stage_renderer.js?v=265"></script>
-  <script src="src/world.js?v=265"></script>
-  <script src="src/world_path.js?v=265"></script>
-  <script src="src/world_env.js?v=265"></script>
-  <script src="src/world_estates.js?v=265"></script>
-  <script src="src/world_politics.js?v=265"></script>
-  <script src="src/world_crime.js?v=265"></script>
-  <script src="src/npc.js?v=265"></script>
-  <script src="src/npc_movement.js?v=265"></script>
-  <script src="src/npc_survival.js?v=265"></script>
-  <script src="src/npc_estates.js?v=265"></script>
-  <script src="src/npc_social.js?v=265"></script>
-  <script src="src/npc_crime.js?v=265"></script>
-  <script src="src/save.js?v=265"></script>
-  <script src="src/dvr.js?v=265"></script>
-  <script src="src/renderer.js?v=265"></script>
-  <script src="src/ui.js?v=265"></script>
-  <script src="src/main.js?v=265"></script>
+  <script src="src/config.js?v=281"></script>
+  <script src="src/meta.js?v=281"></script>
+  <script src="src/logger.js?v=281"></script>
+  <script src="src/audio.js?v=281"></script>
+  <script src="src/traits.js?v=281"></script>
+  <script src="src/appearances.js?v=281"></script>
+  <script src="src/stage_renderer.js?v=281"></script>
+  <script src="src/world.js?v=281"></script>
+  <script src="src/world_path.js?v=281"></script>
+  <script src="src/world_env.js?v=281"></script>
+  <script src="src/world_estates.js?v=281"></script>
+  <script src="src/world_politics.js?v=281"></script>
+  <script src="src/world_crime.js?v=281"></script>
+  <script src="src/npc.js?v=281"></script>
+  <script src="src/npc_movement.js?v=281"></script>
+  <script src="src/npc_survival.js?v=281"></script>
+  <script src="src/npc_estates.js?v=281"></script>
+  <script src="src/npc_social.js?v=281"></script>
+  <script src="src/npc_crime.js?v=281"></script>
+  <script src="src/save.js?v=281"></script>
+  <script src="src/dvr.js?v=281"></script>
+  <script src="src/renderer.js?v=281"></script>
+  <script src="src/ui.js?v=281"></script>
+  <script src="src/main.js?v=281"></script>
 </body>
 </html>

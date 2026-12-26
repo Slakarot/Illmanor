@@ -1193,34 +1193,83 @@
       const campTile = world.grid[camp.y][camp.x];
       const campIsHearth = campTile.type === T.HEARTH;
       const campIsIndoorHearth = campIsHearth && campTile.isIndoors && campTile.roomId > 0;
-      const radii = structType === T.DRYING_RACK ? (campIsIndoorHearth ? [4, 5, 6] : [1, 2]) : [distFromFire, 2];
-      for (let ri = 0; ri < radii.length && !spot; ri++) {
-        const rad = radii[ri];
-        for (let dy = -rad; dy <= rad && !spot; dy++) {
-          for (let dx = -rad; dx <= rad && !spot; dx++) {
-            const r = Math.max(Math.abs(dx), Math.abs(dy));
-            if (r !== rad) continue;
-            const tx = camp.x + dx;
-            const ty = camp.y + dy;
-            if (!world.inBounds(tx, ty)) continue;
-            if (tx === this.x && ty === this.y && this.inventory[matName] >= cost) continue;
-            if (this.isSpotClaimedByOtherBuilder(world, this._npcs, tx, ty)) continue;
-            const tile = world.grid[ty][tx];
-            if (structType === T.DRYING_RACK) {
-              // Strictly outdoor Drying Racks — never inside any room or Boarding Hall apron!
-              if (tile.isIndoors || (world.roomGrid && world.roomGrid[ty * world.w + tx] > 0)) continue;
-              if (world.isTileInBoardingHallZone && world.isTileInBoardingHallZone(tx, ty, 3, 4)) continue;
+      const hasZones = Boolean(world._zonedTileCount > 0 && world.scoreFootprintForZone);
+      const isOkStorageTile = (tx, ty) => {
+        if (!world.inBounds(tx, ty)) return false;
+        if (tx === this.x && ty === this.y && this.inventory[matName] >= cost) return false;
+        if (this.isSpotClaimedByOtherBuilder(world, this._npcs, tx, ty)) return false;
+        const tile = world.grid[ty][tx];
+        if (structType === T.DRYING_RACK) {
+          if (tile.isIndoors || (world.roomGrid && world.roomGrid[ty * world.w + tx] > 0)) return false;
+          if (world.isTileInBoardingHallZone && world.isTileInBoardingHallZone(tx, ty, 3, 4)) return false;
+        }
+        if (tile.isIndoors && (structType === T.STONE_GRANARY || structType === T.WOOD_CRATE) && tile.roomId !== this.homeRoomId) return false;
+        if (tile.isIndoors && !this.canPlaceInteriorPropAt(world, tx, ty, false)) return false;
+        if (!tile.isIndoors && world.isTileInCultivatorPlotZone && world.isTileInCultivatorPlotZone(tx, ty, 1)) return false;
+        if (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(tx, ty)) return false;
+        if (!tile.isIndoors && !this.canPlaceOutdoorCommunalStorageAt(world, tx, ty, structType)) return false;
+        if (this.blocksAnyDoorway(world, tx, ty)) return false;
+        const validGround = tile.type === T.GRASS || tile.type === T.DIRT || tile.type === T.ASH ||
+          (tile.isIndoors && structType !== T.DRYING_RACK && (tile.type === T.WOOD_FLOOR || tile.type === T.STONE_FLOOR));
+        return Boolean(validGround && !tile.onFire);
+      };
+
+      if (hasZones) {
+        // v2.8.0b: Radial expansion with O(1) zone check BEFORE BFS; caps total BFS checks per call!
+        let bestCraftX = -1, bestCraftY = -1;
+        let bestUnzX = -1, bestUnzY = -1;
+        let bestFbX = -1, bestFbY = -1;
+        let bfsChecks = 0;
+        const maxR = 20;
+        for (let rad = 1; rad <= maxR && bestCraftX < 0 && bfsChecks < 6; rad++) {
+          for (let dy = -rad; dy <= rad && bestCraftX < 0 && bfsChecks < 6; dy++) {
+            for (let dx = -rad; dx <= rad && bestCraftX < 0 && bfsChecks < 6; dx++) {
+              if (Math.max(Math.abs(dx), Math.abs(dy)) !== rad) continue;
+              const tx = camp.x + dx;
+              const ty = camp.y + dy;
+              if (!world.inBounds(tx, ty)) continue;
+              const tile = world.grid[ty][tx];
+              if (!tile || tile.onFire) continue;
+              if (tile.isIndoors) {
+                if (bestUnzX < 0 && isOkStorageTile(tx, ty)) {
+                  bestUnzX = tx; bestUnzY = ty;
+                }
+                continue;
+              }
+              const zVal = world.zoneGrid[ty * world.w + tx];
+              if (zVal === 3) {
+                if (isOkStorageTile(tx, ty)) {
+                  bestCraftX = tx; bestCraftY = ty;
+                }
+                bfsChecks++;
+              } else if (zVal !== 4 && zVal !== 2) {
+                if (bestUnzX < 0 && isOkStorageTile(tx, ty)) {
+                  bestUnzX = tx; bestUnzY = ty;
+                  bfsChecks++;
+                }
+              } else if (bestFbX < 0 && isOkStorageTile(tx, ty)) {
+                bestFbX = tx; bestFbY = ty;
+                bfsChecks++;
+              }
             }
-            if (tile.isIndoors && (structType === T.STONE_GRANARY || structType === T.WOOD_CRATE) && tile.roomId !== this.homeRoomId) continue;
-            if (tile.isIndoors && !this.canPlaceInteriorPropAt(world, tx, ty, false)) continue;
-            if (!tile.isIndoors && world.isTileInCultivatorPlotZone && world.isTileInCultivatorPlotZone(tx, ty, 1)) continue;
-            if (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(tx, ty)) continue;
-            if (!tile.isIndoors && !this.canPlaceOutdoorCommunalStorageAt(world, tx, ty, structType)) continue;
-            if (this.blocksAnyDoorway(world, tx, ty)) continue;
-            const validGround = tile.type === T.GRASS || tile.type === T.DIRT || tile.type === T.ASH ||
-              (tile.isIndoors && structType !== T.DRYING_RACK && (tile.type === T.WOOD_FLOOR || tile.type === T.STONE_FLOOR));
-            if (validGround && !tile.onFire) {
-              spot = { x: tx, y: ty };
+          }
+        }
+        if (bestCraftX >= 0) spot = { x: bestCraftX, y: bestCraftY };
+        else if (bestUnzX >= 0) spot = { x: bestUnzX, y: bestUnzY };
+        else if (bestFbX >= 0) spot = { x: bestFbX, y: bestFbY };
+      } else {
+        const radii = structType === T.DRYING_RACK ? (campIsIndoorHearth ? [4, 5, 6] : [1, 2]) : [distFromFire, 2];
+        for (let ri = 0; ri < radii.length && !spot; ri++) {
+          const rad = radii[ri];
+          for (let dy = -rad; dy <= rad && !spot; dy++) {
+            for (let dx = -rad; dx <= rad && !spot; dx++) {
+              const r = Math.max(Math.abs(dx), Math.abs(dy));
+              if (r !== rad) continue;
+              const tx = camp.x + dx;
+              const ty = camp.y + dy;
+              if (isOkStorageTile(tx, ty)) {
+                spot = { x: tx, y: ty };
+              }
             }
           }
         }
@@ -2764,6 +2813,19 @@
     }
   },
 
+  hasNearbyWoundedPatient(world, npcs) {
+    if (!world || !npcs) return false;
+    for (let i = 0; i < npcs.length; i++) {
+      const o = npcs[i];
+      if (!o || o === this || !o.alive || o.isOffMapOrOut(world) || o.isExiled) continue;
+      const maxH = o.maxHp || 100;
+      if (o.hp >= maxH * 0.85) continue;
+      if (this.getTrust && this.getTrust(o.id) < -0.25) continue;
+      if (Math.abs(o.x - this.x) + Math.abs(o.y - this.y) <= 18) return true;
+    }
+    return false;
+  },
+
   tryUseOrDrawRemedy(world, npcs, log = null) {
     if (!world || this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned || this.isSleeping) return false;
     const maxH = this.maxHp || 100;
@@ -2793,9 +2855,16 @@
         this.setCd(Sim.CD.REMEDY_FETCH, world.tickCount + 320);
         return false;
       }
+      if (inThisFetch && (this._oscCount || 0) >= 2) {
+        this.clearActivityLock('remedy_fetch');
+        this._remedyFetchItem = '';
+        this.setCd(Sim.CD.REMEDY_FETCH, world.tickCount + 90);
+        return false;
+      }
       const chebD = Math.max(Math.abs(sh.x - this.x), Math.abs(sh.y - this.y));
       const sameRoom = Boolean(curTile && curTile.isIndoors && sh.tile.isIndoors && curTile.roomId > 0 && curTile.roomId === sh.tile.roomId);
-      if (chebD <= 1 || (sameRoom && chebD <= 2)) {
+      const onDoorThreshold = Boolean(curTile && curTile.type && curTile.type.isDoor);
+      if (chebD <= 1 || ((sameRoom || onDoorThreshold) && chebD <= 2)) {
         if (this.freeCarrySpace() <= 0) {
           if (this.inventory.wood > 0) this.inventory.wood--;
           else if (this.inventory.stone > 0) this.inventory.stone--;
@@ -2892,7 +2961,12 @@
         this.moveCooldown = 3;
         return true;
       }
-      if (this.warmth >= 38 && (world.ambientTemp < 0 || world.season === 'Winter') && this.freeCarrySpace() > 0) {
+      const healingPriority = Boolean(
+        (this.healTargetId > 0 && world.tickCount < (this.healLockUntil || 0)) ||
+        (this.calling === 'Healer' && this.hasNearbyWoundedPatient && this.hasNearbyWoundedPatient(world, npcs))
+      );
+      if (!healingPriority && this.warmth >= 38 && (world.ambientTemp < 0 || world.season === 'Winter') && this.freeCarrySpace() > 0 &&
+          !(this.hasActiveWatchPriority && this.hasActiveWatchPriority(world))) {
         if (drawFromShelf('frostTonic', 'Frostward Tonic', 28)) return true;
       }
     }
@@ -3054,6 +3128,9 @@
         return false;
       }
       this.action = label;
+      if (world.tickCount < (this.whetstoneBoostUntil || 0) && this.moveCooldown > 1) {
+        this.moveCooldown = Math.max(1, this.moveCooldown - 1);
+      }
       this._didStationaryWork = true;
       if (targetType === T.BERRY_BUSH && this.clearTaskCommit) {
         this.clearTaskCommit('forage_berry');
@@ -3088,10 +3165,171 @@
     return true;
   },
 
-  tryDouseNearbyFire(world) {
+  tryPocketQuenchFlask(world, npcs) {
+    if (!world || this.hasQuenchFlask > 0 || !world.getStoredQuenchFlaskCount) return false;
+    if (this.calling !== 'Watchman' && this.geniusRole !== 'Alchemist') return false;
+    if (this.isExiled || this.isImprisoned || this.inPillory || this.hunger < 45 || this.warmth < 42) return false;
+    if (world.getStoredQuenchFlaskCount() <= 0) return false;
+
+    let bestSrc = null;
+    let bestDist = 99999;
+    let bestIsMoot = false;
+    let bestTile = null;
+    const shelves = world._apothecaryShelves;
+    if (shelves && shelves.length > 0) {
+      for (let i = 0; i < shelves.length; i++) {
+        const ref = shelves[i];
+        if (!ref) continue;
+        const t = world.inBounds(ref.x, ref.y) ? world.grid[ref.y][ref.x] : null;
+        if (!t || t.onFire || !t.apothecary || (t.apothecary.quenchFlask || 0) <= 0) continue;
+        const d = Math.abs(ref.x - this.x) + Math.abs(ref.y - this.y);
+        if (d < bestDist) {
+          bestDist = d;
+          bestSrc = ref;
+          bestIsMoot = false;
+          bestTile = t;
+        }
+      }
+    }
+    if ((world.mootQuenchFlasks || 0) > 0 && world.mootHall) {
+      const mx = world.mootHall.urnX >= 0 ? world.mootHall.urnX : world.mootHall.doorX;
+      const my = world.mootHall.urnY >= 0 ? world.mootHall.urnY : world.mootHall.doorY;
+      if (world.inBounds(mx, my)) {
+        const d = Math.abs(mx - this.x) + Math.abs(my - this.y);
+        if (d < bestDist) {
+          bestDist = d;
+          bestSrc = { x: mx, y: my };
+          bestIsMoot = true;
+          bestTile = null;
+        }
+      }
+    }
+    if (!bestSrc) return false;
+    const chebD = Math.max(Math.abs(bestSrc.x - this.x), Math.abs(bestSrc.y - this.y));
+    if (chebD <= 2) {
+      if (bestIsMoot) {
+        if ((world.mootQuenchFlasks || 0) <= 0) return false;
+        world.mootQuenchFlasks--;
+      } else if (bestTile && bestTile.apothecary && (bestTile.apothecary.quenchFlask || 0) > 0) {
+        bestTile.apothecary.quenchFlask--;
+      } else {
+        return false;
+      }
+      this.hasQuenchFlask = 1;
+      this.action = 'Pocketing Quench Flask';
+      this._didStationaryWork = true;
+      this.moveCooldown = 2;
+      return true;
+    }
+    if (this.moveAdjacentTo(world, bestSrc.x, bestSrc.y) || this.moveToward(world, bestSrc.x, bestSrc.y)) {
+      this.action = 'Fetching Quench Flask';
+      return true;
+    }
+    return false;
+  },
+
+  tryDouseNearbyFire(world, npcs = null, log = null) {
     if (!world || this.isExiled) return false;
+    if (!world.activeBlazes || world.activeBlazes.length === 0) {
+      if (this.hasWaterBucket) this.hasWaterBucket = 0;
+      return false;
+    }
     const cur = world.grid[this.y] && world.grid[this.y][this.x];
-    if (!cur || cur.onFire || cur.temp >= 55) return false;
+    if (!cur || cur.onFire || cur.temp >= 85) return false;
+
+    const T = Sim.CONFIG.TILES;
+    const findNearestBurningTile = (maxRange) => {
+      let bestX = -1, bestY = -1, bestD = maxRange + 1;
+      const blazes = world.activeBlazes;
+      for (let bi = 0; bi < blazes.length; bi++) {
+        const b = blazes[bi];
+        if (!b) continue;
+        const ax = b.lastX >= 0 ? b.lastX : b.originX;
+        const ay = b.lastY >= 0 ? b.lastY : b.originY;
+        const roughD = Math.abs(ax - this.x) + Math.abs(ay - this.y);
+        if (roughD > maxRange + 6) continue;
+        for (let dy = -5; dy <= 5; dy++) {
+          const fy = ay + dy;
+          if (fy < 0 || fy >= world.h) continue;
+          for (let dx = -5; dx <= 5; dx++) {
+            const fx = ax + dx;
+            if (fx < 0 || fx >= world.w) continue;
+            if (world.grid[fy][fx].onFire) {
+              const d = Math.abs(fx - this.x) + Math.abs(fy - this.y);
+              if (d < bestD) { bestD = d; bestX = fx; bestY = fy; }
+            }
+          }
+        }
+      }
+      return bestX >= 0 ? { x: bestX, y: bestY, dist: bestD } : null;
+    };
+
+    // v2.8.2 Mode 1: Quench Flask 3x3 throw from safe range (Alchemist & Watchman)
+    const isFlaskResponder = this.calling === 'Watchman' || this.geniusRole === 'Alchemist';
+    if (isFlaskResponder && this.hasQuenchFlask > 0 && world.quenchAreaWithFlask) {
+      const target = findNearestBurningTile(56);
+      if (target) {
+        const chebD = Math.max(Math.abs(target.x - this.x), Math.abs(target.y - this.y));
+        if (chebD <= 3) {
+          const doused = world.quenchAreaWithFlask(target.x, target.y, this, log);
+          this.hasQuenchFlask = 0;
+          this.action = 'Hurled Quench Flask!';
+          this._didStationaryWork = true;
+          this.say('Quench flask away!', 'danger', true);
+          this.moveCooldown = 3;
+          return doused > 0 || true;
+        }
+        // Sprint toward a cool stand-off tile within throwing range
+        if (this.moveToward(world, target.x, target.y) || this.moveAdjacentTo(world, target.x, target.y)) {
+          this.action = 'Sprinting to quench fire!';
+          return true;
+        }
+      }
+    }
+
+    // v2.8.2 Mode 2: Watchman low-tech bucket fallback (river water -> 1 tile at a time)
+    if (this.calling === 'Watchman' && this.hasQuenchFlask === 0 && world.douseTileWithBucket) {
+      const target = findNearestBurningTile(44);
+      if (target) {
+        if (this.hasWaterBucket === 0) {
+          if (world.getStoredQuenchFlaskCount && world.getStoredQuenchFlaskCount() > 0 &&
+              this.tryPocketQuenchFlask && this.tryPocketQuenchFlask(world, npcs)) {
+            return true;
+          }
+          const water = this.findNearestReachableTile(world, T.WATER, 40);
+          if (water) {
+            const wd = Math.abs(water.x - this.x) + Math.abs(water.y - this.y);
+            if (wd <= 1) {
+              this.hasWaterBucket = 1;
+              this.action = 'Filling fire bucket at river';
+              this._didStationaryWork = true;
+              this.moveCooldown = 2;
+              return true;
+            }
+            if (this.moveAdjacentTo(world, water.x, water.y) || this.moveToward(world, water.x, water.y)) {
+              this.action = 'Hauling bucket to river for fire';
+              return true;
+            }
+          }
+        } else {
+          const chebD = Math.max(Math.abs(target.x - this.x), Math.abs(target.y - this.y));
+          if (chebD <= 2) {
+            world.douseTileWithBucket(target.x, target.y, this, log);
+            this.hasWaterBucket = 0;
+            this.action = 'Dousing fire with water bucket!';
+            this._didStationaryWork = true;
+            this.moveCooldown = 4;
+            return true;
+          }
+          if (this.moveAdjacentTo(world, target.x, target.y) || this.moveToward(world, target.x, target.y)) {
+            this.action = 'Rushing water bucket to fire!';
+            return true;
+          }
+        }
+      }
+    }
+
+    if (cur.temp >= 55 || this.hp < 65) return false;
 
     const countAdjFlames = (cx, cy) => {
       let c = 0;
@@ -3107,7 +3345,7 @@
       return c;
     };
 
-    // 1. If already standing orthogonally adjacent on cool ground (<55C) to an isolated spark (<=1 burning neighbor), stomp it out safely!
+    // Mode 3: If already standing orthogonally adjacent on cool ground (<55C) to an isolated spark (<=1 burning neighbor), stomp it out safely!
     for (let i = 0; i < 4; i++) {
       const fx = this.x + DIRS_4[i][0];
       const fy = this.y + DIRS_4[i][1];
@@ -3125,6 +3363,7 @@
       ft.lastBlazeTick = world.tickCount;
       ft.blazeId = 0;
       ft.onFire = false;
+      if (world.fireSmolderGrid) world.fireSmolderGrid[fy * world.w + fx] = 0;
       ft.temp = Math.min(ft.temp, 45);
       this.action = 'Beating out flames!';
       this._didStationaryWork = true;
@@ -3217,6 +3456,8 @@
       if (patient) {
         this.healTargetId = patient.id;
         this.healLockUntil = world.tickCount + 120;
+        if (this.clearActivityLock) this.clearActivityLock('remedy_fetch');
+        this._remedyFetchItem = '';
         if (busyWithBuild) this.clearWorkErrand();
       }
     }
@@ -3550,7 +3791,12 @@
     if (this.isOffMapOrOut(world) || !world || !world.tavern || world.tavernEstateId <= 0) return false;
     if (this.isExiled || this.isCondemned || this.isImprisoned || this.getStage() === 'Child') return false;
     const T = Sim.CONFIG.TILES;
+    if (!world.tavern || (world.getEstateById && !world.getEstateById(world.tavern.estateId))) {
+      if (world.recalculateRooms) world.recalculateRooms();
+    }
     const tv = world.tavern;
+    if (!tv) return false;
+    const tvLive = tv;
     const inEveningBar = world.hour >= 17.5 && world.hour < 23.0;
     const insideTavern = world.isInsideTavern ? world.isInsideTavern(this.x, this.y) : false;
 
@@ -3689,13 +3935,18 @@
         : Math.max(24, Math.ceil(adultCount * 1.4));
       const foodInfo = world.getTotalVillageEdibleFood ? world.getTotalVillageEdibleFood() : { total: 0, rawBerries: 0, grain: 0 };
       const canBrewGrain = (foodInfo.grain >= 2 && (foodInfo.total >= safetyFloor + 2 || (foodInfo.grain >= 6 && foodInfo.total >= 20)));
-      const canBrewBerryMead = (foodInfo.grain < 2 && foodInfo.rawBerries >= 6 && foodInfo.total >= Math.max(18, Math.ceil(livingPop * 1.0)));
+      const canBrewBerryMead = (!canBrewGrain && foodInfo.rawBerries >= 6 && foodInfo.total >= Math.max(18, Math.ceil(livingPop * 1.0)));
       const canBrewAny = (foodInfo.total >= safetyFloor + 2 && (foodInfo.rawBerries + foodInfo.grain) >= 2);
-      if ((canBrewGrain || canBrewBerryMead || canBrewAny) && tv.vatX >= 0) {
-        const vd = Math.abs(this.x - tv.vatX) + Math.abs(this.y - tv.vatY);
+      if ((canBrewGrain || canBrewBerryMead || canBrewAny) && tvLive.vatX >= 0) {
+        const vd = Math.max(Math.abs(this.x - tvLive.vatX), Math.abs(this.y - tvLive.vatY));
         if (vd <= 1) {
+          if (tvLive.hasBrewingVat === false && world.inBounds(tvLive.vatX, tvLive.vatY) && (this.inventory.wood || 0) >= 1) {
+            world.setTile(tvLive.vatX, tvLive.vatY, T.BREWING_VAT, null, this);
+            this.inventory.wood--;
+            if (world.recalculateRooms) world.recalculateRooms();
+          }
           const isBerryFallback = !canBrewGrain && canBrewBerryMead;
-          const used = world.consumeSurplusRawForBrewing(2, tv.vatX, tv.vatY, isBerryFallback ? Math.min(safetyFloor, 16) : safetyFloor);
+          const used = world.consumeSurplusRawForBrewing(2, tvLive.vatX, tvLive.vatY, isBerryFallback ? Math.min(safetyFloor, 16) : safetyFloor);
           if (used >= 2) {
             const aleGain = isBerryFallback ? 2 : 3;
             world.tavernAle = Math.min(aleCap, (world.tavernAle || 0) + aleGain);
@@ -3710,7 +3961,7 @@
             return true;
           }
           this._brewCooldownUntil = world.tickCount + 120;
-        } else if (this.moveToward(world, tv.vatX, tv.vatY)) {
+        } else if (this.moveAdjacentTo(world, tvLive.vatX, tvLive.vatY) || this.moveToward(world, tvLive.vatX, tvLive.vatY)) {
           this.action = canBrewGrain ? 'Heading to brew mead at the Tavern' : 'Heading to brew berry mead at the Tavern';
           return true;
         }
@@ -4356,8 +4607,8 @@
       }
       const emitLog = typeof log === 'function' ? log : world.log;
 
-      // [Poacher] Private-Turf / Non-Hunter Illegal Poaching Crime Hook!
-      if (poachedEstateId > 0 || isIllegalPoacher) {
+      // [Poacher] Private-Turf Illegal Poaching Crime Hook (never flags unowned wilds estateId === 0!)
+      if (poachedEstateId > 0) {
         if (world.stats) world.stats.poachings = (world.stats.poachings || 0) + 1;
         const roster = npcs || this._npcs || world._npcsRef || [];
         const pEst = world._estateById ? world._estateById[poachedEstateId] : (world.getEstateById ? world.getEstateById(poachedEstateId) : null);
@@ -4434,7 +4685,7 @@
           }
           if (world._pillories && world._pillories.length > 0 &&
               !this.isImprisoned && !this.inPillory && !this.pendingPillory && world.initiateGaolArrest) {
-            world.initiateGaolArrest(this, 1, 'poaching', witness, roster, log, { shortDetention: true, pilloryTicks: 420 });
+            world.initiateGaolArrest(this, 1, 'poaching', witness, roster, log, { shortDetention: true, pilloryTicks: 420, arrestSubtype: 'poaching_arrest' });
           } else if (!witness.hasTrait('pacifist') && !witness.hasTrait('coward') && witness.geniusRole !== 'Sleuth' &&
               witness.hp >= 45 && witness.combatTargetId <= 0) {
             witness.combatTargetId = this.id;

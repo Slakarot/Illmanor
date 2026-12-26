@@ -77,14 +77,14 @@
       dayShift += 0.45;
     }
     const clampT = (v) => Math.max(0.22, Math.min(0.86, v));
-    const clampCourt = (v) => Math.max(Math.round(2.5 * dayTicks), Math.min(Math.round(4.5 * dayTicks), Math.round(v)));
-    const clampBetroth = (v) => Math.max(Math.round(2.0 * dayTicks), Math.min(Math.round(3.5 * dayTicks), Math.round(v)));
+    const clampCourt = (v) => Math.max(Math.round(2.0 * dayTicks), Math.min(Math.round(3.5 * dayTicks), Math.round(v)));
+    const clampBetroth = (v) => Math.max(Math.round(1.5 * dayTicks), Math.min(Math.round(2.5 * dayTicks), Math.round(v)));
     return {
       courtTrust: clampT(0.28 + h * 0.14 + trustShift),
       betrothTrust: clampT(0.45 + h * 0.18 + trustShift),
       swornTrust: clampT(0.60 + h * 0.18 + trustShift),
-      minCourtTicks: clampCourt((2.5 + h * 1.5 + dayShift) * dayTicks),
-      minBetrothTicks: clampBetroth((2.0 + h * 1.0 + dayShift * 0.5) * dayTicks),
+      minCourtTicks: clampCourt((2.0 + h * 1.2 + dayShift * 0.8) * dayTicks),
+      minBetrothTicks: clampBetroth((1.5 + h * 0.8 + dayShift * 0.4) * dayTicks),
       ceremonySpacing: 600 + (((a * 37 + b * 53) & 0xFF) % 241)
     };
   },
@@ -1495,10 +1495,10 @@
 
   tryReproduce(world, npcs, log) {
     const T = Sim.CONFIG.TILES;
-    if (this.isCommonfolk || this.isOffMapOrOut(world) || this.isImprisoned || !this.isMarriageEligible()) return false;
+    if (this.isOffMapOrOut(world) || this.isImprisoned || !this.isMarriageEligible()) return false;
     // Strict Mutual Stage 3 Sworn Bond gate: NO unbonded best-friend, Courting, Betrothed, or affair conception!
     if (this.bondStage !== 3 || !this.partnerId || this.partnerId <= 0) return false;
-    if (this.reproCooldown > 0 || this.hp < 68 || this.hunger < 58 || this.warmth < 54) return false;
+    if (this.reproCooldown > 0 || this.hp < 60 || this.hunger < 50 || this.warmth < 48) return false;
 
     let aliveCount = 0;
     for (let i = 0; i < npcs.length; i++) {
@@ -1507,11 +1507,11 @@
     if (aliveCount >= Sim.CONFIG.MAX_POP) return false;
 
     const mySpouse = this.getLivingPartner(npcs);
-    if (!mySpouse || !mySpouse.alive || mySpouse.isCommonfolk ||
+    if (!mySpouse || !mySpouse.alive ||
         mySpouse.bondStage !== 3 || mySpouse.partnerId !== this.id || this.partnerId !== mySpouse.id ||
         mySpouse.isOffMapOrOut(world) || mySpouse.isImprisoned || (mySpouse.isExiled && !this.isExiled) ||
         !mySpouse.isMarriageEligible() || mySpouse.reproCooldown > 0 ||
-        mySpouse.hp < 68 || mySpouse.hunger < 58 || mySpouse.warmth < 54 ||
+        mySpouse.hp < 60 || mySpouse.hunger < 50 || mySpouse.warmth < 48 ||
         this.isCloseKin(mySpouse)) {
       return false;
     }
@@ -1535,19 +1535,23 @@
     const camp = (curTile && curTile.isIndoors) ? { x: this.x, y: this.y } : { x: this.houseX, y: this.houseY };
 
     const spouseDist = Math.abs(mySpouse.x - this.x) + Math.abs(mySpouse.y - this.y);
-    if (spouseDist > 24) return false;
+    if (spouseDist > 34) return false;
     const partner = mySpouse;
     const bestDist = spouseDist;
     const isAffair = false;
 
-    // Surplus gate: require genuine winter-ready food reserves so couples don't overpopulate into famine!
+    // Surplus gate across ALL food types (berries, rations, smoked meat, smoked fish, grain)
     let storedFood = this.countCampFoodAndDeduct(world, camp.x, camp.y, 0);
     if (storedFood < 12 && (this.homeX !== camp.x || this.homeY !== camp.y)) {
       storedFood = Math.max(storedFood, this.countCampFoodAndDeduct(world, this.homeX, this.homeY, 0));
     }
-    const minReserves = (world.season === 'Autumn' || world.season === 'Winter') ? 14 : 9;
-    const minPerPerson = (world.season === 'Autumn' || world.season === 'Winter') ? 3.5 : 2.2;
-    if (storedFood < minReserves || this.situation.campFoodPerPerson < minPerPerson) return false;
+    const ws = world.stats || {};
+    const villageFood = (ws.storedBerries || 0) + (ws.storedRations || 0) + (ws.storedSmokedMeat || 0) + (ws.storedSmokedFish || 0) + (ws.storedGrain || 0);
+    const effectiveReserves = Math.max(storedFood, villageFood);
+    const effectivePerPerson = Math.max(this.situation ? (this.situation.campFoodPerPerson || 0) : 0, villageFood / Math.max(1, aliveCount));
+    const minReserves = (world.season === 'Autumn' || world.season === 'Winter') ? 8 : 6;
+    const minPerPerson = (world.season === 'Autumn' || world.season === 'Winter') ? 1.6 : 1.1;
+    if (effectiveReserves < minReserves || effectivePerPerson < minPerPerson) return false;
 
     // Walk home or to partner if not yet together (2 -> 6 tile hysteresis on 'repro_home' eliminates "Joining partner" <-> "Heading indoors" chatter!)
     const alreadyHeadingIndoors = (this._errandDomain === 'partner_hearth' && this._errandStruct === 'repro_home') ||
@@ -1710,8 +1714,8 @@
 
     npcs.push(child);
 
-    // 7-day birth cooldown so 12-day childhoods pace naturally with village food stores
-    const cooldownTicks = 7 * 24 * Sim.CONFIG.TICKS_PER_HOUR;
+    // 5-day birth cooldown so Year 2+ couples can raise a next generation before reaching Elder age
+    const cooldownTicks = 5 * 24 * Sim.CONFIG.TICKS_PER_HOUR;
     this.reproCooldown = cooldownTicks;
     partner.reproCooldown = cooldownTicks;
     this.childrenCount++;
@@ -1772,7 +1776,18 @@
     if (this.isOffMapOrOut(world)) return false;
     if (this.isBornCorruptGenius && this.isBornCorruptGenius()) return false;
     let needy = null;
+    if (this._foodDeliveryTargetId > 0) {
+      const locked = npcs[this._foodDeliveryTargetId - 1];
+      if (locked && locked !== this && locked.alive && !locked.isOffMapOrOut(world) && !locked.isImprisoned &&
+          world.tickCount >= (locked._charityCooldownUntil || 0) && locked.hunger < 42 &&
+          (Math.abs(locked.x - this.x) + Math.abs(locked.y - this.y)) <= 32) {
+        needy = locked;
+      } else {
+        this._foodDeliveryTargetId = 0;
+      }
+    }
     let bestScore = -999;
+    if (!needy) {
     for (let i = 0; i < npcs.length; i++) {
       const other = npcs[i];
       if (!other || other === this || other.isOffMapOrOut(world) || other.isImprisoned) continue;
@@ -1793,13 +1808,17 @@
         needy = other;
       }
     }
+    }
     if (!needy) return false;
     if (this.shouldStaySheltered && this.shouldStaySheltered(world) && needy.hunger >= 20) return false;
 
     const d = Math.abs(needy.x - this.x) + Math.abs(needy.y - this.y);
     if (d <= 1) {
       const batch = this.transferCharityFoodBatch(world, needy, 3, false);
-      if (!batch) return false;
+      if (!batch) {
+        this._foodDeliveryTargetId = 0;
+        return false;
+      }
 
       needy.adjustTrust(this.id, 0.35);
       this.adjustTrust(needy.id, 0.20);
@@ -1807,6 +1826,7 @@
       if (needy.adjustFun) needy.adjustFun(4);
       world.stats.giftsShared++;
       this.action = `Shared food with ${needy.name}`;
+      this._foodDeliveryTargetId = 0;
       if (this.clearTaskCommit) this.clearTaskCommit('food_delivery');
       this.say(`Here ${needy.name}, eat these ${batch.label}!`, 'social', true, 'Here, eat this!');
       needy.say('Thank you—saved my life!', 'social', true);
@@ -1817,9 +1837,11 @@
     }
 
     if (!this.moveToward(world, needy.x, needy.y)) {
+      this._foodDeliveryTargetId = 0;
       if (this.clearTaskCommit) this.clearTaskCommit('food_delivery');
       return false;
     }
+    this._foodDeliveryTargetId = needy.id;
     if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'food_delivery', 40);
     this.action = `Bringing food to ${needy.name}`;
     return true;
@@ -1835,6 +1857,20 @@
     let needType = '';
     let bestScore = -999;
 
+    if (this._foodDeliveryTargetId > 0) {
+      const locked = npcs[this._foodDeliveryTargetId - 1];
+      const lockedFood = locked ? Sim.NPCHelpers.countEdibleFood(locked.inventory) : 1;
+      if (locked && locked !== this && locked.alive && !locked.isOffMapOrOut(world) && !locked.isImprisoned &&
+          world.tickCount >= (locked._charityCooldownUntil || 0) && locked.hunger < 50 && lockedFood === 0 &&
+          (Math.abs(locked.x - this.x) + Math.abs(locked.y - this.y)) <= 32) {
+        target = locked;
+        needType = 'food';
+      } else {
+        this._foodDeliveryTargetId = 0;
+      }
+    }
+
+    if (!target) {
     for (let i = 0; i < npcs.length; i++) {
       const o = npcs[i];
       if (!o || o === this || o.isOffMapOrOut(world) || o.isImprisoned) continue;
@@ -1868,6 +1904,7 @@
         }
       }
     }
+    }
 
     if (!target) return false;
 
@@ -1886,12 +1923,16 @@
       const d = Math.abs(target.x - this.x) + Math.abs(target.y - this.y);
       if (d <= 1) {
         const batch = this.transferCharityFoodBatch(world, target, 3, true);
-        if (!batch) return false;
+        if (!batch) {
+          this._foodDeliveryTargetId = 0;
+          return false;
+        }
 
         target.adjustTrust(this.id, 0.30);
         this.adjustTrust(target.id, 0.20);
         world.stats.giftsShared++;
         this.action = `Brought ${batch.label} to ${target.name}`;
+        this._foodDeliveryTargetId = 0;
         if (this.clearTaskCommit) this.clearTaskCommit('food_delivery');
         this.say(`Brought you ${batch.count} ${batch.label}, ${target.name}!`, 'social', true, 'Brought food to a loved one!');
         target.say(`Thank you, ${this.name}!`, 'social', true, 'Thanked a caregiver!');
@@ -1905,9 +1946,11 @@
       }
 
       if (!this.moveToward(world, target.x, target.y)) {
+        this._foodDeliveryTargetId = 0;
         if (this.clearTaskCommit) this.clearTaskCommit('food_delivery');
         return false;
       }
+      this._foodDeliveryTargetId = target.id;
       if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'food_delivery', 40);
       this.action = `Bringing food to ${target.name}`;
       return true;
@@ -2231,9 +2274,9 @@
       return true;
     }
     if (!this.isExiled && !this.isCondemned &&
-        (this._errandDomain === 'cobble_road' ||
-         ((this.calling === 'Mason' || this.hasTrait('pathfinder') || this.hasTrait('bridgewright')) &&
-          this.inventory.stone >= 3)) &&
+        (this._roadJob || this._errandDomain === 'cobble_road' ||
+         this.calling === 'Mason' || this.hasTrait('pathfinder') || this.hasTrait('bridgewright') ||
+         this.isCommonfolk || this.calling === 'Villager' || this.calling === 'Laborer' || this.calling === 'Builder') &&
         this.tryPaveCobbleRoad && this.tryPaveCobbleRoad(world, npcs, log)) {
       return true;
     }
@@ -2493,6 +2536,10 @@
     if (!this.isExiled && !this.isImprisoned && !this.inPillory && !this.isCondemned && this.inArenaBoutId === 0) {
       if (world.activeArenaBout && this.stepArenaSpectating && this.stepArenaSpectating(world, npcs, log)) return true;
       if (this.tryThrowTomatoAtPillory && this.tryThrowTomatoAtPillory(world, npcs, log)) return true;
+      if (world.marketDay && world.marketDay.active && world.marketDay.phase === 'open' &&
+          this.stepMarketDayVisit && this.stepMarketDayVisit(world, npcs, log)) {
+        return true;
+      }
       if (((this.fun ?? 65) < 65 || world.hour >= 16.5) && this.stepEntertainmentPropVisit && this.stepEntertainmentPropVisit(world, npcs, log)) {
         return true;
       }
@@ -3912,6 +3959,67 @@
     return true;
   },
 
+  // v2.6.0: Browse, socialize, barter & attempt market drama at the Traveling Peddler's Market Stall
+  stepMarketDayVisit(world, npcs, log = null) {
+    const md = world && world.marketDay;
+    if (!md || !md.active || md.phase !== 'open') return false;
+    if (this.isExiled || this.isImprisoned || this.inPillory || this.isCondemned || this.hunger < 28 || this.warmth < 28) {
+      return false;
+    }
+    const cheb = Math.max(Math.abs(md.stallX - this.x), Math.abs(md.stallY - this.y));
+    const hasCommit = Boolean(this.getActiveTaskCommit && this.getActiveTaskCommit(world) === 'market_browse');
+    if (this.onCd && this.onCd(Sim.CD.MARKET_VISIT, world.tickCount) && !(hasCommit && cheb <= 2)) {
+      return false;
+    }
+    const eager = (this.fun ?? 65) < 62 ||
+      (this.hasTrait && (this.hasTrait('festive') || this.hasTrait('covetous') || this.hasTrait('gossip'))) ||
+      this.societyType === 'syndicate';
+    const noticeRad = eager ? 36 : 26;
+    if (!hasCommit && cheb > noticeRad) return false;
+
+    if (cheb <= 2) {
+      if (this.clearTaskCommit) this.clearTaskCommit('market_browse');
+      if (this.setCd) this.setCd(Sim.CD.MARKET_VISIT, world.tickCount + 180);
+      if (this.tryMarketFencingOrTheft && this.tryMarketFencingOrTheft(world, npcs, log)) {
+        if (this.clampInventory) this.clampInventory();
+        return true;
+      }
+      if (world.tryExportSurplusAtMarket) world.tryExportSurplusAtMarket(this, npcs);
+      const bought = world.tryBuyMarketWare ? world.tryBuyMarketWare(this, npcs, log) : '';
+      if (!bought && this.adjustFun) this.adjustFun(12);
+      if (!bought && this.adjustPsyche) this.adjustPsyche(4, 'general');
+      if (this.trySocialConversation) this.trySocialConversation(world, npcs);
+      this.action = bought
+        ? `Traded for ${bought} at ${md.peddlerName}'s stall`
+        : `Browsing ${md.peddlerName}'s Market Stall`;
+      this._didStationaryWork = true;
+      this.moveCooldown = 6;
+      if (this.clampInventory) this.clampInventory();
+      return true;
+    }
+
+    let standX = -1;
+    let standY = -1;
+    let bestD = Infinity;
+    for (let i = 0; i < 8; i++) {
+      const nx = md.stallX + DIRS_8[i][0];
+      const ny = md.stallY + DIRS_8[i][1];
+      if (!world.inBounds(nx, ny)) continue;
+      const nt = world.grid[ny][nx];
+      if (!nt || nt.onFire || !this.isPassableForPath(nt)) continue;
+      const d = Math.abs(nx - this.x) + Math.abs(ny - this.y);
+      if (d < bestD) { bestD = d; standX = nx; standY = ny; }
+    }
+    if (standX >= 0 && this.moveToward(world, standX, standY)) {
+      const lbl = `Browsing ${md.peddlerName}'s Market Stall`;
+      if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'market_browse', 45, lbl);
+      this.action = lbl;
+      return true;
+    }
+    if (this.setCd) this.setCd(Sim.CD.MARKET_VISIT, world.tickCount + 90);
+    return false;
+  },
+
   stepCommonfolkAmbientRoam(world, npcs, log) {
     if (!world || !this.isCommonfolk || this.isExiled || this.isImprisoned) return false;
     // Never preempt an active committed firewood or wild-game hunt errand!
@@ -3999,6 +4107,13 @@
     // 1c2. v2.1.2 Off-duty Commonfolk swing by occupied Oak Pillory to jeer & toss tomatoes
     if (!this.isExiled && !this.isImprisoned && !this.inPillory &&
         this.tryThrowTomatoAtPillory && this.tryThrowTomatoAtPillory(world, npcs, log)) {
+      return true;
+    }
+
+    // 1c3. v2.6.0 Market Day browsing & barter for off-duty Commonfolk
+    if (!this.isExiled && !this.isImprisoned && !this.inPillory &&
+        world.marketDay && world.marketDay.active && world.marketDay.phase === 'open' &&
+        this.stepMarketDayVisit && this.stepMarketDayVisit(world, npcs, log)) {
       return true;
     }
 
@@ -4832,6 +4947,7 @@
   stepEntertainmentPropVisit(world, npcs, log = null) {
     if (!world || this.onCd(Sim.CD.FUN_PROP, world.tickCount)) return false;
     if (this.entPropId > 0) return false;
+    if (this.hasActiveWatchPriority && this.hasActiveWatchPriority(world)) return false;
     const isPrimaryShooter = this.calling === 'Hunter' || this.calling === 'Watchman';
     const isArcheryKeen = isPrimaryShooter || this.calling === 'Blacksmith' || this.geniusRole === 'Sleuth' ||
       this.hasTrait('brawler') || this.hasTrait('vengeful') || this.hasTrait('pathfinder') || this.hasTrait('inquisitor');

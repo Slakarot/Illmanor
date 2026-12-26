@@ -668,14 +668,12 @@
     let snowDrag = 0;
     let onFastRoad = false;
     let onCobbleRoad = false;
-    let atHubTile = false;
     if (world.inBounds(nx, ny)) {
       const tile = world.grid[ny][nx];
       const idx = ny * world.w + nx;
       const roadKind = world.roadGrid ? world.roadGrid[idx] : 0;
       onCobbleRoad = roadKind === 2 || tile.type === T.COBBLE_ROAD || tile.type === T.STONE_BRIDGE;
-      onFastRoad = onCobbleRoad || roadKind === 1 || tile.isRoadDirt || tile.traffic > 0.40 || tile.type === T.WOOD_BRIDGE;
-      atHubTile = Sim.isHouseDoorTile(tile.type) || tile.type === T.WOOD_BRIDGE || tile.type === T.STONE_BRIDGE || Boolean(tile.type.isStorage);
+      onFastRoad = onCobbleRoad || roadKind === 1 || tile.isRoadDirt || tile.type === T.WOOD_BRIDGE;
       if (world.snowGrid) {
         const s = world.snowGrid[idx];
         // v1.1.8: Cobble Trade Roads (and Fleet-Footed) completely ignore deep-snow/mud wading slowdowns!
@@ -687,22 +685,6 @@
       }
     }
 
-    // v1.1.8: Weighted foot-traffic (+2 bonus when hauling, visiting kin/friends, or walking between doors, bridges, & storage)
-    let stepWeight = 1;
-    const haulingLoad = (this.totalCarried ? this.totalCarried() : 0) >= 2;
-    let targetIsHub = atHubTile;
-    if (!targetIsHub && this._targetX >= 0 && this._targetY >= 0 && world.inBounds(this._targetX, this._targetY)) {
-      const tt = world.grid[this._targetY][this._targetX].type;
-      if (Sim.isHouseDoorTile(tt) || tt === T.WOOD_BRIDGE || tt === T.STONE_BRIDGE || tt.isStorage) {
-        targetIsHub = true;
-      }
-    }
-    const visitingOrHaulAct = /^(Visiting|Courting|Seeking out|Bringing|Going to feed|Going to comfort|Joining partner|Stocking|Stashing|Checking drying|Heading to food|Hurrying to clan)/.test(this.action || '');
-    if (haulingLoad || targetIsHub || visitingOrHaulAct) {
-      stepWeight = 3; // 1 base + 2 weighted trade/kin/hub bonus
-    }
-
-    world.recordFootstep(nx, ny, stepWeight, packMult);
     if (baseCooldown > 0) {
       const roadSpeed = ((onCobbleRoad || (isFleet && onFastRoad)) && baseCooldown >= 2) ? (baseCooldown - 1) : baseCooldown;
       this.moveCooldown = roadSpeed + snowDrag;

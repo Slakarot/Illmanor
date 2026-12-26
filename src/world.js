@@ -122,7 +122,39 @@ Sim.World = class World {
     this.porchLanternGrid = new Uint8Array(maxCells);
     this.trafficGrid = new Uint16Array(maxCells);
     this.roadGrid = new Uint8Array(maxCells);
+    // v2.8.1: Pre-allocated zero-GC buffers for Mason orthogonal hub-and-spoke road planner
+    const maxRoadStates = maxCells * 4;
+    this._roadDist = new Int32Array(maxRoadStates);
+    this._roadStamp = new Int32Array(maxRoadStates);
+    this._roadPrev = new Int32Array(maxRoadStates);
+    this._roadHeapState = new Int32Array(maxRoadStates);
+    this._roadHeapCost = new Int32Array(maxRoadStates);
+    this._roadStampVal = 0;
+    this._roadOutX = new Int16Array(512);
+    this._roadOutY = new Int16Array(512);
+    this._roadOutLen = 0;
+    this._roadSkipUntil = Object.create(null);
+    // v2.8.2: Flat fire smolder grace & damp/fireproof cooldown arrays + Moot Hall Quench Flask reserve
+    this.fireSmolderGrid = new Uint16Array(maxCells);
+    this.fireDampGrid = new Uint16Array(maxCells);
+    this.mootQuenchFlasks = 0;
     this.cemeteryGrid = new Uint8Array(maxCells);
+    // v2.8.0: District Zoning ("Town-Planning Brush") flat layers + counters (zero per-tick allocations!)
+    this.zoneGrid = new Uint8Array(maxCells);
+    this.clearGrid = new Uint8Array(maxCells);
+    this._zonedTileCount = 0;
+    this._clearTileCount = 0;
+    this._zoneCounts = { plaza: 0, estates: 0, craft: 0, commons: 0, clear: 0 };
+    this._zoneOverlayDirty = true;
+    this._activeBurningCount = 0;
+    this.zoningOrdinanceActive = false;
+    this.zoningOrdinanceCooldownUntilDay = 0;
+    this.lastZoningVote = null;
+    this.surveyMode = false;
+    this._zoneScoreBuf = {
+      plaza: 0, estates: 0, craft: 0, commons: 0, unzoned: 0,
+      total: 0, dominantZone: 0, bonus: 0, restricted: false, encroachedZone: 0
+    };
     // v1.2.2: Decaying crime-heat tint + fixed 96-slot story marker ring buffer for the Crime story view (zero per-frame allocation!)
     this.crimeHeatGrid = new Float32Array(maxCells);
     this.MAX_STORY_MARKERS = 96;
@@ -215,13 +247,26 @@ Sim.World = class World {
     this.seasonalDecorGrid = new Int16Array(maxCells);
     this.yearFestivalMask = 0;
     this.festivalMaskYear = 0;
+    this.marketDay = this.createDefaultMarketDay
+      ? this.createDefaultMarketDay()
+      : {
+          active: false, phase: 'idle', visitCount: 0, peddlerName: '', peddlerSeed: 0,
+          x: -1, y: -1, rx: -1, ry: -1, entryX: -1, entryY: -1, stallX: -1, stallY: -1,
+          facing: 1, moveCd: 0, stallOpenTick: 0, stallCloseTick: 0, nextMarketDay: 12,
+          lastMarketSeason: '', lastMarketYear: 0, tradesCount: 0, exportsSold: 0,
+          fencedCount: 0, theftsCaught: 0, fledReason: '',
+          stockDecor: 0, stockWhetstone: 0, stockSweetmeats: 0, stockTomes: 0,
+          initialWares: 0, _stuckSteps: 0
+        };
+    this.crossroads = this.createDefaultCrossroads();
+    this.crossroadsUiAttached = false;
     this._vipIds = new Int16Array(8);
     this._vipThreatLevel = new Uint8Array(8);
     this._vipCount = 0;
     this._vipCacheTick = -1;
     this._lastBlacksmithEurekaDay = -99;
     this._lastAlchemistEurekaDay = -99;
-    this.alchemyFormulas = { poultice: false, frostTonic: false, calmingDraught: false };
+    this.alchemyFormulas = { poultice: false, frostTonic: false, calmingDraught: false, quenchFlask: false };
     this.societies = [];
     this.nextSocietyId = 1;
     this._syndicateExileTruceUntil = 0;
@@ -382,6 +427,9 @@ Sim.World = class World {
       corruptRulings: 0,
       migrants: 0,
       migrationWaves: 0,
+      crossroadsEvents: 0,
+      crossroadsAdmitted: 0,
+      crossroadsBarred: 0,
       eurekaAwakenings: 0,
       knowledgeLost: 0,
       storedGrain: 0,
@@ -402,10 +450,15 @@ Sim.World = class World {
       avgFun: 65,
       civicMarksEarned: 0,
       pillorySentences: 0,
+      zoningViolations: 0,
+      clearTilesReclaimed: 0,
       tomatoThrows: 0,
       arenaBouts: 0,
       seasonalDecorCount: 0,
       seasonalDecorPlaced: 0,
+      marketVisits: 0,
+      marketTrades: 0,
+      marketExports: 0,
       storedWood: 0,
       storedStone: 0,
       herbPatches: 0,
@@ -413,6 +466,9 @@ Sim.World = class World {
       storedPoultices: 0,
       storedFrostTonics: 0,
       storedCalmingDraughts: 0,
+      storedQuenchFlasks: 0,
+      firesQuenched: 0,
+      bucketDouses: 0,
       remediesDistilled: 0,
       remediesUsed: 0,
       storedNightshade: 0,
@@ -1110,6 +1166,10 @@ Sim.World = class World {
     this.grid = [];
     if (this.trafficGrid) this.trafficGrid.fill(0);
     if (this.roadGrid) this.roadGrid.fill(0);
+    this._roadSkipUntil = Object.create(null);
+    if (this.fireSmolderGrid) this.fireSmolderGrid.fill(0);
+    if (this.fireDampGrid) this.fireDampGrid.fill(0);
+    this.mootQuenchFlasks = 0;
     if (this.cemeteryGrid) this.cemeteryGrid.fill(0);
     if (this.crimeHeatGrid) this.crimeHeatGrid.fill(0);
     if (this.storyMarkers) {
@@ -1153,7 +1213,7 @@ Sim.World = class World {
     this._vipCacheTick = -1;
     this._lastBlacksmithEurekaDay = -99;
     this._lastAlchemistEurekaDay = -99;
-    this.alchemyFormulas = { poultice: false, frostTonic: false, calmingDraught: false };
+    this.alchemyFormulas = { poultice: false, frostTonic: false, calmingDraught: false, quenchFlask: false };
     this.societies = [];
     this.nextSocietyId = 1;
     this._syndicateExileTruceUntil = 0;
@@ -2125,6 +2185,7 @@ Sim.World = class World {
         poultice: 0,
         frostTonic: 0,
         calmingDraught: 0,
+        quenchFlask: 0,
         nightshade: 0,
         poisonVial: 0,
         ownerId: 0,
@@ -2197,6 +2258,14 @@ Sim.World = class World {
         ((tileDef !== T.GRASS && tileDef !== T.DIRT && tileDef !== T.ASH) ||
          (prev && prev.onFire && tileDef === T.ASH))) {
       if (this.removeSeasonalDecorAt) this.removeSeasonalDecorAt(x, y);
+    }
+    if (this.clearGrid && this._clearTileCount > 0 &&
+        (tileDef === T.GRASS || tileDef === T.DIRT || tileDef === T.ASH) &&
+        this.clearGrid[dCellIdx] !== 0) {
+      this.clearGrid[dCellIdx] = 0;
+      this._clearTileCount = Math.max(0, this._clearTileCount - 1);
+      if (this._zoneCounts) this._zoneCounts.clear = Math.max(0, this._zoneCounts.clear - 1);
+      this._zoneOverlayDirty = true;
     }
 
     const tile = this.createTile(tileDef);
@@ -2791,6 +2860,7 @@ Sim.World = class World {
   }
 
   step() {
+    if (this.surveyMode) return;
     this.tickCount++;
     this.recentEvents.length = 0;
 
@@ -2831,8 +2901,7 @@ Sim.World = class World {
     if (rolledMidnight) {
       this.stepDailyRoadDecay();
       this.stepOutlandsDaily(this.log);
-      this.trySpawnWanderingHomesteaders(this._npcsRef, this.log);
-      this.trySpawnBoardingCommoners(this._npcsRef, this.log);
+      this.evaluateCrossroadsArrival(this._npcsRef, this.log);
       if (this.evaluateBoardingLoftGraduation) this.evaluateBoardingLoftGraduation(this._npcsRef, this.log);
       if (this.evaluateAbandonedBuildSites) this.evaluateAbandonedBuildSites(this._npcsRef, this.log);
       if (this.evaluateEncroachmentGrievances) this.evaluateEncroachmentGrievances(this._npcsRef, this.log);
@@ -2841,6 +2910,7 @@ Sim.World = class World {
       this.evaluateCouncilElections(this._npcsRef, this.log);
       this.evaluateCemeteryProposal(this._npcsRef, this.log);
       this.evaluateTavernCharterProposal(this._npcsRef, this.log);
+      if (this.evaluateZoningOrdinanceProposal) this.evaluateZoningOrdinanceProposal(this._npcsRef, this.log);
       if (Sim.Logger && this._npcsRef) {
         Sim.Logger.recordDailySnapshot(this, this._npcsRef);
       }
@@ -2938,62 +3008,61 @@ Sim.World = class World {
       }
     }
     if (this.stepDuelingArenas) this.stepDuelingArenas(this._npcsRef, this.log);
+    if (this.stepMarketDay) this.stepMarketDay(this._npcsRef, this.log);
     this.stepPhysics();
   }
 
-  trySpawnWanderingHomesteaders(npcs = null, log = null) {
-    const roster = npcs || this._npcsRef;
-    if (!roster || this.day < 45) return false;
-    if ((this.day - (this._lastMigrationDay || -99)) < 15) return false;
-    if (roster.length >= (Sim.CONFIG.MAX_POP || 60) + 40) return false;
+  createDefaultCrossroads() {
+    return {
+      active: false,
+      eventId: 0,
+      openedDay: 0,
+      openedTick: 0,
+      nextWaveDay: 4,
+      entryX: -1,
+      entryY: -1,
+      autoChoiceIndex: 0,
+      remainingSec: 20,
+      totalSec: 20,
+      scoutedBy: '',
+      scoutName: '',
+      lastOutcome: '',
+      bands: []
+    };
+  }
 
-    let living = 0;
-    const fertile = [];
+  getCrossroadsScoutInfo(npcs = null) {
+    const roster = npcs || this._npcsRef || [];
+    let watchmanName = '';
     for (let i = 0; i < roster.length; i++) {
       const n = roster[i];
-      if (!n || !n.alive || n.isOffMap || n.isExiled) continue;
-      living++;
-      if (n.isImprisoned || n.isCondemned || !n.isMarriageEligible || !n.isMarriageEligible()) continue;
-      const sp = n.partnerId > 0 ? roster[n.partnerId - 1] : null;
-      if (sp && sp.alive) continue;
-      fertile.push(n);
-    }
-    let hasUnrelatedPair = false;
-    for (let i = 0; i < fertile.length && !hasUnrelatedPair; i++) {
-      for (let j = i + 1; j < fertile.length; j++) {
-        if (!fertile[i].isCloseKin(fertile[j])) {
-          hasUnrelatedPair = true;
-          break;
-        }
+      if (!n || !n.alive || n.isOffMap || n.isExiled || n.isImprisoned || n.isCondemned) continue;
+      if (n.geniusRole === 'Sleuth') {
+        return { pierced: true, by: 'sleuth', scoutName: String(n.name || 'Sleuth') };
+      }
+      if (!watchmanName && n.calling === 'Watchman') {
+        watchmanName = String(n.name || 'Watchman');
       }
     }
-    if (living > 8 && hasUnrelatedPair) return false;
-
-    let vacantEstates = 0;
-    let targetEst = null;
-    for (let e = 0; e < this.estates.length; e++) {
-      const est = this.estates[e];
-      if (!est || est.isGaol) continue;
-      const res = this.getEstateResidentsInfo(est.id, roster);
-      if (res && res.isAbandoned) {
-        vacantEstates++;
-        if (!targetEst) targetEst = est;
-      }
+    if (watchmanName) {
+      return { pierced: true, by: 'watchman', scoutName: watchmanName };
     }
-    if (vacantEstates === 0 || !targetEst) return false;
-    if (Math.random() > 0.45) return false;
+    return { pierced: false, by: '', scoutName: '' };
+  }
 
+  pickCrossroadsEntryTile() {
     const T = Sim.CONFIG.TILES;
-    const tcx = (targetEst.minX + targetEst.maxX) >> 1;
-    const tcy = (targetEst.minY + targetEst.maxY) >> 1;
+    const tcx = (this.spawnAnchorX !== undefined ? this.spawnAnchorX : (this.w >> 1));
+    const tcy = (this.spawnAnchorY !== undefined ? this.spawnAnchorY : (this.h >> 1));
     let bestX = -1;
     let bestY = -1;
     let bestScore = -99999;
     const considerEdge = (ex, ey) => {
       if (this.isSafeWalkableBorderTile ? !this.isSafeWalkableBorderTile(ex, ey) : !this.inBounds(ex, ey)) return;
-      const t = this.grid[ey][ex];
-      if (!t.type.walkable || t.onFire || t.isIndoors || t.type === T.WATER || t.type.isDoor) return;
-      const roadBonus = this.hasNearbyRoadTile(ex, ey, 3) ? 30 : 0;
+      const row = this.grid && this.grid[ey];
+      const t = row ? row[ex] : null;
+      if (!t || !t.type.walkable || t.onFire || t.isIndoors || t.type === T.WATER || t.type === T.CLIFF || t.type.isDoor) return;
+      const roadBonus = (this.hasNearbyRoadTile && this.hasNearbyRoadTile(ex, ey, 3)) ? 30 : 0;
       const sc = roadBonus - (Math.abs(ex - tcx) + Math.abs(ey - tcy)) * 0.5;
       if (sc > bestScore) {
         bestScore = sc;
@@ -3001,88 +3070,552 @@ Sim.World = class World {
         bestY = ey;
       }
     };
-    for (let x = 1; x < this.w - 1; x += 2) {
+    for (let x = 2; x < this.w - 2; x += 2) {
       considerEdge(x, 1);
       considerEdge(x, this.h - 2);
     }
-    for (let y = 1; y < this.h - 1; y += 2) {
+    for (let y = 2; y < this.h - 2; y += 2) {
       considerEdge(1, y);
       considerEdge(this.w - 2, y);
     }
-    if (bestX < 0) return false;
+    if (bestX < 0) {
+      bestX = Math.max(1, Math.min(this.w - 2, tcx));
+      bestY = Math.max(1, Math.min(this.h - 2, tcy));
+    }
+    return { x: bestX, y: bestY };
+  }
 
-    const settlers = [];
-    for (let k = 0; k < 2; k++) {
-      let sx = bestX;
-      let sy = bestY;
-      if (k === 1) {
-        for (let d = 0; d < 4; d++) {
-          const nx = bestX + (d === 0 ? 1 : (d === 1 ? -1 : 0));
-          const ny = bestY + (d === 2 ? 1 : (d === 3 ? -1 : 0));
-          if (this.inBounds(nx, ny) && this.grid[ny][nx].type.walkable && this.grid[ny][nx].type !== T.WATER) {
+  _pickCrossroadsUniqueName(roster, takenNames, wantGender, isFounderOrMigrant) {
+    const taken = Object.create(null);
+    for (let i = 0; i < takenNames.length; i++) {
+      taken[String(takenNames[i]).toLowerCase()] = true;
+    }
+    let name = '';
+    for (let tries = 0; tries < 10; tries++) {
+      const cand = Sim.pickUniqueName
+        ? Sim.pickUniqueName(roster, this, { isFounderOrMigrant, gender: wantGender })
+        : Sim.CONFIG.NAMES[Math.floor(Math.random() * Sim.CONFIG.NAMES.length)];
+      if (cand && !taken[String(cand).toLowerCase()]) {
+        name = cand;
+        break;
+      }
+    }
+    if (!name) {
+      const pool = Sim.CONFIG.NAMES || ['Alden', 'Bryn', 'Corin', 'Dael', 'Eira', 'Frida'];
+      for (let i = 0; i < pool.length; i++) {
+        const cand = pool[Math.floor(Math.random() * pool.length)];
+        if (cand && !taken[String(cand).toLowerCase()]) {
+          name = cand;
+          break;
+        }
+      }
+    }
+    if (!name) name = `Wayfarer ${takenNames.length + 1}`;
+    takenNames.push(name);
+    return name;
+  }
+
+  _buildCrossroadsTraveler(roster, takenNames, opts) {
+    const wantG = Math.random() < 0.5 ? 'F' : 'M';
+    const name = this._pickCrossroadsUniqueName(roster, takenNames, wantG, opts.isFounderOrMigrant !== false);
+    const isFem = (Sim.Appearances && Sim.Appearances.getGenderForName)
+      ? (Sim.Appearances.getGenderForName(name) === 'F' ? 1 : 0)
+      : (wantG === 'F' ? 1 : 0);
+    const lookBits = (Sim.Appearances && Sim.Appearances.rollLookBits)
+      ? Sim.Appearances.rollLookBits(name, Math.random, isFem)
+      : 0;
+    const isCommonfolk = Boolean(opts.isCommonfolk);
+    let color;
+    if (isCommonfolk) {
+      const cfPal = Sim.CONFIG.COMMONFOLK_PALETTE || ['#6b6357', '#746c5c', '#5e6658', '#6e5c4f'];
+      color = cfPal[Math.floor(Math.random() * cfPal.length)];
+    } else {
+      const hue = Math.floor(Math.random() * 210 + 18);
+      const sat = Math.floor(28 + Math.random() * 18);
+      const lit = Math.floor(39 + Math.random() * 10);
+      color = `hsl(${hue}, ${sat}%, ${lit}%)`;
+    }
+    const traits = Array.isArray(opts.traits) ? opts.traits.slice() : [];
+    return {
+      name,
+      isFemale: isFem,
+      ageDays: Math.round((16 + Math.random() * 16) * 10) / 10,
+      lookBits,
+      color,
+      isCommonfolk,
+      preferredCalling: String(opts.preferredCalling || 'Villager'),
+      aspiringGenius: String(opts.aspiringGenius || ''),
+      traits,
+      maskedTraitIndex: typeof opts.maskedTraitIndex === 'number' ? opts.maskedTraitIndex : -1,
+      revealedBy: String(opts.revealedBy || ''),
+      scoutName: String(opts.scoutName || '')
+    };
+  }
+
+  _isVolatileCrossroadsTrait(tid) {
+    if (tid === 'cold_blooded') return true;
+    const td = Sim.TRAITS && Sim.TRAITS[tid];
+    return Boolean(td && td.category === 'dark');
+  }
+
+  _rollSingleCrossroadsBand(roster, takenNames, scout) {
+    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    const sizeRoll = Math.random();
+    const count = sizeRoll < 0.30 ? 1 : (sizeRoll < 0.78 ? 2 : 3);
+    const callings = ['Villager', 'Villager', 'Mason', 'Provisioner', 'Healer', 'Hunter', 'Watchman', 'Hearth Priest', 'Grove Tender', 'Gravetender'];
+    const mildPool = (Sim.CONFIG && Sim.CONFIG.COMMONFOLK_MILD_TRAITS) || ['stoic', 'caretaker', 'peacemaker', 'fleet_footed', 'gossip', 'glutton', 'ascetic', 'frostborn', 'smokemaster', 'festive'];
+    const travelers = [];
+
+    let darkCount = 0;
+    let darkTravelers = 0;
+    let craftCount = 0;
+    let socialGoodCount = 0;
+    let hasAspiring = '';
+    let hasThiefTrait = false;
+
+    for (let i = 0; i < count; i++) {
+      const dna = {
+        sociability: Math.random(),
+        caution: Math.random(),
+        industriousness: Math.random(),
+        empathy: Math.random(),
+        aggression: Math.random()
+      };
+      const isCommonfolk = i === 0 ? (Math.random() < 0.12) : (Math.random() < 0.20);
+      let traits = [];
+      if (isCommonfolk) {
+        if (Math.random() < 0.28) traits.push('festive');
+        else if (Math.random() < 0.72) traits.push(pick(mildPool));
+        if (Math.random() < 0.18 && Sim.TRAIT_LIST && Sim.TRAIT_LIST.length > 0) {
+          const extra = pick(Sim.TRAIT_LIST).id;
+          if (extra && (!Sim.areTraitsCompatible || Sim.areTraitsCompatible(traits, extra))) {
+            traits.push(extra);
+          }
+        }
+      } else {
+        traits = Sim.rollInitialTraits ? Sim.rollInitialTraits(dna, null, null) : [];
+      }
+
+      const preferredCalling = isCommonfolk ? 'Villager' : pick(callings);
+      let aspiringGenius = '';
+      if (!isCommonfolk && Math.random() < 0.16) {
+        if (preferredCalling === 'Healer') aspiringGenius = 'Alchemist';
+        else if (preferredCalling === 'Mason') aspiringGenius = 'Blacksmith';
+        else if (preferredCalling === 'Provisioner' || preferredCalling === 'Grove Tender') aspiringGenius = 'Cultivator';
+        else aspiringGenius = pick(['Alchemist', 'Blacksmith', 'Cultivator']);
+      }
+      if (aspiringGenius && !hasAspiring) hasAspiring = aspiringGenius;
+
+      const volatileIndices = [];
+      for (let ti = 0; ti < traits.length; ti++) {
+        const tid = traits[ti];
+        const td = Sim.TRAITS && Sim.TRAITS[tid];
+        if (this._isVolatileCrossroadsTrait(tid)) {
+          volatileIndices.push(ti);
+          darkCount++;
+          if (tid === 'covetous' || tid === 'poacher') hasThiefTrait = true;
+        } else if (td && td.category === 'craft') {
+          craftCount++;
+        } else if (td && (td.id === 'caretaker' || td.id === 'peacemaker' || td.id === 'loyal' || td.id === 'festive' || td.id === 'stoic')) {
+          socialGoodCount++;
+        }
+      }
+      if (volatileIndices.length > 0) darkTravelers++;
+
+      let maskedTraitIndex = -1;
+      if (volatileIndices.length > 0 && Math.random() < 0.70) {
+        maskedTraitIndex = pick(volatileIndices);
+      }
+
+      travelers.push(this._buildCrossroadsTraveler(roster, takenNames, {
+        isCommonfolk,
+        preferredCalling,
+        aspiringGenius,
+        traits,
+        maskedTraitIndex,
+        revealedBy: (maskedTraitIndex >= 0 && scout.pierced) ? scout.by : '',
+        scoutName: (maskedTraitIndex >= 0 && scout.pierced) ? scout.scoutName : '',
+        isFounderOrMigrant: !isCommonfolk
+      }));
+    }
+
+    // Derive band classification & emergent flavor AFTER rolling
+    let kind;
+    let riskTag;
+    let title;
+    let subtitle;
+    if (darkCount === 0) {
+      kind = 'clean';
+      riskTag = 'Clean';
+      if (count === 1) {
+        title = hasAspiring ? `Aspiring ${hasAspiring}` : 'Lone Pilgrim';
+        subtitle = 'A quiet traveler seeking hearth and honest labor.';
+      } else if (hasAspiring || craftCount >= 2) {
+        title = 'Wandering Artisans';
+        subtitle = hasAspiring
+          ? `Skilled company carrying an aspiring ${hasAspiring}.`
+          : 'Capable hands looking to settle and build.';
+      } else if (socialGoodCount >= 2) {
+        title = 'Kindred Settlers';
+        subtitle = 'Warm-hearted newcomers bound for the valley.';
+      } else {
+        title = pick(['Guild Wayfarers', 'Valley Wayfarers']);
+        subtitle = 'Clean settlers seeking honest work & shelter.';
+      }
+    } else if (darkCount === 1 || (darkTravelers < travelers.length && darkCount <= 2)) {
+      kind = 'mixed';
+      riskTag = 'Mixed Risk';
+      if (count === 1) {
+        title = 'Troubled Drifter';
+        subtitle = 'One lone wanderer with a checkered past.';
+      } else if (hasAspiring) {
+        title = 'Motley Caravan';
+        subtitle = `An aspiring ${hasAspiring} traveling with rough company.`;
+      } else if (darkCount >= 2) {
+        title = 'Shady Drifters';
+        subtitle = 'Uneasy companions with more than one sharp edge.';
+      } else {
+        title = pick(['Rough-Edged Crew', 'Motley Caravan']);
+        subtitle = 'Ordinary folk traveling beside a risky companion.';
+      }
+    } else {
+      kind = 'volatile';
+      riskTag = 'High Risk';
+      title = (hasThiefTrait || darkCount >= 3) ? 'Desperate Outcasts' : 'Volatile Wanderers';
+      subtitle = 'Trouble walks right up to the gate.';
+    }
+
+    // Organic risk-driven temptations / bribes
+    let marksPayout = 0;
+    let supplies = { rations: 1 + Math.floor(Math.random() * 2) };
+    let supplyLabel = `${supplies.rations} Rations`;
+
+    if (kind === 'clean') {
+      const cleanPacks = [
+        { supplies: { rations: 2 }, supplyLabel: '2 Rations' },
+        { supplies: { rations: 2, wood: 3 }, supplyLabel: '2 Rations, 3 Wood' },
+        { supplies: { rations: 2, herbs: 1 }, supplyLabel: '2 Rations, 1 Herb' }
+      ];
+      const cp = pick(cleanPacks);
+      supplies = cp.supplies;
+      supplyLabel = cp.supplyLabel;
+    } else if (kind === 'mixed') {
+      const offerBribe = (darkCount >= 2 || hasThiefTrait) && Math.random() < 0.30;
+      if (offerBribe) {
+        marksPayout = 8 + Math.floor(Math.random() * 8); // 8..15 Marks
+        const mixedBribePacks = [
+          { supplies: { rations: 3, smokedMeat: 2 }, supplyLabel: '3 Rations, 2 Smoked Meat' },
+          { supplies: { rations: 3, curedLeather: 2 }, supplyLabel: '3 Rations, 2 Leather' },
+          { supplies: { rations: 2, wood: 4 }, supplyLabel: '2 Rations, 4 Wood' }
+        ];
+        const mp = pick(mixedBribePacks);
+        supplies = mp.supplies;
+        supplyLabel = mp.supplyLabel;
+        subtitle = `${subtitle} Offering a purse to look the other way.`;
+      } else {
+        const mixedPacks = [
+          { supplies: { rations: 2, herbs: 1 }, supplyLabel: '2 Rations, 1 Herb' },
+          { supplies: { rations: 3 }, supplyLabel: '3 Rations' },
+          { supplies: { rations: 2, stone: 3 }, supplyLabel: '2 Rations, 3 Stone' }
+        ];
+        const mp = pick(mixedPacks);
+        supplies = mp.supplies;
+        supplyLabel = mp.supplyLabel;
+      }
+    } else {
+      const bribeChance = darkCount >= 3 ? 0.90 : 0.80;
+      if (Math.random() < bribeChance) {
+        marksPayout = 14 + Math.floor(Math.random() * 17); // 14..30 Marks
+        const contrabandPool = [
+          { supplies: { smokedMeat: 4, rations: 4, wood: 4 }, supplyLabel: '4 Smoked Meat, 4 Rations, 4 Wood' },
+          { supplies: { ingot: 2, rations: 4, curedLeather: 2 }, supplyLabel: '2 Ingots, 4 Rations, 2 Leather' },
+          { supplies: { smokedFish: 4, rations: 3, stone: 5 }, supplyLabel: '4 Smoked Fish, 3 Rations, 5 Stone' }
+        ];
+        const cp = pick(contrabandPool);
+        supplies = cp.supplies;
+        supplyLabel = cp.supplyLabel;
+        subtitle = `${subtitle} Offers immediate coin & contraband.`;
+      } else {
+        supplies = { rations: 2, wood: 2 };
+        supplyLabel = '2 Rations, 2 Wood';
+      }
+    }
+
+    return {
+      id: `${kind}_${count}_${darkCount}`,
+      kind,
+      title,
+      subtitle,
+      riskTag,
+      darkCount,
+      marksPayout,
+      supplies,
+      supplyLabel,
+      travelers
+    };
+  }
+
+  generateCrossroadsBands(npcs = null, scoutInfo = null) {
+    const roster = npcs || this._npcsRef || [];
+    const scout = scoutInfo || this.getCrossroadsScoutInfo(roster);
+    const takenNames = [];
+    const bandCount = Math.random() < 0.30 ? 2 : 3;
+    const bands = [];
+    for (let bi = 0; bi < bandCount; bi++) {
+      bands.push(this._rollSingleCrossroadsBand(roster, takenNames, scout));
+    }
+    return bands;
+  }
+
+  isHeadlessCrossroadsEnv() {
+    if (typeof document === 'undefined' || !document || typeof document.getElementById !== 'function') {
+      return true;
+    }
+    if (this.crossroadsUiAttached === true) return false;
+    const overlay = document.getElementById('crossroads-overlay');
+    if (!overlay) return true;
+    if (document.body && document.body.classList && document.body.classList.contains('in-main-menu')) {
+      return true;
+    }
+    return false;
+  }
+
+  openCrossroadsEvent(npcs = null, log = null, opts = null) {
+    const roster = npcs || this._npcsRef;
+    if (!roster) return false;
+    if (!this.crossroads) this.crossroads = this.createDefaultCrossroads();
+    const cr = this.crossroads;
+    const entry = this.pickCrossroadsEntryTile();
+    const scout = this.getCrossroadsScoutInfo(roster);
+    const bands = this.generateCrossroadsBands(roster, scout);
+
+    let allExtreme = bands.length > 0;
+    let totalWeight = 0;
+    for (let bi = 0; bi < bands.length; bi++) {
+      const b = bands[bi];
+      const isVol = b.kind === 'volatile' || b.kind === 'desperate_outcast';
+      if (!isVol || (b.darkCount || 0) < 3) allExtreme = false;
+      totalWeight += (b.kind === 'clean' || b.kind === 'pure_boon') ? 3 : (isVol ? 1 : 2);
+    }
+    let autoChoiceIndex = 0;
+    if (allExtreme && Math.random() < 0.25) {
+      autoChoiceIndex = -1;
+    } else if (totalWeight > 0) {
+      let pickW = Math.random() * totalWeight;
+      for (let bi = 0; bi < bands.length; bi++) {
+        const b = bands[bi];
+        const isVol = b.kind === 'volatile' || b.kind === 'desperate_outcast';
+        pickW -= (b.kind === 'clean' || b.kind === 'pure_boon') ? 3 : (isVol ? 1 : 2);
+        if (pickW <= 0) {
+          autoChoiceIndex = bi;
+          break;
+        }
+      }
+    }
+
+    cr.active = true;
+    cr.eventId = (cr.eventId || 0) + 1;
+    cr.openedDay = this.day;
+    cr.openedTick = this.tickCount;
+    cr.entryX = entry.x;
+    cr.entryY = entry.y;
+    cr.autoChoiceIndex = autoChoiceIndex;
+    cr.totalSec = 20;
+    cr.remainingSec = 20;
+    cr.scoutedBy = scout.pierced ? scout.by : '';
+    cr.scoutName = scout.pierced ? scout.scoutName : '';
+    cr.bands = bands;
+    if (this.stats) this.stats.crossroadsEvents = (this.stats.crossroadsEvents || 0) + 1;
+
+    if (Sim.Logger) {
+      Sim.Logger.record('MIGRATION', `Valley Gate Crossroads #${cr.eventId} opened at (${entry.x},${entry.y})`, {
+        subtype: 'crossroads_opened',
+        eventId: cr.eventId,
+        entryPos: [entry.x, entry.y],
+        scoutedBy: cr.scoutedBy,
+        autoChoiceIndex
+      }, this);
+    }
+
+    if (this.isHeadlessCrossroadsEnv() && !(opts && opts.keepOpen)) {
+      this.resolveCrossroads(autoChoiceIndex, roster, log, true);
+    }
+    return true;
+  }
+
+  resolveCrossroads(choiceIdx, npcs = null, log = null, isAuto = false) {
+    const roster = npcs || this._npcsRef;
+    if (!this.crossroads || !this.crossroads.active) return false;
+    const cr = this.crossroads;
+    const emitLog = log || this.log;
+    const bands = Array.isArray(cr.bands) ? cr.bands : [];
+    const entryX = cr.entryX >= 0 ? cr.entryX : (this.w >> 1);
+    const entryY = cr.entryY >= 0 ? cr.entryY : (this.h >> 1);
+
+    cr.nextWaveDay = this.day + 8 + Math.floor(Math.random() * 3);
+    this._lastMigrationDay = this.day;
+    this._lastCommonerMigrationDay = this.day;
+
+    if (choiceIdx === -1 || choiceIdx < 0 || choiceIdx >= bands.length) {
+      cr.active = false;
+      cr.bands = [];
+      cr.remainingSec = 0;
+      cr.lastOutcome = 'barred';
+      if (this.stats) this.stats.crossroadsBarred = (this.stats.crossroadsBarred || 0) + 1;
+      if (Sim.Logger) {
+        Sim.Logger.record('MIGRATION', `Valley Gate barred on Crossroads #${cr.eventId}; all bands turned away.`, {
+          subtype: 'crossroads_barred',
+          eventId: cr.eventId,
+          entryPos: [entryX, entryY]
+        }, this);
+      }
+      if (emitLog) {
+        emitLog(`VALLEY GATE BARRED: The village turned away all waiting traveler bands at (${entryX},${entryY}).`, 'life', { pos: [entryX, entryY] });
+      }
+      return true;
+    }
+
+    const band = bands[choiceIdx];
+    const T = Sim.CONFIG.TILES;
+    const maxPopHard = (Sim.CONFIG.MAX_POP || 60) + 40;
+    const spawned = [];
+    const travelers = Array.isArray(band.travelers) ? band.travelers : [];
+    for (let k = 0; k < travelers.length; k++) {
+      if (!roster || roster.length >= maxPopHard) break;
+      const tr = travelers[k];
+      let sx = entryX;
+      let sy = entryY;
+      if (k > 0) {
+        const offsets = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1]];
+        for (let d = 0; d < offsets.length; d++) {
+          const nx = entryX + offsets[d][0];
+          const ny = entryY + offsets[d][1];
+          if (this.inBounds(nx, ny) && this.grid[ny][nx].type.walkable && this.grid[ny][nx].type !== T.WATER && this.grid[ny][nx].type !== T.CLIFF) {
             sx = nx;
             sy = ny;
             break;
           }
         }
       }
-      const wantG = Math.random() < 0.5 ? 'F' : 'M';
-      const name = Sim.pickUniqueName
-        ? Sim.pickUniqueName(roster, this, { isFounderOrMigrant: true, gender: wantG })
-        : Sim.CONFIG.NAMES[Math.floor(Math.random() * Sim.CONFIG.NAMES.length)];
-      const isFem = (Sim.Appearances && Sim.Appearances.getGenderForName) ? (Sim.Appearances.getGenderForName(name) === 'F' ? 1 : 0) : (wantG === 'F' ? 1 : 0);
-      const npc = new Sim.NPC(roster.length + 1, name, sx, sy, {
+      const npc = new Sim.NPC(roster.length + 1, tr.name, sx, sy, {
         gen: 1,
-        ageDays: 16 + Math.random() * 10,
+        ageDays: tr.ageDays,
         birthDay: this.day,
-        homeX: tcx,
-        homeY: tcy,
-        isFemale: isFem
+        homeX: (this.spawnAnchorX !== undefined ? this.spawnAnchorX : (this.w >> 1)),
+        homeY: (this.spawnAnchorY !== undefined ? this.spawnAnchorY : (this.h >> 1)),
+        isFemale: tr.isFemale,
+        lookBits: tr.lookBits,
+        color: tr.color,
+        isCommonfolk: Boolean(tr.isCommonfolk),
+        calling: tr.isCommonfolk ? 'Villager' : (tr.preferredCalling || 'Villager'),
+        traits: Array.isArray(tr.traits) ? tr.traits : []
       });
       npc._world = this;
       npc._npcs = roster;
       npc.hunger = 82;
       npc.warmth = 82;
-      npc.inventory.berries = 3;
-      npc.inventory.wood = 1;
       npc.homePlanCooldown = 0;
       npc._migrantGraceUntil = this.tickCount + (Sim.CONFIG.TICKS_PER_DAY || 840) * 2;
-      npc.addJournal(this, 'Arrived in the valley as a wandering homesteader seeking a vacant home');
+      if (tr.aspiringGenius === 'Alchemist') npc.alchemistLessons = Math.max(npc.alchemistLessons || 0, 2);
+      else if (tr.aspiringGenius === 'Blacksmith') npc.blacksmithLessons = Math.max(npc.blacksmithLessons || 0, 2);
+      else if (tr.aspiringGenius === 'Cultivator') npc.cultivatorLessons = Math.max(npc.cultivatorLessons || 0, 2);
+      if (tr.isCommonfolk && this.getAssignedBoardingHall) {
+        const assigned = this.getAssignedBoardingHall(npc, roster);
+        if (assigned) {
+          npc.lodgingEstateId = assigned.estateId;
+          npc.homeRoomId = assigned.roomId;
+          npc.houseX = assigned.stairsX;
+          npc.houseY = assigned.stairsY;
+        }
+      }
+      if (k === 0 && band.supplies && typeof band.supplies === 'object') {
+        for (const sk in band.supplies) {
+          if (npc.inventory[sk] !== undefined) {
+            npc.inventory[sk] = (npc.inventory[sk] || 0) + (band.supplies[sk] | 0);
+          }
+        }
+      } else {
+        npc.inventory.berries = Math.max(npc.inventory.berries || 0, 2);
+      }
+      if (npc.clampInventory) npc.clampInventory();
+      npc.addJournal(this, `Entered the valley with the ${band.title} band at Crossroads #${cr.eventId}`);
       roster.push(npc);
-      settlers.push(npc);
+      spawned.push(npc);
+      if (this.crossroadsUiAttached && Sim.Meta) {
+        if (npc.calling && Sim.Meta.discoverCalling) Sim.Meta.discoverCalling(npc.calling, { world: this, silent: true });
+        if (Array.isArray(npc.traits) && Sim.Meta.discoverTrait) {
+          for (let ti = 0; ti < npc.traits.length; ti++) Sim.Meta.discoverTrait(npc.traits[ti], { world: this, silent: true });
+        }
+      }
     }
-    if (settlers.length === 2) {
-      settlers[0].adjustTrust(settlers[1].id, 0.20);
-      settlers[1].adjustTrust(settlers[0].id, 0.20);
+    for (let i = 0; i < spawned.length; i++) {
+      for (let j = i + 1; j < spawned.length; j++) {
+        spawned[i].adjustTrust(spawned[j].id, 0.20);
+        spawned[j].adjustTrust(spawned[i].id, 0.20);
+      }
     }
 
-    this._lastMigrationDay = this.day;
-    this.stats.migrants = (this.stats.migrants || 0) + settlers.length;
-    this.stats.migrationWaves = (this.stats.migrationWaves || 0) + 1;
+    let grantedMarks = 0;
+    if ((band.marksPayout || 0) > 0) {
+      grantedMarks = this.awardCivicMarks(band.marksPayout, 'crossroads', false);
+    }
+
+    if (this.stats) {
+      this.stats.migrants = (this.stats.migrants || 0) + spawned.length;
+      this.stats.migrationWaves = (this.stats.migrationWaves || 0) + 1;
+      this.stats.crossroadsAdmitted = (this.stats.crossroadsAdmitted || 0) + spawned.length;
+    }
     this._estateResCacheTick = -999;
 
+    const namesStr = spawned.map((s) => s.name).join(', ');
+    const payoutNote = grantedMarks > 0 ? ` (+${grantedMarks} Civic Marks & ${band.supplyLabel})` : (band.supplyLabel ? ` (${band.supplyLabel})` : '');
+    const autoNote = isAuto ? ' [Auto-Resolved]' : '';
+    cr.active = false;
+    cr.bands = [];
+    cr.remainingSec = 0;
+    cr.lastOutcome = band.id || band.kind;
+
     if (Sim.Logger) {
-      Sim.Logger.record('MIGRATION', `Wandering homesteaders ${settlers.map((s) => s.name).join(' & ')} arrived at (${bestX},${bestY}) seeking ${vacantEstates} vacant estate${vacantEstates === 1 ? '' : 's'}`, {
-        subtype: 'wandering_homesteaders',
-        settlers: settlers.map((s) => s.name),
-        settlerIds: settlers.map((s) => s.id),
-        livingPop: living,
-        unrelatedFertilePair: hasUnrelatedPair,
-        vacantEstates,
-        targetEstateId: targetEst.id,
-        entryPos: [bestX, bestY],
-        pos: [bestX, bestY]
+      Sim.Logger.record('MIGRATION', `Crossroads #${cr.eventId} admitted ${band.title}: ${namesStr}${payoutNote}${autoNote}`, {
+        subtype: 'crossroads_admitted',
+        eventId: cr.eventId,
+        bandKind: band.kind,
+        settlers: spawned.map((s) => s.name),
+        settlerIds: spawned.map((s) => s.id),
+        marksPayout: grantedMarks,
+        isAuto,
+        entryPos: [entryX, entryY]
       }, this);
     }
-    const emitLog = log || this.log;
     if (emitLog) {
       emitLog(
-        `WANDERING HOMESTEADERS! ${settlers.map((s) => s.name).join(' & ')} arrived along the valley road at (${bestX},${bestY}), bringing fresh bloodlines to claim vacant homes!`,
+        `VALLEY GATE CROSSROADS: Admitted ${band.title} (${namesStr})${payoutNote} at (${entryX},${entryY}).${autoNote}`,
         'life',
-        { pos: [bestX, bestY], npcId: settlers[0].id }
+        { pos: [entryX, entryY], npcId: spawned[0] ? spawned[0].id : 0 }
       );
     }
     return true;
+  }
+
+  evaluateCrossroadsArrival(npcs = null, log = null) {
+    if (this.surveyMode) return false;
+    const roster = npcs || this._npcsRef;
+    if (!roster) return false;
+    if (!this.crossroads) this.crossroads = this.createDefaultCrossroads();
+    const cr = this.crossroads;
+    if (cr.active) return false;
+    const pyr = this.getPopulationPyramid(roster);
+    const maxCrossroadsPop = Sim.CONFIG.CROSSROADS_MAX_POP || 42;
+    if (pyr.alive >= maxCrossroadsPop) return false;
+
+    const dueRegular = this.day >= (cr.nextWaveDay || 4);
+    const dueEmergency = this.day >= 6 && pyr.alive <= 8 && this.day >= (this._lastMigrationDay || -99) + 5;
+    if (!dueRegular && !dueEmergency) return false;
+    return this.openCrossroadsEvent(roster, log);
+  }
+
+  trySpawnWanderingHomesteaders(npcs = null, log = null) {
+    return this.evaluateCrossroadsArrival(npcs, log);
   }
 
   getPopulationPyramid(npcs = null) {
@@ -3104,131 +3637,25 @@ Sim.World = class World {
   }
 
   trySpawnBoardingCommoners(npcs = null, log = null) {
-    const roster = npcs || this._npcsRef;
-    if (!roster || this.day < 12) return false;
-    if ((this.day - (this._lastCommonerMigrationDay || 0)) < 10) return false;
-    if (!this.boardingHalls || this.boardingHalls.length === 0) return false;
-    const pyr = this.getPopulationPyramid(roster);
-    const maxPop = Sim.CONFIG.MAX_POP || 56;
-    if (pyr.commonfolkCount >= 10 || pyr.alive >= maxPop - 4) return false;
-
-    const T = Sim.CONFIG.TILES;
-    const hall = this.boardingHalls[0];
-    if (!hall) return false;
-    const tcx = hall.stairsX >= 0 ? hall.stairsX : (this.w >> 1);
-    const tcy = hall.stairsY >= 0 ? hall.stairsY : (this.h >> 1);
-    let bestX = -1;
-    let bestY = -1;
-    let bestScore = -99999;
-    const considerEdge = (ex, ey) => {
-      if (this.isSafeWalkableBorderTile ? !this.isSafeWalkableBorderTile(ex, ey) : !this.inBounds(ex, ey)) return;
-      const t = this.grid[ey][ex];
-      if (!t || !t.type.walkable || t.onFire || t.isIndoors || t.type === T.WATER || t.type.isDoor) return;
-      const roadBonus = (this.hasNearbyRoadTile && this.hasNearbyRoadTile(ex, ey, 3)) ? 25 : 0;
-      const sc = roadBonus - (Math.abs(ex - tcx) + Math.abs(ey - tcy)) * 0.5;
-      if (sc > bestScore) {
-        bestScore = sc;
-        bestX = ex;
-        bestY = ey;
-      }
-    };
-    for (let x = 2; x < this.w - 2; x += 2) {
-      considerEdge(x, 1);
-      considerEdge(x, this.h - 2);
-    }
-    for (let y = 2; y < this.h - 2; y += 2) {
-      considerEdge(1, y);
-      considerEdge(this.w - 2, y);
-    }
-    if (bestX < 0) return false;
-
-    const count = (pyr.alive <= maxPop - 6 && pyr.commonfolkCount <= 8) ? 2 : 1;
-    const newcomers = [];
-    for (let k = 0; k < count; k++) {
-      let sx = bestX;
-      let sy = bestY;
-      if (k === 1) {
-        for (let d = 0; d < 4; d++) {
-          const nx = bestX + (d === 0 ? 1 : (d === 1 ? -1 : 0));
-          const ny = bestY + (d === 2 ? 1 : (d === 3 ? -1 : 0));
-          if (this.inBounds(nx, ny) && this.grid[ny][nx].type.walkable && this.grid[ny][nx].type !== T.WATER) {
-            sx = nx;
-            sy = ny;
-            break;
-          }
-        }
-      }
-      const wantG = Math.random() < 0.5 ? 'F' : 'M';
-      const name = Sim.pickUniqueName
-        ? Sim.pickUniqueName(roster, this, { isFounderOrMigrant: false, gender: wantG })
-        : Sim.CONFIG.NAMES[Math.floor(Math.random() * Sim.CONFIG.NAMES.length)];
-      const isFem = (Sim.Appearances && Sim.Appearances.getGenderForName) ? (Sim.Appearances.getGenderForName(name) === 'F' ? 1 : 0) : (wantG === 'F' ? 1 : 0);
-      const cf = new Sim.NPC(roster.length + 1, name, sx, sy, {
-        gen: 1,
-        ageDays: 16 + Math.random() * 10,
-        birthDay: this.day,
-        homeX: tcx,
-        homeY: tcy,
-        isCommonfolk: true,
-        isFemale: isFem
-      });
-      cf._world = this;
-      cf._npcs = roster;
-      cf.hunger = 80;
-      cf.warmth = 80;
-      cf.inventory.berries = 3;
-      cf._migrantGraceUntil = this.tickCount + (Sim.CONFIG.TICKS_PER_DAY || 840) * 2;
-      if (this.getAssignedBoardingHall) {
-        const assigned = this.getAssignedBoardingHall(cf, roster);
-        if (assigned) {
-          cf.lodgingEstateId = assigned.estateId;
-          cf.homeRoomId = assigned.roomId;
-          cf.houseX = assigned.stairsX;
-          cf.houseY = assigned.stairsY;
-        }
-      }
-      cf.addJournal(this, 'Arrived seeking lodging at the valley Boarding Hall');
-      roster.push(cf);
-      newcomers.push(cf);
-    }
-
-    this._lastCommonerMigrationDay = this.day;
-    this.stats.migrants = (this.stats.migrants || 0) + newcomers.length;
-    this.stats.migrationWaves = (this.stats.migrationWaves || 0) + 1;
-    if (Sim.Logger) {
-      Sim.Logger.record('MIGRATION', `Commonfolk laborers ${newcomers.map((s) => s.name).join(' & ')} arrived at (${bestX},${bestY}) for Boarding Hall work`, {
-        subtype: 'boarding_commoners',
-        settlers: newcomers.map((s) => s.name),
-        settlerIds: newcomers.map((s) => s.id),
-        livingPop: pyr.alive + newcomers.length,
-        commonfolkCount: pyr.commonfolkCount + newcomers.length,
-        entryPos: [bestX, bestY],
-        pos: [bestX, bestY]
-      }, this);
-    }
-    const emitLog = log || this.log;
-    if (emitLog) {
-      emitLog(
-        `COMMONFOLK ARRIVAL: ${newcomers.map((s) => s.name).join(' & ')} arrived seeking bunk & work at the Boarding Hall.`,
-        'life',
-        { pos: [bestX, bestY], npcId: newcomers[0].id }
-      );
-    }
-    return true;
+    return this.evaluateCrossroadsArrival(npcs, log);
   }
 
   evaluateCivicCallingVacancies(npcs, log = null) {
     if (!npcs || npcs.length === 0) return null;
     const pyr = this.getPopulationPyramid ? this.getPopulationPyramid(npcs) : null;
     const counts = Object.create(null);
+    const totalHolders = Object.create(null);
     let adultCount = 0;
     for (let i = 0; i < npcs.length; i++) {
       const n = npcs[i];
-      if (!n || !n.alive || n.isOffMap || n.isExiled || n.isCondemned || n.isImprisoned) continue;
+      if (!n || !n.alive || n.isOffMap || n.isExiled || n.isCondemned) continue;
       if (n.getStage && n.getStage() === 'Child') continue;
+      const roleKey = n.geniusRole ? n.geniusRole : (n.calling || 'Villager');
+      totalHolders[roleKey] = (totalHolders[roleKey] || 0) + 1;
+      const inShortHold = Boolean(n.inPillory || (n.isImprisoned && n.jailShortDetention && !(n.remandCaseId > 0)));
+      if (n.isImprisoned && !inShortHold) continue;
       adultCount++;
-      const c = n.geniusRole ? n.geniusRole : (n.calling || 'Villager');
-      counts[c] = (counts[c] || 0) + 1;
+      counts[roleKey] = (counts[roleKey] || 0) + 1;
     }
 
     const isUnassigned = (n) => !n.calling || n.calling === 'Villager' || n.calling === 'None' || n.calling === 'Drifter';
@@ -3242,6 +3669,7 @@ Sim.World = class World {
       if (c === 'Gravetender' && (counts['Gravetender'] || 0) <= 1) return true;
       if (c === 'Tavernkeep' && (counts['Tavernkeep'] || 0) <= 1) return true;
       if (c === 'Mason' && (counts['Mason'] || 0) <= 1) return true;
+      if (c === 'Grove Tender' && (counts['Grove Tender'] || 0) <= 1) return true;
       return false;
     };
 
@@ -3276,6 +3704,7 @@ Sim.World = class World {
       counts[targetRole] = (counts[targetRole] || 0) + 1;
       best.calling = targetRole;
       best.callingLocked = true;
+      if (Sim.Meta && Sim.Meta.discoverCalling) Sim.Meta.discoverCalling(targetRole, { world: this });
       best._callingEvalTick = this.tickCount;
       best._callingRetentionUntil = this.tickCount + 2520;
       if (best.isCommonfolk && best.promoteFromCommonfolk) {
@@ -3301,7 +3730,7 @@ Sim.World = class World {
     };
 
     let filledTavernkeep = null;
-    if (this.tavern && this.tavernEstateId > 0 && (counts['Tavernkeep'] || 0) === 0) {
+    if (this.tavern && this.tavernEstateId > 0 && (counts['Tavernkeep'] || 0) === 0 && (totalHolders['Tavernkeep'] || 0) === 0) {
       filledTavernkeep = pickAndPromote(
         'Tavernkeep',
         (n) => {
@@ -3391,6 +3820,30 @@ Sim.World = class World {
         'Someone must keep our bridges, roads, and stonework standing strong!',
         'Stepped up as village Mason',
         (b) => `MASON APPOINTED: ${b.name} took up hammer and chisel as village Mason!`
+      );
+    }
+
+    // v2.8.0b: Backfill Grove Tender so berry groves do not collapse unchecked after the sitting tender dies
+    let filledGroveTender = null;
+    if ((counts['Grove Tender'] || 0) === 0 && adultCount >= 6) {
+      filledGroveTender = pickAndPromote(
+        'Grove Tender',
+        (n) => {
+          if (n.hasTrait && n.hasTrait('pyromaniac')) return -999;
+          let s = ((n.dna && n.dna.empathy) || 0.5) * 10 + ((n.dna && n.dna.industriousness) || 0.5) * 8;
+          if (n.hasTrait) {
+            if (n.hasTrait('green_thumb')) s += 26;
+            if (n.hasTrait('caretaker')) s += 16;
+            if (n.hasTrait('pathfinder')) s += 12;
+            if (n.hasTrait('peacemaker')) s += 10;
+            if (n.hasTrait('ascetic')) s += 8;
+            if (n.hasTrait('slothful')) s -= 15;
+          }
+          return s;
+        },
+        'The berry groves need tending—I will watch over the wilds.',
+        'Took up spade and seed-satchel as Grove Tender',
+        (b) => `GROVE TENDER APPOINTED: ${b.name} took up spade and seed-satchel to tend the valley's groves!`
       );
     }
 

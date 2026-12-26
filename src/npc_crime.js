@@ -921,8 +921,9 @@
       }
     }
 
-    // 2. Vengeful / Brawler Midnight Wall & Annex Sabotage!
-    if ((this.hasTrait('vengeful') || this.hasTrait('brawler') || this.dna.aggression > 0.65) &&
+    // 2. Vengeful / Brawler Midnight Wall & Annex Sabotage! (Active Watchmen/Wardens never sabotage neighbor walls)
+    if (this.calling !== 'Watchman' && !(this.isLawKeeper && this.isLawKeeper(world)) &&
+        (this.hasTrait('vengeful') || this.hasTrait('brawler') || this.dna.aggression > 0.65) &&
         world.inBounds(rival.houseX, rival.houseY)) {
       let sabX = -1, sabY = -1, bestD = 99;
       const minY = Math.max(1, rival.houseY - 7);
@@ -6167,7 +6168,19 @@
       // Honest Sleuth stakes out a busy evening Tavern even before identifying a specific tipsy suspect
       if (inEveningTavern && world.countTavernPatrons && world.countTavernPatrons(npcs) >= 2 &&
           !world.isInsideTavern(this.x, this.y)) {
-        if (this.moveToward(world, world.tavern.doorX, world.tavern.doorY)) {
+        const tvE = world.tavern;
+        let eavesX = tvE.doorX;
+        let eavesY = tvE.doorY;
+        const spotsE = world.getTavernSeatSpots ? world.getTavernSeatSpots() : null;
+        if (spotsE && spotsE.length > 0) {
+          const sp = spotsE[this.id % spotsE.length];
+          eavesX = sp[0];
+          eavesY = sp[1];
+        } else if (world.inBounds(tvE.doorX, tvE.doorY - 1) && world.isInsideTavern(tvE.doorX, tvE.doorY - 1)) {
+          eavesX = tvE.doorX;
+          eavesY = tvE.doorY - 1;
+        }
+        if (this.moveToward(world, eavesX, eavesY)) {
           this.action = 'Eavesdropping in the Tavern';
           return true;
         }
@@ -6574,19 +6587,76 @@
     // 1. Civic Mead Hall / Tavern shelter (skip if the Mead Hall itself has a bloodied violent corpse!)
     const tavernHasBlood = Boolean(world.tavernEstateId > 0 && world.estateHasBloodiedCorpse && world.estateHasBloodiedCorpse(world.tavernEstateId));
     if (!tavernHasBlood && world.tavern && world.tavernEstateId > 0 && world.inBounds(world.tavern.doorX, world.tavern.doorY)) {
-      const atTavDoor = (this.x === world.tavern.doorX && this.y === world.tavern.doorY);
-      if ((world.isInsideTavern && world.isInsideTavern(this.x, this.y)) || atTavDoor) {
+      const tv = world.tavern;
+      const isDoorHere = Boolean(curTile && curTile.type && ((Sim.isAnyDoorTile && Sim.isAnyDoorTile(curTile.type)) || curTile.type.isDoor));
+      const trulyInsideTavern = Boolean(curTile && curTile.isIndoors && !isDoorHere && world.isInsideTavern && world.isInsideTavern(this.x, this.y));
+
+      // Zero-alloc interior target picker: prefer walkable indoor tile next to Mead Hall hearth, then seat spot, then indoor door neighbor
+      let shelterX = -1;
+      let shelterY = -1;
+      const dirs = (Sim.NPCHelpers && Sim.NPCHelpers.DIRS_4) || null;
+      if (tv.hearthX >= 0 && tv.hearthY >= 0 && dirs) {
+        for (let di = 0; di < dirs.length; di++) {
+          const nx = tv.hearthX + dirs[di][0];
+          const ny = tv.hearthY + dirs[di][1];
+          if (!world.inBounds(nx, ny)) continue;
+          const nt = world.grid[ny][nx];
+          if (!nt || !nt.isIndoors || !nt.type.walkable || nt.onFire || nt.type.isDoor) continue;
+          if (this.isTargetBlacklisted(world, nx, ny)) continue;
+          shelterX = nx;
+          shelterY = ny;
+          break;
+        }
+      }
+      if (shelterX < 0 && world.getTavernSeatSpots) {
+        const spots = world.getTavernSeatSpots();
+        if (spots) {
+          for (let si = 0; si < spots.length; si++) {
+            const sx = spots[si][0];
+            const sy = spots[si][1];
+            if (!world.inBounds(sx, sy)) continue;
+            const st = world.grid[sy][sx];
+            if (!st || !st.isIndoors || !st.type.walkable || st.onFire || st.type.isDoor) continue;
+            if (this.isTargetBlacklisted(world, sx, sy)) continue;
+            shelterX = sx;
+            shelterY = sy;
+            break;
+          }
+        }
+      }
+      if (shelterX < 0 && dirs) {
+        for (let di = 0; di < dirs.length; di++) {
+          const nx = tv.doorX + dirs[di][0];
+          const ny = tv.doorY + dirs[di][1];
+          if (!world.inBounds(nx, ny)) continue;
+          const nt = world.grid[ny][nx];
+          if (!nt || !nt.isIndoors || !nt.type.walkable || nt.onFire || nt.type.isDoor) continue;
+          if (this.isTargetBlacklisted(world, nx, ny)) continue;
+          shelterX = nx;
+          shelterY = ny;
+          break;
+        }
+      }
+
+      if (trulyInsideTavern) {
+        if (this.warmth < 55 && tv.hearthX >= 0 && shelterX >= 0) {
+          const distH = Math.max(Math.abs(this.x - tv.hearthX), Math.abs(this.y - tv.hearthY));
+          if (distH > 2 && this.moveToward(world, shelterX, shelterY)) {
+            this.setActivityLock('blood_shelter', world.tickCount + 120, shelterX, shelterY, 'blood_shelter');
+            this.action = 'Warming up at the Mead Hall hearth';
+            return true;
+          }
+        }
         this._targetX = -1;
         this._targetY = -1;
-        this.setActivityLock('blood_shelter', world.tickCount + 120, world.tavern.doorX, world.tavern.doorY, 'blood_shelter');
+        this.setActivityLock('blood_shelter', world.tickCount + 120, this.x, this.y, 'blood_shelter');
         this.action = 'Sheltering at the Mead Hall';
         this._didStationaryWork = true;
         this.moveCooldown = 5;
         return true;
       }
-      if (!this.isTargetBlacklisted(world, world.tavern.doorX, world.tavern.doorY) &&
-          this.moveToward(world, world.tavern.doorX, world.tavern.doorY)) {
-        this.setActivityLock('blood_shelter', world.tickCount + 120, world.tavern.doorX, world.tavern.doorY, 'blood_shelter');
+      if (shelterX >= 0 && this.moveToward(world, shelterX, shelterY)) {
+        this.setActivityLock('blood_shelter', world.tickCount + 120, shelterX, shelterY, 'blood_shelter');
         this._activeIntentTag = 'corpse_evac';
         this.action = 'Seeking shelter away from bloodied room';
         return true;
@@ -7682,6 +7752,94 @@
       }
     }
 
+    return false;
+  };
+
+  // v2.6.0: Market Day Syndicate contraband fencing & petty stall theft with law enforcement response
+  Sim.NPC.prototype.tryMarketFencingOrTheft = function tryMarketFencingOrTheft(world, npcs, log = null) {
+    const md = world && world.marketDay;
+    if (!md || !md.active || md.phase !== 'open') return false;
+    const emitLog = typeof log === 'function' ? log : world.log;
+    const findWitness = (maxDist) => {
+      if (!npcs) return null;
+      for (let i = 0; i < npcs.length; i++) {
+        const w = npcs[i];
+        if (!w || w === this || !w.alive || w.isOffMap || w.isImprisoned || w.isSleeping) continue;
+        if (w.calling !== 'Watchman' && w.geniusRole !== 'Sleuth') continue;
+        if (Math.abs(w.x - md.stallX) + Math.abs(w.y - md.stallY) <= maxDist) return w;
+      }
+      return null;
+    };
+
+    // 1. Syndicate contraband fencing
+    if (this.societyType === 'syndicate' && this.societyId > 0 && world.getSocietyById) {
+      const soc = world.getSocietyById(this.societyId);
+      if (soc && soc.active && !soc.dismantled &&
+          ((soc.stash || 0) >= 2 || (this.inventory.poisonVial || 0) > 0 || this.toolSabotaged)) {
+        const witness = findWitness(9);
+        const caught = Boolean(witness && (Math.abs(witness.x - md.stallX) + Math.abs(witness.y - md.stallY) <= 7 || Math.random() < 0.25));
+        if (caught) {
+          md.theftsCaught = (md.theftsCaught || 0) + 1;
+          if (world.exposeSocietyMember) world.exposeSocietyMember(this, 'market contraband fencing', witness, npcs, emitLog);
+          if (world.stampCrimeHeat) world.stampCrimeHeat(md.stallX, md.stallY, 'medium');
+          if (emitLog) {
+            emitLog(`MARKET FENCING! ${witness.name} caught ${this.name} fencing contraband at ${md.peddlerName}'s Market Stall!`, 'crime', { pos: [md.stallX, md.stallY], npcId: this.id });
+          }
+          if (world.initiateGaolArrest) {
+            world.initiateGaolArrest(this, 'fencing contraband at Market Stall', witness, npcs, emitLog, { isMinorOffense: true, pilloryTicks: 380 });
+          }
+          this.action = 'Caught fencing contraband!';
+          this._didStationaryWork = true;
+          this.moveCooldown = 4;
+          return true;
+        }
+        md.fencedCount = (md.fencedCount || 0) + 1;
+        soc.fencedDeals = (soc.fencedDeals || 0) + 1;
+        soc.stash = (soc.stash || 0) + 2;
+        if (this.adjustFun) this.adjustFun(10);
+        this.action = `Fencing contraband at ${md.peddlerName}'s stall`;
+        this._didStationaryWork = true;
+        this.moveCooldown = 5;
+        return true;
+      }
+    }
+
+    // 2. Petty stall theft by [covetous] / [silver_tongued] / [hoarder] / [poacher] villagers
+    const isLaw = this.isLawKeeper && this.isLawKeeper(world);
+    const thiefTraits = this.hasTrait && (this.hasTrait('covetous') || this.hasTrait('silver_tongued'));
+    const minorTraits = this.hasTrait && (this.hasTrait('hoarder') || this.hasTrait('poacher'));
+    if (!isLaw && (thiefTraits || minorTraits) && world.getMarketRemainingWares && world.getMarketRemainingWares() > 0) {
+      const attemptChance = thiefTraits ? 0.35 : 0.18;
+      if (Math.random() < attemptChance) {
+        const nearestWatch = findWitness(9);
+        const spotChance = 0.35 + (nearestWatch ? 0.30 : 0) - (this.hasTrait('silver_tongued') ? 0.12 : 0);
+        if (Math.random() < spotChance) {
+          md.theftsCaught = (md.theftsCaught || 0) + 1;
+          if (world.stampCrimeHeat) world.stampCrimeHeat(md.stallX, md.stallY, 'low');
+          if (emitLog) {
+            emitLog(`MARKET THEFT! ${this.name} was caught pilfering from ${md.peddlerName}'s Market Stall!`, 'crime', { pos: [md.stallX, md.stallY], npcId: this.id });
+          }
+          if (world.initiateGaolArrest) {
+            world.initiateGaolArrest(this, 'pilfering market stall', nearestWatch, npcs, emitLog, { isMinorOffense: true, pilloryTicks: 380 });
+          }
+          if (md.theftsCaught >= 2 && world.beginPeddlerDeparture) {
+            world.beginPeddlerDeparture(true, 'repeated stall thefts', emitLog);
+          }
+          this.action = 'Caught stealing from Market Stall!';
+          this._didStationaryWork = true;
+          this.moveCooldown = 4;
+          return true;
+        }
+        if (this.adjustFun) this.adjustFun(14);
+        if (this.freeCarrySpace && this.freeCarrySpace() > 0) {
+          this.inventory.rations = (this.inventory.rations || 0) + 1;
+        }
+        this.action = `Pilfered goods from ${md.peddlerName}'s stall`;
+        this._didStationaryWork = true;
+        this.moveCooldown = 5;
+        return true;
+      }
+    }
     return false;
   };
 })();

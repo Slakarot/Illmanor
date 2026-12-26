@@ -1,5 +1,5 @@
 window.Sim = window.Sim || {};
-Sim.BUILD_VERSION = 'v2.5.3';
+Sim.BUILD_VERSION = 'v2.8.2';
 
 // v2.5.3: Frozen inventory key list for zero-allocation clamping & safe consumption
 Sim.INVENTORY_KEYS = Object.freeze([
@@ -44,7 +44,8 @@ Sim.CD = Object.freeze({
   LOFT_GRAD: 31,
   CHILD_SHELTER: 32,
   TASK_COMMIT: 33,
-  COUNT: 34
+  MARKET_VISIT: 34,
+  COUNT: 35
 });
 
 Sim.CD_LEGACY_KEYS = Object.freeze([
@@ -210,6 +211,7 @@ Sim.NPC = class NPC {
     this._taskHystTag = '';
     this._taskCommitTag = '';
     this._taskCommitLabel = '';
+    this._foodDeliveryTargetId = 0;
     this.isCommonfolk = Boolean(opts && opts.isCommonfolk);
     this.inLodging = false;
     this.lodgingEstateId = 0;
@@ -250,6 +252,8 @@ Sim.NPC = class NPC {
     this._poisonBuyerId = 0;
     this._poisonMeetUntil = 0;
     this.fun = 65;
+    this.whetstoneBoostUntil = 0;
+    this.marketCurioCount = 0;
     this.inPillory = false;
     this.pilloryX = -1;
     this.pilloryY = -1;
@@ -305,7 +309,7 @@ Sim.NPC = class NPC {
       this.memory.spoilAwareness = Math.max(this.memory.spoilAwareness || 0, 0.45);
     }
 
-    this.calling = this.getStage() === 'Child' ? 'Youth' : 'Villager';
+    this.calling = this.getStage() === 'Child' ? 'Youth' : ((opts && typeof opts.calling === 'string' && opts.calling) ? opts.calling : 'Villager');
     this.callingLocked = this.isCommonfolk;
     this._callingRetentionUntil = 0;
     this._callingEvalTimer = 8 + (id % 19);
@@ -364,6 +368,12 @@ Sim.NPC = class NPC {
     this.houseY = (opts && opts.houseY !== undefined) ? opts.houseY : -1;
     this.homeRoomId = 0;
     this.homeProject = null;
+    this._roadJob = null;
+    // v2.8.2: Flat firefighting fields (Alchemist Quench Flasks & Watchman bucket fallback)
+    this.hasQuenchFlask = 0;
+    this.hasWaterBucket = 0;
+    this._fireTargetX = -1;
+    this._fireTargetY = -1;
     this.savedHomeShells = null;
     this._savedEstateSig = '';
     this.homePlanCooldown = 20 + Math.floor(Math.random() * 45);
@@ -382,6 +392,7 @@ Sim.NPC = class NPC {
     this._tavernVisitUntil = 0;
     this._tavernCooldownUntil = 0;
     this._tavernBrawlCount = 0;
+    this._zoningOffenses = 0;
     this.isTavernBrawl = false;
     this._tavernBrawlInstigator = false;
     this.namedAfterAncestor = '';
@@ -636,7 +647,9 @@ Sim.NPC = class NPC {
     const hue = Math.floor(this.dna.sociability * 210 + 18);
     const sat = Math.floor(28 + this.dna.empathy * 18);
     const lit = Math.floor(39 + this.dna.industriousness * 10);
-    if (this.isCommonfolk) {
+    if (opts && typeof opts.color === 'string' && opts.color) {
+      this.color = opts.color;
+    } else if (this.isCommonfolk) {
       const cfPal = Sim.CONFIG.COMMONFOLK_PALETTE || ['#6b6357', '#746c5c', '#5e6658', '#6e5c4f'];
       this.color = cfPal[id % cfPal.length];
     } else {
@@ -862,12 +875,12 @@ Sim.NPC = class NPC {
     const next = Sim.evaluateCalling(this, world, npcs);
     this.calling = next;
     this.callingLocked = true;
-    if (announce && next !== prev && prev !== 'Youth' && prev !== 'Villager') {
+    if (announce && next !== prev && prev !== 'Youth') {
       this.addJournal(world, `Took up the calling of ${next}`);
-      if (Sim.Meta) Sim.Meta.discoverCalling(next, { world });
+      if (Sim.Meta && Sim.Meta.discoverCalling && next) Sim.Meta.discoverCalling(next, { world });
     } else if (announce && prev === 'Youth') {
       this.addJournal(world, `Chose the calling of ${next}`);
-      if (Sim.Meta) Sim.Meta.discoverCalling(next, { world });
+      if (Sim.Meta && Sim.Meta.discoverCalling && next) Sim.Meta.discoverCalling(next, { world });
       if (next === 'Watchman' && world && world.stats && (world.stats.murders || 0) > (world.stats.tribunals || 0)) {
         this.say('Too much blood has spilled unpunished—I will stand watch!', 'eureka', true, 'Took up the fallen Watchman\'s mantle!');
         if (typeof world.log === 'function') {
@@ -908,6 +921,19 @@ Sim.NPC = class NPC {
   isLawKeeper(world = null) {
     const w = world || this._world;
     return Boolean(this.calling === 'Watchman' || (w && w.getCouncilTitle && w.getCouncilTitle(this.id) === 'Warden'));
+  }
+
+  hasActiveWatchPriority(world = null) {
+    const w = world || this._world;
+    if (!w) return false;
+    if ((this.investigatingTimer || 0) > 0 || (this.escortPrisonerId || 0) > 0 || (this._huntingExileId || 0) > 0) {
+      return true;
+    }
+    if (this.patrolTarget) {
+      if (this.patrolTarget.dispatchKind === 'crime_scene') return true;
+      if (this.patrolTarget.dispatchTargetId > 0 && (w.watchDispatchUntil || 0) > (w.tickCount || 0)) return true;
+    }
+    return false;
   }
 
   hasDarkCatalystTrait() {
@@ -1484,9 +1510,13 @@ Sim.NPC = class NPC {
 
   clearTaskCommit(onlyTag = '') {
     if (onlyTag && this._taskCommitTag && this._taskCommitTag !== onlyTag) return;
+    const prevTag = this._taskCommitTag;
     this.setCd(Sim.CD.TASK_COMMIT, 0);
     this._taskCommitTag = '';
     this._taskCommitLabel = '';
+    if (onlyTag === 'food_delivery' || prevTag === 'food_delivery') {
+      this._foodDeliveryTargetId = 0;
+    }
   }
 
   getActiveTaskCommit(world) {
@@ -4117,10 +4147,11 @@ Sim.NPC = class NPC {
       return;
     }
 
-    // 3c0. Emergency Homestead Spark Stomping: safely beat out an isolated outer spark threatening a home lot (never charge into a hot inferno!)
+    // 3c0. Emergency Firefighting: Quench Flask throws (Alchemist/Watchman), river bucket fallback (Watchman), & safe spark stomping
     if (stage !== 'Child' && !this.hasTrait('coward') && !this.hasTrait('pyromaniac') &&
-        this.hp >= 65 && world.activeBlazes && world.activeBlazes.length > 0) {
-      if (this.tryDouseNearbyFire(world)) return;
+        world.activeBlazes && world.activeBlazes.length > 0 &&
+        (this.hp >= 65 || (this.hp >= 45 && (this.calling === 'Watchman' || (this.geniusRole === 'Alchemist' && this.hasQuenchFlask > 0))))) {
+      if (this.tryDouseNearbyFire(world, npcs, log)) return;
     }
 
     // 3c. Territorial Camp & Home Defense against trespassing raiders & banished outcasts (Paranoid & Watchmen stay vigilant!)
@@ -4155,6 +4186,9 @@ Sim.NPC = class NPC {
         return;
       }
       this.clearTaskCommit('food_delivery');
+    } else if (activeTaskCommit === 'market_browse') {
+      if (this.stepMarketDayVisit && this.stepMarketDayVisit(world, npcs, log)) return;
+      this.clearTaskCommit('market_browse');
     }
     // v2.5.2: Occupied Oak Pillory spectacle — keep active jeer/tomato lock & divert nearby free villagers!
     if (stage !== 'Child' && !this.isExiled && !this.isImprisoned && !this.inPillory &&
@@ -4686,8 +4720,8 @@ Sim.NPC = class NPC {
           this.tryMediateNeighborFeud(world, npcs, log)) {
         return;
       }
-      if (this.isMarriageEligible() && this.reproCooldown <= 0 && this.hp >= 72 &&
-          this.hunger >= 58 && this.warmth >= 56 && this.tryReproduce(world, npcs, log)) {
+      if (this.isMarriageEligible() && this.reproCooldown <= 0 && this.hp >= 60 &&
+          this.hunger >= 50 && this.warmth >= 48 && this.tryReproduce(world, npcs, log)) {
         return;
       }
       if (this.isMarriageEligible() && (!this.partnerId || this.hasTrait('homewrecker')) && !this.isExiled &&
@@ -4813,7 +4847,7 @@ Sim.NPC = class NPC {
     const committedRepro = world.tickCount < (this._reproWalkUntil || 0);
     if (!this._justArrivedAction && !this.hasActiveWorkErrand(world) &&
         (committedRepro || allowSocialCivicNow) &&
-        this.isMarriageEligible() && this.reproCooldown <= 0 && this.hp >= 72 && this.hunger >= 64 && this.warmth >= 60) {
+        this.isMarriageEligible() && this.reproCooldown <= 0 && this.hp >= 60 && this.hunger >= 50 && this.warmth >= 48) {
       if (this.tryReproduce(world, npcs, log)) return;
     }
 
@@ -4979,6 +5013,11 @@ Sim.NPC = class NPC {
         this.stepVipBodyguardDuty && this.stepVipBodyguardDuty(world, npcs, log)) {
       return;
     }
+    // v2.8.1a: Stay committed to finishing an active road spur/spine until done or interrupted by urgent survival/shelter
+    if (this._roadJob && Array.isArray(this._roadJob.tiles) && this._roadJob.idx < this._roadJob.tiles.length &&
+        this.tryPaveCobbleRoad && this.tryPaveCobbleRoad(world, npcs, log)) {
+      return;
+    }
     const arrivedForNonDutyHarvest = arrivedTag === 'field_harvest' || arrivedTag === 'home_furnish' || arrivedTag === 'clear_firebreak';
     if (!arrivedForNonDutyHarvest && this.calling && this.calling !== 'Villager' && this.calling !== 'Youth') {
       if (this.stepCallingDuty(world, npcs, log)) return;
@@ -4988,6 +5027,12 @@ Sim.NPC = class NPC {
     if (isSecure && !arrivedForNonDutyHarvest) {
       if (sit.hasHome && !this.isErrandLockedToOther(world, 'home_furnish') && (dailyPhase === 'day' || duskWorksLate || arrivedForHome) && (arrivedForHome || Math.random() < 0.42)) {
         if (this.maintainAndFurnishHome(world, npcs, log)) return;
+      }
+      if (dailyPhase === 'day' && world._clearTileCount > 0 &&
+          this.stepClearMarkedTile &&
+          (this.hasTrait('salvager') || this.calling === 'Mason' || this.isCommonfolk || this.calling === 'Villager') &&
+          this.stepClearMarkedTile(world, npcs, log)) {
+        return;
       }
       if (dailyPhase === 'day' && world.abandonedSites && world.abandonedSites.length > 0 &&
           this.stepSalvagerDuty &&
@@ -4999,6 +5044,13 @@ Sim.NPC = class NPC {
           !(this.shouldStaySheltered && this.shouldStaySheltered(world)) &&
           (this.hasTrait('bridgewright') || (world.day >= 3 && world.hasAnyRiverBridge && !world.hasAnyRiverBridge())) &&
           this.stepBridgeMaintenanceAndConstruction && this.stepBridgeMaintenanceAndConstruction(world, npcs, log)) {
+        return;
+      }
+      if (dailyPhase === 'day' && !this.hasActiveWorkErrand(world) && !this.homeProject &&
+          this.hunger >= 50 && this.warmth >= 46 &&
+          (this.isCommonfolk || this.calling === 'Villager' || this.calling === 'Laborer' || this.calling === 'Builder' ||
+           this.calling === 'Mason' || this.hasTrait('pathfinder') || this.hasTrait('bridgewright') || this.hasTrait('master_mason')) &&
+          this.tryPaveCobbleRoad && this.tryPaveCobbleRoad(world, npcs, log)) {
         return;
       }
       if (!this.hasActiveWorkErrand(world) && this.stepLeisureAndSocial(world, npcs, log)) return;
@@ -5286,6 +5338,7 @@ Sim.NPC = class NPC {
         return true;
       }
       if (this.hasActiveWorkErrand(world)) return false;
+      if (!this.hasQuenchFlask && this.tryPocketQuenchFlask && this.tryPocketQuenchFlask(world, npcs)) return true;
       if (this.tryScrubBloodstainedFloor && this.tryScrubBloodstainedFloor(world, npcs, log)) return true;
       const shelteredWm = Boolean(this.shouldStaySheltered && this.shouldStaySheltered(world));
       if (shelteredWm && world.tavern && world.tavern.hearthX >= 0) {
@@ -5631,6 +5684,12 @@ Sim.NPC = class NPC {
       if ((!this.hasActiveWorkErrand(world) || this._errandDomain === 'civic_lamp') &&
           (this._errandDomain === 'civic_lamp' || Math.random() < 0.30) &&
           this.tryBuildCivicLamp && this.tryBuildCivicLamp(world, npcs, log)) {
+        return true;
+      }
+      // v2.8.1a: Connect Civic Spine (Moot Hall / Mead Hall / Bridges) before routine private wall retrofits
+      if (!world.mootHallProject && !world.tavernProject && !world.gaolProject && !world.boardingHallProject &&
+          (this._roadJob || ((world.mootHall || world.tavern) && ((world.stats.dirtPaths || 0) + (world.stats.cobbleRoads || 0)) < 12)) &&
+          this.tryPaveCobbleRoad && this.tryPaveCobbleRoad(world, npcs, log)) {
         return true;
       }
 

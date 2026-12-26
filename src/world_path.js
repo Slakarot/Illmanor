@@ -496,28 +496,630 @@ window.Sim = window.Sim || {};
     return true;
   },
 
-  paveCobbleRoadAt(x, y, builderNpc = null) {
-    if (!this.inBounds(x, y)) return false;
+  getVillageStoredStone() {
+    const tiles = this._storageTiles;
+    if (!tiles || tiles.length === 0) return 0;
+    let total = 0;
+    for (let i = 0; i < tiles.length; i++) {
+      const ref = tiles[i];
+      if (!ref) continue;
+      const t = this.grid[ref.y] && this.grid[ref.y][ref.x];
+      if (!t || t.onFire || !t.storage) continue;
+      total += t.storage.stone || 0;
+    }
+    return total;
+  },
+
+  canPlaceRoadTile(x, y, allowExisting = true, allowBridgeTraverse = false) {
+    if (x < 1 || y < 1 || x >= this.w - 1 || y >= this.h - 1) return false;
     const T = Sim.CONFIG.TILES;
     const idx = y * this.w + x;
     const tile = this.grid[y][x];
-    if (tile.isIndoors || tile.onFire || tile.type === T.CLIFF) return false;
+    if (!tile || tile.isIndoors || tile.onFire) return false;
+    const tp = tile.type;
+    if (!tp || tp === T.CLIFF || tp === T.WATER) return false;
     if (this.roomGrid && this.roomGrid[idx] > 0) return false;
     if (this.structureEstateGrid && this.structureEstateGrid[idx] > 0) return false;
-    if (this.isWallTile(tile.type) || this.isAnyDoorTile(tile.type) ||
-        tile.type.isFloor || tile.type.isStorage || tile.type === T.HEARTH) {
+    if (this.isWallTile(tp) || this.isAnyDoorTile(tp) ||
+        tp.isFloor || tp.isStorage || tp === T.HEARTH || tp.isBed ||
+        tp === T.MEMORIAL || tp === T.CROP_PLOT || tp === T.LIVESTOCK_PADDOCK ||
+        tp === T.FISHING_DOCK || tp === T.FISH_TRAP ||
+        tp.isPlayerPlaceable || tp.isArenaFloor || tile.playerPropId > 0 || tile.arenaId > 0 ||
+        (this.isSpecialistPropTile && this.isSpecialistPropTile(tp)) ||
+        tp === T.ANVIL || tp === T.BLOOMERY || tp === T.ARMORY_RACK || tp === T.FORGE_LEDGER) {
       return false;
     }
     if (this.isTileInAnyCivicZone && this.isTileInAnyCivicZone(x, y, '', 0, 0, 0, 0, 0, true)) return false;
+    if (this.isTileInCemeteryZone && this.isTileInCemeteryZone(x, y, true)) return false;
     if (this.overlapsAnyPlannedProject && this.overlapsAnyPlannedProject(x, y, 1, 1, 0)) return false;
-    if (this.hasProtectedCorpseOrCrimeScene(x, y)) return false;
-    if (tile.type === T.MEMORIAL || this.isTileInCemeteryZone(x, y, true)) return false;
-    if (tile.type !== T.DIRT && tile.type !== T.GRASS && tile.type !== T.ASH) return false;
+    if (this.hasProtectedCorpseOrCrimeScene && this.hasProtectedCorpseOrCrimeScene(x, y)) return false;
+    if (allowBridgeTraverse && (tp === T.WOOD_BRIDGE || tp === T.STONE_BRIDGE)) return true;
+    if (tp === T.GRASS || tp === T.DIRT || tp === T.ASH) return true;
+    if (allowExisting && tp === T.COBBLE_ROAD) return true;
+    return false;
+  },
+
+  pavePackedEarthAt(x, y, builderNpc = null) {
+    if (!this.canPlaceRoadTile(x, y, false, false)) return false;
+    const T = Sim.CONFIG.TILES;
+    const idx = y * this.w + x;
+    if (this.roadGrid && this.roadGrid[idx] === 2) return false;
+    const tile = this.grid[y][x];
+    if (tile.type !== T.DIRT) {
+      this.setTile(x, y, T.DIRT, null, builderNpc);
+    }
+    const afterTile = this.grid[y][x];
+    afterTile.isRoadDirt = true;
+    afterTile.traffic = 0;
+    if (this.roadGrid && this.roadGrid[idx] === 0) {
+      this.roadGrid[idx] = 1;
+      this.stats.dirtPaths = (this.stats.dirtPaths || 0) + 1;
+    }
+    if (this.snowGrid && this.snowGrid[idx] > 0.20) this.snowGrid[idx] = 0.20;
+    this.terrainDirty = true;
+    return true;
+  },
+
+  paveCobbleRoadAt(x, y, builderNpc = null) {
+    if (!this.canPlaceRoadTile(x, y, false, false)) return false;
+    const T = Sim.CONFIG.TILES;
+    const idx = y * this.w + x;
     this.setTile(x, y, T.COBBLE_ROAD, null, builderNpc);
+    this.grid[y][x].isRoadDirt = false;
+    this.grid[y][x].traffic = 0;
     if (this.roadGrid) this.roadGrid[idx] = 2;
-    if (this.trafficGrid && this.trafficGrid[idx] < 260) this.trafficGrid[idx] = 260;
     if (this.snowGrid && this.snowGrid[idx] > 0.14) this.snowGrid[idx] = 0.14;
     return true;
+  },
+
+  // v2.8.1: Zero-GC 4-way cardinal-only orthogonal Dijkstra road planner with high turn penalty & Commons avoidance.
+  planOrthogonalRoadRoute(startX, startY, opts = {}) {
+    if (!this.inBounds(startX, startY)) {
+      this._roadOutLen = 0;
+      return 0;
+    }
+    const W = this.w;
+    const H = this.h;
+    const maxCells = W * H;
+    const maxStates = maxCells * 4;
+    if (!this._roadDist || this._roadDist.length < maxStates) {
+      this._roadDist = new Int32Array(maxStates);
+      this._roadStamp = new Int32Array(maxStates);
+      this._roadPrev = new Int32Array(maxStates);
+      this._roadHeapState = new Int32Array(maxStates);
+      this._roadHeapCost = new Int32Array(maxStates);
+      this._roadOutX = new Int16Array(512);
+      this._roadOutY = new Int16Array(512);
+    }
+
+    const rDist = this._roadDist;
+    const rStamp = this._roadStamp;
+    const rPrev = this._roadPrev;
+    const hState = this._roadHeapState;
+    const hCost = this._roadHeapCost;
+    let stamp = (this._roadStampVal + 1) | 0;
+    if (stamp <= 0 || stamp > 2000000000) {
+      rStamp.fill(0);
+      stamp = 1;
+    }
+    this._roadStampVal = stamp;
+
+    const dx4 = [0, 1, 0, -1];
+    const dy4 = [-1, 0, 1, 0];
+    const T = Sim.CONFIG.TILES;
+    const rg = this.roadGrid;
+    const zg = this.zoneGrid;
+    const stopAdjacent = Boolean(opts.stopAdjacent);
+    const snapToExistingRoad = Boolean(opts.snapToExistingRoad);
+    const hasExplicitTarget = !snapToExistingRoad && typeof opts.targetX === 'number' && typeof opts.targetY === 'number';
+    const targetX = hasExplicitTarget ? (opts.targetX | 0) : (typeof opts.fallbackX === 'number' ? (opts.fallbackX | 0) : -1);
+    const targetY = hasExplicitTarget ? (opts.targetY | 0) : (typeof opts.fallbackY === 'number' ? (opts.fallbackY | 0) : -1);
+    const maxExpanded = opts.maxExpanded || 14000;
+    const maxCost = opts.maxCost || 2200;
+    const turnPenalty = typeof opts.turnPenalty === 'number' ? opts.turnPenalty : 32;
+    const commonsPenalty = typeof opts.commonsPenalty === 'number' ? opts.commonsPenalty : 240;
+
+    let heapSize = 0;
+    const heapPush = (st, cost) => {
+      let i = heapSize++;
+      hState[i] = st;
+      hCost[i] = cost;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (hCost[p] <= hCost[i]) break;
+        const ts = hState[p]; hState[p] = hState[i]; hState[i] = ts;
+        const tc = hCost[p]; hCost[p] = hCost[i]; hCost[i] = tc;
+        i = p;
+      }
+    };
+    const heapPop = () => {
+      const top = hState[0];
+      heapSize--;
+      if (heapSize > 0) {
+        hState[0] = hState[heapSize];
+        hCost[0] = hCost[heapSize];
+        let i = 0;
+        while (true) {
+          const l = (i << 1) + 1;
+          const r = l + 1;
+          let s = i;
+          if (l < heapSize && hCost[l] < hCost[s]) s = l;
+          if (r < heapSize && hCost[r] < hCost[s]) s = r;
+          if (s === i) break;
+          const ts = hState[i]; hState[i] = hState[s]; hState[s] = ts;
+          const tc = hCost[i]; hCost[i] = hCost[s]; hCost[s] = tc;
+          i = s;
+        }
+      }
+      return top;
+    };
+
+    const isRoadLike = (cx, cy) => {
+      if (cx < 0 || cy < 0 || cx >= W || cy >= H) return false;
+      const cIdx = cy * W + cx;
+      if (rg && rg[cIdx] > 0) return true;
+      const tp = this.grid[cy][cx].type;
+      return tp === T.COBBLE_ROAD || tp === T.WOOD_BRIDGE || tp === T.STONE_BRIDGE;
+    };
+
+    const startIdx = (startY | 0) * W + (startX | 0);
+    // Check if start itself already satisfies goal
+    if (snapToExistingRoad && isRoadLike(startX, startY)) {
+      this._roadOutX[0] = startX;
+      this._roadOutY[0] = startY;
+      this._roadOutLen = 1;
+      return 1;
+    }
+    if (!snapToExistingRoad && targetX >= 0 && targetY >= 0) {
+      const d0 = Math.abs(startX - targetX) + Math.abs(startY - targetY);
+      if (d0 === 0 || (stopAdjacent && d0 === 1)) {
+        this._roadOutX[0] = startX;
+        this._roadOutY[0] = startY;
+        this._roadOutLen = 1;
+        return 1;
+      }
+    }
+
+    // Seed initial cardinal directions from start (dir encoded in lower 2 bits)
+    for (let d = 0; d < 4; d++) {
+      const st = (startIdx << 2) | d;
+      rStamp[st] = stamp;
+      rDist[st] = 0;
+      rPrev[st] = -1;
+      heapPush(st, 0);
+    }
+
+    let expanded = 0;
+    let goalState = -1;
+
+    while (heapSize > 0 && expanded < maxExpanded) {
+      const st = heapPop();
+      const baseCost = rDist[st];
+      if (baseCost > maxCost) break;
+      const prevDir = st & 3;
+      const cIdx = st >> 2;
+      const cx = cIdx % W;
+      const cy = (cIdx / W) | 0;
+      expanded++;
+
+      if (cIdx !== startIdx) {
+        if (snapToExistingRoad) {
+          if (isRoadLike(cx, cy)) {
+            goalState = st;
+            break;
+          }
+        } else if (targetX >= 0 && targetY >= 0) {
+          const distGoal = Math.abs(cx - targetX) + Math.abs(cy - targetY);
+          if (distGoal === 0 || (stopAdjacent && distGoal === 1)) {
+            goalState = st;
+            break;
+          }
+        }
+      }
+
+      for (let nd = 0; nd < 4; nd++) {
+        // Never double back 180 degrees
+        if (cIdx !== startIdx && nd === (prevDir ^ 2)) continue;
+        const nx = cx + dx4[nd];
+        const ny = cy + dy4[nd];
+        if (nx < 1 || ny < 1 || nx >= W - 1 || ny >= H - 1) continue;
+        const nIdx = ny * W + nx;
+        const atTarget = !snapToExistingRoad && targetX >= 0 && targetY >= 0 && (nx === targetX && ny === targetY);
+        const nIsRoad = isRoadLike(nx, ny);
+        if (!atTarget && !nIsRoad && !this.canPlaceRoadTile(nx, ny, true, true)) continue;
+
+        let stepCost = nIsRoad ? 2 : 10;
+        if (cIdx !== startIdx && nd !== prevDir) stepCost += turnPenalty;
+        if (zg) {
+          const z = zg[nIdx];
+          if (z === 4) stepCost += commonsPenalty;
+          else if (z === 1 && stepCost > 2) stepCost -= 1;
+        }
+        // Discourage forming 2x2 road blobs on un-roaded tiles
+        if (!nIsRoad) {
+          if ((isRoadLike(nx - 1, ny) && isRoadLike(nx, ny - 1) && isRoadLike(nx - 1, ny - 1)) ||
+              (isRoadLike(nx + 1, ny) && isRoadLike(nx, ny - 1) && isRoadLike(nx + 1, ny - 1)) ||
+              (isRoadLike(nx - 1, ny) && isRoadLike(nx, ny + 1) && isRoadLike(nx - 1, ny + 1)) ||
+              (isRoadLike(nx + 1, ny) && isRoadLike(nx, ny + 1) && isRoadLike(nx + 1, ny + 1))) {
+            stepCost += 35;
+          }
+        }
+
+        const nextCost = baseCost + stepCost;
+        if (nextCost > maxCost) continue;
+        const nState = (nIdx << 2) | nd;
+        if (rStamp[nState] !== stamp || nextCost < rDist[nState]) {
+          rStamp[nState] = stamp;
+          rDist[nState] = nextCost;
+          rPrev[nState] = st;
+          if (heapSize < hState.length - 1) {
+            heapPush(nState, nextCost);
+          }
+        }
+      }
+    }
+
+    if (goalState < 0) {
+      this._roadOutLen = 0;
+      return 0;
+    }
+
+    let len = 0;
+    let cur = goalState;
+    const outX = this._roadOutX;
+    const outY = this._roadOutY;
+    const maxOut = outX.length;
+    while (cur >= 0 && len < maxOut) {
+      const ci = cur >> 2;
+      outX[len] = ci % W;
+      outY[len] = (ci / W) | 0;
+      len++;
+      const p = rPrev[cur];
+      if (p < 0) break;
+      cur = p;
+    }
+    // Reverse in-place so 0..len-1 is forward start -> goal
+    for (let i = 0, j = len - 1; i < j; i++, j--) {
+      const tx = outX[i]; outX[i] = outX[j]; outX[j] = tx;
+      const ty = outY[i]; outY[i] = outY[j]; outY[j] = ty;
+    }
+    this._roadOutLen = len;
+    return len;
+  },
+
+  findExteriorStoopForRect(x0, y0, w, h, doorX, doorY, extraSouthOffset = 0) {
+    if (!this.inBounds(doorX, doorY)) return null;
+    const dirs = [[0, 1], [1, 0], [-1, 0], [0, -1]];
+    if (extraSouthOffset > 0) {
+      for (let dyOff = 0; dyOff <= 1; dyOff++) {
+        const sy = doorY + 1 + extraSouthOffset + dyOff;
+        for (let ox = 0; ox <= 4; ox++) {
+          const cx1 = doorX + ox;
+          if (this.canPlaceRoadTile(cx1, sy, true, true)) return { x: cx1, y: sy };
+          if (ox > 0) {
+            const cx2 = doorX - ox;
+            if (this.canPlaceRoadTile(cx2, sy, true, true)) return { x: cx2, y: sy };
+          }
+        }
+      }
+    }
+    for (let i = 0; i < 4; i++) {
+      const sx = doorX + dirs[i][0];
+      const sy = doorY + dirs[i][1];
+      if (this.canPlaceRoadTile(sx, sy, true, true)) return { x: sx, y: sy };
+    }
+    // Fallback outward scan up to radius 3 along south/cardinal apron
+    for (let r = 2; r <= 3; r++) {
+      for (let i = 0; i < 4; i++) {
+        const sx = doorX + dirs[i][0] * r;
+        const sy = doorY + dirs[i][1] * r;
+        if (this.canPlaceRoadTile(sx, sy, true, true)) return { x: sx, y: sy };
+      }
+    }
+    return null;
+  },
+
+  findNextRoadPlanForMason(mason, npcs, opts = null) {
+    if (!this.roadGrid) return null;
+    const T = Sim.CONFIG.TILES;
+    const W = this.w;
+    const H = this.h;
+    const rg = this.roadGrid;
+    const zg = this.zoneGrid;
+    const nowTick = this.tickCount || 0;
+    if (!this._roadSkipUntil) this._roadSkipUntil = Object.create(null);
+    const skipMap = this._roadSkipUntil;
+    const skipCd = 420;
+    const allowCobble = (opts && opts.allowCobble !== undefined)
+      ? Boolean(opts.allowCobble)
+      : Boolean(!mason || mason.calling === 'Mason' || (mason.hasTrait && (
+        mason.hasTrait('pathfinder') || mason.hasTrait('bridgewright') || mason.hasTrait('master_mason')
+      )));
+    const reserve = (Sim.CONFIG && typeof Sim.CONFIG.ROAD_COBBLE_STONE_RESERVE === 'number')
+      ? Sim.CONFIG.ROAD_COBBLE_STONE_RESERVE : 18;
+    const storedStone = this.getVillageStoredStone() + ((mason && mason.inventory) ? (mason.inventory.stone || 0) : 0);
+    const canCobble = storedStone >= reserve;
+    const mx = mason ? mason.x : (this.spawnAnchorX || (W >> 1));
+    const my = mason ? mason.y : (this.spawnAnchorY || (H >> 1));
+    const myEstId = (mason && mason.homeRoomId > 0 && this.getEstateIdForRoom) ? this.getEstateIdForRoom(mason.homeRoomId) : 0;
+
+    const isTargetKeyClaimed = (key) => {
+      if (!key || !npcs) return false;
+      for (let i = 0; i < npcs.length; i++) {
+        const o = npcs[i];
+        if (!o || !o.alive || o === mason || !o._roadJob) continue;
+        if (o._roadJob.targetKey === key) return true;
+      }
+      return false;
+    };
+
+    const isFeudingLot = (x, y) => {
+      if (!mason || !this.lotEstateGrid) return false;
+      const lotEid = this.lotEstateGrid[y * W + x];
+      if (lotEid <= 0 || lotEid === myEstId) return false;
+      if (mason._hasFeudEstates &&
+          (lotEid === mason._feudEst0 || lotEid === mason._feudEst1 || lotEid === mason._feudEst2 || lotEid === mason._feudEst3)) {
+        return true;
+      }
+      if (myEstId > 0 && this.areEstatesFeuding && this.areEstatesFeuding(myEstId, lotEid)) return true;
+      return false;
+    };
+
+    const collectUnpaved = (len, cap) => {
+      const out = [];
+      for (let i = 0; i < len && out.length < cap; i++) {
+        const rx = this._roadOutX[i];
+        const ry = this._roadOutY[i];
+        const idx = ry * W + rx;
+        if (rg[idx] === 0 && this.canPlaceRoadTile(rx, ry, false, false)) {
+          out.push([rx, ry]);
+        }
+      }
+      return out;
+    };
+
+    // --- Priority 1: Civic Spine connecting Moot Hall, Mead Hall, Plaza centroid, Bridges, Gaol & Boarding Halls ---
+    const anchors = [];
+    if (this.mootHall) {
+      const mStoop = this.findExteriorStoopForRect(this.mootHall.x0, this.mootHall.y0, this.mootHall.w, this.mootHall.h, this.mootHall.doorX, this.mootHall.doorY, 2);
+      if (mStoop) anchors.push({ x: mStoop.x, y: mStoop.y, key: 'moot' });
+    }
+    if (anchors.length === 0 && this.townMootPoint && this.inBounds(this.townMootPoint.x, this.townMootPoint.y)) {
+      const p = this.townMootPoint;
+      if (this.canPlaceRoadTile(p.x, p.y, true, true)) anchors.push({ x: p.x, y: p.y, key: 'mootpt' });
+      else {
+        const st = this.findExteriorStoopForRect(p.x, p.y, 1, 1, p.x, p.y, 0);
+        if (st) anchors.push({ x: st.x, y: st.y, key: 'mootpt' });
+      }
+    }
+    if (anchors.length === 0) {
+      const ax = this.spawnAnchorX || (W >> 1);
+      const ay = this.spawnAnchorY || (H >> 1);
+      const st = this.canPlaceRoadTile(ax, ay, true, true) ? { x: ax, y: ay } : this.findExteriorStoopForRect(ax, ay, 1, 1, ax, ay, 0);
+      if (st) anchors.push({ x: st.x, y: st.y, key: 'hub' });
+    }
+    if (this.tavern) {
+      const tStoop = this.findExteriorStoopForRect(this.tavern.x0, this.tavern.y0, this.tavern.w, this.tavern.h, this.tavern.doorX, this.tavern.doorY, 0);
+      if (tStoop) anchors.push({ x: tStoop.x, y: tStoop.y, key: 'tavern' });
+    }
+    if (zg && this._zoneCounts && this._zoneCounts.plaza > 0) {
+      let sx = 0, sy = 0, cnt = 0;
+      for (let y = 1; y < H - 1; y++) {
+        const rOff = y * W;
+        for (let x = 1; x < W - 1; x++) {
+          if (zg[rOff + x] === 1) { sx += x; sy += y; cnt++; }
+        }
+      }
+      if (cnt > 0) {
+        const pcx = Math.round(sx / cnt);
+        const pcy = Math.round(sy / cnt);
+        const pStoop = this.canPlaceRoadTile(pcx, pcy, true, true) ? { x: pcx, y: pcy } : this.findExteriorStoopForRect(pcx, pcy, 1, 1, pcx, pcy, 0);
+        if (pStoop) anchors.push({ x: pStoop.x, y: pStoop.y, key: 'plaza' });
+      }
+    }
+    // Bridge land approaches (up to 4 distinct approaches)
+    let bridgeCount = 0;
+    for (let y = 2; y < H - 2 && bridgeCount < 4; y++) {
+      const row = this.grid[y];
+      for (let x = 2; x < W - 2 && bridgeCount < 4; x++) {
+        const tp = row[x].type;
+        if (tp !== T.WOOD_BRIDGE && tp !== T.STONE_BRIDGE) continue;
+        const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+        for (let d = 0; d < 4; d++) {
+          const lx = x + dirs[d][0];
+          const ly = y + dirs[d][1];
+          if (!this.canPlaceRoadTile(lx, ly, true, false)) continue;
+          let dup = false;
+          for (let ai = 0; ai < anchors.length; ai++) {
+            if (Math.abs(anchors[ai].x - lx) + Math.abs(anchors[ai].y - ly) < 4) { dup = true; break; }
+          }
+          if (!dup) {
+            anchors.push({ x: lx, y: ly, key: `bridge:${lx},${ly}` });
+            bridgeCount++;
+            break;
+          }
+        }
+      }
+    }
+    if (this.gaol) {
+      const gStoop = this.findExteriorStoopForRect(this.gaol.x0 || 0, this.gaol.y0 || 0, this.gaol.w || 5, this.gaol.h || 5, this.gaol.doorX, this.gaol.doorY, 0);
+      if (gStoop) anchors.push({ x: gStoop.x, y: gStoop.y, key: 'gaol' });
+    }
+    if (this.boardingHalls && this.boardingHalls.length > 0) {
+      for (let bi = 0; bi < this.boardingHalls.length; bi++) {
+        const bh = this.boardingHalls[bi];
+        if (!bh) continue;
+        const bStoop = this.findExteriorStoopForRect(bh.x0 || 0, bh.y0 || 0, bh.w || 5, bh.h || 5, bh.doorX, bh.doorY, 0);
+        if (bStoop) anchors.push({ x: bStoop.x, y: bStoop.y, key: `bh:${bi}` });
+      }
+    }
+
+    const hub0 = anchors.length > 0 ? anchors[0] : null;
+    if (hub0 && anchors.length >= 2) {
+      for (let ai = 1; ai < anchors.length; ai++) {
+        const dst = anchors[ai];
+        if (Math.abs(dst.x - hub0.x) + Math.abs(dst.y - hub0.y) <= 1) continue;
+        const sKey = `spine:${dst.key}`;
+        if (nowTick < (skipMap[sKey] || 0) || isTargetKeyClaimed(sKey)) continue;
+        const len = this.planOrthogonalRoadRoute(dst.x, dst.y, {
+          targetX: hub0.x,
+          targetY: hub0.y,
+          stopAdjacent: true,
+          maxExpanded: 8000,
+          maxCost: 1600
+        });
+        if (len === 0) {
+          skipMap[sKey] = nowTick + skipCd;
+          continue;
+        }
+        const unpaved = collectUnpaved(len, 18);
+        if (unpaved.length > 0) {
+          return { kind: 'civic_spine', targetKey: sKey, tiles: unpaved, idx: 0, wantCobble: allowCobble && canCobble };
+        }
+      }
+    }
+
+    // --- Priority 2: Door-to-Nearest-Road Spurs for completed estates (multi-candidate with unreachable skip/backoff) ---
+    const hasAnyRoad = ((this.stats.dirtPaths || 0) + (this.stats.cobbleRoads || 0)) > 0;
+    if (this.estates && this.estates.length > 0) {
+      const candidates = [];
+      for (let ei = 0; ei < this.estates.length; ei++) {
+        const est = this.estates[ei];
+        if (!est || est.isMootHall || est.isTavern || est.isGaol || est.isBoardingHall) continue;
+        const eKey = `est:${est.id}`;
+        if (nowTick < (skipMap[eKey] || 0) || isTargetKeyClaimed(eKey)) continue;
+        const dx = est.exitDoorX;
+        const dy = est.exitDoorY;
+        if (!this.inBounds(dx, dy)) {
+          skipMap[eKey] = nowTick + skipCd;
+          continue;
+        }
+        const stoop = this.findExteriorStoopForRect(est.minX, est.minY, est.maxX - est.minX + 1, est.maxY - est.minY + 1, dx, dy, 0);
+        if (!stoop) {
+          skipMap[eKey] = nowTick + skipCd;
+          continue;
+        }
+        // Skip if stoop itself or orthogonal neighbor already has a road tile
+        const srIdx = stoop.y * W + stoop.x;
+        if (rg[srIdx] > 0 ||
+            (stoop.y > 0 && rg[srIdx - W] > 0) ||
+            (stoop.y + 1 < H && rg[srIdx + W] > 0) ||
+            (stoop.x > 0 && rg[srIdx - 1] > 0) ||
+            (stoop.x + 1 < W && rg[srIdx + 1] > 0)) {
+          continue;
+        }
+        if (isFeudingLot(stoop.x, stoop.y)) continue;
+        if (mason && mason.isTargetBlacklisted && mason.isTargetBlacklisted(this, stoop.x, stoop.y)) continue;
+        candidates.push({
+          estId: est.id,
+          key: eKey,
+          x: stoop.x,
+          y: stoop.y,
+          dist: Math.abs(stoop.x - mx) + Math.abs(stoop.y - my)
+        });
+      }
+      if (candidates.length > 1) candidates.sort((a, b) => a.dist - b.dist);
+      const maxTry = Math.min(candidates.length, 6);
+      for (let ci = 0; ci < maxTry; ci++) {
+        const cand = candidates[ci];
+        const len = this.planOrthogonalRoadRoute(cand.x, cand.y, {
+          snapToExistingRoad: hasAnyRoad,
+          fallbackX: hub0 ? hub0.x : cand.x,
+          fallbackY: hub0 ? hub0.y : cand.y,
+          stopAdjacent: true,
+          maxExpanded: 8000,
+          maxCost: 1400
+        });
+        if (len > 0) {
+          const unpaved = collectUnpaved(len, 18);
+          if (unpaved.length > 0) {
+            const zStoop = zg ? zg[cand.y * W + cand.x] : 0;
+            return {
+              kind: 'door_spur',
+              targetKey: cand.key,
+              tiles: unpaved,
+              idx: 0,
+              wantCobble: allowCobble && canCobble && (zStoop === 1 || zStoop === 2)
+            };
+          }
+        }
+        skipMap[cand.key] = nowTick + skipCd;
+      }
+    }
+
+    // --- Priority 3: Stone Cobble Upgrades on existing Packed-Earth Lanes (Mason/specialist only, stone >= reserve) ---
+    if (allowCobble && canCobble && (this.stats.dirtPaths || 0) > 0 && (this.stats.cobbleRoads || 0) < 360) {
+      let bestX = -1, bestY = -1, bestScore = -9999;
+      const isCob = (cx, cy) => this.inBounds(cx, cy) && (this.grid[cy][cx].type === T.COBBLE_ROAD || rg[cy * W + cx] === 2);
+      for (let y = 1; y < H - 1; y++) {
+        const rOff = y * W;
+        const row = this.grid[y];
+        for (let x = 1; x < W - 1; x++) {
+          const idx = rOff + x;
+          if (rg[idx] !== 1) continue;
+          const tile = row[x];
+          if (!tile || tile.type !== T.DIRT || tile.isIndoors || tile.onFire) continue;
+          if (!this.canPlaceRoadTile(x, y, true, false)) continue;
+          if (isFeudingLot(x, y)) continue;
+          if (mason && mason.isTargetBlacklisted && mason.isTargetBlacklisted(this, x, y)) continue;
+          if ((isCob(x - 1, y) && isCob(x, y - 1) && isCob(x - 1, y - 1)) ||
+              (isCob(x + 1, y) && isCob(x, y - 1) && isCob(x + 1, y - 1)) ||
+              (isCob(x - 1, y) && isCob(x, y + 1) && isCob(x - 1, y + 1)) ||
+              (isCob(x + 1, y) && isCob(x, y + 1) && isCob(x + 1, y + 1))) {
+            continue;
+          }
+          const z = zg ? zg[idx] : 0;
+          let sc = 0;
+          if (z === 1) sc += 40;
+          else if (z === 2) sc += 30;
+          else if (z === 4) sc -= 100;
+          for (let ai = 0; ai < anchors.length; ai++) {
+            if (Math.abs(anchors[ai].x - x) + Math.abs(anchors[ai].y - y) <= 6) {
+              sc += 45;
+              break;
+            }
+          }
+          if (isCob(x - 1, y) || isCob(x + 1, y) || isCob(x, y - 1) || isCob(x, y + 1)) sc += 22;
+          sc -= (Math.abs(x - mx) + Math.abs(y - my)) * 0.4;
+          if (sc > bestScore) {
+            bestScore = sc;
+            bestX = x;
+            bestY = y;
+          }
+        }
+      }
+      if (bestX >= 0 && bestScore > -50) {
+        const chain = [[bestX, bestY]];
+        let cx = bestX, cy = bestY;
+        const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+        for (let step = 0; step < 7; step++) {
+          let nxBest = -1, nyBest = -1;
+          for (let d = 0; d < 4; d++) {
+            const nx = cx + dirs[d][0];
+            const ny = cy + dirs[d][1];
+            if (nx < 1 || ny < 1 || nx >= W - 1 || ny >= H - 1) continue;
+            const nIdx = ny * W + nx;
+            if (rg[nIdx] !== 1) continue;
+            if (zg && zg[nIdx] === 4) continue;
+            let seen = false;
+            for (let k = 0; k < chain.length; k++) {
+              if (chain[k][0] === nx && chain[k][1] === ny) { seen = true; break; }
+            }
+            if (seen) continue;
+            if (this.grid[ny][nx].type === T.DIRT && this.canPlaceRoadTile(nx, ny, true, false)) {
+              nxBest = nx; nyBest = ny;
+              break;
+            }
+          }
+          if (nxBest < 0) break;
+          chain.push([nxBest, nyBest]);
+          cx = nxBest; cy = nyBest;
+        }
+        return { kind: 'cobble_upgrade', targetKey: `cob:${bestX},${bestY}`, tiles: chain, idx: 0, wantCobble: true };
+      }
+    }
+
+    return null;
   },
 
   hasNearbyRoadTile(x, y, radius = 2) {
@@ -551,10 +1153,9 @@ window.Sim = window.Sim || {};
   },
 
   stepDailyRoadDecay() {
-    if (!this.trafficGrid || !this.roadGrid) return;
+    if (!this.roadGrid) return;
     const T = Sim.CONFIG.TILES;
     const W = this.w;
-    const canRegrow = this.season !== 'Winter' && this.weather !== 'Drought';
     let dirtCount = 0;
     let cobbleCount = 0;
 
@@ -565,32 +1166,24 @@ window.Sim = window.Sim || {};
         const idx = rOff + x;
         const tile = row[x];
         const rKind = this.roadGrid[idx];
-        let tr = this.trafficGrid[idx];
 
         if (tile.type === T.COBBLE_ROAD) {
           if (rKind !== 2) this.roadGrid[idx] = 2;
+          tile.isRoadDirt = false;
           cobbleCount++;
-          if (tr > 220) this.trafficGrid[idx] = tr - 18;
           continue;
-        }
-
-        if (tr > 0) {
-          const decay = rKind === 1 ? 42 : 55;
-          tr = tr > decay ? (tr - decay) : 0;
-          this.trafficGrid[idx] = tr;
-          tile.traffic = Math.min(1.0, tr / 220);
         }
 
         if (rKind === 1) {
           if (tile.type !== T.DIRT || tile.isIndoors) {
             this.roadGrid[idx] = 0;
-          } else if (tr < 75 && canRegrow && tile.temp < 35) {
-            this.roadGrid[idx] = 0;
-            this.trafficGrid[idx] = 0;
-            this.setTile(x, y, T.GRASS);
+            tile.isRoadDirt = false;
           } else {
+            tile.isRoadDirt = true;
             dirtCount++;
           }
+        } else if (rKind === 2) {
+          this.roadGrid[idx] = 0;
         }
       }
     }
@@ -622,44 +1215,9 @@ window.Sim = window.Sim || {};
     return false;
   },
 
-  recordFootstep(x, y, stepWeight = 1, trafficMult = 1.0) {
-    if (!this.inBounds(x, y)) return;
-    const T = Sim.CONFIG.TILES;
-    const tile = this.grid[y][x];
-    if (tile.isIndoors || tile.type === T.CLIFF) return;
-    if (tile.type === T.MEMORIAL || this.isTileInCemeteryZone(x, y, false)) return;
-    const idx = y * this.w + x;
-    if (this.roomGrid && this.roomGrid[idx] > 0) return;
-    if (this.structureEstateGrid && this.structureEstateGrid[idx] > 0) return;
-
-    if (tile.type === T.COBBLE_ROAD) {
-      if (this.trafficGrid) {
-        this.trafficGrid[idx] = Math.min(600, this.trafficGrid[idx] + Math.max(4, Math.round(8 * stepWeight * trafficMult)));
-      }
-      return;
-    }
-
-    if (tile.type === T.GRASS || tile.type === T.DIRT) {
-      const addTr = Math.max(3, Math.round(6 * stepWeight * trafficMult));
-      const nextTr = this.trafficGrid ? Math.min(600, this.trafficGrid[idx] + addTr) : 0;
-      if (this.trafficGrid) this.trafficGrid[idx] = nextTr;
-      tile.traffic = Math.min(1.0, nextTr / 200);
-
-      if (nextTr >= 180) {
-        if (tile.type === T.GRASS) {
-          this.setTile(x, y, T.DIRT);
-          this.grid[y][x].traffic = Math.min(1.0, nextTr / 200);
-          this.grid[y][x].isRoadDirt = true;
-        } else {
-          tile.isRoadDirt = true;
-        }
-        if (this.roadGrid && this.roadGrid[idx] === 0) {
-          this.roadGrid[idx] = 1;
-          this.stats.dirtPaths = (this.stats.dirtPaths || 0) + 1;
-          this.terrainDirty = true;
-        }
-      }
-    }
+  recordFootstep() {
+    // v2.8.1: Foot-traffic desire-path wear retired; roads are planned & built by Masons.
+    return;
   },
 
   ejectNpcToClearExterior(npc, preferEdge = false) {

@@ -1608,6 +1608,11 @@
     let bestTy = -1;
     let bestDist = 99999;
 
+    // v2.8.0: Marked Clear/Salvage brush tiles take priority for Salvagers!
+    if (isSalvager && world._clearTileCount > 0 && this.stepClearMarkedTile && this.stepClearMarkedTile(world, npcs, log)) {
+      return true;
+    }
+
     for (let si = sites.length - 1; si >= 0; si--) {
       const site = sites[si];
       if (!site || !site.salvageable) continue;
@@ -1718,6 +1723,99 @@
 
     if (!this.moveAdjacentTo(world, bestTx, bestTy)) return false;
     this.action = actLabel;
+    return true;
+  },
+
+  stepClearMarkedTile(world, npcs, log = null) {
+    if (!world || !world.clearGrid || world._clearTileCount <= 0) return false;
+    if (!this.alive || this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned || this.inPillory ||
+        (this.getStage && this.getStage() === 'Child')) {
+      return false;
+    }
+    const T = Sim.CONFIG.TILES;
+    const isSalvager = Boolean(this.hasTrait && this.hasTrait('salvager'));
+    const carriedStone = (this.inventory && this.inventory.stone) || 0;
+    const carriedWood = (this.inventory && this.inventory.wood) || 0;
+    if (this.freeCarrySpace && this.freeCarrySpace() <= 0 && (carriedStone > 0 || carriedWood > 0) && this.depositMaterialToDepot) {
+      if (carriedStone >= carriedWood && carriedStone > 0 && this.depositMaterialToDepot(world, 'stone', 0, 24, 48)) return true;
+      if (carriedWood > 0 && this.depositMaterialToDepot(world, 'wood', 0, 24, 48)) return true;
+    }
+
+    const rad = isSalvager ? 44 : (this.calling === 'Mason' ? 32 : 24);
+    const minY = Math.max(0, this.y - rad);
+    const maxY = Math.min(world.h - 1, this.y + rad);
+    const minX = Math.max(0, this.x - rad);
+    const maxX = Math.min(world.w - 1, this.x + rad);
+    const clearGrid = world.clearGrid;
+    const W = world.w;
+    let bestX = -1;
+    let bestY = -1;
+    let bestDist = 99999;
+
+    for (let y = minY; y <= maxY; y++) {
+      const rOff = y * W;
+      for (let x = minX; x <= maxX; x++) {
+        if (clearGrid[rOff + x] !== 1) continue;
+        if (this.isTargetBlacklisted && this.isTargetBlacklisted(world, x, y)) continue;
+        if (!world.isClearableTargetTile(x, y, npcs)) continue;
+        const d = Math.abs(x - this.x) + Math.abs(y - this.y);
+        if (d < bestDist) {
+          bestDist = d;
+          bestX = x;
+          bestY = y;
+        }
+      }
+    }
+
+    if (bestX < 0) return false;
+    const actLabel = isSalvager ? 'Clearing marked ruin [Salvager]' : 'Clearing marked site';
+
+    if (bestDist <= 1) {
+      const tp = world.grid[bestY][bestX].type;
+      const bIdx = bestY * W + bestX;
+      const wasCobble = tp === T.COBBLE_ROAD || (world.roadGrid && world.roadGrid[bIdx] === 2);
+      if (this.inventory) {
+        if (wasCobble || tp === T.STONE_WALL || tp === T.ASHLAR_WALL || tp === T.STONE_FLOOR ||
+            tp === T.STONE_NODE || tp === T.IRON_ORE || tp === T.STONE_GRANARY) {
+          this.inventory.stone = Math.min(8, (this.inventory.stone || 0) + 1);
+        } else if (tp === T.WOOD_WALL || tp === T.HARDWOOD_WALL || tp === T.WOOD_DOOR ||
+                   tp === T.WOOD_FLOOR || tp === T.WOOD_CRATE || tp === T.TREE || tp === T.DRYING_RACK) {
+          this.inventory.wood = Math.min(8, (this.inventory.wood || 0) + 1);
+        }
+      }
+      world.grid[bestY][bestX].isRoadDirt = false;
+      world.grid[bestY][bestX].traffic = 0;
+      world.setTile(bestX, bestY, T.GRASS);
+      if (world.roadGrid && world.roadGrid[bIdx] !== 0) {
+        if (world.roadGrid[bIdx] === 1 && world.stats) world.stats.dirtPaths = Math.max(0, (world.stats.dirtPaths || 0) - 1);
+        else if (world.roadGrid[bIdx] === 2 && world.stats) world.stats.cobbleRoads = Math.max(0, (world.stats.cobbleRoads || 0) - 1);
+        world.roadGrid[bIdx] = 0;
+      }
+      world.grid[bestY][bestX].isRoadDirt = false;
+      world.grid[bestY][bestX].traffic = 0;
+      if (world.stats) world.stats.clearTilesReclaimed = (world.stats.clearTilesReclaimed || 0) + 1;
+      if (world._clearTileCount > 0 && world.clearGrid[bIdx] === 1) {
+        world.clearGrid[bIdx] = 0;
+        world._clearTileCount = Math.max(0, world._clearTileCount - 1);
+        if (world._zoneCounts) world._zoneCounts.clear = Math.max(0, world._zoneCounts.clear - 1);
+        world._zoneOverlayDirty = true;
+      }
+      if (isSalvager && Sim.Meta) Sim.Meta.discoverTrait('salvager', { world });
+      this.action = actLabel;
+      this._didStationaryWork = true;
+      this.moveCooldown = 3;
+      const emitLog = (typeof log === 'function') ? log : world.log;
+      if (emitLog && world.stats && (world.stats.clearTilesReclaimed === 1 || world.stats.clearTilesReclaimed % 10 === 0)) {
+        emitLog(`${this.name} cleared marked tile (${bestX},${bestY}) for the valley.`, 'build', { pos: [bestX, bestY], npcId: this.id, vignetteId: null });
+      }
+      return true;
+    }
+
+    if (!this.moveAdjacentTo(world, bestX, bestY)) {
+      if (this.blacklistTarget) this.blacklistTarget(world, bestX, bestY, 120);
+      return false;
+    }
+    this.action = isSalvager ? 'Heading to clear marked ruin [Salvager]' : 'Heading to clear marked site';
     return true;
   },
 
@@ -2070,18 +2168,201 @@
     let chosenW = w;
     let chosenH = h;
     let chosenEncroachEst = 0;
+    let chosenEncroachedZone = 0;
     let chosenResInfo = null;
+    let usedZoneFallback = false;
     let bestScore = -9999;
     const isGreedy = !this.isExiled && this.isLandGreedyBuilder();
+    const hasZones = Boolean(world._zonedTileCount > 0 && world.scoreFootprintForZone);
+    const canDefyZone = !this.isExiled && (amb.isTurfBuilder || isGreedy || (this.hasTrait && this.hasTrait('covetous')));
+    const maxPasses = 2;
 
-    for (let si = 0; si < sizeCandidates.length && chosenX < 0; si++) {
+    if (hasZones) {
+      // v2.8.0a: Hard default district filtering + full-map scan before any fallback!
+      const evalResCand = (cx, cy, candW, candH, buf, allowLotEncroach, zoneMode) => {
+        if (cx < 2 || cy < 2 || cx + candW + 1 >= world.w || cy + candH + 1 >= world.h) return -1e9;
+        const zScore = world.scoreFootprintForZone(cx, cy, candW, candH, 'residential');
+        if (zoneMode === 'estates_only' && (zScore.estates <= 0 || zScore.restricted)) return -1e9;
+        if (zoneMode === 'non_forbidden' && zScore.restricted) return -1e9;
+        const zBonus = zScore.bonus;
+        const zEncroach = (zoneMode === 'fallback') ? 0 : (zScore.restricted ? (zScore.encroachedZone || 0) : 0);
+        const zAllEst = (zScore.estates === zScore.total);
+
+        const ringInfo = world.getHousingRingInfo ? world.getHousingRingInfo(cx + candW * 0.5, cy + candH * 0.5) : null;
+        if (ringInfo && zoneMode !== 'fallback') {
+          const fitsRing = (candW <= ringInfo.maxW && candH <= ringInfo.maxH) ||
+                           (candW <= ringInfo.maxH && candH <= ringInfo.maxW);
+          if (!fitsRing) return -1e9;
+          if (forceOuterFrontier && ringInfo.ring !== 'outer') return -1e9;
+        }
+        if (this.isExiled && world.minDistToClanTown && world.minDistToClanTown(cx + (candW >> 1), cy + (candH >> 1), npcs) < 22) return -1e9;
+        if (world.isSameRiverBank && !world.isSameRiverBank(this.x, this.y, cx + (candW >> 1), cy + (candH >> 1))) return -1e9;
+
+        let treesInside = 0;
+        let encroachEst = 0;
+        for (let by = cy - buf; by <= cy + candH - 1 + buf; by++) {
+          const bOff = by * world.w;
+          for (let bx = cx - buf; bx <= cx + candW - 1 + buf; bx++) {
+            const tt = world.grid[by][bx];
+            if (tt.onFire || tt.isIndoors || (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(bx, by))) return -1e9;
+            if ((world.structureEstateGrid && world.structureEstateGrid[bOff + bx] > 0) ||
+                (world.roomGrid && world.roomGrid[bOff + bx] > 0)) return -1e9;
+            const tp = tt.type;
+            if (tp === T.WATER || tp === T.CLIFF || tp === T.WOOD_BRIDGE || tp === T.STONE_BRIDGE ||
+                tp === T.WOOD_BRIDGE_H || tp === T.STONE_BRIDGE_H || tp === T.COBBLE_ROAD ||
+                (world.isEnclosureBarrier ? world.isEnclosureBarrier(tp) : (tp === T.WOOD_WALL || tp === T.STONE_WALL || tp === T.IRON_BAR_WALL || tp === T.WOOD_DOOR || tp === T.CELL_DOOR)) ||
+                tp === T.CAMPFIRE || tp === T.HEARTH || tp === T.BLOOMERY || tp === T.MEMORIAL || tp.isStorage ||
+                tp === T.CROP_PLOT || tp === T.LIVESTOCK_PADDOCK ||
+                this.isTileInCivicGaolZone(world, bx, by, 1) ||
+                (world.isTileInAnyCivicZone
+                  ? world.isTileInAnyCivicZone(bx, by, '', 1, 1, 1, 3, 3, true)
+                  : ((world.isTileInTavernZone && world.isTileInTavernZone(bx, by, 1)) ||
+                     (world.isTileInMootHallZone && world.isTileInMootHallZone(bx, by, 1, true)) ||
+                     (world.isTileInBoardingHallZone && world.isTileInBoardingHallZone(bx, by, 3, 3)) ||
+                     (world.isTileInCemeteryZone && world.isTileInCemeteryZone(bx, by, true))))) return -1e9;
+            const inFootprint = (bx >= cx && bx < cx + candW && by >= cy && by < cy + candH);
+            if (inFootprint) {
+              if (world.isTileInCultivatorPlotZone && world.isTileInCultivatorPlotZone(bx, by, 1)) return -1e9;
+              if ((world.isHardNaturalObstacle ? world.isHardNaturalObstacle(tp) : tp === T.STONE_NODE) ||
+                  (world.isSpecialistPropTile && world.isSpecialistPropTile(tp)) ||
+                  tp === T.ANVIL || tp === T.ARMORY_RACK || tp === T.FORGE_LEDGER ||
+                  (tp === T.BERRY_BUSH && !amb.isTurfBuilder && !isGreedy && !allowLotEncroach && !forceOuterFrontier)) return -1e9;
+              if (this.blocksAnyDoorway(world, bx, by)) return -1e9;
+              const lotOwner = world.getLotEstateAt ? world.getLotEstateAt(bx, by) : 0;
+              if (lotOwner > 0) {
+                if (!allowLotEncroach && !isGreedy) return -1e9;
+                encroachEst = lotOwner;
+              }
+              if (tp === T.TREE) {
+                treesInside++;
+                if (treesInside > 6) return -1e9;
+              }
+            }
+          }
+        }
+        const pMidX = Math.max(cx + 1, Math.min(cx + candW - 2, cx + (candW >> 1)));
+        const pMidY = Math.max(cy + 1, Math.min(cy + candH - 2, cy + (candH >> 1)));
+        const hasAnyClearDoor =
+          this.isValidExteriorDoorStoop(world, pMidX, cy - 1) ||
+          this.isValidExteriorDoorStoop(world, pMidX, cy + candH) ||
+          this.isValidExteriorDoorStoop(world, cx - 1, pMidY) ||
+          this.isValidExteriorDoorStoop(world, cx + candW, pMidY);
+        if (!hasAnyClearDoor) return -1e9;
+        if (world.overlapsAnyPlannedProject && world.overlapsAnyPlannedProject(cx, cy, candW, candH, Math.max(1, buf), null, npcs)) return -1e9;
+
+        const distToAnchor = Math.abs((cx + candW * 0.5) - anchorX) + Math.abs((cy + candH * 0.5) - anchorY);
+        const encroachAdj = encroachEst > 0 ? (isGreedy ? 3 : -8) : 0;
+        const resInfo = world.scorePlotResourceCluster ? world.scorePlotResourceCluster(cx, cy, candW, candH) : { score: 0, berries: 0, herbs: 0, fishBank: 0, kind: 'grove' };
+        const resAdj = amb.isTurfBuilder ? (resInfo.score * 7.5) : (-resInfo.score * 6.5);
+        let ringAdj = 0;
+        if (ringInfo) {
+          if (amb.isHighStatus) ringAdj = (ringInfo.ring === 'outer' ? 10 : (ringInfo.ring === 'mid' ? 5 : -4)) + Math.max(0, (candW * candH - 25) * 0.5);
+          else if (amb.prefersCore) ringAdj = ringInfo.ring === 'inner' ? 8 : (ringInfo.ring === 'mid' ? 3 : -6);
+        }
+        const sc = (isHermit ? distToAnchor : (24 - distToAnchor * (amb.isHighStatus ? 0.35 : 1.0) - treesInside * 2)) + encroachAdj + resAdj + ringAdj + zBonus + (zAllEst ? 40 : 0);
+        if (sc > bestScore) {
+          bestScore = sc;
+          chosenX = cx; chosenY = cy; chosenW = candW; chosenH = candH;
+          chosenEncroachEst = encroachEst; chosenEncroachedZone = zEncroach;
+          usedZoneFallback = (zoneMode === 'fallback'); chosenResInfo = resInfo;
+        }
+        return sc;
+      };
+
+      const scanSizes = sizeCandidates.some((sz) => sz[0] === 5 && sz[1] === 5)
+        ? sizeCandidates
+        : sizeCandidates.concat([[5, 5]]);
+
+      // Tier A: Bounded defiance chance ONLY for [turf_builder] / greedy / [covetous]
+      if (canDefyZone && Math.random() < (world.zoningOrdinanceActive ? 0.08 : 0.14)) {
+        for (let si = 0; si < scanSizes.length && chosenX < 0; si++) {
+          const candW = scanSizes[si][0];
+          const candH = scanSizes[si][1];
+          for (let attempt = 0; attempt < 24; attempt++) {
+            const angle = (attempt / 24) * Math.PI * 2 + Math.random() * 0.25;
+            const rad = minDist + Math.random() * (maxDist - minDist + 4);
+            const cx = Math.round(anchorX + Math.cos(angle) * rad - candW * 0.5);
+            const cy = Math.round(anchorY + Math.sin(angle) * rad - candH * 0.5);
+            evalResCand(cx, cy, candW, candH, 1, true, 'defiant');
+          }
+        }
+        if (chosenX >= 0 && chosenEncroachedZone === 0) {
+          // Defiant roll landed on a non-restricted tile — continue normally
+        }
+      }
+
+      // Tier B: Full-map ESTATES (2) scan across ALL sizes before accepting any unzoned tile
+      if (chosenX < 0) {
+        const estCount = world._zoneCounts ? world._zoneCounts.estates : (world.getZoneCounts ? world.getZoneCounts().estates : 0);
+        if (estCount > 0) {
+          for (let si = 0; si < scanSizes.length && chosenX < 0; si++) {
+            const candW = scanSizes[si][0];
+            const candH = scanSizes[si][1];
+            for (let step = 2; step >= 1 && chosenX < 0; step--) {
+              const buf = step === 2 ? 2 : 1;
+              for (let cy = 2; cy + candH + 1 < world.h; cy += step) {
+                for (let cx = 2; cx + candW + 1 < world.w; cx += step) {
+                  if (world.zoneGrid[(cy + (candH >> 1)) * world.w + (cx + (candW >> 1))] !== 2) continue;
+                  evalResCand(cx, cy, candW, candH, buf, step === 1, 'estates_only');
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Tier C: Full-map non-forbidden (UNZONED) scan — never overlaps Plaza (1), Craft (3), or Commons (4)!
+      if (chosenX < 0) {
+        for (let si = 0; si < scanSizes.length && chosenX < 0; si++) {
+          const candW = scanSizes[si][0];
+          const candH = scanSizes[si][1];
+          // Local probes first for natural village clustering
+          for (let attempt = 0; attempt < 26; attempt++) {
+            const angle = (attempt / 26) * Math.PI * 2 + Math.random() * 0.25;
+            const rad = minDist + Math.random() * (maxDist - minDist + 4);
+            const cx = Math.round(anchorX + Math.cos(angle) * rad - candW * 0.5);
+            const cy = Math.round(anchorY + Math.sin(angle) * rad - candH * 0.5);
+            evalResCand(cx, cy, candW, candH, 1, false, 'non_forbidden');
+          }
+          if (chosenX >= 0) break;
+          // Full-map sweep before ever allowing a zone violation!
+          for (let step = 2; step >= 1 && chosenX < 0; step--) {
+            const buf = step === 2 ? 2 : 1;
+            for (let cy = 2; cy + candH + 1 < world.h; cy += step) {
+              for (let cx = 2; cx + candW + 1 < world.w; cx += step) {
+                const zc = world.zoneGrid[(cy + (candH >> 1)) * world.w + (cx + (candW >> 1))];
+                if (zc === 1 || zc === 3 || zc === 4) continue;
+                evalResCand(cx, cy, candW, candH, buf, step === 1, 'non_forbidden');
+              }
+            }
+          }
+        }
+      }
+
+      // Tier D: True last-resort global safety fallback ONLY when ZERO Estates or Unzoned plots exist on the map!
+      if (chosenX < 0) {
+        for (let si = 0; si < scanSizes.length && chosenX < 0; si++) {
+          const candW = scanSizes[si][0];
+          const candH = scanSizes[si][1];
+          for (let cy = 2; cy + candH + 1 < world.h; cy += 2) {
+            for (let cx = 2; cx + candW + 1 < world.w; cx += 2) {
+              evalResCand(cx, cy, candW, candH, 1, true, 'fallback');
+            }
+          }
+        }
+      }
+    }
+
+    for (let si = 0; !hasZones && si < sizeCandidates.length && chosenX < 0; si++) {
       const candW = sizeCandidates[si][0];
       const candH = sizeCandidates[si][1];
-      for (let pass = 0; pass < 2 && chosenX < 0; pass++) {
+      for (let pass = 0; pass < maxPasses && chosenX < 0; pass++) {
+        const isZoneFallback = false;
         if (pass === 1 && (this.isExiled || this.hasTrait('pacifist') || this.hasTrait('peacemaker'))) break;
         const buf = pass === 0 ? 2 : 1;
+        const attempts = 26;
 
-        for (let attempt = 0; attempt < 26; attempt++) {
+        for (let attempt = 0; attempt < attempts; attempt++) {
           const angle = (attempt / 26) * Math.PI * 2 + Math.random() * 0.25;
           const rad = minDist + Math.random() * (maxDist - minDist + (forceOuterFrontier ? 0 : pass * 4));
           const cx = Math.round(anchorX + Math.cos(angle) * rad - candW * 0.5);
@@ -2188,7 +2469,22 @@
               ringAdj = ringInfo.ring === 'inner' ? 8 : (ringInfo.ring === 'mid' ? 3 : -6);
             }
           }
-          const score = (isHermit ? distToAnchor : (24 - distToAnchor * (amb.isHighStatus ? 0.35 : 1.0) - treesInside * 2)) + encroachAdj + resAdj + ringAdj;
+          const zScore = hasZones ? world.scoreFootprintForZone(cx, cy, candW, candH, 'residential') : null;
+          let zBonus = 0;
+          let zEncroach = 0;
+          if (zScore && !isZoneFallback) {
+            if (zScore.restricted) {
+              if (world.zoningOrdinanceActive) {
+                if (!(canDefyZone && pass === 1 && Math.random() < 0.16)) continue;
+                zEncroach = zScore.encroachedZone || 0;
+              } else {
+                if (pass === 0 && !canDefyZone) continue;
+                zEncroach = zScore.encroachedZone || 0;
+              }
+            }
+            zBonus = zScore.bonus;
+          }
+          const score = (isHermit ? distToAnchor : (24 - distToAnchor * (amb.isHighStatus ? 0.35 : 1.0) - treesInside * 2)) + encroachAdj + resAdj + ringAdj + zBonus;
           if (score > bestScore) {
             bestScore = score;
             chosenX = cx;
@@ -2196,13 +2492,18 @@
             chosenW = candW;
             chosenH = candH;
             chosenEncroachEst = encroachEst;
+            chosenEncroachedZone = isZoneFallback ? 0 : zEncroach;
+            usedZoneFallback = isZoneFallback;
             chosenResInfo = resInfo;
           }
         }
       }
     }
 
-    if (chosenX < 0) return;
+    if (chosenX < 0) {
+      if (hasZones) this.homePlanCooldown = 75;
+      return;
+    }
     w = chosenW;
     h = chosenH;
 
@@ -2242,6 +2543,7 @@
       isAnnex: false,
       wingRole: 'hearth',
       encroachedEstateId: chosenEncroachEst,
+      encroachedZone: chosenEncroachedZone,
       encroachedResource: encroachedRes,
       encroachedResourceKind: encroachedKind,
       upsizeFromEstateId,
@@ -2249,6 +2551,10 @@
       lastProgressTick: world.tickCount
     };
     this.homeProject = project;
+    if (world.zoningOrdinanceActive && chosenEncroachedZone > 0 && !usedZoneFallback && world.handleZoningViolation) {
+      world.handleZoningViolation(this, chosenEncroachedZone, chosenX, chosenY, npcs, log);
+      if (!this.homeProject) return;
+    }
     if (encroachedRes) {
       this.action = `Staking private claim over the ${encroachedKind} [Turf-Builder]`;
       this.say(`Claiming this ${encroachedKind} for my own yard! [Turf-Builder]`, 'social', true, `Staking private claim over the ${encroachedKind} [Turf-Builder]`);
@@ -2546,6 +2852,14 @@
                     if (isHardObs && canClearHardObs) {
                       hardNodesInWing++;
                       if (hardNodesInWing > 2) { valid = false; break; }
+                    }
+                    if (world._zonedTileCount > 0 && world.zoneGrid && !inOurExisting) {
+                      const zAt = world.zoneGrid[cy * world.w + cx];
+                      // v2.8.0b: Explicitly allow Estates (2) and Unzoned (0) on every pass; only reject Plaza (1), Commons (4), or non-workshop Craft (3)
+                      if (zAt === 1 || zAt === 4 || (!forceWorkshop && zAt === 3)) {
+                        valid = false;
+                        break;
+                      }
                     }
                     if (tp === T.BERRY_BUSH && !isGreedy && pass === 0) {
                       valid = false;
@@ -2923,7 +3237,7 @@
             }
             return false;
           }
-          if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'hang_doorway', 'Heading to hang doorway', 45);
+          if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'hang_doorway', 45, 'Heading to hang doorway');
           this.action = 'Heading to hang doorway';
           return true;
         }
@@ -3211,6 +3525,9 @@
       }
       this._didStationaryWork = true;
       this.moveCooldown = p.useStone ? 4 : 3;
+      if (world.tickCount < (this.whetstoneBoostUntil || 0) && this.moveCooldown > 1) {
+        this.moveCooldown = Math.max(1, this.moveCooldown - 1);
+      }
       return true;
     }
 
@@ -4153,7 +4470,9 @@
     const emitLog = (typeof log === 'function') ? log : (world.addLog ? world.addLog.bind(world) : null);
     this.action = `Confronting squatter ${squatter.name} at family estate`;
     squatter.squatEstateId = 0;
+    this._evictingSquatterUntil = world.tickCount + 120;
 
+    const onTruce = Boolean(world.isOnBrawlTruce && world.isOnBrawlTruce(this, squatter));
     const actorBrawlTrait = Boolean(
       this.hasTrait && (this.hasTrait('brawler') || this.hasTrait('turf_builder') || this.hasTrait('vengeful') || this.hasTrait('bloodthirsty'))
     );
@@ -4161,6 +4480,7 @@
       squatter.hasTrait && (squatter.hasTrait('brawler') || squatter.hasTrait('turf_builder'))
     );
     const canBrawl = Boolean(
+      !onTruce &&
       this.combatTargetId <= 0 &&
       (!this.hasTrait || (!this.hasTrait('pacifist') && !this.hasTrait('coward'))) &&
       (!squatter.hasTrait || (!squatter.hasTrait('pacifist') && !squatter.hasTrait('coward'))) &&
@@ -4173,13 +4493,14 @@
     );
 
     if (wantsBrawl) {
+      // Push squatter onto the exterior porch BEFORE starting the brawl (so a Peacemaker breakup never leaves them indoors)
+      if (world.relocateEvictedSquatter) world.relocateEvictedSquatter(est, squatter, npcs);
       this.combatTargetId = squatter.id;
       this.combatTimer = 45;
       this.isNonLethalBrawl = true;
       squatter.combatTargetId = this.id;
       squatter.combatTimer = 45;
       squatter.isNonLethalBrawl = true;
-      this._evictingSquatterUntil = world.tickCount + 45;
       if (this.adjustTrust) this.adjustTrust(squatter.id, -0.45);
       if (squatter.adjustTrust) squatter.adjustTrust(this.id, -0.40);
       if (world.stats) world.stats.skirmishes = (world.stats.skirmishes || 0) + 1;
@@ -4233,6 +4554,7 @@
 
   checkInheritedEstateSquatter(world, npcs, log = null) {
     if (!world || !npcs || this.homeRoomId <= 0 || this.isExiled || this.isImprisoned || this.combatTargetId > 0) return false;
+    if (world.tickCount < (this._evictingSquatterUntil || 0)) return false;
     const myEstId = world.getEstateIdForRoom ? world.getEstateIdForRoom(this.homeRoomId) : 0;
     if (!myEstId || myEstId <= 0) return false;
     const myEst = world.getEstateById ? world.getEstateById(myEstId) : null;
@@ -4242,6 +4564,10 @@
     if (!sq) return false;
     if (this.isCloseKin && this.isCloseKin(sq)) return false;
     if (this.partnerId === sq.id) return false;
+    if (world.isOnBrawlTruce && world.isOnBrawlTruce(this, sq)) {
+      if (world.relocateEvictedSquatter) world.relocateEvictedSquatter(myEst, sq, npcs);
+      return false;
+    }
     return Boolean(this.confrontEstateSquatter(world, myEst, sq, npcs, log));
   },
 
@@ -4417,208 +4743,182 @@
     return false;
   },
 
-  // v1.1.8: Stage 2 Civic & Trade Paving — Masons, Pathfinders, & Bridgewrights (>= 3 stone) pave high-traffic DIRT_PATH corridors into COBBLE_ROAD!
+  // v2.8.1a: Hub-and-Spoke Road Paving — Idle villagers grade packed-earth lanes (0 stone); Masons/specialists handle Stone Cobble upgrades!
   tryPaveCobbleRoad(world, npcs, log = null) {
-    if (!world || this.isOffMapOrOut(world) || !world.roadGrid || !world.trafficGrid) return false;
-    if ((world.stats.dirtPaths || 0) <= 0 || (world.stats.cobbleRoads || 0) >= 240) {
+    if (!world || this.isOffMapOrOut(world) || !world.roadGrid || !world.findNextRoadPlanForMason) return false;
+    if (!this.alive || this.isExiled || this.isCondemned || this.isImprisoned || this.inPillory || this.getStage() === 'Child') {
+      this._roadJob = null;
       this.clearWorkErrand('cobble_road');
       return false;
     }
-    if (this.isExiled || this.isCondemned || this.getStage() === 'Child') return false;
-    const canPaveRole = this.calling === 'Mason' || this.hasTrait('pathfinder') ||
-                        this.hasTrait('bridgewright') || this.hasTrait('master_mason');
-    if (!canPaveRole) return false;
+    const isStonePaver = (this.calling === 'Mason' || this.hasTrait('pathfinder') ||
+                          this.hasTrait('bridgewright') || this.hasTrait('master_mason'));
+    const isEarthPaver = isStonePaver || Boolean(this.isCommonfolk) ||
+                         this.calling === 'Villager' || this.calling === 'Laborer' || this.calling === 'Builder';
+    if (!isEarthPaver) return false;
     if (this.calling === 'Gravetender' && world.hasPendingGravetenderDuty && world.hasPendingGravetenderDuty()) {
       if (this._errandDomain === 'cobble_road') this.clearWorkErrand('cobble_road');
       return false;
     }
+    // Strict priority guard: never interrupt home projects, active Mason civic builds, survival urgency, or night shelter!
+    if (this.homeProject) return false;
+    if (this.calling === 'Mason' && (world.mootHallProject || world.tavernProject || world.gaolProject || world.boardingHallProject)) {
+      if (this._errandDomain === 'cobble_road') this.clearWorkErrand('cobble_road');
+      return false;
+    }
+    if (this.hunger < 42 || this.warmth < 40 || world.hour >= 19.5 ||
+        (this.shouldStaySheltered && this.shouldStaySheltered(world))) {
+      return false;
+    }
     if (this.isErrandLockedToOther(world, 'cobble_road')) return false;
-    if (world.tickCount < (this._paveScanCooldownUntil || 0) && this._errandDomain !== 'cobble_road') return false;
 
     const T = Sim.CONFIG.TILES;
-    const continuingBatch = this._errandDomain === 'cobble_road' && world.tickCount < this._errandUntil && this.inventory.stone >= 1;
-    const hasFullLoad = this.inventory.stone >= 3;
+    const W = world.w;
+    const reserve = (Sim.CONFIG && typeof Sim.CONFIG.ROAD_COBBLE_STONE_RESERVE === 'number')
+      ? Sim.CONFIG.ROAD_COBBLE_STONE_RESERVE : 18;
+    let job = this._roadJob;
 
-    // If locked onto a current cobble_road spot that is still valid DIRT_PATH, reuse it in O(1)!
-    if (continuingBatch && world.inBounds(this._errandSpotX, this._errandSpotY)) {
-      const eIdx = this._errandSpotY * world.w + this._errandSpotX;
-      if (world.roadGrid[eIdx] === 1 && world.grid[this._errandSpotY][this._errandSpotX].type === T.DIRT) {
-        const ed = Math.abs(this._errandSpotX - this.x) + Math.abs(this._errandSpotY - this.y);
-        if (ed <= 1) {
-          if (world.paveCobbleRoadAt(this._errandSpotX, this._errandSpotY, this)) {
-            this.inventory.stone--;
-            if (this.inventory.stone <= 0) this.clearWorkErrand('cobble_road');
-            this.action = 'Paving cobble trade road';
-            this._didStationaryWork = true;
-            this.moveCooldown = 3;
-            return true;
-          }
-        } else if (this.moveToward(world, this._errandSpotX, this._errandSpotY)) {
-          this.action = 'Paving cobble trade road';
+    // Validate & advance existing planned road job past already-complete/invalid tiles
+    if (job && Array.isArray(job.tiles) && job.tiles.length > 0) {
+      if (!isStonePaver) job.wantCobble = false;
+      const targetTier = job.wantCobble ? 2 : 1;
+      while (job.idx < job.tiles.length) {
+        const pair = job.tiles[job.idx];
+        if (!pair || pair.length < 2) { job.idx++; continue; }
+        const jx = pair[0] | 0;
+        const jy = pair[1] | 0;
+        if (!world.inBounds(jx, jy)) { job.idx++; continue; }
+        const rKind = world.roadGrid[jy * W + jx];
+        if (rKind >= targetTier) { job.idx++; continue; }
+        if (!world.canPlaceRoadTile(jx, jy, job.wantCobble, false)) { job.idx++; continue; }
+        if (job.wantCobble && rKind === 0 && world.grid[jy][jx].type === T.COBBLE_ROAD) { job.idx++; continue; }
+        break;
+      }
+      if (job.idx >= job.tiles.length) {
+        this._roadJob = null;
+        job = null;
+        this.clearWorkErrand('cobble_road');
+        this._paveScanCooldownUntil = world.tickCount + 15;
+      }
+    } else if (job) {
+      this._roadJob = null;
+      job = null;
+    }
+
+    if (!job) {
+      if (world.tickCount < (this._paveScanCooldownUntil || 0)) return false;
+      if (npcs && npcs.length > 0) {
+        let activePavers = 0;
+        for (let i = 0; i < npcs.length; i++) {
+          const o = npcs[i];
+          if (!o || !o.alive || o === this) continue;
+          const oj = o._roadJob;
+          if (oj && Array.isArray(oj.tiles) && oj.idx < oj.tiles.length) activePavers++;
+        }
+        if (activePavers >= (isStonePaver ? 4 : 3)) return false;
+      }
+      const plan = world.findNextRoadPlanForMason(this, npcs, { allowCobble: isStonePaver });
+      if (!plan || !Array.isArray(plan.tiles) || plan.tiles.length === 0) {
+        this._paveScanCooldownUntil = world.tickCount + 45;
+        this.clearWorkErrand('cobble_road');
+        return false;
+      }
+      if (!isStonePaver) plan.wantCobble = false;
+      plan.skipped = 0;
+      this._roadJob = plan;
+      job = plan;
+    }
+
+    if (!isStonePaver) job.wantCobble = false;
+
+    // Handle stone requirements for cobble segments (seamlessly downgrade spine/spur to free packed-earth if below reserve!)
+    if (job.wantCobble && this.inventory.stone < 1) {
+      const storedStone = world.getVillageStoredStone ? world.getVillageStoredStone() : 0;
+      if (storedStone >= reserve) {
+        const wantQty = Math.min(3, Math.max(1, this.freeCarrySpace ? this.freeCarrySpace() : 1));
+        if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'stone', wantQty, 48)) {
+          this.commitWorkErrand(world, 'cobble_road', 90, 'cobble_road', job.tiles[job.idx][0], job.tiles[job.idx][1]);
+          this.action = 'Fetching stone for cobble road';
           return true;
         }
       }
-    }
-
-    const myEstId = (this.homeRoomId > 0 && world.getEstateIdForRoom) ? world.getEstateIdForRoom(this.homeRoomId) : 0;
-    let bestSpot = null;
-    let bestScore = -9999;
-
-    const minY = Math.max(1, this.y - 20);
-    const maxY = Math.min(world.h - 2, this.y + 20);
-    const minX = Math.max(1, this.x - 20);
-    const maxX = Math.min(world.w - 2, this.x + 20);
-
-    world.refreshEstateResidentCache(npcs);
-
-    for (let y = minY; y <= maxY; y++) {
-      const rOff = y * world.w;
-      for (let x = minX; x <= maxX; x++) {
-        const idx = rOff + x;
-        if (world.roadGrid[idx] !== 1) continue;
-        if (world.roomGrid && world.roomGrid[idx] > 0) continue;
-        if (world.structureEstateGrid && world.structureEstateGrid[idx] > 0) continue;
-        if (world.isTileInTavernZone && world.isTileInTavernZone(x, y, 0)) continue;
-        if (world.isTileInMootHallZone && world.isTileInMootHallZone(x, y, 0, true)) continue;
-        if (world.isTileInGaolZone && world.isTileInGaolZone(x, y, 0)) continue;
-        if (world.isTileInCemeteryZone && world.isTileInCemeteryZone(x, y, true)) continue;
-        if (world.overlapsAnyPlannedProject && world.overlapsAnyPlannedProject(x, y, 1, 1, 0, null, npcs)) continue;
-        const tile = world.grid[y][x];
-        if (tile.type !== T.DIRT || tile.isIndoors || tile.onFire) continue;
-        const tr = world.trafficGrid[idx];
-        if (tr < 200) continue;
-
-        // Keep trade roads crisp 1-tile corridors (avoid 2x2 cobblestone plaza blobs!)
-        const isCob = (cx2, cy2) => world.inBounds(cx2, cy2) && world.grid[cy2][cx2].type === T.COBBLE_ROAD;
-        if ((isCob(x - 1, y) && isCob(x, y - 1) && isCob(x - 1, y - 1)) ||
-            (isCob(x + 1, y) && isCob(x, y - 1) && isCob(x + 1, y - 1)) ||
-            (isCob(x - 1, y) && isCob(x, y + 1) && isCob(x - 1, y + 1)) ||
-            (isCob(x + 1, y) && isCob(x, y + 1) && isCob(x + 1, y + 1))) {
-          continue;
-        }
-
-        // NEVER pave into feuding rival yards (check raw lotEid directly even though walking on DIRT_PATH is a Public Right-of-Way)!
-        const lotEid = world.lotEstateGrid ? world.lotEstateGrid[idx] : 0;
-        if (lotEid > 0 && lotEid !== myEstId) {
-          if (this._hasFeudEstates &&
-              (lotEid === this._feudEst0 || lotEid === this._feudEst1 || lotEid === this._feudEst2 || lotEid === this._feudEst3)) {
-            continue;
-          }
-          if (myEstId > 0 && world.areEstatesFeuding && world.areEstatesFeuding(myEstId, lotEid)) continue;
-          const lotRes = world._estateResCache[lotEid];
-          if (lotRes && lotRes.feudEstateIds && lotRes.feudEstateIds.length > 0 && myEstId > 0 && lotRes.feudEstateIds.indexOf(myEstId) !== -1) {
-            continue;
-          }
-          if (lotRes && !lotRes.isAbandoned && lotRes.leadOwnerId > 0) {
-            const lotLead = npcs[lotRes.leadOwnerId - 1];
-            if (lotLead && (this.getTrust(lotLead.id) < -0.15 || (this.turfFeuds && this.turfFeuds[lotLead.id]))) {
-              continue;
-            }
-          }
-        }
-
-        // Score trade/civic corridor connectivity (bridges, storage hubs, friendly/kin estate doors, & adjacent cobble road chain)
-        let hubBonus = 0;
-        let chainBonus = 0;
-        for (let dy = -4; dy <= 4; dy++) {
-          const ny = y + dy;
-          if (ny < 0 || ny >= world.h) continue;
-          for (let dx = -4; dx <= 4; dx++) {
-            const nx = x + dx;
-            if (nx < 0 || nx >= world.w) continue;
-            const nt = world.grid[ny][nx];
-            const ntp = nt.type;
-            const md = Math.abs(dx) + Math.abs(dy);
-            if (md === 1 && ntp === T.COBBLE_ROAD) {
-              chainBonus += 14;
-            }
-            if (ntp === T.WOOD_BRIDGE || ntp === T.STONE_BRIDGE) {
-              hubBonus += 26;
-            } else if (ntp.isStorage && !nt.isIndoors) {
-              hubBonus += 20;
-            } else if (Sim.isHouseDoorTile(ntp) && nt.doorRoomId > 0 && nt.doorRoomIdB === 0) {
-              const dEst = world.getEstateIdForRoom ? world.getEstateIdForRoom(nt.doorRoomId) : 0;
-              if (dEst > 0) {
-                if (dEst === myEstId) {
-                  hubBonus += 22;
-                } else {
-                  const dRes = world._estateResCache[dEst];
-                  const dLead = (dRes && dRes.leadOwnerId > 0) ? npcs[dRes.leadOwnerId - 1] : null;
-                  if (dLead && (this.isCloseKin(dLead) || this.getTrust(dLead.id) >= 0.15)) {
-                    hubBonus += 26;
-                  } else if (!world.areEstatesFeuding || !world.areEstatesFeuding(myEstId, dEst)) {
-                    hubBonus += 12;
-                  }
-                }
-              }
-            }
-          }
-        }
-        if (hubBonus < 12 && !(chainBonus > 0 && tr >= 280)) continue;
-        const anchorBonus = Math.min(48, hubBonus) + Math.min(18, chainBonus);
-
-        const dist = Math.abs(x - this.x) + Math.abs(y - this.y);
-        const sc = anchorBonus + tr * 0.08 - dist * 2.2;
-        if (sc > bestScore && !this.isTargetBlacklisted(world, x, y)) {
-          bestScore = sc;
-          bestSpot = { x, y };
-        }
+      if (job.kind === 'cobble_upgrade') {
+        this._roadJob = null;
+        this._paveScanCooldownUntil = world.tickCount + 60;
+        this.clearWorkErrand('cobble_road');
+        return false;
       }
+      job.wantCobble = false;
     }
 
-    if (bestSpot && !this.canReachTileBFS(world, bestSpot.x, bestSpot.y, 26)) {
-      this.blacklistTarget(world, bestSpot.x, bestSpot.y, 140);
-      bestSpot = null;
-    }
-
-    if (!bestSpot) {
-      this._paveScanCooldownUntil = world.tickCount + 25;
+    const abortRoadJob = () => {
+      if (job && job.targetKey && world) {
+        if (!world._roadSkipUntil) world._roadSkipUntil = Object.create(null);
+        world._roadSkipUntil[job.targetKey] = (world.tickCount || 0) + 420;
+      }
+      this._roadJob = null;
+      this._paveScanCooldownUntil = world.tickCount + 60;
       this.clearWorkErrand('cobble_road');
-      return false;
-    }
+    };
 
-    if (!hasFullLoad && !continuingBatch) {
-      // Quarry up to 3 stone so Masons/Pathfinders/Bridgewrights arrive ready to lay a cobble road run!
-      if (this.freeCarrySpace() >= (3 - this.inventory.stone) && this.hunger > 52 && this.warmth > 48) {
-        if (this.seekAndHarvest(world, T.STONE_NODE, 'Quarrying stone for cobble road', log, false, 22)) {
-          this.commitWorkErrand(world, 'cobble_road', 90, 'cobble_road', bestSpot.x, bestSpot.y);
-          return true;
-        }
-      }
-      return false;
-    }
-
-    this.commitWorkErrand(world, 'cobble_road', 75, 'cobble_road', bestSpot.x, bestSpot.y);
-    const d = Math.abs(bestSpot.x - this.x) + Math.abs(bestSpot.y - this.y);
+    const pair = job.tiles[job.idx];
+    const tx = pair[0] | 0;
+    const ty = pair[1] | 0;
+    this.commitWorkErrand(world, 'cobble_road', 75, 'cobble_road', tx, ty);
+    const d = Math.abs(tx - this.x) + Math.abs(ty - this.y);
     if (d <= 1) {
-      if (world.paveCobbleRoadAt(bestSpot.x, bestSpot.y, this)) {
-        this.inventory.stone--;
-        if (this.inventory.stone <= 0) {
-          this.clearWorkErrand('cobble_road');
-        }
-        this.action = 'Paving cobble trade road';
-        this._didStationaryWork = true;
-        if (!this.milestones.cobbleRoad) {
-          this.milestones.cobbleRoad = true;
-          this.say('Laying fitted cobblestones—mud, deep snow, and brushfire stop here!', 'eureka', false, 'Paved a cobble trade road!');
-          if (typeof log === 'function') {
-            log(`${this.name} (${this.getRoleLabel()}) began paving a stone Cobble Trade Road at (${bestSpot.x},${bestSpot.y})!`, 'build', { pos: [bestSpot.x, bestSpot.y], npcId: this.id });
+      let ok = false;
+      if (job.wantCobble && isStonePaver && this.inventory.stone >= 1) {
+        ok = world.paveCobbleRoadAt(tx, ty, this);
+        if (ok) {
+          this.inventory.stone = Math.max(0, this.inventory.stone - 1);
+          this.action = 'Paving cobble road';
+          if (!this.milestones.cobbleRoad) {
+            this.milestones.cobbleRoad = true;
+            this.say('Laying fitted cobblestones—mud, deep snow, and brushfire stop here!', 'eureka', false, 'Paved a cobble trade road!');
+            if (typeof log === 'function') {
+              log(`${this.name} (${this.getRoleLabel()}) began paving a stone Cobble Road at (${tx},${ty})!`, 'build', { pos: [tx, ty], npcId: this.id });
+            }
           }
         }
-        this.moveCooldown = 3;
+      } else {
+        ok = world.pavePackedEarthAt(tx, ty, this);
+        if (ok) {
+          this.action = 'Grading packed-earth lane';
+        }
+      }
+      if (ok) {
+        job.idx++;
+        job.skipped = 0;
+        this._didStationaryWork = true;
+        this.moveCooldown = 2;
+        if (job.idx >= job.tiles.length) {
+          this._roadJob = null;
+          this.clearWorkErrand('cobble_road');
+          this._paveScanCooldownUntil = world.tickCount + 15;
+        }
         return true;
       }
-      this.clearWorkErrand('cobble_road');
+      job.idx++;
+      job.skipped = (job.skipped || 0) + 1;
+      if (job.skipped >= 3 || job.idx >= job.tiles.length) {
+        abortRoadJob();
+      }
       return false;
     }
 
-    if (!this.moveToward(world, bestSpot.x, bestSpot.y)) {
-      this.blacklistTarget(world, bestSpot.x, bestSpot.y, 160);
-      this.clearWorkErrand('cobble_road');
-      return false;
+    if (this.moveToward(world, tx, ty) || (this.moveAdjacentTo && this.moveAdjacentTo(world, tx, ty))) {
+      this.action = job.wantCobble ? 'Paving cobble road' : 'Grading packed-earth lane';
+      return true;
     }
-    this.action = 'Paving cobble trade road';
-    return true;
+
+    if (this.blacklistTarget) this.blacklistTarget(world, tx, ty, 120);
+    job.idx++;
+    job.skipped = (job.skipped || 0) + 1;
+    if (job.skipped >= 3 || job.idx >= job.tiles.length) {
+      abortRoadJob();
+    }
+    return false;
   },
 
   // v1.1.9 / v1.1.9c: Civic Watchhouse / Stone Gaol Trigger, Multi-Pass Fallback Site Planner & High-Priority Construction
@@ -4731,11 +5031,17 @@
     // Pass 0: Ideal central plot (radius 18, avoids private lotEstateGrid yards, overwrites DIRT_PATH if needed)
     // Pass 1: Expanded town-edge fallback (radius 30, allows DIRT_PATH + non-wall lot buffers + tree/bush clearing across 5x4, 4x4, 5x5)
     // Pass 2: Full-valley reachable patch fallback across entire map so busy 13+ estate valleys never silently fail!
-    const passConfigs = [
-      { radX: 18, radY: 16, allowLotYard: false, sizes: [[5, 5], [5, 4], [4, 5]] },
-      { radX: 30, radY: 24, allowLotYard: true,  sizes: [[5, 5], [5, 4], [4, 5]] },
-      { radX: 64, radY: 42, allowLotYard: true,  sizes: [[5, 5], [5, 4], [4, 5]] }
-    ];
+    const hasZones = Boolean(world._zonedTileCount > 0 && world.zoneGrid && world.scoreFootprintForZone);
+    const passConfigs = hasZones
+      ? [
+          { radX: world.w, radY: world.h, allowLotYard: true, sizes: [[5, 5], [5, 4], [4, 5]], zoneTier: 'non_forbidden' },
+          { radX: world.w, radY: world.h, allowLotYard: true, sizes: [[5, 5], [5, 4], [4, 5]], zoneTier: 'fallback' }
+        ]
+      : [
+          { radX: 18, radY: 16, allowLotYard: false, sizes: [[5, 5], [5, 4], [4, 5]], zoneTier: 'none' },
+          { radX: 30, radY: 24, allowLotYard: true,  sizes: [[5, 5], [5, 4], [4, 5]], zoneTier: 'none' },
+          { radX: 64, radY: 42, allowLotYard: true,  sizes: [[5, 5], [5, 4], [4, 5]], zoneTier: 'none' }
+        ];
 
     for (let pIdx = 0; pIdx < passConfigs.length; pIdx++) {
       const cfg = passConfigs[pIdx];
@@ -4752,6 +5058,10 @@
 
         for (let y0 = minY; y0 <= maxY; y0++) {
           for (let x0 = minX; x0 <= maxX; x0++) {
+            if (cfg.zoneTier === 'non_forbidden') {
+              const zg = world.scoreFootprintForZone(x0, y0, gw, gh, 'civic_gaol');
+              if (zg.restricted) continue;
+            }
             let valid = true;
             let treePenalty = 0;
             let lotPenalty = 0;
@@ -5506,18 +5816,24 @@
       { tw: 9, th: 7 },
       { tw: 8, th: 6 }
     ];
-    const passConfigs = [
-      { radX: 26, radY: 18, allowLotYard: false },
-      { radX: 38, radY: 26, allowLotYard: true },
-      { radX: 64, radY: 42, allowLotYard: true }
-    ];
+    const hasZones = Boolean(world._zonedTileCount > 0 && world.zoneGrid && world.scoreFootprintForZone);
+    const passConfigs = hasZones
+      ? [
+          { radX: world.w, radY: world.h, allowLotYard: true, zoneTier: 'plaza_only' },
+          { radX: world.w, radY: world.h, allowLotYard: true, zoneTier: 'non_forbidden' },
+          { radX: world.w, radY: world.h, allowLotYard: true, zoneTier: 'fallback' }
+        ]
+      : [
+          { radX: 26, radY: 18, allowLotYard: false, zoneTier: 'none' },
+          { radX: 38, radY: 26, allowLotYard: true,  zoneTier: 'none' },
+          { radX: 64, radY: 42, allowLotYard: true,  zoneTier: 'none' }
+        ];
 
-    for (let sIdx = 0; sIdx < sizeSpecs.length; sIdx++) {
-      const tw = sizeSpecs[sIdx].tw;
-      const th = sizeSpecs[sIdx].th;
-
-      for (let pIdx = 0; pIdx < passConfigs.length; pIdx++) {
-        const cfgPass = passConfigs[pIdx];
+    for (let pIdx = 0; pIdx < passConfigs.length; pIdx++) {
+      const cfgPass = passConfigs[pIdx];
+      for (let sIdx = 0; sIdx < sizeSpecs.length; sIdx++) {
+        const tw = sizeSpecs[sIdx].tw;
+        const th = sizeSpecs[sIdx].th;
         let bestSite = null;
         let bestScore = -99999;
 
@@ -5528,6 +5844,15 @@
 
         for (let y0 = minY; y0 <= maxY; y0++) {
           for (let x0 = minX; x0 <= maxX; x0++) {
+            if (hasZones && cfgPass.zoneTier !== 'fallback') {
+              const zt = world.scoreFootprintForZone(x0, y0, tw, th, 'civic_plaza');
+              if (zt.restricted) continue;
+              const sDoorX = x0 + Math.floor(tw / 2);
+              const sStoopY = y0 + th;
+              const stZ = (world.inBounds(sDoorX, sStoopY) && world.zoneGrid) ? world.zoneGrid[sStoopY * world.w + sDoorX] : 0;
+              if (stZ === 4 || stZ === 2) continue;
+              if (cfgPass.zoneTier === 'plaza_only' && zt.plaza <= 0 && stZ !== 1) continue;
+            }
             let valid = true;
             let treePen = 0;
             let lotPen = 0;
@@ -5606,7 +5931,10 @@
             }
 
             const distHub = Math.hypot((x0 + tw * 0.5) - hubX, (y0 + th * 0.5) - hubY);
-            const score = 100 - distHub * 1.4 - treePen - lotPen + Math.min(8, roadBonus);
+            const zTav = (world._zonedTileCount > 0 && world.scoreFootprintForZone)
+              ? world.scoreFootprintForZone(x0, y0, tw, th, 'civic_plaza').bonus
+              : 0;
+            const score = 100 - distHub * 1.4 - treePen - lotPen + Math.min(8, roadBonus) + zTav;
             if (score > bestScore) {
               bestScore = score;
               const tables = (tw >= 9)
@@ -6891,16 +7219,16 @@
       if (!this.isExiled && !this.isCondemned && this.tryClaimPendingPariahBurial(world)) {
         if (this.stepMemorialBurialV120(world, npcs, log)) return true;
       }
-      if (!this.isExiled && !this.isCondemned &&
-          (this._errandDomain === 'cobble_road' ||
-           ((this.calling === 'Mason' || this.hasTrait('pathfinder') || this.hasTrait('bridgewright')) &&
-            (this.inventory.stone >= 3 || Math.random() < 0.35)))) {
-        if (this.tryPaveCobbleRoad(world, npcs, log)) return true;
-      }
       if (this.homeRoomId <= 0 && (this.calling === 'Drifter' || this.isExiled)) {
         if (this.tryIllicitSquat(world, npcs, log)) return true;
       }
-      return _origStepCallingDuty.call(this, world, npcs, log);
+      if (_origStepCallingDuty.call(this, world, npcs, log)) return true;
+      if (!this.isExiled && !this.isCondemned &&
+          (this._roadJob || this._errandDomain === 'cobble_road' ||
+           this.calling === 'Mason' || this.hasTrait('pathfinder') || this.hasTrait('bridgewright'))) {
+        if (this.tryPaveCobbleRoad(world, npcs, log)) return true;
+      }
+      return false;
     };
   }
 
@@ -7007,103 +7335,121 @@
         }
       }
 
-      for (let y0 = minY0; y0 <= maxY0; y0++) {
-        for (let x0 = minX0; x0 <= maxX0; x0++) {
-          let valid = true;
-          let manhWallDist = 99;
-          for (let gy = y0; gy <= y0 + 2 && valid; gy++) {
-            for (let gx = x0; gx <= x0 + 2; gx++) {
-              const gt = world.grid[gy][gx];
-              const tp = gt.type;
-              const clearGround = tp === T.GRASS || tp === T.DIRT || tp === T.ASH || tp === T.BERRY_BUSH;
-              if (!clearGround || gt.isIndoors || gt.onFire || (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(gx, gy))) {
-                valid = false;
-                break;
+      const hasZones = Boolean(world._zonedTileCount > 0 && world.zoneGrid);
+      const maxPasses = hasZones ? 2 : 1;
+      for (let cPass = 0; cPass < maxPasses && !best; cPass++) {
+        const pMinX0 = cPass === 0 ? minX0 : Math.max(1, est.minX - 8);
+        const pMaxX0 = cPass === 0 ? maxX0 : Math.min(world.w - 4, est.maxX + 6);
+        const pMinY0 = cPass === 0 ? minY0 : Math.max(1, est.minY - 8);
+        const pMaxY0 = cPass === 0 ? maxY0 : Math.min(world.h - 4, est.maxY + 6);
+        const maxWallDist = cPass === 0 ? 6 : 8;
+        for (let y0 = pMinY0; y0 <= pMaxY0; y0++) {
+          for (let x0 = pMinX0; x0 <= pMaxX0; x0++) {
+            let valid = true;
+            let manhWallDist = 99;
+            let zoneBonus = 0;
+            for (let gy = y0; gy <= y0 + 2 && valid; gy++) {
+              for (let gx = x0; gx <= x0 + 2; gx++) {
+                const gt = world.grid[gy][gx];
+                const tp = gt.type;
+                const clearGround = tp === T.GRASS || tp === T.DIRT || tp === T.ASH || tp.isBerry || tp === T.BERRY_BUSH;
+                if (!clearGround || gt.isIndoors || gt.onFire || (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(gx, gy))) {
+                  valid = false;
+                  break;
+                }
+                const idx = gy * world.w + gx;
+                if (hasZones) {
+                  const zv = world.zoneGrid[idx];
+                  // v2.8.0b: Allow Unzoned (0), Estates (2), and Craft (3) under Zoning Ordinance; avoid Plaza (1) & Commons (4) on Pass 0!
+                  if (cPass === 0 && (zv === 1 || zv === 4)) {
+                    valid = false;
+                    break;
+                  }
+                  if (zv === 3 || zv === 2) zoneBonus += 2;
+                }
+                if (world.structureEstateGrid[idx] > 0 || world.ruinEstateGrid[idx] > 0) {
+                  valid = false;
+                  break;
+                }
+                const lotE = world.lotEstateGrid[idx] || 0;
+                if (lotE > 0 && lotE !== estateId) {
+                  valid = false;
+                  break;
+                }
+                if (world.roadGrid && world.roadGrid[idx] === 2) {
+                  valid = false;
+                  break;
+                }
+                if (world.isTileInCultivatorPlotZone && world.isTileInCultivatorPlotZone(gx, gy, 1)) {
+                  valid = false;
+                  break;
+                }
+                if (this.isTileInCivicGaolZone(world, gx, gy, 1)) {
+                  valid = false;
+                  break;
+                }
+                if (world.isTileInMootHallZone && world.isTileInMootHallZone(gx, gy, 1, true)) {
+                  valid = false;
+                  break;
+                }
+                if (world.isTileInCemeteryZone && world.isTileInCemeteryZone(gx, gy, true)) {
+                  valid = false;
+                  break;
+                }
+                if (this.blocksAnyDoorway(world, gx, gy)) {
+                  valid = false;
+                  break;
+                }
+                const dx = gx < est.minX ? (est.minX - gx) : (gx > est.maxX ? (gx - est.maxX) : 0);
+                const dy = gy < est.minY ? (est.minY - gy) : (gy > est.maxY ? (gy - est.maxY) : 0);
+                const d = dx + dy;
+                if (d < manhWallDist) manhWallDist = d;
               }
-              const idx = gy * world.w + gx;
-              if (world.structureEstateGrid[idx] > 0 || world.ruinEstateGrid[idx] > 0) {
-                valid = false;
-                break;
-              }
-              const lotE = world.lotEstateGrid[idx] || 0;
-              if (lotE > 0 && lotE !== estateId) {
-                valid = false;
-                break;
-              }
-              if (world.roadGrid && world.roadGrid[idx] === 2) {
-                valid = false;
-                break;
-              }
-              if (world.isTileInCultivatorPlotZone && world.isTileInCultivatorPlotZone(gx, gy, 1)) {
-                valid = false;
-                break;
-              }
-              if (this.isTileInCivicGaolZone(world, gx, gy, 1)) {
-                valid = false;
-                break;
-              }
-              if (world.isTileInMootHallZone && world.isTileInMootHallZone(gx, gy, 1, true)) {
-                valid = false;
-                break;
-              }
-              if (world.isTileInCemeteryZone && world.isTileInCemeteryZone(gx, gy, true)) {
-                valid = false;
-                break;
-              }
-              if (this.blocksAnyDoorway(world, gx, gy)) {
-                valid = false;
-                break;
-              }
-              const dx = gx < est.minX ? (est.minX - gx) : (gx > est.maxX ? (gx - est.maxX) : 0);
-              const dy = gy < est.minY ? (est.minY - gy) : (gy > est.maxY ? (gy - est.maxY) : 0);
-              const d = dx + dy;
-              if (d < manhWallDist) manhWallDist = d;
             }
-          }
-          if (!valid || manhWallDist < 1 || manhWallDist > 6) continue;
+            if (!valid || manhWallDist < 1 || manhWallDist > maxWallDist) continue;
 
-          // Never place a plot overlapping or within 1 tile of another villager's active homeProject
-          if (npcs) {
-            for (let i = 0; i < npcs.length; i++) {
-              const o = npcs[i];
-              if (!o || o.isOffMapOrOut(world) || !o.homeProject) continue;
-              const hp = o.homeProject;
-              const sepX = (x0 + 3 < hp.x0) || (x0 > hp.x0 + hp.w);
-              const sepY = (y0 + 3 < hp.y0) || (y0 > hp.y0 + hp.h);
-              if (!sepX && !sepY) {
-                valid = false;
-                break;
+            // Never place a plot overlapping or within 1 tile of another villager's active homeProject
+            if (npcs) {
+              for (let i = 0; i < npcs.length; i++) {
+                const o = npcs[i];
+                if (!o || o.isOffMapOrOut(world) || !o.homeProject) continue;
+                const hp = o.homeProject;
+                const sepX = (x0 + 3 < hp.x0) || (x0 > hp.x0 + hp.w);
+                const sepY = (y0 + 3 < hp.y0) || (y0 > hp.y0 + hp.h);
+                if (!sepX && !sepY) {
+                  valid = false;
+                  break;
+                }
               }
             }
-          }
-          if (!valid) continue;
+            if (!valid) continue;
 
-          // Clear-tile gap between 3x3 plot [x0..x0+2, y0..y0+2] and estate wall box [est.minX..est.maxX, est.minY..est.maxY]
-          const gapX = (x0 + 2) < est.minX ? (est.minX - (x0 + 2) - 1) : (x0 > est.maxX ? (x0 - est.maxX - 1) : -1);
-          const gapY = (y0 + 2) < est.minY ? (est.minY - (y0 + 2) - 1) : (y0 > est.maxY ? (y0 - est.maxY - 1) : -1);
-          const minChebGap = Math.max(0, gapX, gapY);
+            const gapX = (x0 + 2) < est.minX ? (est.minX - (x0 + 2) - 1) : (x0 > est.maxX ? (x0 - est.maxX - 1) : -1);
+            const gapY = (y0 + 2) < est.minY ? (est.minY - (y0 + 2) - 1) : (y0 > est.maxY ? (y0 - est.maxY - 1) : -1);
+            const minChebGap = Math.max(0, gapX, gapY);
 
-          let sc = 50 - manhWallDist * 3.5 - Math.abs((x0 + 1) - this.houseX) * 0.35 - Math.abs((y0 + 1) - this.houseY) * 0.35;
-          if (est.roomCount < 3) {
-            if (minChebGap >= 2) sc += 26;
-            else if (minChebGap === 1) sc += 18;
-            else sc -= 28;
+            let sc = 50 + zoneBonus - manhWallDist * 3.5 - Math.abs((x0 + 1) - this.houseX) * 0.35 - Math.abs((y0 + 1) - this.houseY) * 0.35;
+            if (est.roomCount < 3) {
+              if (minChebGap >= 2) sc += 26;
+              else if (minChebGap === 1) sc += 18;
+              else sc -= 28;
 
-            let blockedAnnexFaces = 0;
-            for (let ai = 0; ai < annexZones.length; ai++) {
-              const az = annexZones[ai];
-              const ovX = !((x0 + 3) < az.minX || (x0 - 1) > az.maxX);
-              const ovY = !((y0 + 3) < az.minY || (y0 - 1) > az.maxY);
-              if (ovX && ovY) blockedAnnexFaces++;
+              let blockedAnnexFaces = 0;
+              for (let ai = 0; ai < annexZones.length; ai++) {
+                const az = annexZones[ai];
+                const ovX = !((x0 + 3) < az.minX || (x0 - 1) > az.maxX);
+                const ovY = !((y0 + 3) < az.minY || (y0 - 1) > az.maxY);
+                if (ovX && ovY) blockedAnnexFaces++;
+              }
+              if (blockedAnnexFaces === 0) sc += 20;
+              else sc -= 36 * blockedAnnexFaces;
+            } else {
+              sc -= minChebGap * 2.5;
             }
-            if (blockedAnnexFaces === 0) sc += 20;
-            else sc -= 36 * blockedAnnexFaces;
-          } else {
-            sc -= minChebGap * 2.5;
-          }
-          if (sc > bestScore) {
-            bestScore = sc;
-            best = { x: x0, y: y0 };
+            if (sc > bestScore) {
+              bestScore = sc;
+              best = { x: x0, y: y0 };
+            }
           }
         }
       }
@@ -8448,6 +8794,38 @@
       const useHouse = this.homeRoomId > 0 && this.houseX >= 0 && world.inBounds(this.houseX, this.houseY);
       const cx = useHouse ? this.houseX : (this.homeX >= 0 && world.inBounds(this.homeX, this.homeY) ? this.homeX : this.x);
       const cy = useHouse ? this.houseY : (this.homeY >= 0 && world.inBounds(this.homeX, this.homeY) ? this.homeY : this.y);
+      if (world._zonedTileCount > 0 && world.zoneGrid) {
+        // v2.8.0a: Tier 1 = Craft (3), Tier 2 = Unzoned/non-forbidden (hard-rejects Commons 4 & Estates 2!), Tier 3 = fallback
+        let bestCraft = null, bestCraftD = Infinity;
+        let bestUnz = null, bestUnzD = Infinity;
+        let bestFb = null, bestFbD = Infinity;
+        const maxScan = 24;
+        for (let dy = -maxScan; dy <= maxScan; dy++) {
+          for (let dx = -maxScan; dx <= maxScan; dx++) {
+            const d = Math.abs(dx) + Math.abs(dy);
+            if (d < 2) continue;
+            const fx = cx + dx;
+            const fy = cy + dy;
+            if (!world.inBounds(fx, fy)) continue;
+            const ft = world.grid[fy][fx];
+            if (!ft || ft.isIndoors || ft.onFire) continue;
+            if (ft.type !== T.GRASS && ft.type !== T.DIRT && ft.type !== T.ASH) continue;
+            if (world.roadGrid && world.roadGrid[fy * world.w + fx] > 0) continue;
+            if (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(fx, fy)) continue;
+            if (this.blocksAnyDoorway && this.blocksAnyDoorway(world, fx, fy)) continue;
+            if (world.isTileInCemeteryZone && world.isTileInCemeteryZone(fx, fy, true)) continue;
+            const zv = world.zoneGrid[fy * world.w + fx];
+            if (zv === 3) {
+              if (d < bestCraftD) { bestCraftD = d; bestCraft = { x: fx, y: fy }; }
+            } else if (zv !== 4 && zv !== 2) {
+              if (d < bestUnzD) { bestUnzD = d; bestUnz = { x: fx, y: fy }; }
+            } else if (d < bestFbD) {
+              bestFbD = d; bestFb = { x: fx, y: fy };
+            }
+          }
+        }
+        return bestCraft || bestUnz || bestFb;
+      }
       for (let pass = 0; pass < 2; pass++) {
         const allowRough = pass === 1;
         const limitR = allowRough ? maxRad + 4 : maxRad;
@@ -8759,7 +9137,7 @@
             if (this.moveAdjacentTo(world, bloomery.x, bloomery.y) || this.moveToward(world, bloomery.x, bloomery.y)) {
               if (this.setCd) this.setCd(Sim.CD.TASK_HYST, world.tickCount + 55);
               this._taskHystTag = 'bloomery_stage';
-              if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'bloomery_stage', 'Staging ore & charcoal at Bloomery', 45);
+              if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'bloomery_stage', 45, 'Staging ore & charcoal at Bloomery');
               this.action = 'Staging ore & charcoal at Bloomery';
               return true;
             }
@@ -8828,7 +9206,8 @@
         bt.temp = 320;
         world.lightDirty = true;
         const wsMult = this.getHomeWorkshopMult ? this.getHomeWorkshopMult(world, bloomery.x, bloomery.y) : 1.0;
-        bt.smeltProgress = (bt.smeltProgress || 0) + 4 * wsMult;
+        const whetMult = world.tickCount < (this.whetstoneBoostUntil || 0) ? 1.25 : 1.0;
+        bt.smeltProgress = (bt.smeltProgress || 0) + 4 * wsMult * whetMult;
         if (bt.smeltProgress >= smeltReq) {
           bt.smeltProgress = 0;
           consumeForgeRes(bloomStock, null, 'ore', 2);
@@ -9923,7 +10302,7 @@
       const isCorruptAlch = Boolean(this.geniusRole === 'Alchemist' && this.isBornCorruptGenius && this.isBornCorruptGenius());
       const ap = shelf && shelf.tile ? shelf.tile.apothecary : null;
       const shelfCap = T.APOTHECARY_SHELF.cap || 24;
-      const shelfUsed = ap ? ((ap.herbs || 0) + (ap.poultice || 0) + (ap.frostTonic || 0) + (ap.calmingDraught || 0) + (ap.nightshade || 0) + (ap.poisonVial || 0)) : 0;
+      const shelfUsed = ap ? ((ap.herbs || 0) + (ap.poultice || 0) + (ap.frostTonic || 0) + (ap.calmingDraught || 0) + (ap.quenchFlask || 0) + (ap.nightshade || 0) + (ap.poisonVial || 0)) : 0;
       const hasRemedyToStock = (this.inventory.poultice || 0) > 0 || (this.inventory.frostTonic || 0) > 0 || (this.inventory.calmingDraught || 0) > 0 ||
         (this.inventory.herbs || 0) > 3 || (isCorruptAlch && ((this.inventory.nightshade || 0) > 1 || (this.inventory.poisonVial || 0) > 1));
       if (shelf && ap && hasRemedyToStock && shelfUsed < shelfCap) {
@@ -9954,6 +10333,10 @@
             const mvP = Math.min(free, this.inventory.poisonVial - 1);
             this.inventory.poisonVial -= mvP;
             ap.poisonVial = (ap.poisonVial || 0) + mvP;
+          }
+          if (!this.hasQuenchFlask && (ap.quenchFlask || 0) > 0) {
+            ap.quenchFlask--;
+            this.hasQuenchFlask = 1;
           }
           this.action = 'Stocking Apothecary Shelf';
           this._didStationaryWork = true;
@@ -10069,11 +10452,17 @@
             if ((o.psyche !== undefined ? o.psyche : 80) <= 42) anyFraying = true;
           }
         }
+        const flaskCap = (Sim.CONFIG && Sim.CONFIG.QUENCH_FLASK_RESERVE_CAP) ? Sim.CONFIG.QUENCH_FLASK_RESERVE_CAP : 6;
+        const storedFlasks = world.getStoredQuenchFlaskCount ? world.getStoredQuenchFlaskCount() : 0;
+        const remediesHealthy = !anyInjured && !anyFraying && cnt('poultice') >= 2 && cnt('frostTonic') >= 2 && cnt('calmingDraught') >= 2;
+        const urgentFireFlask = Boolean(world.activeBlazes && world.activeBlazes.length > 0 && storedFlasks < 2 && !this.hasQuenchFlask);
         let targetKind = ab.distillingKind || '';
         if (!targetKind) {
-          if (anyInjured || cnt('poultice') < 3) targetKind = 'poultice';
+          if (urgentFireFlask) targetKind = 'quenchFlask';
+          else if (anyInjured || cnt('poultice') < 3) targetKind = 'poultice';
           else if ((world.season === 'Autumn' || world.season === 'Winter' || world.ambientTemp < 4) && cnt('frostTonic') < 4) targetKind = 'frostTonic';
           else if (anyFraying || cnt('calmingDraught') < 3) targetKind = 'calmingDraught';
+          else if (remediesHealthy && storedFlasks < flaskCap) targetKind = 'quenchFlask';
           else {
             const pC = cnt('poultice'), fC = cnt('frostTonic'), cC = cnt('calmingDraught');
             if (pC <= fC && pC <= cC && pC < 4) targetKind = 'poultice';
@@ -10086,7 +10475,9 @@
           const shelfHerbs = ap ? (ap.herbs || 0) : 0;
           const availHerbs = (ab.herbs || 0) + invHerbs + shelfHerbs;
           const availBase = (ab.berries || 0) + (ab.grain || 0) + (this.inventory.berries || 0) + (this.inventory.grain || 0);
-          const readyToBrew = (availHerbs >= 1 && availBase >= 1) || availHerbs >= 2;
+          const readyToBrew = targetKind === 'quenchFlask'
+            ? availHerbs >= 1
+            : ((availHerbs >= 1 && availBase >= 1) || availHerbs >= 2);
           if (!readyToBrew) {
             if (world.season !== 'Winter' && !needsPreHaulMealBreak()) {
               const inHerbTrek = this._actLockDomain === 'herb_trek' && world.tickCount < (this._actLockUntil || 0);
@@ -10137,10 +10528,12 @@
               this._didStationaryWork = true;
               const alchWsMult = this.getHomeWorkshopMult ? this.getHomeWorkshopMult(world, alembic.x, alembic.y) : 1.0;
               this.moveCooldown = Math.max(1, Math.round(2 / alchWsMult));
-              const niceNames = { poultice: 'Healing Poultice', frostTonic: 'Frostward Tonic', calmingDraught: 'Calming Draught' };
+              const niceNames = { poultice: 'Healing Poultice', frostTonic: 'Frostward Tonic', calmingDraught: 'Calming Draught', quenchFlask: 'Quench Flask' };
               this.action = `Distilling ${niceNames[targetKind] || targetKind}`;
               if (ab.progress >= 12) {
-                if (ab.herbs >= 1 && (ab.berries >= 1 || ab.grain >= 1)) {
+                if (targetKind === 'quenchFlask') {
+                  ab.herbs = Math.max(0, (ab.herbs || 0) - 1);
+                } else if (ab.herbs >= 1 && (ab.berries >= 1 || ab.grain >= 1)) {
                   ab.herbs--;
                   if (ab.grain >= 1) ab.grain--;
                   else ab.berries--;
@@ -10150,21 +10543,39 @@
                 ab.progress = 0;
                 ab.distillingKind = '';
                 let doseGain = 2;
-                if (alchWsMult > 1.0) {
+                if (targetKind !== 'quenchFlask' && alchWsMult > 1.0) {
                   this._wsDoseBonus = (this._wsDoseBonus || 0) + (alchWsMult - 1.0) * doseGain;
                   if (this._wsDoseBonus >= 1.0) {
                     this._wsDoseBonus -= 1.0;
                     doseGain += 1;
                   }
                 }
-                const curShelfUsed = ap ? ((ap.herbs || 0) + (ap.poultice || 0) + (ap.frostTonic || 0) + (ap.calmingDraught || 0) + (ap.nightshade || 0) + (ap.poisonVial || 0)) : 999;
-                if (ap && curShelfUsed + doseGain <= shelfCap) {
-                  ap[targetKind] = (ap[targetKind] || 0) + doseGain;
+                if (targetKind === 'quenchFlask') {
+                  let rem = doseGain;
+                  if (!this.hasQuenchFlask && rem > 0) {
+                    this.hasQuenchFlask = 1;
+                    rem--;
+                  }
+                  const curShelfUsedQ = ap ? ((ap.herbs || 0) + (ap.poultice || 0) + (ap.frostTonic || 0) + (ap.calmingDraught || 0) + (ap.quenchFlask || 0) + (ap.nightshade || 0) + (ap.poisonVial || 0)) : 999;
+                  if (rem > 0 && ap && curShelfUsedQ < shelfCap) {
+                    const putShelf = Math.min(rem, shelfCap - curShelfUsedQ);
+                    ap.quenchFlask = (ap.quenchFlask || 0) + putShelf;
+                    rem -= putShelf;
+                  }
+                  if (rem > 0 && world.mootHall && (world.mootQuenchFlasks || 0) < flaskCap) {
+                    const putMoot = Math.min(rem, flaskCap - (world.mootQuenchFlasks || 0));
+                    world.mootQuenchFlasks = (world.mootQuenchFlasks || 0) + putMoot;
+                  }
                 } else {
-                  this.inventory[targetKind] = (this.inventory[targetKind] || 0) + doseGain;
+                  const curShelfUsed = ap ? ((ap.herbs || 0) + (ap.poultice || 0) + (ap.frostTonic || 0) + (ap.calmingDraught || 0) + (ap.quenchFlask || 0) + (ap.nightshade || 0) + (ap.poisonVial || 0)) : 999;
+                  if (ap && curShelfUsed + doseGain <= shelfCap) {
+                    ap[targetKind] = (ap[targetKind] || 0) + doseGain;
+                  } else {
+                    this.inventory[targetKind] = (this.inventory[targetKind] || 0) + doseGain;
+                  }
+                  this.remediesDistilled = (this.remediesDistilled || 0) + doseGain;
+                  if (world.stats) world.stats.remediesDistilled = (world.stats.remediesDistilled || 0) + doseGain;
                 }
-                this.remediesDistilled = (this.remediesDistilled || 0) + doseGain;
-                if (world.stats) world.stats.remediesDistilled = (world.stats.remediesDistilled || 0) + doseGain;
                 if (world.awardCivicMarks) world.awardCivicMarks(1, 'craft', true);
                 const isFirst = Boolean(world.alchemyFormulas && !world.alchemyFormulas[targetKind]);
                 if (world.alchemyFormulas) world.alchemyFormulas[targetKind] = true;
@@ -10241,18 +10652,28 @@
       const hasCem = Boolean(world.cemetery || world.cemeteryProject);
       const hasHalls = Boolean(world.boardingHalls && world.boardingHalls.length > 0);
       const sizes = [[7, 5], [8, 6], [6, 5]];
-      for (let si = 0; si < sizes.length; si++) {
-        const bw = sizes[si][0];
-        const bh = sizes[si][1];
-        const minX = Math.max(2, hubX - 30);
-        const maxX = Math.min(world.w - bw - 3, hubX + 30);
-        const minY = Math.max(2, hubY - 22);
-        const maxY = Math.min(world.h - bh - 5, hubY + 22);
-        let best = null;
-        let bestScore = -99999;
-        for (let y0 = minY; y0 <= maxY; y0 += 2) {
-          for (let x0 = minX; x0 <= maxX; x0 += 2) {
-            let valid = true;
+      const hasZones = Boolean(world._zonedTileCount > 0 && world.zoneGrid && world.scoreFootprintForZone);
+      const bhTiers = hasZones ? ['estates_or_unzoned', 'fallback'] : ['none'];
+      for (let ti = 0; ti < bhTiers.length; ti++) {
+        const bhTier = bhTiers[ti];
+        for (let si = 0; si < sizes.length; si++) {
+          const bw = sizes[si][0];
+          const bh = sizes[si][1];
+          const minX = hasZones ? 2 : Math.max(2, hubX - 30);
+          const maxX = hasZones ? (world.w - bw - 3) : Math.min(world.w - bw - 3, hubX + 30);
+          const minY = hasZones ? 2 : Math.max(2, hubY - 22);
+          const maxY = hasZones ? (world.h - bh - 5) : Math.min(world.h - bh - 5, hubY + 22);
+          let best = null;
+          let bestScore = -99999;
+          for (let y0 = minY; y0 <= maxY; y0 += 2) {
+            for (let x0 = minX; x0 <= maxX; x0 += 2) {
+              let zBhBonus = 0;
+              if (bhTier === 'estates_or_unzoned') {
+                const zb = world.scoreFootprintForZone(x0, y0, bw, bh + 3, 'boarding_hall');
+                if (zb.restricted) continue;
+                zBhBonus = zb.bonus;
+              }
+              let valid = true;
             let clearPen = 0;
             for (let y = y0 - 1; y <= y0 + bh && valid; y++) {
               for (let x = x0 - 1; x <= x0 + bw; x++) {
@@ -10313,7 +10734,7 @@
               continue;
             }
             const distHub = Math.abs(doorX - hubX) + Math.abs(doorY - hubY);
-            const sc = (bw * bh) - clearPen - distHub * 0.8;
+            const sc = (bw * bh) - clearPen - distHub * 0.8 + zBhBonus;
             if (sc > bestScore) {
               bestScore = sc;
               best = {
@@ -10328,6 +10749,7 @@
           }
         }
         if (best) return best;
+        }
       }
       return null;
     },

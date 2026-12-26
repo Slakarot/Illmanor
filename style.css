@@ -2019,6 +2019,20 @@ button.danger:hover {
   background: rgba(120, 53, 15, 0.45);
   border: 1px solid #d97706;
 }
+.market-hud-pill {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 99px;
+  font-weight: 700;
+  color: #fef3c7;
+  background: rgba(153, 27, 27, 0.55);
+  border: 1px solid #f59e0b;
+  cursor: pointer;
+}
+.market-hud-pill:hover {
+  background: rgba(185, 28, 28, 0.75);
+  border-color: #fde68a;
+}
 .civic-fun-pill {
   position: absolute;
   left: 10px;
@@ -2080,6 +2094,116 @@ button.danger:hover {
 .civic-fun-status.hidden { display: none; }
 .civic-fun-status.is-error { background: #450a0a; color: #fecaca; border: 1px solid #ef4444; }
 .civic-fun-status.is-warn { background: #451a03; color: #fde68a; border: 1px solid #f59e0b; }
+
+/* v2.8.0 District Zoning ("Town-Planning Brush") & Survey Mode */
+.zoning-pill {
+  position: absolute;
+  left: 162px;
+  bottom: 10px;
+  z-index: 26;
+  background: rgba(15, 23, 42, 0.92);
+  color: #7dd3fc;
+  border: 1px solid #0284c7;
+  border-radius: 99px;
+  padding: 4px 11px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+.zoning-pill:hover { background: #0c2238; border-color: #38bdf8; }
+.zoning-pill.active { background: #0c4a6e; color: #e0f2fe; border-color: #7dd3fc; }
+.zoning-bar {
+  position: absolute;
+  left: 10px;
+  bottom: 40px;
+  z-index: 28;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 5px 7px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+  max-width: calc(100% - 20px);
+  overflow-x: auto;
+}
+.zoning-bar.hidden { display: none; }
+.zone-btn, .zone-size-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #1e293b;
+  color: #e2e8f0;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 4px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.zone-btn:hover, .zone-size-btn:hover { border-color: #94a3b8; background: #273244; }
+.zone-btn.active { border-color: #fde68a; background: #1e3a5f; color: #f8fafc; }
+.zone-btn.is-clear.active { border-color: #f87171; background: #450a0a; color: #fecaca; }
+.zone-btn.is-erase.active { border-color: #cbd5e1; background: #334155; color: #f1f5f9; }
+.zone-size-btn.active { border-color: #38bdf8; background: #0c4a6e; color: #e0f2fe; }
+.zone-dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; flex-shrink: 0; }
+.zone-sep { width: 1px; height: 18px; background: #334155; margin: 0 2px; flex-shrink: 0; }
+.zone-ordinance-pill {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 99px;
+  background: #1e293b;
+  color: #94a3b8;
+  border: 1px solid #475569;
+  white-space: nowrap;
+}
+.zone-ordinance-pill.is-law { background: #14532d; color: #bbf7d0; border-color: #22c55e; }
+.survey-banner {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid #38bdf8;
+  border-radius: 10px;
+  padding: 8px 14px;
+  color: #e0f2fe;
+  font-size: 12px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+  max-width: calc(100% - 24px);
+}
+.survey-banner.hidden { display: none; }
+.summon-settlers-btn {
+  background: linear-gradient(180deg, #0ea5e9, #0284c7);
+  color: #f8fafc;
+  border: 1px solid #7dd3fc;
+  border-radius: 6px;
+  padding: 5px 12px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.summon-settlers-btn:hover { background: linear-gradient(180deg, #38bdf8, #0369a1); }
+.menu-check-row, .nw-survey-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: #cbd5e1;
+  cursor: pointer;
+  padding: 4px 2px;
+  user-select: none;
+}
+.nw-survey-row { margin: 4px 0 8px; }
 
 /* v2.2.0b Fire Emblem-Style Chronicle Stage Vignette Modal */
 .vignette-pill {
@@ -2388,6 +2512,9 @@ body.in-main-menu .topbar,
 body.in-main-menu .sidebar,
 body.in-main-menu #civic-fun-pill,
 body.in-main-menu #civic-fun-bar,
+body.in-main-menu #zoning-pill,
+body.in-main-menu #zoning-bar,
+body.in-main-menu #survey-banner,
 body.in-main-menu #vignette-pill,
 body.in-main-menu #tile-hover-tooltip,
 body.in-main-menu #eureka-toast,
@@ -2620,4 +2747,295 @@ body.in-main-menu #sim-canvas {
   font-size: 10.6px;
   color: #fde68a;
   font-variant-numeric: tabular-nums;
+}
+
+/* v2.7.0 — Valley Gate Crossroads (Non-Blocking Migrant Deckbuilding Overlay) */
+.crossroads-overlay {
+  position: absolute;
+  left: 50%;
+  bottom: 52px;
+  transform: translateX(-50%);
+  width: min(860px, calc(100% - 22px));
+  background: rgba(11, 16, 28, 0.94);
+  border: 1px solid #b45309;
+  border-radius: 9px;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(245, 158, 11, 0.16);
+  padding: 10px 12px 10px;
+  color: #e2e8f0;
+  z-index: 650;
+  pointer-events: auto;
+  backdrop-filter: blur(4px);
+}
+.crossroads-overlay.hidden {
+  display: none;
+}
+.cr-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.cr-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.cr-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #fde68a;
+  letter-spacing: 0.3px;
+}
+.cr-scout-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 99px;
+  border: 1px solid #38bdf8;
+  color: #bae6fd;
+  background: rgba(12, 74, 110, 0.48);
+  white-space: nowrap;
+}
+.cr-scout-badge.is-sleuth {
+  border-color: #c084fc;
+  color: #e9d5ff;
+  background: rgba(88, 28, 135, 0.45);
+}
+.cr-scout-badge.hidden {
+  display: none;
+}
+.cr-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cr-pause-btn {
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 9.8px;
+  font-weight: 700;
+  background: #1e293b;
+  border: 1px solid #475569;
+  color: #fde68a;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cr-pause-btn:hover {
+  background: #334155;
+  border-color: #f59e0b;
+}
+.cr-pause-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 9.8px;
+  font-weight: 600;
+  color: #cbd5e1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cr-timer-label {
+  font-size: 10.5px;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cr-timer-track {
+  height: 4px;
+  border-radius: 99px;
+  background: #1e293b;
+  overflow: hidden;
+  margin-bottom: 9px;
+}
+.cr-timer-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f59e0b, #fde68a);
+  transition: width 0.08s linear;
+}
+.cr-bands-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.cr-bands-grid.cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 780px) {
+  .cr-bands-grid,
+  .cr-bands-grid.cols-2 {
+    grid-template-columns: 1fr;
+  }
+}
+.cr-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid #334155;
+  border-radius: 7px;
+  padding: 8px;
+  min-width: 0;
+}
+.cr-card.is-boon { border-top: 2px solid #10b981; }
+.cr-card.is-trojan { border-top: 2px solid #f59e0b; }
+.cr-card.is-outcast { border-top: 2px solid #ef4444; }
+.cr-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.cr-card-title {
+  font-size: 11.8px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+.cr-risk-pill {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+.cr-card.is-boon .cr-risk-pill { color: #6ee7b7; background: rgba(6, 78, 59, 0.55); border: 1px solid #059669; }
+.cr-card.is-trojan .cr-risk-pill { color: #fde68a; background: rgba(120, 53, 15, 0.55); border: 1px solid #d97706; }
+.cr-card.is-outcast .cr-risk-pill { color: #fca5a5; background: rgba(127, 29, 29, 0.55); border: 1px solid #dc2626; }
+.cr-card-sub {
+  font-size: 9.8px;
+  color: #94a3b8;
+  line-height: 1.25;
+}
+.cr-payout-tag {
+  font-size: 9.8px;
+  font-weight: 700;
+  color: #fde68a;
+  background: rgba(120, 53, 15, 0.38);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+.cr-payout-tag.is-minor {
+  color: #cbd5e1;
+  background: rgba(30, 41, 59, 0.55);
+  border-color: #334155;
+  font-weight: 600;
+}
+.cr-travelers {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+}
+.cr-traveler-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  background: rgba(9, 13, 22, 0.72);
+  border: 1px solid #1e293b;
+  border-radius: 5px;
+  padding: 4px 5px;
+}
+.cr-portrait {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  border: 1px solid #334155;
+  background: #0f172a;
+  image-rendering: pixelated;
+}
+.cr-tr-meta {
+  min-width: 0;
+  flex: 1;
+}
+.cr-tr-name {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f1f5f9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cr-tr-role {
+  font-size: 9.4px;
+  color: #94a3b8;
+  margin-bottom: 3px;
+}
+.cr-tr-traits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.cr-trait {
+  font-size: 8.8px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 3px;
+  line-height: 1.25;
+}
+.cr-trait-boon {
+  color: #a7f3d0;
+  background: rgba(6, 78, 59, 0.55);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+}
+.cr-trait-risk {
+  color: #fecaca;
+  background: rgba(127, 29, 29, 0.55);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+}
+.cr-trait-masked {
+  color: #94a3b8;
+  background: rgba(30, 41, 59, 0.72);
+  border: 1px dashed #475569;
+  font-style: italic;
+}
+.cr-trait-unmasked {
+  color: #fecaca;
+  background: rgba(88, 28, 135, 0.5);
+  border: 1px solid rgba(192, 132, 252, 0.65);
+}
+.cr-admit-btn {
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 5px;
+  font-size: 10.8px;
+  font-weight: 700;
+  border: 1px solid #475569;
+  background: #1e293b;
+  color: #f8fafc;
+  cursor: pointer;
+}
+.cr-card.is-boon .cr-admit-btn:hover { background: #065f46; border-color: #10b981; }
+.cr-card.is-trojan .cr-admit-btn:hover { background: #92400e; border-color: #f59e0b; }
+.cr-card.is-outcast .cr-admit-btn:hover { background: #991b1b; border-color: #ef4444; }
+.cr-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #1e293b;
+}
+.cr-foot-note {
+  font-size: 9.8px;
+  color: #64748b;
+}
+.cr-bar-btn {
+  padding: 4px 10px;
+  border-radius: 5px;
+  font-size: 10.6px;
+  font-weight: 700;
+  background: #1e293b;
+  border: 1px solid #475569;
+  color: #cbd5e1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cr-bar-btn:hover {
+  background: #334155;
+  color: #f8fafc;
+  border-color: #94a3b8;
 }

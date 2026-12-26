@@ -395,11 +395,23 @@ window.Sim = window.Sim || {};
     startCamY: 0,
     suppressClick: false
   };
+  const zonePaintState = {
+    active: false,
+    mode: '',
+    lastTx: -1,
+    lastTy: -1
+  };
+  App.zoningTool = '';
+  App.zoningBrushSize = 3;
+  App.showZoneOverlay = false;
+  App._surveyPendingOpts = null;
   const panKeys = { up: false, down: false, left: false, right: false };
 
   function updateCanvasCursor() {
     if (dragState.active) {
       canvas.style.cursor = 'grabbing';
+    } else if (App.zoningTool) {
+      canvas.style.cursor = 'crosshair';
     } else if (App.legendHovered || App.hoverIsProp) {
       canvas.style.cursor = 'pointer';
     } else if (App.camera.zoom > 1.0001) {
@@ -1371,10 +1383,64 @@ window.Sim = window.Sim || {};
     const requestedSeed = (opts && opts.seed != null) ? String(opts.seed).trim() : '';
     const requestedVibe = (opts && opts.vibe === 'high_drama') ? 'high_drama' : 'standard';
     const attractMode = Boolean(opts && opts.attractMode);
+    const surveyBeforeSpawn = Boolean(opts && opts.surveyBeforeSpawn && !attractMode);
     const activePerks = isOptsObj ? (opts.activePerks || null) : activePerksArg;
     if (!attractMode && archSel) {
       archSel.value = requestedArch;
     }
+
+    const spawnValleyFounders = (spawnOpts) => {
+      const sVibe = (spawnOpts && spawnOpts.vibe === 'high_drama') ? 'high_drama' : 'standard';
+      const sPerks = spawnOpts ? spawnOpts.activePerks : null;
+      const sAttract = Boolean(spawnOpts && spawnOpts.attractMode);
+      let spawned = 0;
+      let sumSpawnX = 0;
+      let sumSpawnY = 0;
+      const mainCastCount = cfg.MAIN_CAST_INITIAL || 12;
+      const targetInitial = cfg.INITIAL_NPCS || 26;
+      const spawnSpots = App.world.pickFoundingSpawnTiles ? App.world.pickFoundingSpawnTiles(targetInitial) : [];
+      for (let si = 0; si < spawnSpots.length && spawned < targetInitial; si++) {
+        const sp = spawnSpots[si];
+        const wantGender = (spawned % 2 === 0) ? 'F' : 'M';
+        const pickedName = Sim.pickUniqueName ? Sim.pickUniqueName(App.npcs, App.world, { isFounderOrMigrant: true, gender: wantGender }) : cfg.NAMES[spawned % cfg.NAMES.length];
+        const isFemale = (Sim.Appearances && Sim.Appearances.getGenderForName) ? (Sim.Appearances.getGenderForName(pickedName) === 'F' ? 1 : 0) : (wantGender === 'F' ? 1 : 0);
+        const isCommonfolk = spawned >= mainCastCount;
+        App.npcs.push(new Sim.NPC(spawned + 1, pickedName, sp.x, sp.y, isCommonfolk ? { isCommonfolk: true, isFemale } : { isFemale }));
+        sumSpawnX += sp.x;
+        sumSpawnY += sp.y;
+        spawned++;
+      }
+      if (spawned > 0) {
+        if (App.world.seedInitialAcquaintanceJitter) App.world.seedInitialAcquaintanceJitter(App.npcs);
+        const cx = (sumSpawnX / spawned) + 0.5;
+        const cy = (sumSpawnY / spawned) + 0.5;
+        App.attractAnchorX = cx;
+        App.attractAnchorY = cy;
+        App.camera.zoom = sAttract ? 1.65 : 1.6;
+        clampCamera();
+        App.camera.x = cx - App.camera.w * 0.5;
+        App.camera.y = cy - App.camera.h * 0.5;
+        clampCamera();
+        syncCameraUi();
+      }
+      const mainLen = Math.min(mainCastCount, App.npcs.length);
+      if (Sim.balanceMainCastFounders) {
+        Sim.balanceMainCastFounders(App.world, App.npcs, mainLen);
+      } else {
+        for (let i = 0; i < mainLen; i++) App.npcs[i].refreshCalling(App.world, App.npcs, false);
+      }
+      if (Sim.ensureStartingFestiveCommonfolk) {
+        Sim.ensureStartingFestiveCommonfolk(App.npcs);
+      }
+      if (sVibe === 'high_drama' && App.world.applyStartingVibe) {
+        App.world.applyStartingVibe(sVibe, App.npcs);
+      }
+      if (sPerks && App.world.applyMetaPerks) {
+        App.world.applyMetaPerks(sPerks, App.npcs);
+      }
+      return { spawned, mainLen };
+    };
+    App.spawnValleyFounders = spawnValleyFounders;
 
     const createValley = () => {
       App.world = new Sim.World(null, { mapArchetype: requestedArch, seed: requestedSeed, vibe: requestedVibe });
@@ -1389,6 +1455,7 @@ window.Sim = window.Sim || {};
       };
       App.npcs = [];
       App.world._npcsRef = App.npcs;
+      App.world.crossroadsUiAttached = !attractMode && !App.inMainMenu;
       if (Sim.Logger) {
         Sim.Logger.reset(App.world);
       }
@@ -1424,53 +1491,23 @@ window.Sim = window.Sim || {};
       clearDeathMarkers();
       if (clearEurekaRings) clearEurekaRings();
 
-      let spawned = 0;
-      let sumSpawnX = 0;
-      let sumSpawnY = 0;
-      const mainCastCount = cfg.MAIN_CAST_INITIAL || 12;
-      const targetInitial = cfg.INITIAL_NPCS || 26;
-      const spawnSpots = App.world.pickFoundingSpawnTiles ? App.world.pickFoundingSpawnTiles(targetInitial) : [];
-      for (let si = 0; si < spawnSpots.length && spawned < targetInitial; si++) {
-        const sp = spawnSpots[si];
-        const wantGender = (spawned % 2 === 0) ? 'F' : 'M';
-        const pickedName = Sim.pickUniqueName ? Sim.pickUniqueName(App.npcs, App.world, { isFounderOrMigrant: true, gender: wantGender }) : cfg.NAMES[spawned % cfg.NAMES.length];
-        const isFemale = (Sim.Appearances && Sim.Appearances.getGenderForName) ? (Sim.Appearances.getGenderForName(pickedName) === 'F' ? 1 : 0) : (wantGender === 'F' ? 1 : 0);
-        const isCommonfolk = spawned >= mainCastCount;
-        App.npcs.push(new Sim.NPC(spawned + 1, pickedName, sp.x, sp.y, isCommonfolk ? { isCommonfolk: true, isFemale } : { isFemale }));
-        sumSpawnX += sp.x;
-        sumSpawnY += sp.y;
-        spawned++;
-      }
-      if (spawned > 0) {
-        if (App.world.seedInitialAcquaintanceJitter) App.world.seedInitialAcquaintanceJitter(App.npcs);
-        const cx = (sumSpawnX / spawned) + 0.5;
-        const cy = (sumSpawnY / spawned) + 0.5;
-        App.attractAnchorX = cx;
-        App.attractAnchorY = cy;
-        App.camera.zoom = attractMode ? 1.65 : 1.6;
+      if (surveyBeforeSpawn) {
+        App.world.surveyMode = true;
+        App._surveyPendingOpts = { seed: requestedSeed, vibe: requestedVibe, activePerks, attractMode: false };
+        App.attractAnchorX = (App.world.spawnAnchorX || (App.world.w >> 1)) + 0.5;
+        App.attractAnchorY = (App.world.spawnAnchorY || (App.world.h >> 1)) + 0.5;
+        App.camera.zoom = 1.25;
         clampCamera();
-        App.camera.x = cx - App.camera.w * 0.5;
-        App.camera.y = cy - App.camera.h * 0.5;
+        App.camera.x = App.attractAnchorX - App.camera.w * 0.5;
+        App.camera.y = App.attractAnchorY - App.camera.h * 0.5;
         clampCamera();
         syncCameraUi();
+        App.simSpeed = 0;
+        App.showZoneOverlay = true;
+        return { spawned: 0, mainLen: 0 };
       }
-      // v1.0.5 / v1.9.0a (?v=192): Balanced 12-person Main Cast (3-4 dark catalysts + Inquisitor + guaranteed core role floors; Commonfolk stay 'Villager')
-      const mainLen = Math.min(mainCastCount, App.npcs.length);
-      if (Sim.balanceMainCastFounders) {
-        Sim.balanceMainCastFounders(App.world, App.npcs, mainLen);
-      } else {
-        for (let i = 0; i < mainLen; i++) App.npcs[i].refreshCalling(App.world, App.npcs, false);
-      }
-      if (Sim.ensureStartingFestiveCommonfolk) {
-        Sim.ensureStartingFestiveCommonfolk(App.npcs);
-      }
-      if (requestedVibe === 'high_drama' && App.world.applyStartingVibe) {
-        App.world.applyStartingVibe(requestedVibe, App.npcs);
-      }
-      if (activePerks && App.world.applyMetaPerks) {
-        App.world.applyMetaPerks(activePerks, App.npcs);
-      }
-      return { spawned, mainLen };
+      App._surveyPendingOpts = null;
+      return spawnValleyFounders({ vibe: requestedVibe, activePerks, attractMode });
     };
 
     const { spawned, mainLen } = Sim.withSeededRandom
@@ -1483,7 +1520,7 @@ window.Sim = window.Sim || {};
       App.attractPhase = 0;
     }
 
-    if (!attractMode && Sim.Meta) {
+    if (!attractMode && !surveyBeforeSpawn && Sim.Meta) {
       Sim.Meta.incrementStat('worldsStarted', 1);
       for (let i = 0; i < App.npcs.length; i++) {
         const fn = App.npcs[i];
@@ -1497,7 +1534,7 @@ window.Sim = window.Sim || {};
       }
       if (App.syncCodexDot) App.syncCodexDot();
     }
-    if (Sim.Logger) {
+    if (Sim.Logger && !surveyBeforeSpawn) {
       Sim.Logger.recordDailySnapshot(App.world, App.npcs);
     }
     if (Sim.DVR && Sim.DVR.reset) {
@@ -1509,14 +1546,61 @@ window.Sim = window.Sim || {};
     App.dvrSelectedNpcId = 0;
     App.activeVignette = null;
     App.lastAutoSaveDay = App.world.day || 1;
+    App._lastCrossroadsEventId = -1;
+    App._lastCrossroadsScoutSig = '';
     if (App.updateVignettePillUi) App.updateVignettePillUi();
-
-    const archLabel = Sim.getMapArchetypeLabel ? Sim.getMapArchetypeLabel(App.world.mapArchetype) : 'Classic River Valley';
-    addLog(`${mainLen} citizens and ${Math.max(0, spawned - mainLen)} commonfolk awaken in ${archLabel}.`, 'season');
+    if (App.renderCrossroadsOverlay) App.renderCrossroadsOverlay(true);
+    if (App.syncZoningToolbarUi) App.syncZoningToolbarUi();
+    if (App.syncSurveyBannerUi) App.syncSurveyBannerUi();
+    if (surveyBeforeSpawn) {
+      syncLiveSpeedButtons();
+      addLog('Survey Mode active — paint districts, then click Summon Settlers.', 'season');
+    } else {
+      const archLabel = Sim.getMapArchetypeLabel ? Sim.getMapArchetypeLabel(App.world.mapArchetype) : 'Classic River Valley';
+      addLog(`${mainLen} citizens and ${Math.max(0, spawned - mainLen)} commonfolk awaken in ${archLabel}.`, 'season');
+    }
     renderInspector();
     renderRoster();
     renderWorldStats();
   }
+
+  App.summonSurveySettlers = function summonSurveySettlers() {
+    if (!App.world || !App.world.surveyMode) return false;
+    const pOpts = App._surveyPendingOpts || { seed: App.world.worldSeed || '', vibe: App.world.startingVibe || 'standard', activePerks: null, attractMode: false };
+    App.world.surveyMode = false;
+    App._surveyPendingOpts = null;
+    const doSpawn = () => App.spawnValleyFounders ? App.spawnValleyFounders(pOpts) : { spawned: 0, mainLen: 0 };
+    const { spawned, mainLen } = (Sim.withSeededRandom && pOpts.seed)
+      ? Sim.withSeededRandom(pOpts.seed + '_founders', doSpawn)
+      : doSpawn();
+    if (Sim.Meta) {
+      Sim.Meta.incrementStat('worldsStarted', 1);
+      for (let i = 0; i < App.npcs.length; i++) {
+        const fn = App.npcs[i];
+        if (!fn) continue;
+        if (fn.calling) Sim.Meta.discoverCalling(fn.calling, { world: App.world, silent: true });
+        if (Array.isArray(fn.traits)) {
+          for (let ti = 0; ti < fn.traits.length; ti++) {
+            Sim.Meta.discoverTrait(fn.traits[ti], { world: App.world, silent: true });
+          }
+        }
+      }
+      if (App.syncCodexDot) App.syncCodexDot();
+    }
+    if (Sim.Logger) Sim.Logger.recordDailySnapshot(App.world, App.npcs);
+    App.zoningTool = '';
+    App.simSpeed = getDefaultSimSpeed();
+    syncLiveSpeedButtons();
+    if (App.syncZoningToolbarUi) App.syncZoningToolbarUi();
+    if (App.syncSurveyBannerUi) App.syncSurveyBannerUi();
+    const archLabel = Sim.getMapArchetypeLabel ? Sim.getMapArchetypeLabel(App.world.mapArchetype) : 'Classic River Valley';
+    addLog(`${mainLen} citizens and ${Math.max(0, spawned - mainLen)} commonfolk awaken in ${archLabel}.`, 'season');
+    updateHUD();
+    renderInspector();
+    renderRoster();
+    renderWorldStats();
+    return true;
+  };
 
   App.applyLoadedSave = function applyLoadedSave(saveObj) {
     if (!Sim.Save || !Sim.Save.deserialize) return false;
@@ -1533,6 +1617,9 @@ window.Sim = window.Sim || {};
       }
     };
     App.world._npcsRef = App.npcs;
+    App.world.crossroadsUiAttached = !App.inMainMenu;
+    App._lastCrossroadsEventId = -1;
+    App._lastCrossroadsScoutSig = '';
     if (App.clearSelection) App.clearSelection();
     App.dvrMode = false;
     App.dvrPlaying = false;
@@ -1552,6 +1639,14 @@ window.Sim = window.Sim || {};
     if (Sim.DVR && Sim.DVR.reset) Sim.DVR.reset();
     App.activeVignette = null;
     if (App.updateVignettePillUi) App.updateVignettePillUi();
+    if (App.renderCrossroadsOverlay) App.renderCrossroadsOverlay(true);
+    App.zoningTool = '';
+    if (App.world && App.world.surveyMode) {
+      App.simSpeed = 0;
+      syncLiveSpeedButtons();
+    }
+    if (App.syncZoningToolbarUi) App.syncZoningToolbarUi();
+    if (App.syncSurveyBannerUi) App.syncSurveyBannerUi();
     renderInspector();
     renderRoster();
     renderWorldStats();
@@ -1560,6 +1655,7 @@ window.Sim = window.Sim || {};
   };
 
   function stepSimulation() {
+    if (!App.world || App.world.surveyMode) return;
     App.world.step();
     for (let i = 0; i < App.npcs.length; i++) {
       App.npcs[i].step(App.world, App.npcs, addLog);
@@ -1626,6 +1722,22 @@ window.Sim = window.Sim || {};
   canvas.addEventListener('mousedown', (e) => {
     if (App.inMainMenu) return;
     dragState.suppressClick = false;
+    if (App.zoningTool && !App.dvrMode && App.world && (e.button === 0 || e.button === 2)) {
+      const pt = screenToWorld(e.clientX, e.clientY);
+      if (pt) {
+        e.preventDefault();
+        const mode = (e.button === 2) ? 'erase' : App.zoningTool;
+        zonePaintState.active = true;
+        zonePaintState.mode = mode;
+        zonePaintState.lastTx = pt.tx;
+        zonePaintState.lastTy = pt.ty;
+        dragState.suppressClick = true;
+        if (App.world.paintZoneBrush) {
+          App.world.paintZoneBrush(pt.tx, pt.ty, mode, App.zoningBrushSize || 3);
+        }
+        return;
+      }
+    }
     if (e.button === 2 || e.button === 1) {
       e.preventDefault();
       dragState.pending = true;
@@ -1703,8 +1815,20 @@ window.Sim = window.Sim || {};
       panKeys.left = false;
       panKeys.right = false;
     };
-    window.addEventListener('mouseup', () => endCameraDrag(false));
-    window.addEventListener('blur', () => endCameraDrag(true));
+    window.addEventListener('mouseup', () => {
+      zonePaintState.active = false;
+      zonePaintState.mode = '';
+      zonePaintState.lastTx = -1;
+      zonePaintState.lastTy = -1;
+      endCameraDrag(false);
+    });
+    window.addEventListener('blur', () => {
+      zonePaintState.active = false;
+      zonePaintState.mode = '';
+      zonePaintState.lastTx = -1;
+      zonePaintState.lastTy = -1;
+      endCameraDrag(true);
+    });
   }
 
   canvas.addEventListener('mousemove', (e) => {
@@ -1752,6 +1876,12 @@ window.Sim = window.Sim || {};
     }
     App.hoverX = gx;
     App.hoverY = gy;
+    if (zonePaintState.active && App.world && App.world.paintZoneBrush &&
+        (gx !== zonePaintState.lastTx || gy !== zonePaintState.lastTy)) {
+      zonePaintState.lastTx = gx;
+      zonePaintState.lastTy = gy;
+      App.world.paintZoneBrush(gx, gy, zonePaintState.mode || App.zoningTool, App.zoningBrushSize || 3);
+    }
     const hp = App.getInteractivePropAt ? App.getInteractivePropAt(gx, gy) : null;
     const isProp = Boolean(hp);
     App.hoverPropKind = hp ? hp.kind : '';
@@ -2025,6 +2155,12 @@ window.Sim = window.Sim || {};
           if (App.syncPlacementToolbarUi) App.syncPlacementToolbarUi();
           return;
         }
+        if (App.zoningTool) {
+          App.zoningTool = '';
+          if (App.syncZoningToolbarUi) App.syncZoningToolbarUi();
+          updateCanvasCursor();
+          return;
+        }
         if (App.dvrMode && App.exitDvrToLive) {
           App.exitDvrToLive();
           return;
@@ -2162,6 +2298,9 @@ window.Sim = window.Sim || {};
       if (App.activeVignette && App.stepVignettePlayback) {
         App.stepVignettePlayback(dt);
       }
+      if (!App.inMainMenu && App.world && App.stepCrossroadsUi) {
+        App.stepCrossroadsUi(dt);
+      }
       updateCamera(dt);
       draw(dt);
       if (Sim.Audio && Sim.Audio.updateAmbience) Sim.Audio.updateAmbience(App.world, App);
@@ -2259,14 +2398,18 @@ window.Sim = window.Sim || {};
   function enterGameplayFromMenu() {
     App.inMainMenu = false;
     App.isAttractWorld = false;
+    if (App.world) App.world.crossroadsUiAttached = true;
+    if (App.renderCrossroadsOverlay) App.renderCrossroadsOverlay(true);
     if (typeof document !== 'undefined' && document.body) {
       document.body.classList.remove('in-main-menu');
     }
     if (menuOverlayEl) menuOverlayEl.classList.add('hidden');
     if (menuNewValleyDrawer) menuNewValleyDrawer.classList.add('hidden');
     if (menuSettingsDrawer) menuSettingsDrawer.classList.add('hidden');
-    App.simSpeed = getDefaultSimSpeed();
+    App.simSpeed = (App.world && App.world.surveyMode) ? 0 : getDefaultSimSpeed();
     syncLiveSpeedButtons();
+    if (App.syncZoningToolbarUi) App.syncZoningToolbarUi();
+    if (App.syncSurveyBannerUi) App.syncSurveyBannerUi();
     updateHUD();
     renderInspector();
     renderRoster();
@@ -2278,11 +2421,14 @@ window.Sim = window.Sim || {};
     const layout = (menuLayoutSelect && menuLayoutSelect.value) ? menuLayoutSelect.value : 'random';
     const seed = (menuSeedInput && menuSeedInput.value) ? menuSeedInput.value.trim() : '';
     const perks = (Sim.Meta && Sim.Meta.getActivePerks) ? Sim.Meta.getActivePerks() : null;
+    const menuSurveyEl = document.getElementById('menu-survey-checkbox');
+    const surveyBeforeSpawn = Boolean(menuSurveyEl && menuSurveyEl.checked);
     initSimulation({
       mapArchetype: layout,
       seed,
       vibe: _menuVibe,
       activePerks: perks,
+      surveyBeforeSpawn,
       attractMode: false
     });
     enterGameplayFromMenu();
@@ -2362,6 +2508,8 @@ window.Sim = window.Sim || {};
     App.attractAnchorY = App.camera.y + App.camera.h * 0.5;
     App.inMainMenu = true;
     App.isAttractWorld = true;
+    if (App.world) App.world.crossroadsUiAttached = false;
+    if (App.renderCrossroadsOverlay) App.renderCrossroadsOverlay(true);
     App.simSpeed = 1;
     if (typeof document !== 'undefined' && document.body) {
       document.body.classList.add('in-main-menu');

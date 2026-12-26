@@ -19,6 +19,8 @@ window.Sim = window.Sim || {};
   const uiPopEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('ui-pop') : null;
   const uiCouncilEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('ui-council') : null;
   const uiMarksEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('ui-marks') : null;
+  const uiMarketWrapEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('ui-market-wrap') : null;
+  const uiMarketEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('ui-market') : null;
   const civicFunPillEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('civic-fun-pill') : null;
   const civicFunPillMarksEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('civic-fun-pill-marks') : null;
   const civicFunBarEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('civic-fun-bar') : null;
@@ -121,7 +123,12 @@ window.Sim = window.Sim || {};
               ch.id !== 'dvr-top-banner' &&
               ch.id !== 'dvr-clip-actions' &&
               ch.id !== 'civic-fun-pill' &&
-              ch.id !== 'civic-fun-bar') {
+              ch.id !== 'civic-fun-bar' &&
+              ch.id !== 'zoning-pill' &&
+              ch.id !== 'zoning-bar' &&
+              ch.id !== 'survey-banner' &&
+              ch.id !== 'vignette-pill' &&
+              ch.id !== 'crossroads-overlay') {
             cw.removeChild(ch);
           }
         }
@@ -553,6 +560,9 @@ window.Sim = window.Sim || {};
       (w.gaolEstateId > 0 && tile.isIndoors && tile.roomId > 0 && w.getEstateIdForRoom && w.getEstateIdForRoom(tile.roomId) === w.gaolEstateId)
     ) {
       return { x: tx, y: ty, kind: 'gaol_cell', entry: PROP_INSPECTORS.gaol_cell };
+    }
+    if (w.isMarketStallAt && w.isMarketStallAt(tx, ty)) {
+      return { x: tx, y: ty, kind: 'market_stall', entry: PROP_INSPECTORS.market_stall };
     }
     if (w.getSeasonalDecorAt && w.getSeasonalDecorAt(tx, ty)) {
       return { x: tx, y: ty, kind: 'seasonal_decor', entry: PROP_INSPECTORS.seasonal_decor };
@@ -2197,9 +2207,40 @@ window.Sim = window.Sim || {};
       fun_prop:     { kind: 'fun_prop',     tileTypes: [T.FLOWER_TROUGH, T.CARVED_LANTERN, T.FOUNDERS_STATUE, T.DICE_TABLE, T.BARD_STAGE, T.ARCHERY_BUTT], highlightColor: '#f472b6', render: renderCivicFunPropInspector },
       pillory:      { kind: 'pillory',      tileTypes: [T.PILLORY],                                             highlightColor: '#ef4444', render: renderCivicFunPropInspector },
       arena:        { kind: 'arena',        tileTypes: [T.ARENA_POST, T.ARENA_SAND],                            highlightColor: '#f59e0b', render: renderCivicFunPropInspector },
+      market_stall: { kind: 'market_stall', tileTypes: [],                                                     highlightColor: '#f59e0b', render: renderMarketStallInspector },
       seasonal_decor:{ kind: 'seasonal_decor', tileTypes: [],                                                     highlightColor: '#fbbf24', render: renderSeasonalDecorInspector }
     };
   })();
+
+  function renderMarketStallInspector(x, y, forecastBanner, fcSec, visTab, live) {
+    const w = App.world;
+    const md = w && w.marketDay;
+    if (!md || !md.active || md.phase !== 'open' || md.stallX !== x || md.stallY !== y) {
+      App.clearSelection();
+      setPanelHtml(inspectorEl, 'The Traveling Peddler has packed up the Market Stall.', `empty-state${visTab ? '' : ' hidden'}`, { entityKey: `mkt:gone:${x},${y}`, structKey: `mkt:gone:${x},${y}:${visTab}`, live });
+      return;
+    }
+    const rem = w.getMarketRemainingWares ? w.getMarketRemainingWares() : 0;
+    const ticksLeft = Math.max(0, (md.stallCloseTick || 0) - (w.tickCount || 0));
+    const hrsLeft = (ticksLeft / (Sim.CONFIG.TICKS_PER_HOUR || 35)).toFixed(1);
+    const entityKey = `market_stall:${x},${y}`;
+    const structKey = `${entityKey}:${md.visitCount}:${md.tradesCount}:${md.exportsSold}:${md.fencedCount}:${md.theftsCaught}:${rem}:${Math.round(Number(hrsLeft))}:${visTab}`;
+    setPanelHtml(inspectorEl, `${forecastBanner}
+      <div class="npc-card-header">
+        <span class="npc-name" style="color:#fde68a">${escapeLogHtml(md.peddlerName)}'s Market Stall</span>
+        <span class="stage-badge" style="border:1px solid #f59e0b;color:#fef3c7;">Market Day • ${hrsLeft}h left</span>
+      </div>
+      <div class="npc-action">Visiting merchant from the Outlands. Buys surplus food, ale, and crafts in exchange for rare wares.</div>
+      <div class="meta-grid" style="margin-top:6px;">
+        <div class="meta-box">Trades Made: <b style="color:#4ade80">${md.tradesCount || 0}</b></div>
+        <div class="meta-box">Exports Bought: <b style="color:#38bdf8">${md.exportsSold || 0}</b></div>
+        <div class="meta-box">Luxury Decor: <b style="color:#c084fc">${md.stockDecor || 0}</b></div>
+        <div class="meta-box">Fine Whetstones: <b style="color:#cbd5e1">${md.stockWhetstone || 0}</b></div>
+        <div class="meta-box">Spiced Sweetmeats: <b style="color:#f472b6">${md.stockSweetmeats || 0}</b></div>
+        <div class="meta-box">Curios &amp; Tomes: <b style="color:#38bdf8">${md.stockTomes || 0}</b></div>
+        <div class="meta-box" style="grid-column: span 2;">Fenced Deals: <b>${md.fencedCount || 0}</b> • Thefts Caught: <b style="color:#f87171">${md.theftsCaught || 0}</b></div>
+      </div>`, visTab ? '' : 'hidden', { entityKey, structKey, live });
+  }
 
   function renderSeasonalDecorInspector(x, y) {
     const w = App.world;
@@ -2322,13 +2363,12 @@ window.Sim = window.Sim || {};
       return;
     }
     const isPublic = w.isPublicRightOfWay ? w.isPublicRightOfWay(x, y) : true;
-    const title = isCobble ? 'Cobble Road \u2014 Public Right-of-Way' : 'Worn Dirt Path';
+    const title = isCobble ? 'Cobble Road \u2014 Public Right-of-Way' : 'Packed-Earth Lane';
     const statusLine = isCobble
       ? 'Public easement: passersby may walk freely without triggering homestead trespass brawls.'
       : (isPublic
-        ? 'Established thoroughfare \u2014 counts as Public Right-of-Way.'
+        ? 'Mason-graded lane \u2014 counts as Public Right-of-Way.'
         : 'Private approach (within 1 tile of a door, larder, or drying rack) \u2014 trespass rules apply.');
-    const traffic = w.trafficGrid ? w.trafficGrid[idx] : 0;
     const snow = w.snowGrid ? w.snowGrid[idx] : 0;
     const lightLvl = w.getLightLevelAt ? w.getLightLevelAt(x, y) : 0;
 
@@ -2358,7 +2398,7 @@ window.Sim = window.Sim || {};
 
     live.texts['road-row'] = isPublic ? 'Public' : 'Private Approach';
     live.colors['road-row'] = isPublic ? '#4ade80' : '#fbbf24';
-    live.texts['road-traffic'] = String(traffic);
+    live.texts['road-tier'] = isCobble ? 'Stone Cobble' : 'Packed-Earth';
     live.texts['road-snow'] = `${Math.round(snow * 100)}%`;
     live.texts['road-light'] = String(lightLvl);
     live.texts['road-lot-sum'] = lotSummary;
@@ -2372,7 +2412,7 @@ window.Sim = window.Sim || {};
       <div class="npc-action" title="${statusLine}">${statusLine}</div>
       <div class="meta-grid">
         <div class="meta-box">Right-of-Way: <b data-stat="road-row" style="color:${isPublic ? '#4ade80' : '#fbbf24'}">${isPublic ? 'Public' : 'Private Approach'}</b></div>
-        <div class="meta-box">Foot Traffic: <b data-stat="road-traffic">${traffic}</b></div>
+        <div class="meta-box">Surface Tier: <b data-stat="road-tier">${isCobble ? 'Stone Cobble' : 'Packed-Earth'}</b></div>
         <div class="meta-box" style="grid-column: span 2;">Underlying Lot: ${lotHtml}</div>
         <div class="meta-box">Snow / Slush: <b data-stat="road-snow">${Math.round(snow * 100)}%</b></div>
         <div class="meta-box">Lamp Light: <b data-stat="road-light">${lightLvl}</b></div>
@@ -2531,6 +2571,17 @@ window.Sim = window.Sim || {};
     }
     if (info.ownersLabel) {
       html += `<div class="tht-owners${info.isAbandoned ? ' abandoned' : ''}">${escapeLogHtml(info.ownersLabel)}</div>`;
+    }
+    if (App.world.getZoneAt && Sim.ZONE_META) {
+      const zid = App.world.getZoneAt(gx, gy);
+      if (zid > 0 && Sim.ZONE_META[zid]) {
+        const zm = Sim.ZONE_META[zid];
+        const lawTxt = App.world.zoningOrdinanceActive ? 'Ordinance' : 'Advisory';
+        html += `<div class="tht-tag" style="color:${zm.border}">Zone: ${escapeLogHtml(zm.shortName)} (${lawTxt})</div>`;
+      }
+      if (App.world.isMarkedForClear && App.world.isMarkedForClear(gx, gy)) {
+        html += `<div class="tht-tag" style="color:#fca5a5">Marked: Clear / Salvage</div>`;
+      }
     }
     if (info.tags && info.tags.length > 0) {
       const tagHtml = info.tags
@@ -2789,6 +2840,30 @@ window.Sim = window.Sim || {};
       if (uiMarksEl.textContent !== mStr) uiMarksEl.textContent = mStr;
       const mTitle = `Civic Marks Treasury (Lifetime Earned: ${(App.world.stats && App.world.stats.civicMarksEarned) || 0})`;
       if (uiMarksEl.title !== mTitle) uiMarksEl.title = mTitle;
+    }
+    if (uiMarketWrapEl && uiMarketEl && App.world) {
+      const md = App.world.marketDay;
+      if (md && md.active) {
+        if (!uiMarketEl._boundClick) {
+          uiMarketEl._boundClick = true;
+          uiMarketEl.addEventListener('click', () => {
+            const mNow = App.world && App.world.marketDay;
+            if (!mNow || !mNow.active) return;
+            if (App.focusCameraOnTile) App.focusCameraOnTile(mNow.x >= 0 ? mNow.x : mNow.stallX, mNow.y >= 0 ? mNow.y : mNow.stallY);
+            if (mNow.phase === 'open') selectPropAt(mNow.stallX, mNow.stallY, true);
+          });
+        }
+        uiMarketWrapEl.classList.remove('hidden');
+        const rem = App.world.getMarketRemainingWares ? App.world.getMarketRemainingWares() : 0;
+        const mLabel = md.phase === 'open'
+          ? `${md.peddlerName} (${rem})`
+          : (md.phase === 'arriving' ? 'Arriving' : 'Departing');
+        if (uiMarketEl.textContent !== mLabel) uiMarketEl.textContent = mLabel;
+        const mTip = `Market Day • Peddler ${md.peddlerName} (${md.phase}) • ${rem} wares left • ${md.tradesCount || 0} trades • ${md.exportsSold || 0} exports`;
+        if (uiMarketEl.title !== mTip) uiMarketEl.title = mTip;
+      } else {
+        uiMarketWrapEl.classList.add('hidden');
+      }
     }
     if (civicFunPillMarksEl && App.world) {
       const pmStr = `${App.world.civicMarks || 0}`;
@@ -3486,6 +3561,9 @@ window.Sim = window.Sim || {};
           <div class="meta-box">Desperate: <b style="color:#f87171">${moodCounts.Desperate}</b></div>
           <div class="meta-box" style="grid-column: span 2; border-left: 2px solid #f472b6;">Avg Fun: <b style="color:#f9a8d4">${alivePop > 0 ? Math.round(sumFun / alivePop) : 65}/100</b> • Marks: <b style="color:#fbbf24">${App.world.civicMarks || 0}</b> • Civic Props: <b>${(App.world.playerProps && App.world.playerProps.length) || 0}</b></div>
           <div class="meta-box" style="grid-column: span 2;">Pillory Terms: <b>${s.pillorySentences || 0}</b> • Tomatoes: <b style="color:#f87171">${s.tomatoThrows || 0}</b> • Arena Bouts: <b style="color:#fbbf24">${s.arenaBouts || 0}</b></div>
+          <div class="meta-box" style="grid-column: span 2;">Market Days: <b style="color:#fde68a">${s.marketVisits || 0}</b> • Trades: <b style="color:#4ade80">${s.marketTrades || 0}</b> • Exports: <b style="color:#38bdf8">${s.marketExports || 0}</b>${App.world.marketDay && App.world.marketDay.active ? ' <span style="color:#fbbf24">(Open Now!)</span>' : ''}</div>
+          <div class="meta-box" style="grid-column: span 2;">Valley Gate: <b style="color:#fde68a">${s.crossroadsEvents || 0}</b> Waves • Admitted: <b style="color:#4ade80">${s.crossroadsAdmitted || 0}</b> • Barred: <b style="color:#94a3b8">${s.crossroadsBarred || 0}</b>${App.world.crossroads && App.world.crossroads.active ? ' <span style="color:#fbbf24">(Waiting!)</span>' : ''}</div>
+          <div class="meta-box" style="grid-column: span 2;">${(() => { const zc = App.world.getZoneCounts ? App.world.getZoneCounts() : { plaza: 0, estates: 0, craft: 0, commons: 0, clear: 0 }; const law = App.world.zoningOrdinanceActive; return `Zoning: <b style="color:${law ? '#4ade80' : '#94a3b8'}">${law ? 'Law Active' : 'Advisory'}</b> • P:${zc.plaza} E:${zc.estates} C:${zc.craft} G:${zc.commons}${zc.clear > 0 ? ` • Clear: <b style="color:#fca5a5">${zc.clear}</b>` : ''}${s.zoningViolations > 0 ? ` • Viol: <b style="color:#f87171">${s.zoningViolations}</b>` : ''}`; })()}</div>
           <div class="meta-box" style="grid-column: span 2;">Holiday: ${(() => { const festOn = App.world.isCurrentSeasonFestival ? App.world.isCurrentSeasonFestival() : true; const theme = escapeLogHtml(((cfg.SEASONAL_THEMES || {})[App.world.season]) || App.world.season); const fCal = App.world.formatFestivalMask ? App.world.formatFestivalMask(App.world.yearFestivalMask, true) : ''; return festOn ? `<b style="color:#fde68a">${theme}</b> <span style="color:#4ade80">(Festival)</span>` : `<b style="color:#94a3b8">Off-Season</b>`; })()} • Decor: <b>${(App.world.seasonalDecor && App.world.seasonalDecor.length) || 0}/${App.world.getSeasonalDecorCap ? App.world.getSeasonalDecorCap() : 16}</b> • Y${App.world.year || 1}: <b>${App.world.formatFestivalMask ? App.world.formatFestivalMask(App.world.yearFestivalMask, true) : 'None'}</b> • [Festive]: <b>${App.npcs.filter((x) => x && x.alive && !x.isOffMap && x.hasTrait && x.hasTrait('festive')).length}</b></div>
         </div>
       </div>
@@ -4719,7 +4797,115 @@ window.Sim = window.Sim || {};
   if (civicFunPillEl && civicFunBarEl) {
     civicFunPillEl.addEventListener('click', () => {
       civicFunBarEl.classList.toggle('hidden');
+      if (!civicFunBarEl.classList.contains('hidden')) {
+        App.zoningTool = '';
+        const zb = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('zoning-bar') : null;
+        if (zb) zb.classList.add('hidden');
+        if (App.syncZoningToolbarUi) App.syncZoningToolbarUi();
+      }
       syncPlacementToolbarUi();
+    });
+  }
+
+  // --- v2.8.0: District Zoning ("Town-Planning Brush") & Survey Banner UI ---
+  const zoningPillEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('zoning-pill') : null;
+  const zoningBarEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('zoning-bar') : null;
+  const zoneOrdPillEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('zone-ordinance-pill') : null;
+  const zoneOverlayBtnEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('btn-zone-overlay') : null;
+  const surveyBannerEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('survey-banner') : null;
+  const summonSettlersBtnEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('btn-summon-settlers') : null;
+  const nwSurveyEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('nw-survey-checkbox') : null;
+
+  function syncZoningToolbarUi() {
+    const tool = App.zoningTool || '';
+    const size = (App.zoningBrushSize >= 5) ? 5 : ((App.zoningBrushSize >= 3) ? 3 : 1);
+    if (zoningPillEl) {
+      zoningPillEl.classList.toggle('active', Boolean(tool) || Boolean(zoningBarEl && !zoningBarEl.classList.contains('hidden')));
+    }
+    if (zoningBarEl) {
+      zoningBarEl.querySelectorAll('[data-zone-tool]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.zoneTool === String(tool));
+      });
+      zoningBarEl.querySelectorAll('[data-zone-size]').forEach((btn) => {
+        btn.classList.toggle('active', Number(btn.dataset.zoneSize) === size);
+      });
+    }
+    if (zoneOverlayBtnEl) {
+      zoneOverlayBtnEl.classList.toggle('active', Boolean(App.showZoneOverlay));
+    }
+    if (zoneOrdPillEl) {
+      const isLaw = Boolean(App.world && App.world.zoningOrdinanceActive);
+      zoneOrdPillEl.textContent = isLaw ? 'Ordinance Law' : 'Advisory';
+      zoneOrdPillEl.classList.toggle('is-law', isLaw);
+      zoneOrdPillEl.title = isLaw
+        ? 'Moot Hall Zoning Ordinance ACTIVE — Plaza & Commons encroachments are enforced by Watchmen.'
+        : 'Advisory preference magnets — Moot Hall can vote to enact a binding Zoning Ordinance.';
+    }
+  }
+  App.syncZoningToolbarUi = syncZoningToolbarUi;
+
+  function syncSurveyBannerUi() {
+    if (!surveyBannerEl) return;
+    const isSurvey = Boolean(App.world && App.world.surveyMode && !App.inMainMenu);
+    surveyBannerEl.classList.toggle('hidden', !isSurvey);
+    if (isSurvey && zoningBarEl) {
+      zoningBarEl.classList.remove('hidden');
+      App.showZoneOverlay = true;
+      syncZoningToolbarUi();
+    }
+  }
+  App.syncSurveyBannerUi = syncSurveyBannerUi;
+
+  if (zoningPillEl && zoningBarEl) {
+    zoningPillEl.addEventListener('click', () => {
+      const willOpen = zoningBarEl.classList.contains('hidden');
+      zoningBarEl.classList.toggle('hidden', !willOpen);
+      if (willOpen) {
+        if (civicFunBarEl) civicFunBarEl.classList.add('hidden');
+        App.placementTool = '';
+        App.movingPropId = 0;
+        syncPlacementToolbarUi();
+        App.showZoneOverlay = true;
+      } else {
+        App.zoningTool = '';
+      }
+      syncZoningToolbarUi();
+    });
+  }
+  if (zoningBarEl) {
+    zoningBarEl.addEventListener('click', (e) => {
+      if (e.target.closest && e.target.closest('#btn-zoning-hide')) {
+        zoningBarEl.classList.add('hidden');
+        App.zoningTool = '';
+        syncZoningToolbarUi();
+        return;
+      }
+      if (e.target.closest && e.target.closest('#btn-zone-overlay')) {
+        App.showZoneOverlay = !App.showZoneOverlay;
+        syncZoningToolbarUi();
+        return;
+      }
+      const sizeBtn = e.target.closest ? e.target.closest('[data-zone-size]') : null;
+      if (sizeBtn) {
+        App.zoningBrushSize = Number(sizeBtn.dataset.zoneSize) || 3;
+        syncZoningToolbarUi();
+        return;
+      }
+      const toolBtn = e.target.closest ? e.target.closest('[data-zone-tool]') : null;
+      if (toolBtn) {
+        const nextTool = toolBtn.dataset.zoneTool;
+        App.placementTool = '';
+        App.movingPropId = 0;
+        syncPlacementToolbarUi();
+        App.zoningTool = (String(App.zoningTool) === nextTool) ? '' : nextTool;
+        if (App.zoningTool) App.showZoneOverlay = true;
+        syncZoningToolbarUi();
+      }
+    });
+  }
+  if (summonSettlersBtnEl) {
+    summonSettlersBtnEl.addEventListener('click', () => {
+      if (App.summonSurveySettlers) App.summonSurveySettlers();
     });
   }
   if (civicFunBarEl) {
@@ -5517,11 +5703,298 @@ window.Sim = window.Sim || {};
         const topArch = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('map-archetype-select') : null;
         if (topArch) topArch.value = arch;
         const perks = Sim.Meta ? Sim.Meta.getActivePerks() : null;
+        const surveyBeforeSpawn = Boolean(nwSurveyEl && nwSurveyEl.checked);
         closeNewWorldModal();
-        if (App.initSimulation) App.initSimulation(arch, perks);
+        if (App.initSimulation) {
+          App.initSimulation({ mapArchetype: arch, activePerks: perks, surveyBeforeSpawn });
+        }
       }
     });
   }
+
+  // --- v2.7.0b: Valley Gate Crossroads Non-Blocking UI & Real Wall-Clock 20s Auto-Resolve ---
+  const CR_PAUSE_ARRIVE_KEY = 'illmanor_cr_pause_on_arrive_v1';
+  let crOverlayEl = null;
+  let crBandsEl = null;
+  let crScoutBadgeEl = null;
+  let crTimerLabelEl = null;
+  let crTimerFillEl = null;
+  let crBarBtnEl = null;
+  let crPauseNowBtnEl = null;
+  let crPauseArriveChkEl = null;
+
+  function loadCrPauseOnArrive() {
+    try {
+      return typeof localStorage !== 'undefined' && localStorage.getItem(CR_PAUSE_ARRIVE_KEY) === '1';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function saveCrPauseOnArrive(enabled) {
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(CR_PAUSE_ARRIVE_KEY, enabled ? '1' : '0');
+    } catch (_) {}
+  }
+
+  function ensureCrossroadsDomRefs() {
+    if (typeof document === 'undefined' || !document.getElementById) return false;
+    if (!crOverlayEl) crOverlayEl = document.getElementById('crossroads-overlay');
+    if (!crBandsEl) crBandsEl = document.getElementById('cr-bands');
+    if (!crScoutBadgeEl) crScoutBadgeEl = document.getElementById('cr-scout-badge');
+    if (!crTimerLabelEl) crTimerLabelEl = document.getElementById('cr-timer-label');
+    if (!crTimerFillEl) crTimerFillEl = document.getElementById('cr-timer-fill');
+    if (!crBarBtnEl) crBarBtnEl = document.getElementById('btn-cr-bar-gate');
+    if (!crPauseNowBtnEl) crPauseNowBtnEl = document.getElementById('btn-cr-pause-now');
+    if (!crPauseArriveChkEl) crPauseArriveChkEl = document.getElementById('chk-cr-pause-arrive');
+
+    if (crBandsEl && !crBandsEl._crBound) {
+      crBandsEl._crBound = true;
+      crBandsEl.addEventListener('click', (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest('[data-cr-choice]') : null;
+        if (!btn) return;
+        const idx = Number(btn.dataset.crChoice);
+        if (!Number.isNaN(idx)) resolveCrossroadsAndSync(idx, false);
+      });
+    }
+    if (crBarBtnEl && !crBarBtnEl._crBound) {
+      crBarBtnEl._crBound = true;
+      crBarBtnEl.addEventListener('click', () => resolveCrossroadsAndSync(-1, false));
+    }
+    if (crPauseNowBtnEl && !crPauseNowBtnEl._crBound) {
+      crPauseNowBtnEl._crBound = true;
+      crPauseNowBtnEl.addEventListener('click', () => {
+        if (App.simSpeed > 0) {
+          App._crPrePauseSpeed = App.simSpeed;
+          App.simSpeed = 0;
+        } else {
+          App.simSpeed = App._crPrePauseSpeed > 0 ? App._crPrePauseSpeed : 1;
+        }
+        App._crWallLastMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+        if (App.syncLiveSpeedButtons) App.syncLiveSpeedButtons();
+        syncCrossroadsPauseButton();
+      });
+    }
+    if (crPauseArriveChkEl && !crPauseArriveChkEl._crBound) {
+      crPauseArriveChkEl._crBound = true;
+      crPauseArriveChkEl.checked = loadCrPauseOnArrive();
+      crPauseArriveChkEl.addEventListener('change', () => {
+        saveCrPauseOnArrive(Boolean(crPauseArriveChkEl.checked));
+      });
+    }
+    return Boolean(crOverlayEl && crBandsEl);
+  }
+
+  function syncCrossroadsPauseButton() {
+    if (!crPauseNowBtnEl) return;
+    if (App.simSpeed > 0) {
+      crPauseNowBtnEl.textContent = '\u23F8 Pause';
+      crPauseNowBtnEl.title = 'Pause simulation while inspecting travelers';
+    } else {
+      crPauseNowBtnEl.textContent = '\u25B6 Resume';
+      crPauseNowBtnEl.title = 'Resume simulation';
+    }
+  }
+
+  function resolveCrossroadsAndSync(choiceIdx, isAuto) {
+    if (!App.world || !App.world.resolveCrossroads) return false;
+    const resolvedEventId = (App.world.crossroads && App.world.crossroads.eventId) || 0;
+    const ok = App.world.resolveCrossroads(choiceIdx, App.npcs, addLog, Boolean(isAuto));
+    App._lastCrossroadsEventId = -1;
+    App._lastCrossroadsScoutSig = '';
+    App._crWallLastMs = 0;
+    if (ok && App._crAutoPausedEventId === resolvedEventId && App.simSpeed === 0) {
+      App._crAutoPausedEventId = -1;
+      App.simSpeed = App._crPrePauseSpeed > 0 ? App._crPrePauseSpeed : 1;
+      if (App.syncLiveSpeedButtons) App.syncLiveSpeedButtons();
+    }
+    renderCrossroadsOverlay(true);
+    if (ok) {
+      updateHUD();
+      renderRoster();
+      renderWorldStats();
+    }
+    return ok;
+  }
+
+  function renderCrossroadsOverlay(forceRebuild = false) {
+    if (!ensureCrossroadsDomRefs()) return;
+    const w = App.world;
+    const cr = (w && w.crossroads) ? w.crossroads : null;
+    if (!cr || !cr.active || App.inMainMenu) {
+      if (!crOverlayEl.classList.contains('hidden')) crOverlayEl.classList.add('hidden');
+      App._lastCrossroadsEventId = -1;
+      App._lastCrossroadsScoutSig = '';
+      App._crWallLastMs = 0;
+      return;
+    }
+    if (crPauseArriveChkEl) crPauseArriveChkEl.checked = loadCrPauseOnArrive();
+    syncCrossroadsPauseButton();
+    const scout = (w.getCrossroadsScoutInfo) ? w.getCrossroadsScoutInfo(App.npcs) : { pierced: false, by: '', scoutName: '' };
+    const scoutSig = scout.pierced ? `${scout.by}:${scout.scoutName}` : 'none';
+    if (!forceRebuild && App._lastCrossroadsEventId === cr.eventId && App._lastCrossroadsScoutSig === scoutSig && !crOverlayEl.classList.contains('hidden')) {
+      return;
+    }
+    App._lastCrossroadsEventId = cr.eventId;
+    App._lastCrossroadsScoutSig = scoutSig;
+
+    if (crScoutBadgeEl) {
+      if (scout.pierced) {
+        const isSleuth = scout.by === 'sleuth';
+        crScoutBadgeEl.textContent = isSleuth
+          ? `\u2726 Unmasked by Sleuth ${scout.scoutName}`
+          : `\uD83D\uDEE1\uFE0F Scouted by Watch ${scout.scoutName}`;
+        crScoutBadgeEl.className = isSleuth ? 'cr-scout-badge is-sleuth' : 'cr-scout-badge';
+      } else {
+        crScoutBadgeEl.textContent = '';
+        crScoutBadgeEl.className = 'cr-scout-badge hidden';
+      }
+    }
+
+    const bands = Array.isArray(cr.bands) ? cr.bands : [];
+    if (crBandsEl.classList && crBandsEl.classList.toggle) {
+      crBandsEl.classList.toggle('cols-2', bands.length === 2);
+    }
+    const htmlParts = [];
+    const portraitsToDraw = [];
+    for (let bi = 0; bi < bands.length; bi++) {
+      const band = bands[bi];
+      const cardCls = (band.kind === 'clean' || band.kind === 'pure_boon')
+        ? 'is-boon'
+        : ((band.kind === 'mixed' || band.kind === 'trojan_horse') ? 'is-trojan' : 'is-outcast');
+      const payoutHtml = (band.marksPayout || 0) > 0
+        ? `<div class="cr-payout-tag">\uD83E\uDE99 +${band.marksPayout} Civic Marks &bull; ${escapeLogHtml(band.supplyLabel || '')}</div>`
+        : `<div class="cr-payout-tag is-minor">Provisions: ${escapeLogHtml(band.supplyLabel || 'Light')}</div>`;
+      const trs = Array.isArray(band.travelers) ? band.travelers : [];
+      const trHtml = [];
+      for (let ti = 0; ti < trs.length; ti++) {
+        const tr = trs[ti];
+        const cid = `cr-portrait-${bi}-${ti}`;
+        portraitsToDraw.push({ cid, tr });
+        const roleTxt = tr.aspiringGenius
+          ? `${tr.preferredCalling} (\u2726 Asp. ${tr.aspiringGenius})`
+          : (tr.isCommonfolk ? 'Commonfolk' : (tr.preferredCalling || 'Villager'));
+        const sexTxt = tr.isFemale ? 'F' : 'M';
+        const traitPills = [];
+        const trList = Array.isArray(tr.traits) ? tr.traits : [];
+        for (let xi = 0; xi < trList.length; xi++) {
+          const tid = trList[xi];
+          const tDef = (Sim.TRAITS && Sim.TRAITS[tid]) ? Sim.TRAITS[tid] : null;
+          const tName = tDef ? tDef.name : tid;
+          const isDark = Boolean(tDef && tDef.category === 'dark') || tid === 'cold_blooded';
+          const isMaskedSlot = (tr.maskedTraitIndex === xi);
+          if (isMaskedSlot && !scout.pierced) {
+            traitPills.push(`<span class="cr-trait cr-trait-masked" title="An active Watchman or Sleuth reveals hidden traveler pasts">[??? Suspicious Past]</span>`);
+          } else if (isMaskedSlot && scout.pierced) {
+            const scoutTag = scout.by === 'sleuth' ? 'Unmasked' : 'Scouted';
+            traitPills.push(`<span class="cr-trait cr-trait-unmasked" title="${scoutTag} by ${escapeLogHtml(scout.scoutName)}">${escapeLogHtml(tName)} (${scoutTag})</span>`);
+          } else {
+            traitPills.push(`<span class="cr-trait ${isDark ? 'cr-trait-risk' : 'cr-trait-boon'}" title="${escapeLogHtml(tDef ? tDef.desc : '')}">${escapeLogHtml(tName)}</span>`);
+          }
+        }
+        trHtml.push(
+          `<div class="cr-traveler-row">` +
+            `<canvas id="${cid}" class="cr-portrait" width="44" height="44"></canvas>` +
+            `<div class="cr-tr-meta">` +
+              `<div class="cr-tr-name">${escapeLogHtml(tr.name)} <span style="color:#94a3b8;font-weight:500;font-size:9.6px">${Math.round(tr.ageDays || 20)}d ${sexTxt}</span></div>` +
+              `<div class="cr-tr-role">${escapeLogHtml(roleTxt)}</div>` +
+              `<div class="cr-tr-traits">${traitPills.join('')}</div>` +
+            `</div>` +
+          `</div>`
+        );
+      }
+      htmlParts.push(
+        `<div class="cr-card ${cardCls}">` +
+          `<div class="cr-card-head"><span class="cr-card-title">${escapeLogHtml(band.title)}</span><span class="cr-risk-pill">${escapeLogHtml(band.riskTag || '')}</span></div>` +
+          `<div class="cr-card-sub">${escapeLogHtml(band.subtitle || '')}</div>` +
+          payoutHtml +
+          `<div class="cr-travelers">${trHtml.join('')}</div>` +
+          `<button type="button" class="cr-admit-btn" data-cr-choice="${bi}">Admit ${trs.length === 1 ? 'Traveler' : `Band (${trs.length})`}</button>` +
+        `</div>`
+      );
+    }
+    crBandsEl.innerHTML = htmlParts.join('');
+    crOverlayEl.classList.remove('hidden');
+
+    if (Sim.Appearances && Sim.Appearances.drawPortrait) {
+      for (let pi = 0; pi < portraitsToDraw.length; pi++) {
+        const { cid, tr } = portraitsToDraw[pi];
+        const cv = document.getElementById(cid);
+        if (!cv || !cv.getContext) continue;
+        const pctx = cv.getContext('2d');
+        if (!pctx) continue;
+        pctx.imageSmoothingEnabled = false;
+        pctx.clearRect(0, 0, cv.width, cv.height);
+        Sim.Appearances.drawPortrait(pctx, 0, 0, cv.width, {
+          id: 0,
+          name: tr.name,
+          isFemale: tr.isFemale,
+          lookBits: tr.lookBits,
+          ageDays: tr.ageDays,
+          calling: tr.isCommonfolk ? 'Villager' : (tr.preferredCalling || 'Villager'),
+          geniusRole: '',
+          traits: tr.traits,
+          color: tr.color,
+          isCommonfolk: Boolean(tr.isCommonfolk),
+          tool: 'none',
+          armor: 'none',
+          alive: true,
+          battleScars: 0
+        }, { hour: w.hour !== undefined ? w.hour : 12, isIndoors: false, inSnow: w.weather === 'Snow' });
+      }
+    }
+  }
+
+  function stepCrossroadsUi() {
+    if (!ensureCrossroadsDomRefs()) return;
+    const w = App.world;
+    const cr = (w && w.crossroads) ? w.crossroads : null;
+    if (!cr || !cr.active || App.inMainMenu) {
+      App._crWallLastMs = 0;
+      if (crOverlayEl && !crOverlayEl.classList.contains('hidden')) {
+        renderCrossroadsOverlay(true);
+      }
+      return;
+    }
+    renderCrossroadsOverlay(false);
+
+    if (App._crHandledPauseEventId !== cr.eventId) {
+      App._crHandledPauseEventId = cr.eventId;
+      App._crWallLastMs = 0;
+      if (loadCrPauseOnArrive() && App.simSpeed > 0) {
+        App._crPrePauseSpeed = App.simSpeed;
+        App._crAutoPausedEventId = cr.eventId;
+        App.simSpeed = 0;
+        if (App.syncLiveSpeedButtons) App.syncLiveSpeedButtons();
+      }
+    }
+
+    const nowMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    let wallDt = 0;
+    if (!App._crWallLastMs || App._crWallLastMs <= 0) {
+      App._crWallLastMs = nowMs;
+    } else {
+      wallDt = Math.max(0, Math.min(0.25, (nowMs - App._crWallLastMs) / 1000));
+      App._crWallLastMs = nowMs;
+    }
+
+    if (App.simSpeed > 0 && !App.activeVignette) {
+      cr.remainingSec = Math.max(0, (typeof cr.remainingSec === 'number' ? cr.remainingSec : 20) - wallDt);
+    }
+    const total = Math.max(1, cr.totalSec || 20);
+    const pct = Math.max(0, Math.min(100, (cr.remainingSec / total) * 100));
+    if (crTimerFillEl) crTimerFillEl.style.width = `${pct.toFixed(1)}%`;
+    if (crTimerLabelEl) {
+      crTimerLabelEl.textContent = (App.simSpeed > 0 && !App.activeVignette)
+        ? `Auto-resolve in ${Math.ceil(cr.remainingSec)}s`
+        : `Paused \u2022 ${Math.ceil(cr.remainingSec)}s left`;
+    }
+    syncCrossroadsPauseButton();
+    if (cr.remainingSec <= 0) {
+      resolveCrossroadsAndSync(cr.autoChoiceIndex || 0, true);
+    }
+  }
+  ensureCrossroadsDomRefs();
 
   Sim.UI = {
       PROP_INSPECTORS,
@@ -5577,7 +6050,9 @@ window.Sim = window.Sim || {};
       isCodexOpen,
       openNewWorldModal,
       closeNewWorldModal,
-      isNewWorldModalOpen
+      isNewWorldModalOpen,
+      renderCrossroadsOverlay,
+      stepCrossroadsUi
     };
     Object.assign(App, Sim.UI);
     return Sim.UI;

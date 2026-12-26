@@ -93,7 +93,11 @@ window.Sim = window.Sim || {};
     ['structureEstateGrid', Int16Array],
     ['ruinEstateGrid', Int16Array],
     ['lotEstateGrid', Int16Array],
-    ['lotContestedGrid', Uint8Array]
+    ['lotContestedGrid', Uint8Array],
+    ['zoneGrid', Uint8Array],
+    ['clearGrid', Uint8Array],
+    ['fireSmolderGrid', Uint16Array],
+    ['fireDampGrid', Uint16Array]
   ];
 
   const WORLD_SCALARS = [
@@ -114,7 +118,9 @@ window.Sim = window.Sim || {};
     'civicMarks', 'frontierGroundsVoucher', '_dailyCraftMarks', '_dailyCraftMarksDay',
     '_nextPlayerPropId', '_nextArenaBoutId', '_nextArenaBoutTick', '_nextSeasonalDecorId',
     'yearFestivalMask', 'festivalMaskYear', '_clanFoundCooldownUntilDay', '_nextMarriageTick', '_nextBetrothalTick',
-    '_nextAbandonedSiteId'
+    '_nextAbandonedSiteId',
+    'zoningOrdinanceActive', 'zoningOrdinanceCooldownUntilDay', 'surveyMode',
+    'mootQuenchFlasks'
   ];
 
   const WORLD_STRUCTS = [
@@ -127,7 +133,8 @@ window.Sim = window.Sim || {};
     '_lastAlertedExileTick', 'feudPairs', 'brawlTruceUntil', '_announcedManors', 'paddocks',
     'wildlife', 'fishShoals', 'clans', '_knowledgeLostEstates', 'recentDeathsByName', 'pinnedIds',
     '_pinColorSlot', 'stats', 'societies', 'storyMarkers',
-    'playerProps', 'arenas', 'activeArenaBout', 'tomatoThrows', 'seasonalDecor'
+    'playerProps', 'arenas', 'activeArenaBout', 'tomatoThrows', 'seasonalDecor', 'marketDay', 'crossroads',
+    'lastZoningVote'
   ];
 
   function extractTileExtras(t) {
@@ -391,6 +398,31 @@ window.Sim = window.Sim || {};
       pp.spectatorCount = pp.spectatorCount ?? 0;
     }
     if (!Array.isArray(world.arenas)) world.arenas = [];
+    if (world.createDefaultMarketDay) {
+      const defMd = world.createDefaultMarketDay();
+      if (wData.marketDay && typeof wData.marketDay === 'object') {
+        world.marketDay = Object.assign(defMd, wData.marketDay);
+      } else {
+        defMd.nextMarketDay = Math.max(12, (world.day || 1) + 4);
+        world.marketDay = defMd;
+      }
+    }
+    if (world.createDefaultCrossroads) {
+      const defCr = world.createDefaultCrossroads();
+      if (wData.crossroads && typeof wData.crossroads === 'object') {
+        world.crossroads = Object.assign(defCr, wData.crossroads);
+        if (!Array.isArray(world.crossroads.bands)) world.crossroads.bands = [];
+      } else {
+        defCr.nextWaveDay = Math.max(4, (world.day || 1) + 2);
+        world.crossroads = defCr;
+      }
+    }
+    world.crossroadsUiAttached = false;
+    if (world.stats) {
+      world.stats.crossroadsEvents = world.stats.crossroadsEvents ?? 0;
+      world.stats.crossroadsAdmitted = world.stats.crossroadsAdmitted ?? 0;
+      world.stats.crossroadsBarred = world.stats.crossroadsBarred ?? 0;
+    }
     if (!Array.isArray(world.tomatoThrows)) {
       world.tomatoThrows = new Array(world.MAX_TOMATO_THROWS || 12);
       for (let ti = 0; ti < world.tomatoThrows.length; ti++) {
@@ -416,6 +448,24 @@ window.Sim = window.Sim || {};
         }
       }
       world.estateGrid = world.lotEstateGrid;
+    }
+    // v2.8.1: Ignore/zero legacy trafficGrid desire-path counters while keeping Mason-built roadGrid & isRoadDirt intact.
+    if (world.trafficGrid) world.trafficGrid.fill(0);
+    world._roadSkipUntil = Object.create(null);
+    if (world.recountZoneGrids) world.recountZoneGrids();
+    world.zoningOrdinanceActive = Boolean(world.zoningOrdinanceActive);
+    world.zoningOrdinanceCooldownUntilDay = world.zoningOrdinanceCooldownUntilDay ?? 0;
+    world.surveyMode = Boolean(world.surveyMode);
+    if (world.stats) {
+      world.stats.zoningViolations = world.stats.zoningViolations ?? 0;
+      world.stats.clearTilesReclaimed = world.stats.clearTilesReclaimed ?? 0;
+      world.stats.storedQuenchFlasks = world.stats.storedQuenchFlasks ?? 0;
+      world.stats.firesQuenched = world.stats.firesQuenched ?? 0;
+      world.stats.bucketDouses = world.stats.bucketDouses ?? 0;
+    }
+    world.mootQuenchFlasks = wData.mootQuenchFlasks ?? 0;
+    if (world.alchemyFormulas && typeof world.alchemyFormulas === 'object') {
+      world.alchemyFormulas.quenchFlask = Boolean(world.alchemyFormulas.quenchFlask ?? false);
     }
 
     // 3. Reconstruct tile grid + sparse tileExtras
@@ -459,6 +509,9 @@ window.Sim = window.Sim || {};
         if (!tile || !ext) continue;
         for (const k in ext) {
           tile[k] = cloneJsonSafe(ext[k]);
+        }
+        if (tile.apothecary && typeof tile.apothecary === 'object') {
+          tile.apothecary.quenchFlask = tile.apothecary.quenchFlask ?? 0;
         }
       }
     }
@@ -532,6 +585,24 @@ window.Sim = window.Sim || {};
       n._taskHystTag = nd._taskHystTag ?? '';
       n._taskCommitTag = nd._taskCommitTag ?? '';
       n._taskCommitLabel = nd._taskCommitLabel ?? '';
+      n._foodDeliveryTargetId = nd._foodDeliveryTargetId ?? 0;
+      n._zoningOffenses = nd._zoningOffenses ?? 0;
+      n.hasQuenchFlask = nd.hasQuenchFlask ? 1 : 0;
+      n.hasWaterBucket = nd.hasWaterBucket ? 1 : 0;
+      n._fireTargetX = nd._fireTargetX ?? -1;
+      n._fireTargetY = nd._fireTargetY ?? -1;
+      if (nd._roadJob && typeof nd._roadJob === 'object' && Array.isArray(nd._roadJob.tiles)) {
+        n._roadJob = {
+          kind: String(nd._roadJob.kind || 'door_spur'),
+          targetKey: String(nd._roadJob.targetKey || ''),
+          tiles: nd._roadJob.tiles.slice(0, 32),
+          idx: Math.max(0, nd._roadJob.idx | 0),
+          wantCobble: Boolean(nd._roadJob.wantCobble),
+          skipped: Math.max(0, nd._roadJob.skipped | 0)
+        };
+      } else {
+        n._roadJob = null;
+      }
       n._prev2X = nd._prev2X ?? -1;
       n._prev2Y = nd._prev2Y ?? -1;
       n._oscCount = nd._oscCount ?? 0;
@@ -561,6 +632,8 @@ window.Sim = window.Sim || {};
       n._poisonBuyerId = nd._poisonBuyerId ?? 0;
       n._poisonMeetUntil = nd._poisonMeetUntil ?? 0;
       n.fun = nd.fun ?? 65;
+      n.whetstoneBoostUntil = nd.whetstoneBoostUntil ?? 0;
+      n.marketCurioCount = nd.marketCurioCount ?? 0;
       n.inPillory = Boolean(nd.inPillory ?? false);
       n.pilloryX = nd.pilloryX ?? -1;
       n.pilloryY = nd.pilloryY ?? -1;

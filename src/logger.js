@@ -157,6 +157,9 @@ window.Sim = window.Sim || {};
         }
       }
 
+      if (Sim.Meta && Sim.Meta.discoverCalling && world.tavern && world.tavernEstateId > 0 && (callings['Tavernkeep'] || 0) > 0) {
+        Sim.Meta.discoverCalling('Tavernkeep', { world });
+      }
       const s = world.stats || {};
       const avgFun = alive > 0 ? Math.round(sumFun / alive) : 65;
       const festivalActive = world.isCurrentSeasonFestival ? world.isCurrentSeasonFestival() : true;

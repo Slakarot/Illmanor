@@ -1177,12 +1177,34 @@ window.Sim = window.Sim || {};
             tctx.fillRect(px + 7, py + S - 3, 2, 2);
           }
           if (roadKind === 1 && tp === T.DIRT && !tile.isIndoors) {
-            // Worn Desire-Path foot/cart ruts & packed gravel specks
-            tctx.fillStyle = 'rgba(22, 16, 11, 0.42)';
-            tctx.fillRect(px + 2, py + 4, S - 4, 2);
-            tctx.fillRect(px + 2, py + 10, S - 4, 2);
-            tctx.fillStyle = '#574738';
-            tctx.fillRect(px + 3 + (h % 9), py + 6 + ((h >>> 3) & 3), 2, 1.5);
+            // v2.8.1: Crisp cardinal-connected Mason-graded packed-earth lane with grass verge!
+            tctx.drawImage(atlasCanvas, variant * S, ATLAS_ROW.GRASS * S, S, S, px, py, S, S);
+            const isLaneJoin = (tx, ty) => {
+              if (tx < 0 || ty < 0 || tx >= W || ty >= App.world.h) return false;
+              const nt = App.world.grid[ty][tx].type;
+              const nr = App.world.roadGrid ? App.world.roadGrid[ty * W + tx] : 0;
+              return nt === T.COBBLE_ROAD || nr > 0 || Sim.isAnyDoorTile(nt) || nt === T.WOOD_BRIDGE || nt === T.STONE_BRIDGE;
+            };
+            const lN = isLaneJoin(x, y - 1);
+            const lS = isLaneJoin(x, y + 1);
+            const lW = isLaneJoin(x - 1, y);
+            const lE = isLaneJoin(x + 1, y);
+            const padL = lW ? 0 : 2;
+            const padR = lE ? 0 : 2;
+            const padT = lN ? 0 : 2;
+            const padB = lS ? 0 : 2;
+            const lw = S - padL - padR;
+            const lh = S - padT - padB;
+            const lx0 = px + padL;
+            const ly0 = py + padT;
+            tctx.fillStyle = '#5c4632';
+            tctx.fillRect(lx0, ly0, lw, lh);
+            tctx.fillStyle = '#6f553c';
+            tctx.fillRect(lx0 + (lW ? 0 : 1), ly0 + (lN ? 0 : 1), Math.max(2, lw - (lW ? 0 : 1) - (lE ? 0 : 1)), Math.max(2, lh - (lN ? 0 : 1) - (lS ? 0 : 1)));
+            tctx.fillStyle = '#473626';
+            tctx.fillRect(lx0 + 2 + (h % Math.max(1, lw - 5)), ly0 + 2 + ((h >>> 3) % Math.max(1, lh - 4)), 2, 1);
+            tctx.fillStyle = '#8b7355';
+            tctx.fillRect(lx0 + 1 + ((h >>> 5) % Math.max(1, lw - 3)), ly0 + 1 + ((h >>> 7) % Math.max(1, lh - 3)), 1.5, 1.5);
           }
           ctx.stroke();
         } else {
@@ -2733,6 +2755,7 @@ window.Sim = window.Sim || {};
     const visMaxX = isZoomed ? Math.min(W - 1, Math.ceil(cam.x + cam.w) + 1) : W - 1;
     const activeBurning = App.world._activeBurningCount || 0;
     const fireParticleScale = activeBurning > 40 ? (40 / activeBurning) : 1.0;
+    let frameFireParticles = 0;
     for (let y = visMinY; y <= visMaxY; y++) {
       const row = App.world.grid[y];
       for (let x = visMinX; x <= visMaxX; x++) {
@@ -2938,22 +2961,29 @@ window.Sim = window.Sim || {};
 
         if (hasFire) {
           const wFlick = Math.sin(App.frameCounter * 0.34 + x * 5 + y * 2.3);
-          ctx.fillStyle = '#dc2626';
-          ctx.beginPath();
-          ctx.arc(px + S * 0.5, py + S * 0.5, S * 0.42 + wFlick * 0.7, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#f97316';
-          ctx.beginPath();
-          ctx.arc(px + S * 0.5, py + S * 0.46, S * 0.28 + wFlick * 0.5, 0, Math.PI * 2);
-          ctx.fill();
+          if (activeBurning > 28) {
+            ctx.fillStyle = '#dc2626';
+            ctx.fillRect(px + 2, py + 2, S - 4, S - 4);
+            ctx.fillStyle = '#f97316';
+            ctx.fillRect(px + 4, py + 3, S - 8, S - 7);
+          } else {
+            ctx.fillStyle = '#dc2626';
+            ctx.beginPath();
+            ctx.arc(px + S * 0.5, py + S * 0.5, S * 0.42 + wFlick * 0.7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#f97316';
+            ctx.beginPath();
+            ctx.arc(px + S * 0.5, py + S * 0.46, S * 0.28 + wFlick * 0.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
           ctx.fillStyle = '#fef08a';
           ctx.fillRect(px + 6, py + 6, 4, 4);
 
           if (activeBurning <= 16 ||
-              (activeBurning <= 64 ? (((x + y) & 1) === 0) : (((x & 1) === 0) && ((y & 1) === 0)))) {
+              (activeBurning <= 80 ? (((x + y) & 1) === 0) : (((x & 3) === 0) && ((y & 3) === 0)))) {
             pushLight(px + S * 0.5, py + S * 0.5, S * (5.55 + wFlick * 0.42), 2);
           }
-          if (App.simSpeed > 0) {
+          if (App.simSpeed > 0 && frameFireParticles < 6) {
             if (Math.random() < 0.28 * fireParticleScale) {
               const spd = 0.75 + App.world.windSpeed * 1.35 + Math.random() * 0.4;
               spawnParticle(
@@ -2965,9 +2995,11 @@ window.Sim = window.Sim || {};
                 26 + Math.floor(Math.random() * 16),
                 1.7
               );
+              frameFireParticles++;
             }
-            if (Math.random() < 0.14 * fireParticleScale) {
+            if (frameFireParticles < 6 && Math.random() < 0.14 * fireParticleScale) {
               spawnParticle(1, px + S * 0.5, py + 2, wx * App.world.windSpeed * 0.6, wy * App.world.windSpeed * 0.4 - 0.45, 42, 3.0);
+              frameFireParticles++;
             }
           }
         }
@@ -3141,6 +3173,7 @@ window.Sim = window.Sim || {};
     drawCrimeScenesAndCorpses(S);
     drawConversationLinks(S);
     drawVillagerPawns(S);
+    drawMarketDay(S, frameDt);
     drawTomatoThrows(S, frameDt);
     drawActivePlaceableAnims(S);
 
@@ -3199,6 +3232,7 @@ window.Sim = window.Sim || {};
     } else if (App.viewMode === 'turf') {
       drawTurfStoryView(S);
     }
+    drawDistrictZonesOverlay(S);
     drawSelectionBoxes(S);
     drawActiveVignetteFocus(S);
     drawPlacementGhost(S);
@@ -5775,6 +5809,116 @@ window.Sim = window.Sim || {};
     }
   }
 
+  function drawMarketDay(S, frameDt) {
+    const w = App.world;
+    if (!w || !w.marketDay || !w.marketDay.active) return;
+    const md = w.marketDay;
+    const lerpSpeed = App.simSpeed === 0 ? 0.25 : Math.min(0.45, 0.14 * Math.max(0.6, App.simSpeed));
+    if (md.rx === undefined || md.rx < 0 || Math.abs(md.x - md.rx) + Math.abs(md.y - md.ry) > 4) {
+      md.rx = md.x;
+      md.ry = md.y;
+    } else {
+      md.rx += (md.x - md.rx) * lerpSpeed;
+      md.ry += (md.y - md.ry) * lerpSpeed;
+    }
+
+    const isOpen = md.phase === 'open';
+    const isMoving = !isOpen && (md.phase === 'arriving' || md.phase === 'departing' || md.phase === 'fleeing');
+    const fc = App.frameCounter || 0;
+
+    // 1. Draw temporary Market Stall (striped crimson & cream cloth awning + lantern glow)
+    if (isOpen && md.stallX >= 0 && md.stallY >= 0) {
+      const sx = md.stallX * S;
+      const sy = md.stallY * S;
+      // Soft drop shadow
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(sx + S * 0.5, sy + S - 1.5, S * 0.62, S * 0.24, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Wooden corner posts
+      ctx.fillStyle = '#451a03';
+      ctx.fillRect(sx + 1, sy + 1, 2, S - 3);
+      ctx.fillRect(sx + S - 3, sy + 1, 2, S - 3);
+      // Display counter & colorful wares specks
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(sx + 1, sy + 8, S - 2, 5);
+      ctx.fillStyle = '#92400e';
+      ctx.fillRect(sx + 2, sy + 7, S - 4, 2);
+      if ((md.stockDecor || 0) > 0) { ctx.fillStyle = '#c084fc'; ctx.fillRect(sx + 2.5, sy + 6, 2.5, 2); }
+      if ((md.stockWhetstone || 0) > 0) { ctx.fillStyle = '#cbd5e1'; ctx.fillRect(sx + 6, sy + 6, 2.5, 2); }
+      if ((md.stockSweetmeats || 0) > 0) { ctx.fillStyle = '#f472b6'; ctx.fillRect(sx + 9.5, sy + 6, 2.5, 2); }
+      if ((md.stockTomes || 0) > 0) { ctx.fillStyle = '#38bdf8'; ctx.fillRect(sx + 12, sy + 6, 2, 2); }
+      // Striped crimson & cream awning
+      for (let st = 0; st < 5; st++) {
+        ctx.fillStyle = (st & 1) === 0 ? '#b91c1c' : '#fef3c7';
+        ctx.fillRect(sx - 1 + st * 3.6, sy - 2, 3.6, 5);
+        ctx.fillRect(sx - 1 + st * 3.6, sy + 3, 2.8, 1.4);
+      }
+      ctx.strokeStyle = '#450a0a';
+      ctx.lineWidth = 0.7;
+      ctx.strokeRect(sx - 1, sy - 2, S + 2, 5);
+      // Hanging warm brass lantern
+      const flick = Math.sin(fc * 0.18 + md.stallX) * 0.25;
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(sx + S - 2.5, sy + 3.5, 2.2, 2.6);
+      ctx.fillStyle = '#fef3c7';
+      ctx.fillRect(sx + S - 2, sy + 4, 1.2, 1.2);
+      pushLight(sx + S * 0.85, sy + S * 0.35, S * (3.6 + flick), 4);
+    }
+
+    // 2. Draw Traveling Peddler silhouette (teal cloak, leather pack, wide-brimmed merchant hat)
+    if (md.rx >= 0 && md.ry >= 0) {
+      const cx = (md.rx + 0.5) * S;
+      const cy = (md.ry + 0.5) * S + (isOpen ? -3.0 : 0);
+      const bob = isMoving ? Math.abs(Math.sin(fc * 0.28)) * 1.4 : 0;
+      const dir = md.facing >= 0 ? 1 : -1;
+
+      if (!isOpen) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + 4.5, 4.2, 1.7, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Strapped merchant backpack + rolled bedroll
+      ctx.fillStyle = '#5c3a1e';
+      ctx.fillRect(cx - dir * 5.2, cy - 3.6 - bob, 3.6, 5.2);
+      ctx.fillStyle = '#b45309';
+      ctx.fillRect(cx - dir * 5.2, cy - 4.8 - bob, 3.6, 1.6);
+      // Boots
+      ctx.fillStyle = '#1c1613';
+      ctx.fillRect(cx - 2.4, cy + 2.6 - bob * 0.3, 1.9, 1.9);
+      ctx.fillRect(cx + 0.6, cy + 2.6 + bob * 0.3, 1.9, 1.9);
+      // Teal traveling cloak + gold merchant sash
+      ctx.fillStyle = '#0f766e';
+      ctx.beginPath();
+      ctx.moveTo(cx - 2.8, cy - 2.8 - bob);
+      ctx.lineTo(cx + 2.8, cy - 2.8 - bob);
+      ctx.lineTo(cx + 4.2, cy + 3.0 - bob);
+      ctx.lineTo(cx - 4.2, cy + 3.0 - bob);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#042f2e';
+      ctx.lineWidth = 0.85;
+      ctx.stroke();
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(cx - 1.0, cy - 2.4 - bob, 2.0, 4.6);
+      // Head
+      ctx.fillStyle = '#f1c27d';
+      ctx.beginPath();
+      ctx.arc(cx, cy - 4.6 - bob, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#111827';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+      // Wide-brimmed traveler's hat + gold hatband
+      ctx.fillStyle = '#451a03';
+      ctx.fillRect(cx - 4.6, cy - 6.6 - bob, 9.2, 1.6);
+      ctx.fillRect(cx - 2.6, cy - 8.6 - bob, 5.2, 2.2);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(cx - 2.6, cy - 6.9 - bob, 5.2, 0.9);
+    }
+  }
+
   function syncTomatoFxFromWorld(w) {
     if (!w || !w.tomatoThrows) return;
     if (_seenTomatoWorldRef !== w) {
@@ -6051,6 +6195,119 @@ window.Sim = window.Sim || {};
           ctx.stroke();
         }
       }
+    }
+  }
+
+  let _zoneOverlayCanvas = null;
+  let _zoneOverlayCtx = null;
+  let _zoneOverlayWorldRef = null;
+
+  function bakeZoneOverlayCache(w, S) {
+    const ZMETA = Sim.ZONE_META;
+    if (!ZMETA || typeof document === 'undefined' || !document.createElement) return false;
+    const cw = w.w * S;
+    const ch = w.h * S;
+    if (!_zoneOverlayCanvas || _zoneOverlayCanvas.width !== cw || _zoneOverlayCanvas.height !== ch) {
+      _zoneOverlayCanvas = document.createElement('canvas');
+      _zoneOverlayCanvas.width = cw;
+      _zoneOverlayCanvas.height = ch;
+      _zoneOverlayCtx = _zoneOverlayCanvas.getContext('2d');
+    }
+    const zctx = _zoneOverlayCtx;
+    if (!zctx) return false;
+    zctx.clearRect(0, 0, cw, ch);
+    if (w._zonedTileCount > 0 || w._clearTileCount > 0) {
+      const W = w.w;
+      const H = w.h;
+      const zGrid = w.zoneGrid;
+      const cGrid = w.clearGrid;
+      for (let y = 0; y < H; y++) {
+        const rOff = y * W;
+        const py = y * S;
+        for (let x = 0; x < W; x++) {
+          const idx = rOff + x;
+          const z = zGrid[idx];
+          const px = x * S;
+          if (z > 0 && ZMETA[z]) {
+            const zm = ZMETA[z];
+            zctx.fillStyle = zm.fill;
+            zctx.fillRect(px, py, S, S);
+            zctx.fillStyle = zm.border;
+            if (y === 0 || zGrid[idx - W] !== z) zctx.fillRect(px, py, S, 1.5);
+            if (y === H - 1 || zGrid[idx + W] !== z) zctx.fillRect(px, py + S - 1.5, S, 1.5);
+            if (x === 0 || zGrid[idx - 1] !== z) zctx.fillRect(px, py, 1.5, S);
+            if (x === W - 1 || zGrid[idx + 1] !== z) zctx.fillRect(px + S - 1.5, py, 1.5, S);
+          }
+          if (cGrid[idx] === 1) {
+            zctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
+            zctx.fillRect(px, py, S, S);
+            zctx.strokeStyle = 'rgba(252, 165, 165, 0.85)';
+            zctx.lineWidth = 1;
+            zctx.beginPath();
+            zctx.moveTo(px + 2, py + S - 2);
+            zctx.lineTo(px + S - 2, py + 2);
+            zctx.moveTo(px + 2, py + 2);
+            zctx.lineTo(px + S - 2, py + S - 2);
+            zctx.stroke();
+          }
+        }
+      }
+    }
+    w._zoneOverlayDirty = false;
+    _zoneOverlayWorldRef = w;
+    return true;
+  }
+
+  function drawDistrictZonesOverlay(S) {
+    const w = App.world;
+    if (!w || !w.zoneGrid || !w.clearGrid) return;
+    const activeTool = App.zoningTool || '';
+    const showOverlay = Boolean(App.showZoneOverlay || activeTool);
+    if (!showOverlay) return;
+
+    const ZMETA = Sim.ZONE_META;
+    if (!ZMETA) return;
+    const W = w.w;
+    const H = w.h;
+
+    if (w._zonedTileCount > 0 || w._clearTileCount > 0) {
+      if (w._zoneOverlayDirty || _zoneOverlayWorldRef !== w) {
+        bakeZoneOverlayCache(w, S);
+      }
+      if (_zoneOverlayCanvas) {
+        ctx.drawImage(_zoneOverlayCanvas, 0, 0);
+      }
+    }
+
+    if (activeTool && App.hoverX >= 0 && App.hoverY >= 0 && w.inBounds(App.hoverX, App.hoverY)) {
+      const sz = (App.zoningBrushSize >= 5) ? 5 : ((App.zoningBrushSize >= 3) ? 3 : 1);
+      const half = sz >> 1;
+      const x0 = Math.max(0, App.hoverX - half);
+      const y0 = Math.max(0, App.hoverY - half);
+      const x1 = Math.min(W - 1, App.hoverX + half);
+      const y1 = Math.min(H - 1, App.hoverY + half);
+      let stroke = '#e2e8f0';
+      let fill = 'rgba(226, 232, 240, 0.14)';
+      if (activeTool === 'clear') {
+        stroke = '#f87171';
+        fill = 'rgba(239, 68, 68, 0.22)';
+      } else if (activeTool === 'erase') {
+        stroke = '#cbd5e1';
+        fill = 'rgba(148, 163, 184, 0.18)';
+      } else {
+        const zId = Number(activeTool);
+        if (ZMETA[zId]) {
+          stroke = ZMETA[zId].border;
+          fill = ZMETA[zId].fill;
+        }
+      }
+      ctx.save();
+      ctx.fillStyle = fill;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1.75;
+      ctx.fillRect(x0 * S, y0 * S, (x1 - x0 + 1) * S, (y1 - y0 + 1) * S);
+      ctx.strokeRect(x0 * S + 0.5, y0 * S + 0.5, (x1 - x0 + 1) * S - 1, (y1 - y0 + 1) * S - 1);
+      ctx.restore();
     }
   }
 

@@ -10,6 +10,7 @@ Sim.CONFIG = {
   BOARDING_HALL_CAPACITY: 16,
   BOARDING_HALL_MAX: 3,
   MAX_POP: 56,
+  CROSSROADS_MAX_POP: 42,
   TICKS_PER_HOUR: 35, // v1.2.1: 840-tick day (24 * 35) for temporal breathing room
   TICKS_PER_DAY: 840,
   MAX_CARRY: 8,   // Adult/Elder carry limit in bare hands
@@ -23,6 +24,10 @@ Sim.CONFIG = {
   COUNCIL_MIN_DAY: 6,
   COUNCIL_MIN_ADULTS: 7,
   COUNCIL_TERM_DAYS: 15,
+  ROAD_COBBLE_STONE_RESERVE: 18,
+  FIRE_SMOLDER_TICKS: 75,
+  FIRE_DAMP_TICKS: 240,
+  QUENCH_FLASK_RESERVE_CAP: 6,
   FEUD_COOL_DAYS: 18,
   EXILE_ALERT_COOLDOWN: 140,
   CHARITY_COOLDOWN_TICKS: 240,
@@ -170,6 +175,11 @@ Sim.CONFIG = {
   SYNDICATE_NAMES: [
     'Ashen Coin', 'Black Ledger', 'Briar Syndicate', 'Cinder Knives',
     'Hollow Lantern', 'Iron Debtors', 'Night Tithe', 'Pale Toll'
+  ],
+
+  PEDDLER_NAMES: [
+    'Bramwell', 'Hilde', 'Corvus', 'Maren',
+    'Oskar', 'Sybilla', 'Tamsin', 'Vesper'
   ],
 
   CULT_NAMES: [
@@ -873,3 +883,20 @@ Sim.formatItemList = function formatItemList(items) {
   }
   return out.join(', ');
 };
+
+// v2.8.0: District Zoning ("Town-Planning Brush") constants & palette
+Sim.ZONES = Object.freeze({
+  UNZONED: 0,
+  PLAZA: 1,
+  ESTATES: 2,
+  CRAFT: 3,
+  COMMONS: 4
+});
+
+Sim.ZONE_META = Object.freeze({
+  0: Object.freeze({ id: 0, key: 'unzoned', name: 'Unzoned (Free-for-All)', shortName: 'Unzoned', color: '#64748b', fill: 'rgba(100, 116, 139, 0.0)', border: 'rgba(148, 163, 184, 0.35)', desc: 'Free-for-all building without zoning preference.' }),
+  1: Object.freeze({ id: 1, key: 'plaza',   name: 'Revelry / Plaza',       shortName: 'Plaza',   color: '#f59e0b', fill: 'rgba(245, 158, 11, 0.24)', border: '#fbbf24', desc: 'Magnet for Mead Hall, market stalls, games & decor; discourages private homes.' }),
+  2: Object.freeze({ id: 2, key: 'estates', name: 'Estates / Residential', shortName: 'Estates', color: '#38bdf8', fill: 'rgba(56, 189, 248, 0.22)', border: '#7dd3fc', desc: 'Magnet for cottages, longhouses & manors; discourages noisy industry.' }),
+  3: Object.freeze({ id: 3, key: 'craft',   name: 'Craft / Industry',      shortName: 'Craft',   color: '#ea580c', fill: 'rgba(234, 88, 12, 0.24)',  border: '#fb923c', desc: 'Magnet for drying racks, granaries, forges & outdoor storage.' }),
+  4: Object.freeze({ id: 4, key: 'commons', name: 'Commons / Preserve',    shortName: 'Commons', color: '#22c55e', fill: 'rgba(34, 197, 94, 0.22)',  border: '#4ade80', desc: 'No-build greenbelt preserving berry groves, riverbanks & footpaths.' })
+});

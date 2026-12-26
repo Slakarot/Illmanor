@@ -302,6 +302,50 @@ window.Sim = window.Sim || {};
     return sess;
   },
 
+  evaluateZoningOrdinanceProposal(npcs = null, log = null, options = null) {
+    const forceEligible = Boolean(options && options.forceEligible);
+    const isRepeal = (options && options.isRepeal !== undefined)
+      ? Boolean(options.isRepeal)
+      : Boolean(this.zoningOrdinanceActive && !forceEligible && (this.stats && this.stats.zoningViolations >= 2));
+
+    if (!forceEligible) {
+      if ((this._zonedTileCount || 0) < 12) return { eligible: false, reason: 'insufficient_zones' };
+      if (!(this.council && this.council.formed)) return { eligible: false, reason: 'no_council' };
+      if (this.day < (this.zoningOrdinanceCooldownUntilDay || 0)) {
+        return { eligible: false, cooldownUntilDay: this.zoningOrdinanceCooldownUntilDay };
+      }
+      if (this.activeVoteSession && !this.activeVoteSession.tallied) {
+        return { eligible: false, pendingSession: true };
+      }
+    }
+    if (this.zoningOrdinanceActive && !isRepeal) {
+      return { eligible: false, alreadyActive: true };
+    }
+    if (!this.zoningOrdinanceActive && isRepeal) {
+      return { eligible: false, alreadyRepealed: true };
+    }
+    if (!forceEligible && !(options && options.immediate) &&
+        this.hasCompletedMootHall && !this.hasCompletedMootHall() && this.day < 10) {
+      return { eligible: false, deferredForMootHall: true };
+    }
+
+    const roster = npcs || this._npcsRef || [];
+    const emitLog = log || this.log;
+    const sess = this.openVoteSession({
+      kind: 'charter',
+      charterType: 'zoning',
+      isRepeal,
+      title: isRepeal ? 'Repeal Zoning Ordinance' : 'Zoning Ordinance Charter',
+      durationTicks: 150
+    }, roster, emitLog);
+    if (!sess) return { eligible: false, pendingSession: Boolean(this.activeVoteSession) };
+    if (options && options.immediate) {
+      const res = this.resolveActiveVoteSession(roster, emitLog);
+      return Object.assign({ eligible: true, isRepeal }, res || {}, this.lastZoningVote || {});
+    }
+    return { eligible: true, pendingSession: true, sessionId: sess.id, isRepeal, urnPos: sess.urnPos };
+  },
+
   evaluateTavernCharterProposal(npcs = null, log = null, options = null) {
     if (this.tavern || this.tavernEstateId > 0 || this.tavernProject || this.tavernCharterPassed) {
       return { eligible: false, alreadyBuiltOrPassed: true, approved: true };
@@ -488,10 +532,21 @@ window.Sim = window.Sim || {};
   },
 
   isCouncilOfficialEligible(npc) {
-    return Boolean(
-      npc && npc.alive && !npc.isOffMap && !npc.isExiled &&
-      !npc.isCondemned && !npc.isImprisoned && npc.getStage() !== 'Child'
-    );
+    if (!npc || !npc.alive || npc.isOffMap || npc.isExiled ||
+        npc.isCondemned || npc.isImprisoned || npc.inPillory || npc.pendingPillory) {
+      return false;
+    }
+    if ((npc.detainedById || 0) > 0 || (npc.remandCaseId || 0) > 0) return false;
+    if ((npc.arrestWantedUntil || 0) > (this.tickCount || 0)) return false;
+    if ((npc.jailSentenceUntil || 0) > (this.tickCount || 0)) return false;
+    if (npc.getStage && npc.getStage() === 'Child') return false;
+    if (this.activeCases && this.activeCases.length > 0) {
+      for (let i = 0; i < this.activeCases.length; i++) {
+        const c = this.activeCases[i];
+        if (c && !c.closed && c.guiltyId === npc.id) return false;
+      }
+    }
+    return true;
   },
 
   getCouncilTitle(npcId) {
@@ -767,6 +822,7 @@ window.Sim = window.Sim || {};
       id: sessId,
       kind: (spec && spec.kind) || 'charter',
       charterType: (spec && spec.charterType) || '',
+      isRepeal: Boolean(spec && spec.isRepeal),
       targetEstateId: (spec && spec.targetEstateId) || 0,
       forceReason: (spec && spec.forceReason) || '',
       fullTermDue: Boolean(spec && spec.fullTermDue),
@@ -932,6 +988,44 @@ window.Sim = window.Sim || {};
       return {
         choice: aye ? 'aye' : 'nay',
         label: aye ? 'Aye on Cemetery Charter' : 'Nay on Cemetery Charter',
+        wFor: +wFor.toFixed(2),
+        wAgainst: +wAgainst.toFixed(2),
+        lobbyDelta: +lobbyDelta.toFixed(2),
+        castTick: this.tickCount
+      };
+    }
+
+    if (sess.kind === 'charter' && sess.charterType === 'zoning') {
+      let wLaw = 0.55;
+      let wFree = 0.35;
+      if (npc.calling === 'Watchman' || npc.calling === 'Mason' || npc.calling === 'Hearth Priest') wLaw += 2.1;
+      else if (npc.calling === 'Drifter') wFree += 1.9;
+      if (npc.hasTrait) {
+        if (npc.hasTrait('inquisitor')) wLaw += 2.0;
+        if (npc.hasTrait('peacemaker')) wLaw += 1.4;
+        if (npc.hasTrait('caretaker')) wLaw += 1.2;
+        if (npc.hasTrait('master_mason')) wLaw += 1.5;
+        if (npc.hasTrait('green_thumb')) wLaw += 1.2;
+        if (npc.hasTrait('loyal')) wLaw += 1.1;
+        if (npc.hasTrait('turf_builder')) wFree += 2.6;
+        if (npc.hasTrait('covetous')) wFree += 1.9;
+        if (npc.hasTrait('recluse')) wFree += 1.6;
+        if (npc.hasTrait('brawler')) wFree += 1.3;
+        if (npc.hasTrait('slothful')) wFree += 1.1;
+      }
+      if (isCouncil) {
+        if (npc.id === this.council.reeveId) { wLaw *= 2.5; wFree *= 2.5; }
+        else if (npc.id === this.council.stewardId) { wLaw *= 2.0; wFree *= 2.0; }
+        else if (npc.id === this.council.wardenId) { wLaw *= 1.5; wFree *= 1.5; }
+      }
+      const wFor = (sess.isRepeal ? wFree : wLaw) + (lobbyDelta > 0 ? lobbyDelta : 0);
+      const wAgainst = (sess.isRepeal ? wLaw : wFree) + (lobbyDelta < 0 ? Math.abs(lobbyDelta) : 0);
+      const aye = wFor > wAgainst;
+      return {
+        choice: aye ? 'aye' : 'nay',
+        label: sess.isRepeal
+          ? (aye ? 'Aye to Repeal Zoning Ordinance' : 'Nay on Repeal')
+          : (aye ? 'Aye on Zoning Ordinance' : 'Nay on Zoning Ordinance'),
         wFor: +wFor.toFixed(2),
         wAgainst: +wAgainst.toFixed(2),
         lobbyDelta: +lobbyDelta.toFixed(2),
@@ -1263,6 +1357,67 @@ window.Sim = window.Sim || {};
         if (emitLog) {
           emitLog(`DEMOLITION CHARTER BLOCKED! Estate #${targetEid} survived the vote (${forScore.toFixed(1)} vs ${againstScore.toFixed(1)}) — anger swells across Illmanor.`, 'drama', { pos: urnPos, vignetteId: null });
         }
+      }
+    } else if (sess.kind === 'charter' && sess.charterType === 'zoning') {
+      let forScore = 0, againstScore = 0;
+      for (const k in ballots) {
+        const b = ballots[k];
+        forScore += (b.wFor || 0);
+        againstScore += (b.wAgainst || 0);
+      }
+      const isRepeal = Boolean(sess.isRepeal);
+      const approved = forScore > againstScore;
+      this.lastZoningVote = {
+        day: this.day,
+        isRepeal,
+        approved,
+        forScore: +forScore.toFixed(2),
+        againstScore: +againstScore.toFixed(2),
+        physicalBallots
+      };
+      if (isRepeal) {
+        if (approved) {
+          this.zoningOrdinanceActive = false;
+          this.zoningOrdinanceCooldownUntilDay = this.day + 12;
+          outcomeLabel = `REPEALED (${forScore.toFixed(1)} vs ${againstScore.toFixed(1)})`;
+          if (emitLog) emitLog(`ZONING ORDINANCE REPEALED! (${forScore.toFixed(1)} vs ${againstScore.toFixed(1)}, ${physicalBallots} cast) — painted districts revert to advisory preference magnets.`, 'drama', { pos: urnPos });
+        } else {
+          this.zoningOrdinanceCooldownUntilDay = this.day + 10;
+          outcomeLabel = `UPHELD (${forScore.toFixed(1)} vs ${againstScore.toFixed(1)})`;
+          if (emitLog) emitLog(`ZONING ORDINANCE UPHELD! (${forScore.toFixed(1)} vs ${againstScore.toFixed(1)}, ${physicalBallots} cast) — district boundaries remain binding law.`, 'drama', { pos: urnPos });
+        }
+      } else {
+        if (approved) {
+          this.zoningOrdinanceActive = true;
+          this.zoningOrdinanceCooldownUntilDay = this.day + 12;
+          outcomeLabel = `PASSED (${forScore.toFixed(1)} vs ${againstScore.toFixed(1)})`;
+          let zVigId = 0;
+          if (Sim.DVR && Sim.DVR.recordVignette) {
+            const zv = Sim.DVR.recordVignette(this, {
+              category: 'charter_vote',
+              headline: 'Zoning Ordinance PASSED',
+              x: urnPos[0],
+              y: urnPos[1],
+              stageBackdrop: (this.mootEstateId > 0 && this.mootHall) ? 'moot_hall' : 'town_plaza',
+              actor: presider || null,
+              verdict: outcomeLabel,
+              quorumRatio: (forScore + againstScore) > 0 ? Math.min(1, forScore / (forScore + againstScore)) : 0.5
+            });
+            if (zv) zVigId = zv.id;
+          }
+          if (emitLog) emitLog(`ZONING ORDINANCE PASSED! (${forScore.toFixed(1)} vs ${againstScore.toFixed(1)}, ${physicalBallots} cast) — painted Plaza, Estates, Craft & Commons districts are now binding law!`, 'drama', { pos: urnPos, vignetteId: zVigId });
+        } else {
+          this.zoningOrdinanceActive = false;
+          this.zoningOrdinanceCooldownUntilDay = this.day + 10;
+          outcomeLabel = `REJECTED (${forScore.toFixed(1)} vs ${againstScore.toFixed(1)})`;
+          if (emitLog) emitLog(`ZONING ORDINANCE REJECTED (${forScore.toFixed(1)} vs ${againstScore.toFixed(1)}, ${physicalBallots} cast) — painted districts remain advisory preference magnets.`, 'drama', { pos: urnPos });
+        }
+      }
+      if (Sim.Logger) {
+        Sim.Logger.record('COUNCIL', `Zoning Ordinance ${isRepeal ? (approved ? 'REPEALED' : 'UPHELD') : (approved ? 'PASSED' : 'REJECTED')} (${forScore.toFixed(2)} vs ${againstScore.toFixed(2)})`, {
+          subtype: isRepeal ? 'zoning_repeal' : 'zoning_charter',
+          approved, forScore: +forScore.toFixed(2), againstScore: +againstScore.toFixed(2), physicalBallots, pos: urnPos
+        }, this);
       }
     } else {
       // Election tally

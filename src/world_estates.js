@@ -604,6 +604,7 @@ window.Sim = window.Sim || {};
     this.mootHall = null;
     this.tavernEstateId = 0;
     this.tavern = null;
+    let bestTavernScore = -1;
     if (!this.boardingHalls) this.boardingHalls = [];
     this.boardingHalls.length = 0;
     this._roomsRevision = 0;
@@ -709,33 +710,37 @@ window.Sim = window.Sim || {};
       } else if (est.isTavern) {
         est.tierRank = 2;
         est.tierLabel = 'Civic Mead Hall';
-        if (this.tavernEstateId === 0) {
-          const tRm = this.rooms[est.roomIds[0] - 1];
-          let vatX = tRm ? tRm.cx : est.exitDoorX;
-          let vatY = tRm ? tRm.cy : est.exitDoorY;
-          let hearthX = -1;
-          let hearthY = -1;
-          const tables = [];
-          const bars = [];
-          if (tRm) {
-            for (let gy2 = tRm.minY; gy2 <= tRm.maxY; gy2++) {
-              for (let gx2 = tRm.minX; gx2 <= tRm.maxX; gx2++) {
-                const tt = this.grid[gy2][gx2];
-                if (!tt.isIndoors || tt.roomId !== tRm.id) continue;
-                if (tt.type === T.BREWING_VAT) {
-                  vatX = gx2;
-                  vatY = gy2;
-                } else if (tt.type === T.HEARTH && hearthX < 0) {
-                  hearthX = gx2;
-                  hearthY = gy2;
-                } else if (tt.type === T.TAVERN_TABLE) {
-                  tables.push([gx2, gy2]);
-                } else if (tt.type === T.BAR_COUNTER) {
-                  bars.push([gx2, gy2]);
-                }
+        const tRm = this.rooms[est.roomIds[0] - 1];
+        let vatX = tRm ? tRm.cx : est.exitDoorX;
+        let vatY = tRm ? tRm.cy : est.exitDoorY;
+        let foundVat = false;
+        let hearthX = -1;
+        let hearthY = -1;
+        const tables = [];
+        const bars = [];
+        if (tRm) {
+          for (let gy2 = tRm.minY; gy2 <= tRm.maxY; gy2++) {
+            for (let gx2 = tRm.minX; gx2 <= tRm.maxX; gx2++) {
+              const tt = this.grid[gy2][gx2];
+              if (!tt.isIndoors || tt.roomId !== tRm.id) continue;
+              if (tt.type === T.BREWING_VAT) {
+                vatX = gx2;
+                vatY = gy2;
+                foundVat = true;
+              } else if (tt.type === T.HEARTH && hearthX < 0) {
+                hearthX = gx2;
+                hearthY = gy2;
+              } else if (tt.type === T.TAVERN_TABLE) {
+                tables.push([gx2, gy2]);
+              } else if (tt.type === T.BAR_COUNTER) {
+                bars.push([gx2, gy2]);
               }
             }
           }
+        }
+        const tvScore = (foundVat ? 100 : 0) + bars.length * 10 + (hearthX >= 0 ? 15 : 0) + (tRm ? tRm.size : 0);
+        if (this.tavernEstateId === 0 || tvScore > bestTavernScore || (tvScore === bestTavernScore && est.id > this.tavernEstateId)) {
+          bestTavernScore = tvScore;
           this.tavernEstateId = est.id;
           this.tavern = {
             estateId: est.id,
@@ -748,6 +753,7 @@ window.Sim = window.Sim || {};
             doorY: est.exitDoorY,
             vatX,
             vatY,
+            hasBrewingVat: foundVat,
             hearthX,
             hearthY,
             bars,
@@ -860,6 +866,9 @@ window.Sim = window.Sim || {};
       }
       if (est.isGaol || est.isTavern || est.isBoardingHall) est.tier = 3;
       else if (est.isMootHall) est.tier = 4;
+      const isCivicPre = Boolean(est.isGaol || est.isMootHall || est.isTavern || est.isBoardingHall);
+      const prevHistPre = this.estateHistory ? this.estateHistory[est.id] : null;
+      est.luxuryDecorCount = isCivicPre ? 0 : Math.max(0, Math.min(3, (prevHistPre && prevHistPre.luxuryDecorCount) || 0));
       est.comfort = Math.min(100,
         est.tier * 15 +
         (est.hasHearth ? 10 : 0) +
@@ -867,7 +876,8 @@ window.Sim = window.Sim || {};
         (est.larderRoomId ? 8 : 0) +
         (est.workshopRoomId ? 8 : 0) +
         (est.isAllStone ? 6 : 0) +
-        Math.min(10, (est.bedCount || 0) * 4)
+        Math.min(10, (est.bedCount || 0) * 4) +
+        Math.min(18, (est.luxuryDecorCount || 0) * 6)
       );
 
       // Stamp unified structureEstateGrid (walls, partition walls, doors, floors, beds, hearths) & 2-tile Homestead Yard!
@@ -1006,6 +1016,7 @@ window.Sim = window.Sim || {};
         encroachmentGrievance: isCivicEst ? 0 : est.encroachmentGrievance,
         condemnedForDemolition: isCivicEst ? false : Boolean(est.condemnedForDemolition),
         demolitionBlockedCount: isCivicEst ? 0 : est.demolitionBlockedCount,
+        luxuryDecorCount: isCivicEst ? 0 : (est.luxuryDecorCount || 0),
         vacatedDay: (prevHist && prevHist.vacatedDay !== undefined) ? prevHist.vacatedDay : -1,
         founderId: isCivicEst ? 0 : est.founderId,
         founderName: isCivicEst ? '' : est.founderName,
@@ -1085,6 +1096,9 @@ window.Sim = window.Sim || {};
       } finally {
         this._inZeroDoorHealPass = false;
       }
+    }
+    if (this.ejectAllIndoorWildlife) {
+      this.ejectAllIndoorWildlife();
     }
   },
 
@@ -1872,8 +1886,7 @@ window.Sim = window.Sim || {};
     } else if (tp === T.COBBLE_ROAD || roadState === 2) {
       structureLabel = `Cobble Trade Road (${integPct}% Integrity \u2022 Firebreak)`;
     } else if (roadState === 1 && !tile.isIndoors) {
-      const wearPct = this.trafficGrid ? Math.min(100, Math.round((this.trafficGrid[idx] / 260) * 100)) : 65;
-      structureLabel = `Worn Desire Path (Traffic: ${wearPct}% \u2022 Public Right-of-Way)`;
+      structureLabel = 'Packed-Earth Lane (Public Right-of-Way)';
     } else if (tp === T.TORCH_POST || tp === T.STONE_BRAZIER) {
       const lampInfo = this.getLampStatusInfo(gx, gy, idx, false);
       structureLabel = `${tp.name} (${lampInfo.status} \u2022 ${integPct}% Integrity)`;
@@ -1911,6 +1924,10 @@ window.Sim = window.Sim || {};
       structureLabel = (bout && bout.arenaId === tile.arenaId)
         ? `Dueling Arena (Live Bout: ${bout.fighterAName} vs ${bout.fighterBName})`
         : 'Dueling Arena (5\u00D75 Sanded Ring)';
+    } else if (this.isMarketStallAt && this.isMarketStallAt(gx, gy)) {
+      const md = this.marketDay;
+      const rem = this.getMarketRemainingWares ? this.getMarketRemainingWares() : 0;
+      structureLabel = `${md.peddlerName}'s Market Stall \u2022 Market Day (${rem} wares left \u2022 ${md.tradesCount || 0} trades)`;
     } else if (this.seasonalDecorGrid && this.seasonalDecorGrid[idx] > 0) {
       const dec = this.seasonalDecor && this.seasonalDecor[this.seasonalDecorGrid[idx] - 1];
       if (dec) {
@@ -4240,12 +4257,185 @@ window.Sim = window.Sim || {};
     }
 
     const sizes = [[11, 7], [9, 7]];
-    const passes = [
-      { maxR: 22, allowLotYard: false },
-      { maxR: 34, allowLotYard: true },
-      { maxR: 52, allowLotYard: true }
-    ];
+    const hasZones = Boolean(this._zonedTileCount > 0 && this.zoneGrid && this.scoreFootprintForZone);
+    const passes = hasZones
+      ? [
+          { maxR: Math.max(W, H), allowLotYard: true, zoneTier: 'plaza_only' },
+          { maxR: Math.max(W, H), allowLotYard: true, zoneTier: 'non_forbidden' },
+          { maxR: Math.max(W, H), allowLotYard: true, zoneTier: 'fallback' }
+        ]
+      : [
+          { maxR: 22, allowLotYard: false, zoneTier: 'none' },
+          { maxR: 34, allowLotYard: true, zoneTier: 'none' },
+          { maxR: 52, allowLotYard: true, zoneTier: 'none' }
+        ];
     const hubLandComp = (this.landCompGrid && this.inBounds(hubX, hubY)) ? this.landCompGrid[hubY * W + hubX] : 0;
+
+    if (hasZones) {
+      // Zone-aware: search all sizes in plaza_only BEFORE falling back to non_forbidden or fallback!
+      for (let pi = 0; pi < passes.length; pi++) {
+        const cfgPass = passes[pi];
+        for (let si = 0; si < sizes.length; si++) {
+          const mw = sizes[si][0];
+          const mh = sizes[si][1];
+          let bestSite = null;
+          let bestScore = -99999;
+          const yMin = 2;
+          const yMax = H - mh - 4;
+          const xMin = 2;
+          const xMax = W - mw - 3;
+
+          for (let y0 = yMin; y0 <= yMax; y0++) {
+            for (let x0 = xMin; x0 <= xMax; x0++) {
+              const centerX = x0 + Math.floor(mw / 2);
+              const doorX = centerX;
+              const doorX2 = centerX;
+              const doorY = y0 + mh - 1;
+              const fcMinX = centerX - 2;
+              const fcMaxX = centerX + 2;
+              const fcMinY = y0 + mh;
+              const fcMaxY = y0 + mh + 1;
+
+              // Full-footprint + 5x2 forecourt zone check before expensive tile checks
+              if (cfgPass.zoneTier !== 'fallback') {
+                const zMain = this.scoreFootprintForZone(x0, y0, mw, mh, 'civic_plaza');
+                if (zMain.restricted) continue;
+                const mainPlaza = zMain.plaza;
+                const mainTotal = zMain.total;
+                const zFc = this.scoreFootprintForZone(fcMinX, fcMinY, fcMaxX - fcMinX + 1, fcMaxY - fcMinY + 1, 'civic_plaza');
+                if (zFc.restricted) continue;
+                if (cfgPass.zoneTier === 'plaza_only' && (mainPlaza + zFc.plaza) <= 0) continue;
+                if (hubLandComp > 0 && this.landCompGrid && this.inBounds(centerX, fcMinY)) {
+                  const sc = this.landCompGrid[fcMinY * W + centerX];
+                  if (sc > 0 && sc !== hubLandComp) continue;
+                }
+                if (this.overlapsAnyPlannedProject(x0, y0, mw, mh + 2, 1, null, npcs)) continue;
+                let valid = true, treePen = 0, lotPen = 0, roadBonus = 0;
+                for (let y = y0 - 1; y <= fcMaxY && valid; y++) {
+                  const rOff = y * W;
+                  for (let x = x0 - 1; x <= x0 + mw; x++) {
+                    const inForecourt = (x >= fcMinX && x <= fcMaxX && y >= fcMinY && y <= fcMaxY);
+                    const inBox = (x >= x0 && x < x0 + mw && y >= y0 && y < y0 + mh);
+                    if (!inBox && !inForecourt && y > y0 + mh) continue;
+                    if (!this.inBounds(x, y)) { valid = false; break; }
+                    const idx = rOff + x;
+                    const gt = this.grid[y][x];
+                    const tp = gt.type;
+                    if (gt.onFire || gt.isIndoors || this.isWallTile(tp) || this.isAnyDoorTile(tp) || tp === T.WATER || tp === T.CLIFF) { valid = false; break; }
+                    if ((this.roomGrid && this.roomGrid[idx] > 0) || (this.structureEstateGrid && this.structureEstateGrid[idx] > 0)) { valid = false; break; }
+                    if (tp === T.WOOD_BRIDGE || tp === T.STONE_BRIDGE || tp === T.WOOD_BRIDGE_H || tp === T.STONE_BRIDGE_H) { valid = false; break; }
+                    if (this.cemeteryGrid && this.cemeteryGrid[idx] > 0) { valid = false; break; }
+                    if (gt.crimeScene && !gt.crimeScene.bodyRemoved) { valid = false; break; }
+                    if (!inBox && !inForecourt) {
+                      if (this.isBridgeApproachTile && this.isBridgeApproachTile(x, y)) { valid = false; break; }
+                      if (this.isTileInAnyCivicZone(x, y, 'moot', 0, 0, 0, 1, 2, true)) { valid = false; break; }
+                      if (this.roadGrid && this.roadGrid[idx] > 0) roadBonus += 1.5;
+                    } else {
+                      if ((this.isHardNaturalObstacle ? this.isHardNaturalObstacle(tp) : tp === T.STONE_NODE) ||
+                          (inBox && tp === T.COBBLE_ROAD) || tp.isStorage || tp.isFloor ||
+                          tp === T.HEARTH || tp === T.CAMPFIRE || tp === T.MEMORIAL || tp.isLamp ||
+                          (this.isSpecialistPropTile && this.isSpecialistPropTile(tp)) ||
+                          (this.isTileInCultivatorPlotZone && this.isTileInCultivatorPlotZone(x, y, 1)) ||
+                          this.isTileInAnyCivicZone(x, y, 'moot', 1, 1, 1, 2, 2, true)) { valid = false; break; }
+                      const lotEid = this.lotEstateGrid ? this.lotEstateGrid[idx] : 0;
+                      if (lotEid > 0) lotPen += 5;
+                      if (tp === T.TREE || tp === T.BERRY_BUSH) treePen += 1.0;
+                    }
+                  }
+                }
+                if (!valid) continue;
+                const distHub = Math.hypot((x0 + mw * 0.5) - hubX, (y0 + mh * 0.5) - hubY);
+                const plazaFrac = mainTotal > 0 ? (mainPlaza / mainTotal) : 0;
+                const zBonus = plazaFrac * 300 + (mainPlaza === mainTotal ? 80 : 0);
+                const score = 100 + zBonus - distHub * 1.4 - treePen - lotPen + Math.min(8, roadBonus) + (mw >= 11 ? 6 : 0);
+                if (score > bestScore) {
+                  bestScore = score;
+                  const benches = [];
+                  if (mw >= 11) {
+                    for (let ry = y0 + 2; ry <= y0 + 4; ry++) benches.push([x0 + 2, ry], [x0 + 3, ry], [x0 + 7, ry], [x0 + 8, ry]);
+                  } else {
+                    for (let ry = y0 + 2; ry <= y0 + 4; ry++) benches.push([x0 + 2, ry], [x0 + 6, ry]);
+                  }
+                  bestSite = {
+                    x0, y0, w: mw, h: mh, doorX, doorX2, doorY, doors: [[doorX, doorY]],
+                    stoopX: centerX, stoopY: fcMinY,
+                    forecourt: { minX: fcMinX, maxX: fcMaxX, minY: fcMinY, maxY: fcMaxY },
+                    daisX: centerX, daisY: y0 + 1, urnX: centerX, urnY: y0 + 3,
+                    braziers: [[x0 + 1, y0 + 1], [x0 + mw - 2, y0 + 1]],
+                    outerBraziers: [[fcMinX, fcMaxY], [fcMaxX, fcMaxY]],
+                    benches, carpet: [[centerX, y0 + 2], [centerX, y0 + 4], [centerX, y0 + 5]], ticksSpent: 0
+                  };
+                }
+                continue;
+              }
+
+              // fallback tier
+              if (hubLandComp > 0 && this.landCompGrid && this.inBounds(centerX, fcMinY)) {
+                const sc = this.landCompGrid[fcMinY * W + centerX];
+                if (sc > 0 && sc !== hubLandComp) continue;
+              }
+              if (this.overlapsAnyPlannedProject(x0, y0, mw, mh + 2, 1, null, npcs)) continue;
+              let valid = true, treePen = 0, lotPen = 0, roadBonus = 0;
+              for (let y = y0 - 1; y <= fcMaxY && valid; y++) {
+                const rOff = y * W;
+                for (let x = x0 - 1; x <= x0 + mw; x++) {
+                  const inForecourt = (x >= fcMinX && x <= fcMaxX && y >= fcMinY && y <= fcMaxY);
+                  const inBox = (x >= x0 && x < x0 + mw && y >= y0 && y < y0 + mh);
+                  if (!inBox && !inForecourt && y > y0 + mh) continue;
+                  if (!this.inBounds(x, y)) { valid = false; break; }
+                  const idx = rOff + x;
+                  const gt = this.grid[y][x];
+                  const tp = gt.type;
+                  if (gt.onFire || gt.isIndoors || this.isWallTile(tp) || this.isAnyDoorTile(tp) || tp === T.WATER || tp === T.CLIFF) { valid = false; break; }
+                  if ((this.roomGrid && this.roomGrid[idx] > 0) || (this.structureEstateGrid && this.structureEstateGrid[idx] > 0)) { valid = false; break; }
+                  if (tp === T.WOOD_BRIDGE || tp === T.STONE_BRIDGE || tp === T.WOOD_BRIDGE_H || tp === T.STONE_BRIDGE_H) { valid = false; break; }
+                  if (this.cemeteryGrid && this.cemeteryGrid[idx] > 0) { valid = false; break; }
+                  if (gt.crimeScene && !gt.crimeScene.bodyRemoved) { valid = false; break; }
+                  if (!inBox && !inForecourt) {
+                    if (this.isBridgeApproachTile && this.isBridgeApproachTile(x, y)) { valid = false; break; }
+                    if (this.isTileInAnyCivicZone(x, y, 'moot', 0, 0, 0, 1, 2, true)) { valid = false; break; }
+                    if (this.roadGrid && this.roadGrid[idx] > 0) roadBonus += 1.5;
+                  } else {
+                    if ((this.isHardNaturalObstacle ? this.isHardNaturalObstacle(tp) : tp === T.STONE_NODE) ||
+                        (inBox && tp === T.COBBLE_ROAD) || tp.isStorage || tp.isFloor ||
+                        tp === T.HEARTH || tp === T.CAMPFIRE || tp === T.MEMORIAL || tp.isLamp ||
+                        (this.isSpecialistPropTile && this.isSpecialistPropTile(tp)) ||
+                        (this.isTileInCultivatorPlotZone && this.isTileInCultivatorPlotZone(x, y, 1)) ||
+                        this.isTileInAnyCivicZone(x, y, 'moot', 1, 1, 1, 2, 2, true)) { valid = false; break; }
+                    const lotEid = this.lotEstateGrid ? this.lotEstateGrid[idx] : 0;
+                    if (lotEid > 0) lotPen += 5;
+                    if (tp === T.TREE || tp === T.BERRY_BUSH) treePen += 1.0;
+                  }
+                }
+              }
+              if (!valid) continue;
+              const distHub = Math.hypot((x0 + mw * 0.5) - hubX, (y0 + mh * 0.5) - hubY);
+              const score = 100 - distHub * 1.4 - treePen - lotPen + Math.min(8, roadBonus) + (mw >= 11 ? 6 : 0);
+              if (score > bestScore) {
+                bestScore = score;
+                const benches = [];
+                if (mw >= 11) {
+                  for (let ry = y0 + 2; ry <= y0 + 4; ry++) benches.push([x0 + 2, ry], [x0 + 3, ry], [x0 + 7, ry], [x0 + 8, ry]);
+                } else {
+                  for (let ry = y0 + 2; ry <= y0 + 4; ry++) benches.push([x0 + 2, ry], [x0 + 6, ry]);
+                }
+                bestSite = {
+                  x0, y0, w: mw, h: mh, doorX, doorX2, doorY, doors: [[doorX, doorY]],
+                  stoopX: centerX, stoopY: fcMinY,
+                  forecourt: { minX: fcMinX, maxX: fcMaxX, minY: fcMinY, maxY: fcMaxY },
+                  daisX: centerX, daisY: y0 + 1, urnX: centerX, urnY: y0 + 3,
+                  braziers: [[x0 + 1, y0 + 1], [x0 + mw - 2, y0 + 1]],
+                  outerBraziers: [[fcMinX, fcMaxY], [fcMaxX, fcMaxY]],
+                  benches, carpet: [[centerX, y0 + 2], [centerX, y0 + 4], [centerX, y0 + 5]], ticksSpent: 0
+                };
+              }
+            }
+          }
+          if (bestSite) return bestSite;
+        }
+      }
+      return null;
+    }
 
     for (let si = 0; si < sizes.length; si++) {
       const mw = sizes[si][0];
@@ -4444,10 +4634,13 @@ window.Sim = window.Sim || {};
 
   isInsideTavern(x, y) {
     if (!this.tavernEstateId || this.tavernEstateId <= 0 || !this.inBounds(x, y)) return false;
+    const tile = this.grid[y] && this.grid[y][x];
+    if (!tile || !tile.isIndoors || (tile.type && ((Sim.isAnyDoorTile && Sim.isAnyDoorTile(tile.type)) || tile.type.isDoor))) {
+      return false;
+    }
     const idx = y * this.w + x;
     if (this.structureEstateGrid && this.structureEstateGrid[idx] === this.tavernEstateId) return true;
-    const tile = this.grid[y][x];
-    return Boolean(tile && tile.isIndoors && tile.roomId > 0 && this.getEstateIdForRoom(tile.roomId) === this.tavernEstateId);
+    return Boolean(tile.roomId > 0 && this.getEstateIdForRoom(tile.roomId) === this.tavernEstateId);
   },
 
   countTavernPatrons(npcs = null) {
@@ -5427,6 +5620,29 @@ window.Sim = window.Sim || {};
           const d = Math.max(Math.abs(x - dec.x), dy);
           const falloff = 1.0 - (d / (rad + 1)) * 0.55;
           const add = Math.round(baseAura * mult * falloff);
+          if (add > 0) {
+            const idx = rOff + x;
+            const nextV = grid[idx] + add;
+            grid[idx] = nextV > 100 ? 100 : nextV;
+          }
+        }
+      }
+    }
+    if (this.marketDay && this.marketDay.active && this.marketDay.phase === 'open' &&
+        this.inBounds(this.marketDay.stallX, this.marketDay.stallY)) {
+      const sx = this.marketDay.stallX;
+      const sy = this.marketDay.stallY;
+      const rad = 5;
+      const yMin = Math.max(0, sy - rad);
+      const yMax = Math.min(this.h - 1, sy + rad);
+      const xMin = Math.max(0, sx - rad);
+      const xMax = Math.min(this.w - 1, sx + rad);
+      for (let y = yMin; y <= yMax; y++) {
+        const rOff = y * W;
+        const dy = Math.abs(y - sy);
+        for (let x = xMin; x <= xMax; x++) {
+          const d = Math.max(Math.abs(x - sx), dy);
+          const add = Math.round(10 * (1.0 - (d / (rad + 1)) * 0.50));
           if (add > 0) {
             const idx = rOff + x;
             const nextV = grid[idx] + add;
@@ -6427,6 +6643,7 @@ window.Sim = window.Sim || {};
     const tile = this.grid[y][x];
     if (!tile || tile.onFire || tile.isIndoors || tile.playerPropId > 0 || tile.arenaId > 0) return false;
     if (this.seasonalDecorGrid && this.seasonalDecorGrid[idx] > 0) return false;
+    if (this._zonedTileCount > 0 && this.zoneGrid && this.zoneGrid[idx] === 4) return false;
     if (tile.type !== T.GRASS && tile.type !== T.DIRT && tile.type !== T.ASH) return false;
     if (this.roomGrid && this.roomGrid[idx] > 0) return false;
     if (this.roadGrid && this.roadGrid[idx] > 0) return false;
@@ -6570,6 +6787,18 @@ window.Sim = window.Sim || {};
       }
     }
     // 6. Cabin porch flanks (diagonally clear of doors!)
+    if (this._zonedTileCount > 0 && this.zoneGrid) {
+      const Z = Sim.ZONES || { PLAZA: 1 };
+      const plazaVal = Z.PLAZA || 1;
+      for (let py = Math.max(2, refY - 14); py <= Math.min(this.h - 3, refY + 14); py++) {
+        const rOff = py * this.w;
+        for (let px = Math.max(2, refX - 14); px <= Math.min(this.w - 3, refX + 14); px++) {
+          if (this.zoneGrid[rOff + px] === plazaVal) {
+            pushCand(px, py, pickPorchKind(px + py));
+          }
+        }
+      }
+    }
     if (this.rooms && this.rooms.length > 0) {
       for (let i = 0; i < Math.min(10, this.rooms.length); i++) {
         const rm = this.rooms[i];
@@ -6815,6 +7044,865 @@ window.Sim = window.Sim || {};
       nearbyFishStock,
       integPct
     };
+  },
+
+  // --- v2.6.0: Seasonal Traveling Peddler & Market Day ---
+  createDefaultMarketDay() {
+    return {
+      active: false,
+      phase: 'idle',
+      visitCount: 0,
+      peddlerName: '',
+      peddlerSeed: 0,
+      x: -1,
+      y: -1,
+      rx: -1,
+      ry: -1,
+      entryX: -1,
+      entryY: -1,
+      stallX: -1,
+      stallY: -1,
+      facing: 1,
+      moveCd: 0,
+      stallOpenTick: 0,
+      stallCloseTick: 0,
+      nextMarketDay: 12,
+      lastMarketSeason: '',
+      lastMarketYear: 0,
+      tradesCount: 0,
+      exportsSold: 0,
+      fencedCount: 0,
+      theftsCaught: 0,
+      fledReason: '',
+      stockDecor: 0,
+      stockWhetstone: 0,
+      stockSweetmeats: 0,
+      stockTomes: 0,
+      initialWares: 0,
+      _stuckSteps: 0
+    };
+  },
+
+  isMarketStallAt(x, y) {
+    const md = this.marketDay;
+    return Boolean(md && md.active && md.phase === 'open' && md.stallX === x && md.stallY === y);
+  },
+
+  getMarketRemainingWares() {
+    const md = this.marketDay;
+    if (!md) return 0;
+    return Math.max(0, md.stockDecor || 0) +
+           Math.max(0, md.stockWhetstone || 0) +
+           Math.max(0, md.stockSweetmeats || 0) +
+           Math.max(0, md.stockTomes || 0);
+  },
+
+  findMarketPlazaSpot() {
+    const T = Sim.CONFIG.TILES;
+    let ax = -1;
+    let ay = -1;
+    if (this.mootHall && this.mootEstateId > 0) {
+      ax = (this.mootHall.x0 || 0) + ((this.mootHall.w || 11) >> 1);
+      ay = (this.mootHall.y0 || 0) + (this.mootHall.h || 7) + 2;
+    } else if (this.tavern && this.tavernEstateId > 0) {
+      ax = (this.tavern.x0 || 0) + ((this.tavern.w || 9) >> 1);
+      ay = (this.tavern.y0 || 0) + (this.tavern.h || 7) + 1;
+    } else {
+      const vc = this.getVillageCenter ? this.getVillageCenter() : { x: this.w >> 1, y: this.h >> 1 };
+      ax = vc.x;
+      ay = vc.y;
+    }
+    const isOkPlaza = (tx, ty) => {
+      if (!this.inBounds(tx, ty)) return false;
+      const t = this.grid[ty][tx];
+      if (!t || t.onFire || t.isIndoors || t.roomId > 0) return false;
+      const tp = t.type;
+      if (tp !== T.GRASS && tp !== T.DIRT && tp !== T.COBBLE_ROAD) return false;
+      if (this.getPlayerPropAt && this.getPlayerPropAt(tx, ty)) return false;
+      if (this.getSeasonalDecorAt && this.getSeasonalDecorAt(tx, ty)) return false;
+      if (this.hasProtectedCorpseOrCrimeScene && this.hasProtectedCorpseOrCrimeScene(tx, ty)) return false;
+      let openAdj = 0;
+      const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (let d = 0; d < 4; d++) {
+        const nx = tx + dirs[d][0];
+        const ny = ty + dirs[d][1];
+        if (!this.inBounds(nx, ny)) continue;
+        const nt = this.grid[ny][nx];
+        if (nt && !nt.onFire && !nt.isIndoors && nt.type && nt.type.walkable && !nt.type.isDoor &&
+            nt.type !== T.WATER && nt.type !== T.CLIFF && !this.isWallTile(nt.type)) {
+          openAdj++;
+        }
+      }
+      return openAdj >= 3;
+    };
+    const hasZones = Boolean(this._zonedTileCount > 0 && this.zoneGrid);
+    const Z = Sim.ZONES || { PLAZA: 1, ESTATES: 2, COMMONS: 4 };
+    const plazaVal = Z.PLAZA || 1;
+    const estVal = Z.ESTATES || 2;
+    const commonsVal = Z.COMMONS || 4;
+    if (hasZones) {
+      let bestPlazaX = -1, bestPlazaY = -1, bestPlazaD = Infinity;
+      let bestUnzX = -1, bestUnzY = -1, bestUnzD = Infinity;
+      let bestFbX = -1, bestFbY = -1, bestFbD = Infinity;
+      for (let ty = 1; ty < this.h - 1; ty++) {
+        const rOff = ty * this.w;
+        for (let tx = 1; tx < this.w - 1; tx++) {
+          if (!isOkPlaza(tx, ty)) continue;
+          const d = Math.abs(tx - ax) + Math.abs(ty - ay) - (this.grid[ty][tx].type === T.COBBLE_ROAD ? 0.5 : 0);
+          const zVal = this.zoneGrid[rOff + tx];
+          if (zVal === plazaVal) {
+            if (d < bestPlazaD) { bestPlazaD = d; bestPlazaX = tx; bestPlazaY = ty; }
+          } else if (zVal !== commonsVal && zVal !== estVal) {
+            if (d < bestUnzD) { bestUnzD = d; bestUnzX = tx; bestUnzY = ty; }
+          } else if (d < bestFbD) {
+            bestFbD = d; bestFbX = tx; bestFbY = ty;
+          }
+        }
+      }
+      if (bestPlazaX >= 0) return { x: bestPlazaX, y: bestPlazaY };
+      if (bestUnzX >= 0) return { x: bestUnzX, y: bestUnzY };
+      if (bestFbX >= 0) return { x: bestFbX, y: bestFbY };
+      return null;
+    }
+    for (let rad = 0; rad <= 12; rad++) {
+      let bestX = -1;
+      let bestY = -1;
+      let bestScore = Infinity;
+      for (let dy = -rad; dy <= rad; dy++) {
+        for (let dx = -rad; dx <= rad; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== rad) continue;
+          const tx = ax + dx;
+          const ty = ay + dy;
+          if (!isOkPlaza(tx, ty)) continue;
+          const sc = Math.abs(dx) + Math.abs(dy) - (this.grid[ty][tx].type === T.COBBLE_ROAD ? 0.5 : 0);
+          if (sc < bestScore) {
+            bestScore = sc;
+            bestX = tx;
+            bestY = ty;
+          }
+        }
+      }
+      if (bestX >= 0) return { x: bestX, y: bestY };
+    }
+    return null;
+  },
+
+  findPeddlerBorderSpawn(stallX, stallY) {
+    const W = this.w;
+    const H = this.h;
+    const hasBridge = this.hasAnyRiverBridge ? this.hasAnyRiverBridge() : false;
+    let bestX = -1;
+    let bestY = -1;
+    let bestScore = Infinity;
+    for (let attempt = 0; attempt < 48; attempt++) {
+      const side = (attempt + (this.day || 1)) & 3;
+      let ex = 1;
+      let ey = 1;
+      if (side === 0) { ex = 1; ey = 2 + Math.floor(Math.random() * Math.max(1, H - 4)); }
+      else if (side === 1) { ex = W - 2; ey = 2 + Math.floor(Math.random() * Math.max(1, H - 4)); }
+      else if (side === 2) { ey = 1; ex = 2 + Math.floor(Math.random() * Math.max(1, W - 4)); }
+      else { ey = H - 2; ex = 2 + Math.floor(Math.random() * Math.max(1, W - 4)); }
+      if (this.isSafeWalkableBorderTile ? !this.isSafeWalkableBorderTile(ex, ey) : !this.inBounds(ex, ey)) continue;
+      if (!hasBridge && this.isSameRiverBank && !this.isSameRiverBank(ex, ey, stallX, stallY)) continue;
+      const d = Math.abs(ex - stallX) + Math.abs(ey - stallY);
+      if (d < bestScore) {
+        bestScore = d;
+        bestX = ex;
+        bestY = ey;
+      }
+    }
+    if (bestX >= 0) return { x: bestX, y: bestY };
+    // Fallback deterministic border scan
+    for (let x = 2; x < W - 2; x += 4) {
+      if (this.isSafeWalkableBorderTile ? this.isSafeWalkableBorderTile(x, 1) : true) return { x, y: 1 };
+      if (this.isSafeWalkableBorderTile ? this.isSafeWalkableBorderTile(x, H - 2) : true) return { x, y: H - 2 };
+    }
+    return null;
+  },
+
+  stepPeddlerToward(tx, ty) {
+    const md = this.marketDay;
+    if (!md || !this.inBounds(md.x, md.y) || !this.inBounds(tx, ty)) return false;
+    if (md.x === tx && md.y === ty) return true;
+    const T = Sim.CONFIG.TILES;
+    const W = this.w;
+    const isPass = (t) => t && !t.onFire && t.type && t.type !== T.WATER && t.type !== T.CLIFF &&
+      !this.isWallTile(t.type) && t.type !== T.HEARTH && t.type !== T.BLOOMERY &&
+      (t.type.walkable || t.type.isDoor || t.type === T.WOOD_BRIDGE || t.type === T.STONE_BRIDGE);
+    const sx = md.x;
+    const sy = md.y;
+    if (Sim._stampGrid && Sim._qx && Sim._qy && Sim._fx && Sim._fy) {
+      const stamp = Sim._nextStamp();
+      const qx = Sim._qx;
+      const qy = Sim._qy;
+      const fx = Sim._fx;
+      const fy = Sim._fy;
+      let head = 0;
+      let tail = 0;
+      Sim._stampGrid[sy * W + sx] = stamp;
+      qx[tail] = sx; qy[tail] = sy; fx[tail] = -1; fy[tail] = -1; tail++;
+      let chosenX = -1;
+      let chosenY = -1;
+      const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      while (head < tail && head < 500) {
+        const cx = qx[head];
+        const cy = qy[head];
+        const f0x = fx[head];
+        const f0y = fy[head];
+        head++;
+        for (let di = 0; di < 4; di++) {
+          const nx = cx + dirs[di][0];
+          const ny = cy + dirs[di][1];
+          if (!this.inBounds(nx, ny)) continue;
+          if (nx === tx && ny === ty) {
+            chosenX = f0x >= 0 ? f0x : nx;
+            chosenY = f0y >= 0 ? f0y : ny;
+            break;
+          }
+          const nIdx = ny * W + nx;
+          if (Sim._stampGrid[nIdx] === stamp) continue;
+          if (!isPass(this.grid[ny][nx])) continue;
+          Sim._stampGrid[nIdx] = stamp;
+          qx[tail] = nx; qy[tail] = ny;
+          fx[tail] = f0x >= 0 ? f0x : nx;
+          fy[tail] = f0y >= 0 ? f0y : ny;
+          tail++;
+        }
+        if (chosenX >= 0) break;
+      }
+      if (chosenX >= 0) {
+        if (chosenX !== md.x) md.facing = chosenX > md.x ? 1 : -1;
+        md.x = chosenX;
+        md.y = chosenY;
+        md._stuckSteps = 0;
+        return true;
+      }
+    }
+    // Greedy fallback step toward target
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    let gx = -1;
+    let gy = -1;
+    let bestD = Math.abs(sx - tx) + Math.abs(sy - ty);
+    for (let di = 0; di < 4; di++) {
+      const nx = sx + dirs[di][0];
+      const ny = sy + dirs[di][1];
+      if (!this.inBounds(nx, ny) || !isPass(this.grid[ny][nx])) continue;
+      const d = Math.abs(nx - tx) + Math.abs(ny - ty);
+      if (d < bestD) { bestD = d; gx = nx; gy = ny; }
+    }
+    if (gx >= 0) {
+      if (gx !== md.x) md.facing = gx > md.x ? 1 : -1;
+      md.x = gx;
+      md.y = gy;
+      md._stuckSteps = 0;
+      return true;
+    }
+    md._stuckSteps = (md._stuckSteps || 0) + 1;
+    return false;
+  },
+
+  startMarketDayVisit(npcs = null, log = null, opts = null) {
+    if (!this.marketDay) this.marketDay = this.createDefaultMarketDay();
+    const md = this.marketDay;
+    if (md.active && !(opts && opts.force)) return false;
+    const stallSpot = (opts && opts.stallX >= 0 && opts.stallY >= 0)
+      ? { x: opts.stallX, y: opts.stallY }
+      : this.findMarketPlazaSpot();
+    if (!stallSpot) return false;
+    const entry = (opts && opts.entryX >= 0 && opts.entryY >= 0)
+      ? { x: opts.entryX, y: opts.entryY }
+      : this.findPeddlerBorderSpawn(stallSpot.x, stallSpot.y);
+    if (!entry) return false;
+
+    const names = (Sim.CONFIG && Sim.CONFIG.PEDDLER_NAMES) || ['Bramwell', 'Hilde', 'Corvus', 'Maren'];
+    md.visitCount = (md.visitCount || 0) + 1;
+    md.peddlerName = (opts && opts.peddlerName) || names[(md.visitCount - 1) % names.length];
+    md.peddlerSeed = (md.visitCount * 7919 + (this.day || 1) * 97) >>> 0;
+    md.x = entry.x;
+    md.y = entry.y;
+    md.rx = entry.x;
+    md.ry = entry.y;
+    md.entryX = entry.x;
+    md.entryY = entry.y;
+    md.stallX = stallSpot.x;
+    md.stallY = stallSpot.y;
+    md.facing = stallSpot.x >= entry.x ? 1 : -1;
+    md.moveCd = 0;
+    md.tradesCount = 0;
+    md.exportsSold = 0;
+    md.fencedCount = 0;
+    md.theftsCaught = 0;
+    md.fledReason = '';
+    md._stuckSteps = 0;
+
+    // Rotating exotic wares: 3 or 4 types per visit (sweetmeats always stocked for baseline Fun)
+    const dropRoll = (opts && typeof opts.allFour === 'boolean')
+      ? (opts.allFour ? 3 : 0)
+      : Math.floor(Math.random() * 6);
+    md.stockSweetmeats = 3 + Math.floor(Math.random() * 2);
+    md.stockDecor = dropRoll === 0 ? 0 : (2 + Math.floor(Math.random() * 2));
+    md.stockWhetstone = dropRoll === 1 ? 0 : (2 + Math.floor(Math.random() * 2));
+    md.stockTomes = dropRoll === 2 ? 0 : (2 + Math.floor(Math.random() * 2));
+    md.initialWares = this.getMarketRemainingWares();
+    md.active = true;
+    md.phase = 'arriving';
+    return true;
+  },
+
+  beginPeddlerDeparture(fled = false, reason = '', log = null) {
+    const md = this.marketDay;
+    if (!md || !md.active) return false;
+    if (md.phase === 'departing' || md.phase === 'fleeing') return false;
+    const emitLog = typeof log === 'function' ? log : this.log;
+    md.phase = fled ? 'fleeing' : 'departing';
+    md.fledReason = fled ? (reason || 'nearby danger') : '';
+    md.moveCd = 0;
+    md._stuckSteps = 0;
+    md.nextMarketDay = (this.day || 1) + 12 + Math.floor(Math.random() * 4);
+    this.funAuraDirty = true;
+    this.lightDirty = true;
+    if (emitLog) {
+      if (fled) {
+        emitLog(`MARKET CLOSED EARLY! Peddler ${md.peddlerName} packed up and fled toward the Outlands (${md.fledReason}).`, 'drama', { pos: [md.stallX, md.stallY] });
+      } else {
+        const rem = this.getMarketRemainingWares();
+        emitLog(`MARKET DEPARTURE: ${md.peddlerName} packed up the Market Stall at dusk (${md.tradesCount || 0} wares sold, ${md.exportsSold || 0} valley exports bought, ${rem} left).`, 'season', { pos: [md.stallX, md.stallY] });
+      }
+    }
+    return true;
+  },
+
+  stepMarketDay(npcs = null, log = null) {
+    if (!this.marketDay) this.marketDay = this.createDefaultMarketDay();
+    const md = this.marketDay;
+    const emitLog = typeof log === 'function' ? log : this.log;
+    const isBlizzard = (this.weather === 'Snow' && this.windSpeed > 0.85) || this.ambientTemp <= -10;
+    const hasWildfire = Boolean(this.activeBlazes && this.activeBlazes.length > 0);
+    const hasRaid = (this.exileAlertTimer || 0) > 0;
+
+    if (!md.active || md.phase === 'idle') {
+      if (this.tickCount % 15 !== 0) return;
+      if ((this.day || 1) < (md.nextMarketDay || 12)) return;
+      if (this.hour < 6.5 || this.hour > 11.5) return;
+      if (isBlizzard || hasWildfire || hasRaid) return;
+      if (md.lastMarketSeason === this.season && md.lastMarketYear === (this.year || 1)) return;
+      this.startMarketDayVisit(npcs, emitLog);
+      return;
+    }
+
+    if (md.phase === 'arriving') {
+      if (isBlizzard || hasWildfire || hasRaid) {
+        this.beginPeddlerDeparture(true, isBlizzard ? 'blizzard' : (hasWildfire ? 'wildfire' : 'exile raid'), emitLog);
+        return;
+      }
+      if (md.moveCd > 0) { md.moveCd--; return; }
+      const d = Math.abs(md.x - md.stallX) + Math.abs(md.y - md.stallY);
+      if (d <= 1 || md._stuckSteps >= 24) {
+        if (d > 4 && md._stuckSteps >= 24) {
+          this.beginPeddlerDeparture(true, 'blocked road', emitLog);
+          return;
+        }
+        md.x = md.stallX;
+        md.y = md.stallY;
+        md.rx = md.stallX;
+        md.ry = md.stallY;
+        md.phase = 'open';
+        md.stallOpenTick = this.tickCount;
+        md.stallCloseTick = this.tickCount + (Sim.CONFIG.TICKS_PER_HOUR || 35) * 12;
+        md.lastMarketSeason = this.season;
+        md.lastMarketYear = this.year || 1;
+        md._stuckSteps = 0;
+        if (this.stats) this.stats.marketVisits = (this.stats.marketVisits || 0) + 1;
+        this.funAuraDirty = true;
+        this.lightDirty = true;
+        if (emitLog) {
+          emitLog(`Market Day! Traveling peddler ${md.peddlerName} has arrived in the valley.`, 'season', { pos: [md.stallX, md.stallY] });
+        }
+        return;
+      }
+      this.stepPeddlerToward(md.stallX, md.stallY);
+      md.moveCd = 2;
+      return;
+    }
+
+    if (md.phase === 'open') {
+      if (this.tickCount % 5 === 0) {
+        if (this.weather === 'Snow' && this.windSpeed > 1.05) {
+          this.beginPeddlerDeparture(true, 'severe blizzard', emitLog);
+          return;
+        }
+        if (this.activeBlazes && this.activeBlazes.length > 0) {
+          for (let bi = 0; bi < this.activeBlazes.length; bi++) {
+            const bl = this.activeBlazes[bi];
+            if (!bl) continue;
+            const bx = bl.lastX !== undefined ? bl.lastX : bl.originX;
+            const by = bl.lastY !== undefined ? bl.lastY : bl.originY;
+            if (Math.abs(bx - md.stallX) + Math.abs(by - md.stallY) <= 6) {
+              this.beginPeddlerDeparture(true, 'nearby fire', emitLog);
+              return;
+            }
+          }
+        }
+        const roster = npcs || this._npcsRef;
+        if (roster) {
+          for (let i = 0; i < roster.length; i++) {
+            const n = roster[i];
+            if (!n || !n.alive || n.isOffMap) continue;
+            const dist = Math.abs(n.x - md.stallX) + Math.abs(n.y - md.stallY);
+            if (n.isExiled && dist <= 7) {
+              this.beginPeddlerDeparture(true, 'exile raid', emitLog);
+              return;
+            }
+            if (dist <= 4 && n.combatTargetId > 0 && !n.isNonLethalBrawl && !n.isTavernBrawl) {
+              this.beginPeddlerDeparture(true, 'deadly skirmish', emitLog);
+              return;
+            }
+          }
+        }
+      }
+      if (this.tickCount >= md.stallCloseTick || (this.hour >= 20.5 && (this.tickCount - md.stallOpenTick) >= 140)) {
+        this.beginPeddlerDeparture(false, '', emitLog);
+      }
+      return;
+    }
+
+    // departing or fleeing back to Outlands border
+    if (md.moveCd > 0) { md.moveCd--; return; }
+    if (md.x <= 1 || md.x >= this.w - 2 || md.y <= 1 || md.y >= this.h - 2 ||
+        (Math.abs(md.x - md.entryX) + Math.abs(md.y - md.entryY) <= 1) ||
+        md._stuckSteps >= 28) {
+      md.active = false;
+      md.phase = 'idle';
+      md.x = -1;
+      md.y = -1;
+      md.rx = -1;
+      md.ry = -1;
+      md._stuckSteps = 0;
+      return;
+    }
+    this.stepPeddlerToward(md.entryX, md.entryY);
+    md.moveCd = md.phase === 'fleeing' ? 1 : 2;
+  },
+
+  tryExportSurplusAtMarket(npc, npcs = null) {
+    const md = this.marketDay;
+    if (!npc || !md || !md.active || md.phase !== 'open') return 0;
+    let sold = 0;
+    const inv = npc.inventory;
+    if (inv) {
+      const exportKeys = ['smokedMeat', 'smokedFish', 'grain', 'rations', 'curedLeather', 'ingot'];
+      for (let i = 0; i < exportKeys.length && sold < 2; i++) {
+        const k = exportKeys[i];
+        const minKeep = (k === 'curedLeather' || k === 'ingot') ? 0 : 1;
+        const avail = (inv[k] || 0) - minKeep;
+        if (avail > 0) {
+          const take = Math.min(avail, 2 - sold);
+          sold += npc.consumeInventory ? npc.consumeInventory(k, take) : take;
+          if (!npc.consumeInventory) inv[k] = Math.max(0, (inv[k] || 0) - take);
+        }
+      }
+    }
+    if (sold === 0 && (this.tavernAle || 0) >= 18) {
+      const aleTake = Math.min(2, this.tavernAle - 14);
+      if (aleTake > 0) {
+        this.tavernAle = Math.max(0, this.tavernAle - aleTake);
+        sold += aleTake;
+      }
+    }
+    if (sold === 0 && this._storages && this._storages.length > 0) {
+      const s = this.stats || {};
+      const dryStored = (s.storedRations || 0) + (s.storedGrain || 0) + (s.storedSmokedMeat || 0) + (s.storedSmokedFish || 0);
+      const roster = npcs || this._npcsRef || [];
+      let livingPop = 0;
+      for (let i = 0; i < roster.length; i++) {
+        if (roster[i] && roster[i].alive && !roster[i].isOffMap) livingPop++;
+      }
+      if (dryStored > Math.max(18, livingPop * 1.5)) {
+        const storeKeys = ['smokedMeat', 'smokedFish', 'grain', 'rations', 'curedLeather'];
+        for (let si = 0; si < this._storages.length && sold < 2; si++) {
+          const ref = this._storages[si];
+          if (!ref || !this.inBounds(ref.x, ref.y)) continue;
+          const tile = this.grid[ref.y][ref.x];
+          if (!tile || tile.onFire || !tile.storage) continue;
+          const st = tile.storage;
+          for (let ki = 0; ki < storeKeys.length && sold < 2; ki++) {
+            const k = storeKeys[ki];
+            if ((st[k] || 0) >= 4) {
+              const take = Math.min(2 - sold, st[k] - 2);
+              st[k] = Math.max(0, st[k] - take);
+              sold += take;
+            }
+          }
+        }
+      }
+    }
+    if (sold > 0) {
+      md.exportsSold = (md.exportsSold || 0) + sold;
+      if (this.stats) this.stats.marketExports = (this.stats.marketExports || 0) + sold;
+      if (this.awardCivicMarks) this.awardCivicMarks(1, 'craft', true);
+    }
+    return sold;
+  },
+
+  tryBuyMarketWare(npc, npcs = null, log = null) {
+    const md = this.marketDay;
+    if (!npc || !md || !md.active || md.phase !== 'open') return '';
+    let boughtName = '';
+
+    // 1. Luxury Manor Decor for estate owners (< 3 decor upgrades)
+    if ((md.stockDecor || 0) > 0 && npc.homeRoomId > 0 && this.getEstateIdForRoom && this.getEstateById) {
+      const eid = this.getEstateIdForRoom(npc.homeRoomId);
+      const est = eid > 0 ? this.getEstateById(eid) : null;
+      const isCivic = est && (est.isGaol || est.isMootHall || est.isTavern || est.isBoardingHall);
+      if (est && !isCivic && (est.luxuryDecorCount || 0) < 3) {
+        const eagerDecor = (est.tier || 1) >= 2 || (npc.hasTrait && (npc.hasTrait('covetous') || npc.hasTrait('hoarder') || npc.hasTrait('turf_builder') || npc.hasTrait('festive')));
+        if (eagerDecor || Math.random() < 0.45) {
+          md.stockDecor = Math.max(0, md.stockDecor - 1);
+          est.luxuryDecorCount = Math.min(3, (est.luxuryDecorCount || 0) + 1);
+          est.comfort = Math.min(100, (est.comfort || 20) + 6);
+          if (this.estateHistory && this.estateHistory[est.id]) {
+            this.estateHistory[est.id].luxuryDecorCount = est.luxuryDecorCount;
+            this.estateHistory[est.id].comfort = est.comfort;
+          }
+          if (npc.adjustFun) npc.adjustFun(14);
+          if (npc.adjustPsyche) npc.adjustPsyche(6, 'general');
+          boughtName = 'Luxury Tapestry';
+        }
+      }
+    }
+
+    // 2. Fine Whetstone / Tool Polish (3-day work efficiency boost)
+    if (!boughtName && (md.stockWhetstone || 0) > 0 && this.tickCount >= (npc.whetstoneBoostUntil || 0)) {
+      const isArtisan = npc.geniusRole === 'Blacksmith' || npc.geniusRole === 'Cultivator' || npc.geniusRole === 'Alchemist' ||
+                        npc.calling === 'Hunter' || npc.calling === 'Mason' || npc.calling === 'Grove Tender' || npc.calling === 'Watchman';
+      if (isArtisan) {
+        md.stockWhetstone = Math.max(0, md.stockWhetstone - 1);
+        npc.whetstoneBoostUntil = this.tickCount + (Sim.CONFIG.TICKS_PER_DAY || 840) * 3;
+        if (npc.adjustFun) npc.adjustFun(10);
+        if (npc.adjustPsyche) npc.adjustPsyche(4, 'general');
+        boughtName = 'Fine Whetstone';
+      }
+    }
+
+    // 3. Curios & Tomes (skill / Eureka awareness progression nudge)
+    if (!boughtName && (md.stockTomes || 0) > 0 && !npc.isCommonfolk && npc.getStage && npc.getStage() !== 'Child') {
+      md.stockTomes = Math.max(0, md.stockTomes - 1);
+      npc.marketCurioCount = (npc.marketCurioCount || 0) + 1;
+      if (npc.geniusRole === 'Sleuth' || npc.calling === 'Watchman') {
+        npc.sleuthLessons = Math.min(3, (npc.sleuthLessons || 0) + 0.35);
+      } else if (npc.geniusRole === 'Blacksmith' || npc.calling === 'Mason') {
+        npc.blacksmithLessons = Math.min(3, (npc.blacksmithLessons || 0) + 0.35);
+      } else if (npc.geniusRole === 'Cultivator' || npc.calling === 'Grove Tender') {
+        npc.cultivatorLessons = Math.min(3, (npc.cultivatorLessons || 0) + 0.35);
+      } else if (npc.memory) {
+        npc.memory.stoneAwareness = Math.min(1.0, (npc.memory.stoneAwareness || 0) + 0.25);
+        npc.memory.spoilAwareness = Math.min(1.0, (npc.memory.spoilAwareness || 0) + 0.25);
+      }
+      if (npc.adjustFun) npc.adjustFun(10);
+      if (npc.adjustPsyche) npc.adjustPsyche(6, 'general');
+      boughtName = 'Traveler\'s Tome';
+    }
+
+    // 4. Spiced Sweetmeats & Trinkets (Fun, Mood & Hunger treat)
+    if (!boughtName && (md.stockSweetmeats || 0) > 0) {
+      md.stockSweetmeats = Math.max(0, md.stockSweetmeats - 1);
+      if (npc.adjustFun) npc.adjustFun(20);
+      if (npc.adjustPsyche) npc.adjustPsyche(10, 'general');
+      npc.hunger = Math.min(100, (npc.hunger || 50) + 12);
+      boughtName = 'Spiced Sweetmeats';
+    }
+
+    if (boughtName) {
+      md.tradesCount = (md.tradesCount || 0) + 1;
+      if (this.stats) this.stats.marketTrades = (this.stats.marketTrades || 0) + 1;
+    }
+    return boughtName;
+  },
+
+  // --- v2.8.0: District Zoning ("Town-Planning Brush") Zero-Alloc Helpers ---
+  getZoneAt(x, y) {
+    if (!this.zoneGrid || !this.inBounds(x, y)) return 0;
+    return this.zoneGrid[(y | 0) * this.w + (x | 0)] || 0;
+  },
+
+  isMarkedForClear(x, y) {
+    if (!this.clearGrid || !this.inBounds(x, y)) return false;
+    return this.clearGrid[(y | 0) * this.w + (x | 0)] === 1;
+  },
+
+  recountZoneGrids() {
+    let plaza = 0, estates = 0, craft = 0, commons = 0, clear = 0;
+    if (this.zoneGrid) {
+      for (let i = 0; i < this.zoneGrid.length; i++) {
+        const z = this.zoneGrid[i];
+        if (z === 1) plaza++;
+        else if (z === 2) estates++;
+        else if (z === 3) craft++;
+        else if (z === 4) commons++;
+      }
+    }
+    if (this.clearGrid) {
+      for (let i = 0; i < this.clearGrid.length; i++) {
+        if (this.clearGrid[i] === 1) clear++;
+      }
+    }
+    const zc = plaza + estates + craft + commons;
+    this._zonedTileCount = zc;
+    this._clearTileCount = clear;
+    if (!this._zoneCounts) this._zoneCounts = { plaza: 0, estates: 0, craft: 0, commons: 0, clear: 0 };
+    this._zoneCounts.plaza = plaza;
+    this._zoneCounts.estates = estates;
+    this._zoneCounts.craft = craft;
+    this._zoneCounts.commons = commons;
+    this._zoneCounts.clear = clear;
+    this._zoneOverlayDirty = true;
+    return { zoned: zc, clear };
+  },
+
+  getZoneCounts() {
+    if (!this._zoneCounts) this.recountZoneGrids();
+    const c = this._zoneCounts;
+    return { plaza: c.plaza, estates: c.estates, craft: c.craft, commons: c.commons, clear: c.clear };
+  },
+
+  paintZoneBrush(cx, cy, tool, brushSize = 1) {
+    if (!this.zoneGrid || !this.clearGrid || !this.inBounds(cx, cy)) return 0;
+    const T = Sim.CONFIG.TILES;
+    const size = (brushSize >= 5) ? 5 : ((brushSize >= 3) ? 3 : 1);
+    const half = size >> 1;
+    let mode = 'zone';
+    let targetZone = 0;
+    if (tool === 'clear') {
+      mode = 'clear';
+    } else if (tool === 'erase' || tool === 0 || tool === '0' || tool === 'unzoned') {
+      mode = 'erase';
+    } else if (tool === 'plaza' || tool === 1 || tool === '1') {
+      targetZone = 1;
+    } else if (tool === 'estates' || tool === 2 || tool === '2') {
+      targetZone = 2;
+    } else if (tool === 'craft' || tool === 3 || tool === '3') {
+      targetZone = 3;
+    } else if (tool === 'commons' || tool === 4 || tool === '4') {
+      targetZone = 4;
+    } else {
+      return 0;
+    }
+
+    let changed = 0;
+    if (!this._zoneCounts) this.recountZoneGrids();
+    const zcObj = this._zoneCounts;
+    const minY = Math.max(0, (cy | 0) - half);
+    const maxY = Math.min(this.h - 1, (cy | 0) + half);
+    const minX = Math.max(0, (cx | 0) - half);
+    const maxX = Math.min(this.w - 1, (cx | 0) + half);
+    for (let y = minY; y <= maxY; y++) {
+      const rOff = y * this.w;
+      const row = this.grid[y];
+      for (let x = minX; x <= maxX; x++) {
+        const idx = rOff + x;
+        if (mode === 'erase') {
+          const prevZ = this.zoneGrid[idx];
+          const prevC = this.clearGrid[idx];
+          if (prevZ !== 0) {
+            this.zoneGrid[idx] = 0;
+            this._zonedTileCount = Math.max(0, this._zonedTileCount - 1);
+            if (prevZ === 1) zcObj.plaza = Math.max(0, zcObj.plaza - 1);
+            else if (prevZ === 2) zcObj.estates = Math.max(0, zcObj.estates - 1);
+            else if (prevZ === 3) zcObj.craft = Math.max(0, zcObj.craft - 1);
+            else if (prevZ === 4) zcObj.commons = Math.max(0, zcObj.commons - 1);
+            changed++;
+          }
+          if (prevC !== 0) {
+            this.clearGrid[idx] = 0;
+            this._clearTileCount = Math.max(0, this._clearTileCount - 1);
+            zcObj.clear = Math.max(0, zcObj.clear - 1);
+            if (prevZ === 0) changed++;
+          }
+        } else if (mode === 'clear') {
+          const t = row && row[x];
+          if (!t || t.type === T.WATER || t.type === T.CLIFF) continue;
+          if (this.clearGrid[idx] !== 1) {
+            this.clearGrid[idx] = 1;
+            this._clearTileCount++;
+            zcObj.clear++;
+            changed++;
+          }
+        } else {
+          const prevZ = this.zoneGrid[idx];
+          if (prevZ !== targetZone) {
+            this.zoneGrid[idx] = targetZone;
+            if (prevZ === 1) zcObj.plaza = Math.max(0, zcObj.plaza - 1);
+            else if (prevZ === 2) zcObj.estates = Math.max(0, zcObj.estates - 1);
+            else if (prevZ === 3) zcObj.craft = Math.max(0, zcObj.craft - 1);
+            else if (prevZ === 4) zcObj.commons = Math.max(0, zcObj.commons - 1);
+            if (targetZone === 1) zcObj.plaza++;
+            else if (targetZone === 2) zcObj.estates++;
+            else if (targetZone === 3) zcObj.craft++;
+            else if (targetZone === 4) zcObj.commons++;
+            if (prevZ === 0 && targetZone > 0) this._zonedTileCount++;
+            else if (prevZ > 0 && targetZone === 0) this._zonedTileCount = Math.max(0, this._zonedTileCount - 1);
+            changed++;
+          }
+        }
+      }
+    }
+    if (changed > 0) this._zoneOverlayDirty = true;
+    return changed;
+  },
+
+  scoreFootprintForZone(x0, y0, w, h, category = 'residential') {
+    const buf = this._zoneScoreBuf || (this._zoneScoreBuf = {
+      plaza: 0, estates: 0, craft: 0, commons: 0, unzoned: 0,
+      total: 0, dominantZone: 0, bonus: 0, restricted: false, encroachedZone: 0
+    });
+    buf.plaza = 0; buf.estates = 0; buf.craft = 0; buf.commons = 0; buf.unzoned = 0;
+    buf.total = 0; buf.dominantZone = 0; buf.bonus = 0; buf.restricted = false; buf.encroachedZone = 0;
+    if (!this.zoneGrid || this._zonedTileCount <= 0) return buf;
+
+    const minY = Math.max(0, y0 | 0);
+    const maxY = Math.min(this.h - 1, (y0 | 0) + Math.max(1, h | 0) - 1);
+    const minX = Math.max(0, x0 | 0);
+    const maxX = Math.min(this.w - 1, (x0 | 0) + Math.max(1, w | 0) - 1);
+    for (let y = minY; y <= maxY; y++) {
+      const rOff = y * this.w;
+      for (let x = minX; x <= maxX; x++) {
+        const z = this.zoneGrid[rOff + x];
+        buf.total++;
+        if (z === 1) buf.plaza++;
+        else if (z === 2) buf.estates++;
+        else if (z === 3) buf.craft++;
+        else if (z === 4) buf.commons++;
+        else buf.unzoned++;
+      }
+    }
+    if (buf.total <= 0) return buf;
+
+    let maxCnt = buf.unzoned;
+    buf.dominantZone = 0;
+    if (buf.plaza > maxCnt) { maxCnt = buf.plaza; buf.dominantZone = 1; }
+    if (buf.estates > maxCnt) { maxCnt = buf.estates; buf.dominantZone = 2; }
+    if (buf.craft > maxCnt) { maxCnt = buf.craft; buf.dominantZone = 3; }
+    if (buf.commons > maxCnt) { maxCnt = buf.commons; buf.dominantZone = 4; }
+
+    const inv = 1 / buf.total;
+    const fPlaza = buf.plaza * inv;
+    const fEst = buf.estates * inv;
+    const fCraft = buf.craft * inv;
+    const fCom = buf.commons * inv;
+
+    if (category === 'residential') {
+      buf.bonus = fEst * 160 + (buf.estates === buf.total ? 40 : 0) - (buf.plaza > 0 ? 250 : 0) - (buf.craft > 0 ? 220 : 0) - (buf.commons > 0 ? 280 : 0);
+      buf.restricted = (buf.plaza > 0 || buf.craft > 0 || buf.commons > 0);
+      buf.encroachedZone = buf.commons > 0 ? 4 : (buf.plaza > 0 ? 1 : (buf.craft > 0 ? 3 : 0));
+    } else if (category === 'civic_plaza') {
+      buf.bonus = fPlaza * 260 + (buf.plaza === buf.total ? 80 : 0) - (buf.craft > 0 ? 50 : 0) - (buf.estates > 0 ? 280 : 0) - (buf.commons > 0 ? 320 : 0);
+      buf.restricted = (buf.commons > 0 || buf.estates > 0);
+      buf.encroachedZone = buf.commons > 0 ? 4 : (buf.estates > 0 ? 2 : 0);
+    } else if (category === 'craft') {
+      buf.bonus = fCraft * 200 + (buf.craft === buf.total ? 50 : 0) - (buf.plaza > 0 ? 60 : 0) - (buf.estates > 0 ? 260 : 0) - (buf.commons > 0 ? 300 : 0);
+      buf.restricted = (buf.commons > 0 || buf.estates > 0);
+      buf.encroachedZone = buf.commons > 0 ? 4 : (buf.estates > 0 ? 2 : 0);
+    } else if (category === 'boarding_hall') {
+      buf.restricted = (buf.commons > 0 || buf.plaza > 0 || buf.craft > 0);
+      buf.encroachedZone = buf.commons > 0 ? 4 : (buf.plaza > 0 ? 1 : (buf.craft > 0 ? 3 : 0));
+      buf.bonus = fEst * 140 - (buf.restricted ? 260 : 0);
+    } else if (category === 'civic_gaol') {
+      buf.restricted = (buf.commons > 0 || buf.estates > 0);
+      buf.encroachedZone = buf.commons > 0 ? 4 : (buf.estates > 0 ? 2 : 0);
+      buf.bonus = fPlaza * 40 + fCraft * 30 - (buf.restricted ? 260 : 0);
+    } else if (category === 'decor') {
+      buf.bonus = fPlaza * 120 - (buf.craft > 0 ? 30 : 0) - (buf.commons > 0 ? 200 : 0);
+      buf.restricted = (buf.commons > 0);
+      buf.encroachedZone = buf.commons > 0 ? 4 : 0;
+    }
+    return buf;
+  },
+
+  isTileOwnedOrOccupied(x, y, npcs = null) {
+    if (!this.inBounds(x, y)) return true;
+    const T = Sim.CONFIG.TILES;
+    const idx = (y | 0) * this.w + (x | 0);
+    const tile = this.grid[y][x];
+    if (!tile) return true;
+    const tp = tile.type;
+
+    if (this.isTileInAnyCivicZone && this.isTileInAnyCivicZone(x, y, '', 1, 1, 1, 2, 2, true)) return true;
+    if (tile.playerPropId > 0 || tile.arenaId > 0 || (tp && (tp.isPlayerPlaceable || tp.isArenaFloor))) return true;
+    if (this.hasProtectedCorpseOrCrimeScene && this.hasProtectedCorpseOrCrimeScene(x, y)) return true;
+    if (tp === T.CROP_PLOT || tp === T.LIVESTOCK_PADDOCK || tp === T.MEMORIAL ||
+        tp === T.FISHING_DOCK || tp === T.FISH_TRAP ||
+        (this.isSpecialistPropTile && this.isSpecialistPropTile(tp)) ||
+        tp === T.ANVIL || tp === T.BLOOMERY || tp === T.ARMORY_RACK || tp === T.FORGE_LEDGER) {
+      return true;
+    }
+
+    const roster = npcs || this._npcsRef;
+    let estId = 0;
+    if (this.structureEstateGrid && this.structureEstateGrid[idx] > 0) estId = this.structureEstateGrid[idx];
+    else if (this.roomGrid && this.roomGrid[idx] > 0 && this.getEstateIdForRoom) estId = this.getEstateIdForRoom(this.roomGrid[idx]);
+    else if (this.wallBordersIndoorRoom && this.getEstateIdForRoom) {
+      const adjRm = this.wallBordersIndoorRoom(x, y);
+      if (adjRm > 0) estId = this.getEstateIdForRoom(adjRm);
+    }
+
+    if (estId > 0) {
+      const est = this.getEstateById ? this.getEstateById(estId) : null;
+      if (est && est.condemnedForDemolition) return false;
+      if (est && (est.ownerId > 0 || (est.residents && est.residents.length > 0) || !est.isVacant)) {
+        return true;
+      }
+      if (tile.roomId > 0 && roster) {
+        for (let i = 0; i < roster.length; i++) {
+          const o = roster[i];
+          if (o && o.alive && !o.isExiled && o.homeRoomId === tile.roomId) return true;
+        }
+      }
+    }
+
+    if (roster) {
+      for (let i = 0; i < roster.length; i++) {
+        const o = roster[i];
+        if (!o || !o.alive || o.isExiled) continue;
+        if (o.homeProject) {
+          const hp = o.homeProject;
+          if (x >= hp.x0 && x < hp.x0 + hp.w && y >= hp.y0 && y < hp.y0 + hp.h) return true;
+        }
+        if (tile.roomId > 0 && o.homeRoomId === tile.roomId) return true;
+      }
+    }
+
+    // Check abandoned sites list — if tile is explicitly inside an abandoned non-owned site, allow clearing
+    if (estId === 0 && (tp === T.HEARTH || tp === T.BED) && tile.isIndoors) return true;
+    return false;
+  },
+
+  isClearableTargetTile(x, y, npcs = null) {
+    if (!this.inBounds(x, y) || !this.clearGrid) return false;
+    const idx = (y | 0) * this.w + (x | 0);
+    if (this.clearGrid[idx] !== 1) return false;
+    const t = this.grid[y][x];
+    if (!t || t.onFire) return false;
+    const T = Sim.CONFIG.TILES;
+    const tp = t.type;
+    if (!tp || tp === T.GRASS || tp === T.ASH ||
+        tp === T.WATER || tp === T.CLIFF ||
+        tp === T.WOOD_BRIDGE || tp === T.STONE_BRIDGE ||
+        tp === T.WOOD_BRIDGE_H || tp === T.STONE_BRIDGE_H) {
+      return false;
+    }
+    const isRoadTile = (tp === T.COBBLE_ROAD) ||
+      (this.roadGrid && this.roadGrid[idx] > 0) ||
+      (tp === T.DIRT && Boolean(t.isRoadDirt));
+    if (tp === T.DIRT && !isRoadTile) return false;
+    if (this.isTileOwnedOrOccupied(x, y, npcs)) return false;
+
+    const isRuin = (tp === T.WOOD_WALL || tp === T.HARDWOOD_WALL || tp === T.STONE_WALL ||
+      tp === T.ASHLAR_WALL || tp === T.WOOD_DOOR || tp === T.WOOD_FLOOR || tp === T.STONE_FLOOR ||
+      tp === T.WOOD_CRATE || tp === T.DRYING_RACK || tp === T.STONE_GRANARY);
+    const isClutter = (tp === T.TREE || tp === T.BERRY_BUSH || tp === T.HERB_PATCH ||
+      tp === T.STONE_NODE || tp === T.IRON_ORE || tp === T.CAMPFIRE ||
+      Boolean(tp.isResourceNode));
+    return isRoadTile || isRuin || isClutter;
   }
   });
 })();

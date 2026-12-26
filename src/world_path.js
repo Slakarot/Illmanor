@@ -733,7 +733,7 @@ window.Sim = window.Sim || {};
         if (zg) {
           const z = zg[nIdx];
           if (z === 4) stepCost += commonsPenalty;
-          else if (z === 1 && stepCost > 2) stepCost -= 1;
+          else if ((z === 1 || z === 5) && stepCost > 2) stepCost -= 1;
         }
         // Discourage forming 2x2 road blobs on un-roaded tiles
         if (!nIsRoad) {
@@ -899,7 +899,13 @@ window.Sim = window.Sim || {};
       if (st) anchors.push({ x: st.x, y: st.y, key: 'hub' });
     }
     if (this.tavern) {
-      const tStoop = this.findExteriorStoopForRect(this.tavern.x0, this.tavern.y0, this.tavern.w, this.tavern.h, this.tavern.doorX, this.tavern.doorY, 0);
+      let tStoop = null;
+      const tdY = this.tavern.doorY + 1;
+      const td1 = this.tavern.doorX;
+      const td2 = (this.tavern.doorX2 !== undefined) ? this.tavern.doorX2 : td1;
+      if (this.canPlaceRoadTile(td1, tdY, true, true)) tStoop = { x: td1, y: tdY };
+      else if (this.canPlaceRoadTile(td2, tdY, true, true)) tStoop = { x: td2, y: tdY };
+      else tStoop = this.findExteriorStoopForRect(this.tavern.x0, this.tavern.y0, this.tavern.w, this.tavern.h, td1, this.tavern.doorY, 0);
       if (tStoop) anchors.push({ x: tStoop.x, y: tStoop.y, key: 'tavern' });
     }
     if (zg && this._zoneCounts && this._zoneCounts.plaza > 0) {
@@ -915,6 +921,21 @@ window.Sim = window.Sim || {};
         const pcy = Math.round(sy / cnt);
         const pStoop = this.canPlaceRoadTile(pcx, pcy, true, true) ? { x: pcx, y: pcy } : this.findExteriorStoopForRect(pcx, pcy, 1, 1, pcx, pcy, 0);
         if (pStoop) anchors.push({ x: pStoop.x, y: pStoop.y, key: 'plaza' });
+      }
+    }
+    if (zg && this._zoneCounts && this._zoneCounts.municipal > 0) {
+      let sx = 0, sy = 0, cnt = 0;
+      for (let y = 1; y < H - 1; y++) {
+        const rOff = y * W;
+        for (let x = 1; x < W - 1; x++) {
+          if (zg[rOff + x] === 5) { sx += x; sy += y; cnt++; }
+        }
+      }
+      if (cnt > 0) {
+        const mcx = Math.round(sx / cnt);
+        const mcy = Math.round(sy / cnt);
+        const mStoop = this.canPlaceRoadTile(mcx, mcy, true, true) ? { x: mcx, y: mcy } : this.findExteriorStoopForRect(mcx, mcy, 1, 1, mcx, mcy, 0);
+        if (mStoop) anchors.push({ x: mStoop.x, y: mStoop.y, key: 'municipal' });
       }
     }
     // Bridge land approaches (up to 4 distinct approaches)
@@ -1039,7 +1060,7 @@ window.Sim = window.Sim || {};
               targetKey: cand.key,
               tiles: unpaved,
               idx: 0,
-              wantCobble: allowCobble && canCobble && (zStoop === 1 || zStoop === 2)
+              wantCobble: allowCobble && canCobble && (zStoop === 1 || zStoop === 2 || zStoop === 5)
             };
           }
         }
@@ -1070,7 +1091,7 @@ window.Sim = window.Sim || {};
           }
           const z = zg ? zg[idx] : 0;
           let sc = 0;
-          if (z === 1) sc += 40;
+          if (z === 1 || z === 5) sc += 40;
           else if (z === 2) sc += 30;
           else if (z === 4) sc -= 100;
           for (let ai = 0; ai < anchors.length; ai++) {
@@ -1367,6 +1388,7 @@ window.Sim = window.Sim || {};
           t.alchemyOwnerId = 0;
           t.alchemyOwnerName = '';
           t.alchemyEstateId = 0;
+          t.builderId = 0;
           if (t.apothecary) {
             t.apothecary.ownerId = 0;
             t.apothecary.estateId = 0;
@@ -1380,6 +1402,53 @@ window.Sim = window.Sim || {};
         }
       }
     }
+  },
+
+  // v2.8.4a: Clear stale Alchemist station ownership (incl. builderId fallback) left outside keepEstateId after relocation/collapse
+  clearStaleAlchemistStationRefs(npcId, keepEstateId = 0) {
+    if (!npcId || npcId <= 0) return 0;
+    const T = Sim.CONFIG.TILES;
+    const regs = [this._alembics, this._apothecaryShelves, this._alchemyLedgers];
+    let cleared = 0;
+    for (let ri = 0; ri < regs.length; ri++) {
+      const reg = regs[ri];
+      if (!reg || reg.length === 0) continue;
+      for (let i = 0; i < reg.length; i++) {
+        const ref = reg[i];
+        if (!ref || !this.inBounds(ref.x, ref.y)) continue;
+        const t = this.grid[ref.y][ref.x];
+        if (!t || (t.type !== T.ALEMBIC && t.type !== T.APOTHECARY_SHELF && t.type !== T.ALCHEMY_LEDGER)) continue;
+        const cellIdx = ref.y * this.w + ref.x;
+        const enclosed = Boolean(t.isIndoors && t.roomId > 0 && (!this.roomGrid || this.roomGrid[cellIdx] > 0));
+        const propEstId = (enclosed && this.getEstateIdForRoom)
+          ? this.getEstateIdForRoom(t.roomId)
+          : 0;
+        if (enclosed && keepEstateId > 0 && propEstId === keepEstateId) continue;
+        const owns = (t.alchemyOwnerId === npcId) ||
+          (t.apothecary && t.apothecary.ownerId === npcId) ||
+          (t.ledgerAuthorId === npcId) ||
+          (t.builderId === npcId);
+        if (!owns) continue;
+        if (t.alchemyOwnerId === npcId) {
+          t.alchemyOwnerId = 0;
+          t.alchemyOwnerName = '';
+          t.alchemyEstateId = 0;
+        }
+        if (t.apothecary && t.apothecary.ownerId === npcId) {
+          t.apothecary.ownerId = 0;
+          t.apothecary.estateId = propEstId;
+        }
+        if (t.ledgerAuthorId === npcId) {
+          t.ledgerAuthorId = 0;
+          t.ledgerAuthorName = '';
+          t.ledgerEstateId = 0;
+        }
+        if (t.builderId === npcId) t.builderId = 0;
+        if (!enclosed && !t.orphanedSinceTick) t.orphanedSinceTick = this.tickCount;
+        cleared++;
+      }
+    }
+    return cleared;
   },
 
   findAccessibleSpecialistProp(npc, tileType, npcs = null) {
@@ -1408,6 +1477,7 @@ window.Sim = window.Sim || {};
           t.alchemyOwnerId = 0;
           t.alchemyOwnerName = '';
           t.alchemyEstateId = 0;
+          t.builderId = 0;
           if (t.apothecary) {
             t.apothecary.ownerId = 0;
             t.apothecary.estateId = 0;
@@ -1427,16 +1497,19 @@ window.Sim = window.Sim || {};
         : (t.forgeEstateId || t.ledgerEstateId || t.morgueEstateId || t.alchemyEstateId || 0);
       const ownerId = this.getSpecialistPropOwnerId(t);
       const ownerObj = (ownerId > 0 && roster) ? roster[ownerId - 1] : null;
-      // v2.5.1: Clear stale Alchemist station ownership left behind in a previous estate after moving homes
+      // v2.5.1 / v2.8.4a: Clear stale Alchemist station ownership (incl. builderId) left behind in a previous estate after moving homes
       if (isAlchProp && myEstId > 0 && npcId > 0 && ownerId === npcId && propEstId !== myEstId) {
         t.alchemyOwnerId = 0;
+        t.alchemyOwnerName = '';
         t.alchemyEstateId = 0;
+        if (t.builderId === npcId) t.builderId = 0;
         if (t.apothecary && t.apothecary.ownerId === npcId) {
           t.apothecary.ownerId = 0;
           t.apothecary.estateId = propEstId;
         }
         if (t.ledgerAuthorId === npcId) {
           t.ledgerAuthorId = 0;
+          t.ledgerAuthorName = '';
           t.ledgerEstateId = propEstId;
         }
         continue;
@@ -1480,6 +1553,11 @@ window.Sim = window.Sim || {};
       } else if (!ownerActive) {
         if (!bestUnowned) bestUnowned = { x: ref.x, y: ref.y, tile: t };
       }
+    }
+    // v2.8.4a: A housed Alchemist must only match stations inside their current home estate (never mask missing stations via an old/other estate's unowned prop)
+    if (npc && npc.geniusRole === 'Alchemist' && myEstId > 0 &&
+        (tileType === T.ALEMBIC || tileType === T.APOTHECARY_SHELF || tileType === T.ALCHEMY_LEDGER)) {
+      return bestHome;
     }
     return bestHome || bestOwn || bestUnowned;
   },

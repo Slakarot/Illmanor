@@ -173,8 +173,8 @@ window.Sim = window.Sim || {};
           }
         }
 
-        // Valid roofed room: 2 to 25 interior tiles (up to 42 for 9x7 Mead Hall, up to 54 for 11x7 Grand Moot Hall)
-        const maxRoomTiles = compHasMootFurn ? 54 : (compHasTavernFurn ? 42 : 25);
+        // Valid roofed room: 2 to 25 interior tiles (up to 80 for 12x8 Grand Mead Hall, up to 54 for 11x7 Grand Moot Hall)
+        const maxRoomTiles = compHasMootFurn ? 54 : (compHasTavernFurn ? 80 : 25);
         let overlapsActiveProject = false;
         if (!touchesWater && doorCount === 0 && cTail >= 2 && cTail <= maxRoomTiles && this._npcsRef) {
           const liveNpcs = this._npcsRef;
@@ -718,6 +718,7 @@ window.Sim = window.Sim || {};
         let hearthY = -1;
         const tables = [];
         const bars = [];
+        const doors = [];
         if (tRm) {
           for (let gy2 = tRm.minY; gy2 <= tRm.maxY; gy2++) {
             for (let gx2 = tRm.minX; gx2 <= tRm.maxX; gx2++) {
@@ -737,7 +738,19 @@ window.Sim = window.Sim || {};
               }
             }
           }
+          // Scan south/exterior perimeter for 2-tile double doors
+          for (let gx2 = Math.max(0, tRm.minX - 1); gx2 <= Math.min(W - 1, tRm.maxX + 1); gx2++) {
+            const dyB = tRm.maxY + 1;
+            if (dyB < H) {
+              const dt = this.grid[dyB][gx2];
+              if (dt && Sim.isAnyDoorTile(dt.type) && dt.doorRoomId === tRm.id && dt.doorRoomIdB === 0) {
+                doors.push([gx2, dyB]);
+              }
+            }
+          }
         }
+        const tDoor1 = doors.length > 0 ? doors[0] : [est.exitDoorX, est.exitDoorY];
+        const tDoor2 = doors.length > 1 ? doors[doors.length - 1] : tDoor1;
         const tvScore = (foundVat ? 100 : 0) + bars.length * 10 + (hearthX >= 0 ? 15 : 0) + (tRm ? tRm.size : 0);
         if (this.tavernEstateId === 0 || tvScore > bestTavernScore || (tvScore === bestTavernScore && est.id > this.tavernEstateId)) {
           bestTavernScore = tvScore;
@@ -749,8 +762,11 @@ window.Sim = window.Sim || {};
             y0: est.minY,
             w: (est.maxX - est.minX) + 1,
             h: (est.maxY - est.minY) + 1,
-            doorX: est.exitDoorX,
-            doorY: est.exitDoorY,
+            doorX: tDoor1[0],
+            doorX2: tDoor2[0],
+            doorY: tDoor1[1],
+            doors,
+            isStoneFortified: Boolean(est.woodWalls === 0 && est.stoneWalls >= 12),
             vatX,
             vatY,
             hasBrewingVat: foundVat,
@@ -3173,6 +3189,12 @@ window.Sim = window.Sim || {};
     npc.savedHomeShells = null;
     npc._savedEstateSig = '';
     if (npc.syncHomeRoom) npc.syncHomeRoom(this);
+    if (npc.geniusRole === 'Alchemist' && this.clearStaleAlchemistStationRefs) {
+      this.clearStaleAlchemistStationRefs(npc.id, est.id);
+      if (npc.setCd && Sim.CD && Sim.CD.PROP_RELOCATE !== undefined) {
+        npc.setCd(Sim.CD.PROP_RELOCATE, 0);
+      }
+    }
 
     const T = Sim.CONFIG.TILES;
     if (est.roomIds && this.getRoomById) {
@@ -4260,7 +4282,7 @@ window.Sim = window.Sim || {};
     const hasZones = Boolean(this._zonedTileCount > 0 && this.zoneGrid && this.scoreFootprintForZone);
     const passes = hasZones
       ? [
-          { maxR: Math.max(W, H), allowLotYard: true, zoneTier: 'plaza_only' },
+          { maxR: Math.max(W, H), allowLotYard: true, zoneTier: 'municipal_only' },
           { maxR: Math.max(W, H), allowLotYard: true, zoneTier: 'non_forbidden' },
           { maxR: Math.max(W, H), allowLotYard: true, zoneTier: 'fallback' }
         ]
@@ -4272,7 +4294,7 @@ window.Sim = window.Sim || {};
     const hubLandComp = (this.landCompGrid && this.inBounds(hubX, hubY)) ? this.landCompGrid[hubY * W + hubX] : 0;
 
     if (hasZones) {
-      // Zone-aware: search all sizes in plaza_only BEFORE falling back to non_forbidden or fallback!
+      // v2.8.4: Moot Hall routes to Municipal (5) -> Unzoned (0) -> fallback (never crowds Plaza 1!)
       for (let pi = 0; pi < passes.length; pi++) {
         const cfgPass = passes[pi];
         for (let si = 0; si < sizes.length; si++) {
@@ -4298,13 +4320,13 @@ window.Sim = window.Sim || {};
 
               // Full-footprint + 5x2 forecourt zone check before expensive tile checks
               if (cfgPass.zoneTier !== 'fallback') {
-                const zMain = this.scoreFootprintForZone(x0, y0, mw, mh, 'civic_plaza');
+                const zMain = this.scoreFootprintForZone(x0, y0, mw, mh, 'municipal');
                 if (zMain.restricted) continue;
-                const mainPlaza = zMain.plaza;
+                const mainMun = zMain.municipal;
                 const mainTotal = zMain.total;
-                const zFc = this.scoreFootprintForZone(fcMinX, fcMinY, fcMaxX - fcMinX + 1, fcMaxY - fcMinY + 1, 'civic_plaza');
+                const zFc = this.scoreFootprintForZone(fcMinX, fcMinY, fcMaxX - fcMinX + 1, fcMaxY - fcMinY + 1, 'municipal');
                 if (zFc.restricted) continue;
-                if (cfgPass.zoneTier === 'plaza_only' && (mainPlaza + zFc.plaza) <= 0) continue;
+                if (cfgPass.zoneTier === 'municipal_only' && (mainMun + zFc.municipal) <= 0) continue;
                 if (hubLandComp > 0 && this.landCompGrid && this.inBounds(centerX, fcMinY)) {
                   const sc = this.landCompGrid[fcMinY * W + centerX];
                   if (sc > 0 && sc !== hubLandComp) continue;
@@ -4345,8 +4367,8 @@ window.Sim = window.Sim || {};
                 }
                 if (!valid) continue;
                 const distHub = Math.hypot((x0 + mw * 0.5) - hubX, (y0 + mh * 0.5) - hubY);
-                const plazaFrac = mainTotal > 0 ? (mainPlaza / mainTotal) : 0;
-                const zBonus = plazaFrac * 300 + (mainPlaza === mainTotal ? 80 : 0);
+                const munFrac = mainTotal > 0 ? (mainMun / mainTotal) : 0;
+                const zBonus = munFrac * 300 + (mainMun === mainTotal ? 80 : 0);
                 const score = 100 + zBonus - distHub * 1.4 - treePen - lotPen + Math.min(8, roadBonus) + (mw >= 11 ? 6 : 0);
                 if (score > bestScore) {
                   bestScore = score;
@@ -4685,6 +4707,9 @@ window.Sim = window.Sim || {};
     }
     if (tv.hearthX >= 0 && this.inBounds(tv.hearthX + 1, tv.hearthY) && this.isInsideTavern(tv.hearthX + 1, tv.hearthY)) {
       spots.push([tv.hearthX + 1, tv.hearthY]);
+    }
+    if (tv.hearthX >= 0 && this.inBounds(tv.hearthX, tv.hearthY + 1) && this.isInsideTavern(tv.hearthX, tv.hearthY + 1)) {
+      spots.push([tv.hearthX, tv.hearthY + 1]);
     }
     tv.seatSpots = spots;
     tv._seatSpotsRev = rev;
@@ -5415,6 +5440,35 @@ window.Sim = window.Sim || {};
     return Boolean(this.getBloodiedCorpseInRoom(roomId));
   },
 
+  // v2.8.4a: Auto-scrub Moot Hall doorway & interior bloodstains when a Council or Tribunal session opens
+  scrubMootHallBloodstains() {
+    if (!this.mootHall || !this.crimeScenes || this.crimeScenes.length === 0) return 0;
+    const mootRoomId = this.mootHall.roomId || 0;
+    const doorX = this.mootHall.doorX;
+    const doorY = this.mootHall.doorY;
+    const est = (this.mootEstateId > 0 && this.getEstateById) ? this.getEstateById(this.mootEstateId) : null;
+    let scrubbed = 0;
+    for (let i = 0; i < this.crimeScenes.length; i++) {
+      const cs = this.crimeScenes[i];
+      if (!cs) continue;
+      if (!this.inBounds(cs.x, cs.y)) continue;
+      const t = this.grid[cs.y][cs.x];
+      const inMootRoom = Boolean(mootRoomId > 0 && t && t.isIndoors && t.roomId === mootRoomId);
+      const inMootEst = Boolean(est && cs.x >= est.minX && cs.x <= est.maxX && cs.y >= est.minY && cs.y <= est.maxY);
+      const onMootThreshold = Boolean(doorX >= 0 && doorY >= 0 && cs.x === doorX && Math.abs(cs.y - doorY) <= 1);
+      if (!inMootRoom && !inMootEst && !onMootThreshold) continue;
+      if (!cs.scrubbed || (cs.bloodLevel || 0) > 0) {
+        cs.bloodLevel = 0;
+        cs.scrubbed = true;
+        scrubbed++;
+      }
+      if (t && t.crimeScene === cs && (cs.bodyRemoved || cs.custodyStage === 'buried' || cs.isNaturalCorpse)) {
+        t.crimeScene = null;
+      }
+    }
+    return scrubbed;
+  },
+
   estateHasBloodiedCorpse(estateId) {
     if (!estateId || estateId <= 0) return false;
     const est = this.getEstateById ? this.getEstateById(estateId) : null;
@@ -5782,12 +5836,26 @@ window.Sim = window.Sim || {};
       }
       return '';
     }
-    const isTavernSpot = Boolean(def.allowTavernIndoor && w === 1 && h === 1 && this.isInsideTavern && this.isInsideTavern(x0, y0));
-    if (isTavernSpot) {
-      const t = this.grid[y0][x0];
-      const ownHere = ignorePropId > 0 && t && t.playerPropId === ignorePropId;
-      if (!t || t.onFire || (!ownHere && t.playerPropId > 0)) return 'Blocked (tile occupied)';
-      if (!ownHere && t.type !== T.WOOD_FLOOR && t.type !== T.STONE_FLOOR) return 'Blocked (needs Tavern floor)';
+    let allInsideTavern = Boolean(def.allowTavernIndoor && this.isInsideTavern);
+    if (allInsideTavern) {
+      for (let dy = 0; dy < h && allInsideTavern; dy++) {
+        for (let dx = 0; dx < w; dx++) {
+          if (!this.isInsideTavern(x0 + dx, y0 + dy)) {
+            allInsideTavern = false;
+            break;
+          }
+        }
+      }
+    }
+    if (allInsideTavern) {
+      for (let dy = 0; dy < h; dy++) {
+        for (let dx = 0; dx < w; dx++) {
+          const t = this.grid[y0 + dy][x0 + dx];
+          const ownHere = ignorePropId > 0 && t && t.playerPropId === ignorePropId;
+          if (!t || t.onFire || (!ownHere && t.playerPropId > 0)) return 'Blocked (tile occupied)';
+          if (!ownHere && t.type !== T.WOOD_FLOOR && t.type !== T.STONE_FLOOR) return 'Blocked (needs Tavern floor)';
+        }
+      }
       if (kind === 'dice_table') {
         const hasOpenSide =
           this.isTileWalkableForParticipant(x0, y0 - 1, ignorePropId, true) ||
@@ -5795,6 +5863,10 @@ window.Sim = window.Sim || {};
           this.isTileWalkableForParticipant(x0 - 1, y0, ignorePropId, true) ||
           this.isTileWalkableForParticipant(x0 + 1, y0, ignorePropId, true);
         if (!hasOpenSide) return 'Blocked (no open side for players)';
+      } else if (kind === 'bard_stage') {
+        const frontLeftOk = this.isTileWalkableForParticipant(x0, y0 + 1, ignorePropId, true);
+        const frontRightOk = this.isTileWalkableForParticipant(x0 + 1, y0 + 1, ignorePropId, true);
+        if (!frontLeftOk && !frontRightOk) return 'Blocked (needs open front for audience)';
       }
       return '';
     }
@@ -5933,11 +6005,16 @@ window.Sim = window.Sim || {};
       // 3. Stamp new footprint tiles
       if (kind === 'bard_stage') {
         for (let dx = 0; dx < 2; dx++) {
+          const prevRid = isDestIndoorTavern ? this.grid[newY0][newX0 + dx].roomId : 0;
           this.setTile(newX0 + dx, newY0, T.BARD_STAGE, null, null, true);
           const t = this.grid[newY0][newX0 + dx];
           t.playerPropId = id;
           t.playerPropKind = kind;
           t.isStageRight = (dx === 1);
+          if (isDestIndoorTavern) {
+            t.isIndoors = true;
+            t.roomId = prevRid || destPrevRoomId;
+          }
         }
       } else if (kind === 'archery_butt') {
         this.setTile(newX0, newY0, T.ARCHERY_BUTT, null, null, true);
@@ -6096,11 +6173,16 @@ window.Sim = window.Sim || {};
     try {
       if (kind === 'bard_stage') {
         for (let dx = 0; dx < 2; dx++) {
+          const prevRid = isIndoorTavern ? this.grid[y0][x0 + dx].roomId : 0;
           this.setTile(x0 + dx, y0, T.BARD_STAGE, null, null, true);
           const t = this.grid[y0][x0 + dx];
           t.playerPropId = id;
           t.playerPropKind = kind;
           t.isStageRight = (dx === 1);
+          if (isIndoorTavern) {
+            t.isIndoors = true;
+            t.roomId = prevRid;
+          }
         }
       } else if (kind === 'archery_butt') {
         this.setTile(x0, y0, T.ARCHERY_BUTT, null, null, true);
@@ -7631,7 +7713,7 @@ window.Sim = window.Sim || {};
   },
 
   recountZoneGrids() {
-    let plaza = 0, estates = 0, craft = 0, commons = 0, clear = 0;
+    let plaza = 0, estates = 0, craft = 0, commons = 0, municipal = 0, clear = 0;
     if (this.zoneGrid) {
       for (let i = 0; i < this.zoneGrid.length; i++) {
         const z = this.zoneGrid[i];
@@ -7639,6 +7721,7 @@ window.Sim = window.Sim || {};
         else if (z === 2) estates++;
         else if (z === 3) craft++;
         else if (z === 4) commons++;
+        else if (z === 5) municipal++;
       }
     }
     if (this.clearGrid) {
@@ -7646,14 +7729,15 @@ window.Sim = window.Sim || {};
         if (this.clearGrid[i] === 1) clear++;
       }
     }
-    const zc = plaza + estates + craft + commons;
+    const zc = plaza + estates + craft + commons + municipal;
     this._zonedTileCount = zc;
     this._clearTileCount = clear;
-    if (!this._zoneCounts) this._zoneCounts = { plaza: 0, estates: 0, craft: 0, commons: 0, clear: 0 };
+    if (!this._zoneCounts) this._zoneCounts = { plaza: 0, estates: 0, craft: 0, commons: 0, municipal: 0, clear: 0 };
     this._zoneCounts.plaza = plaza;
     this._zoneCounts.estates = estates;
     this._zoneCounts.craft = craft;
     this._zoneCounts.commons = commons;
+    this._zoneCounts.municipal = municipal;
     this._zoneCounts.clear = clear;
     this._zoneOverlayDirty = true;
     return { zoned: zc, clear };
@@ -7662,14 +7746,22 @@ window.Sim = window.Sim || {};
   getZoneCounts() {
     if (!this._zoneCounts) this.recountZoneGrids();
     const c = this._zoneCounts;
-    return { plaza: c.plaza, estates: c.estates, craft: c.craft, commons: c.commons, clear: c.clear };
+    return { plaza: c.plaza, estates: c.estates, craft: c.craft, commons: c.commons, municipal: c.municipal || 0, clear: c.clear };
   },
 
-  paintZoneBrush(cx, cy, tool, brushSize = 1) {
-    if (!this.zoneGrid || !this.clearGrid || !this.inBounds(cx, cy)) return 0;
+  getPreferredZoneForPlaceable(kind) {
+    if (kind === 'pillory') return 5;
+    if (kind === 'arena' || kind === 'archery_butt' || kind === 'bard_stage' ||
+        kind === 'dice_table' || kind === 'flower_trough' || kind === 'founders_statue' ||
+        kind === 'carved_lantern') {
+      return 1;
+    }
+    return 0;
+  },
+
+  paintZoneRect(x0, y0, x1, y1, tool) {
+    if (!this.zoneGrid || !this.clearGrid) return 0;
     const T = Sim.CONFIG.TILES;
-    const size = (brushSize >= 5) ? 5 : ((brushSize >= 3) ? 3 : 1);
-    const half = size >> 1;
     let mode = 'zone';
     let targetZone = 0;
     if (tool === 'clear') {
@@ -7684,17 +7776,22 @@ window.Sim = window.Sim || {};
       targetZone = 3;
     } else if (tool === 'commons' || tool === 4 || tool === '4') {
       targetZone = 4;
+    } else if (tool === 'municipal' || tool === 5 || tool === '5') {
+      targetZone = 5;
     } else {
       return 0;
     }
 
+    const minX = Math.max(0, Math.min(x0 | 0, x1 | 0));
+    const maxX = Math.min(this.w - 1, Math.max(x0 | 0, x1 | 0));
+    const minY = Math.max(0, Math.min(y0 | 0, y1 | 0));
+    const maxY = Math.min(this.h - 1, Math.max(y0 | 0, y1 | 0));
+    if (minX > maxX || minY > maxY) return 0;
+
     let changed = 0;
     if (!this._zoneCounts) this.recountZoneGrids();
     const zcObj = this._zoneCounts;
-    const minY = Math.max(0, (cy | 0) - half);
-    const maxY = Math.min(this.h - 1, (cy | 0) + half);
-    const minX = Math.max(0, (cx | 0) - half);
-    const maxX = Math.min(this.w - 1, (cx | 0) + half);
+    if (zcObj.municipal === undefined) zcObj.municipal = 0;
     for (let y = minY; y <= maxY; y++) {
       const rOff = y * this.w;
       const row = this.grid[y];
@@ -7710,6 +7807,7 @@ window.Sim = window.Sim || {};
             else if (prevZ === 2) zcObj.estates = Math.max(0, zcObj.estates - 1);
             else if (prevZ === 3) zcObj.craft = Math.max(0, zcObj.craft - 1);
             else if (prevZ === 4) zcObj.commons = Math.max(0, zcObj.commons - 1);
+            else if (prevZ === 5) zcObj.municipal = Math.max(0, zcObj.municipal - 1);
             changed++;
           }
           if (prevC !== 0) {
@@ -7735,10 +7833,12 @@ window.Sim = window.Sim || {};
             else if (prevZ === 2) zcObj.estates = Math.max(0, zcObj.estates - 1);
             else if (prevZ === 3) zcObj.craft = Math.max(0, zcObj.craft - 1);
             else if (prevZ === 4) zcObj.commons = Math.max(0, zcObj.commons - 1);
+            else if (prevZ === 5) zcObj.municipal = Math.max(0, zcObj.municipal - 1);
             if (targetZone === 1) zcObj.plaza++;
             else if (targetZone === 2) zcObj.estates++;
             else if (targetZone === 3) zcObj.craft++;
             else if (targetZone === 4) zcObj.commons++;
+            else if (targetZone === 5) zcObj.municipal++;
             if (prevZ === 0 && targetZone > 0) this._zonedTileCount++;
             else if (prevZ > 0 && targetZone === 0) this._zonedTileCount = Math.max(0, this._zonedTileCount - 1);
             changed++;
@@ -7750,12 +7850,19 @@ window.Sim = window.Sim || {};
     return changed;
   },
 
+  paintZoneBrush(cx, cy, tool, brushSize = 1) {
+    if (!this.inBounds(cx, cy)) return 0;
+    const size = (brushSize >= 5) ? 5 : ((brushSize >= 3) ? 3 : 1);
+    const half = size >> 1;
+    return this.paintZoneRect((cx | 0) - half, (cy | 0) - half, (cx | 0) + half, (cy | 0) + half, tool);
+  },
+
   scoreFootprintForZone(x0, y0, w, h, category = 'residential') {
     const buf = this._zoneScoreBuf || (this._zoneScoreBuf = {
-      plaza: 0, estates: 0, craft: 0, commons: 0, unzoned: 0,
+      plaza: 0, estates: 0, craft: 0, commons: 0, municipal: 0, unzoned: 0,
       total: 0, dominantZone: 0, bonus: 0, restricted: false, encroachedZone: 0
     });
-    buf.plaza = 0; buf.estates = 0; buf.craft = 0; buf.commons = 0; buf.unzoned = 0;
+    buf.plaza = 0; buf.estates = 0; buf.craft = 0; buf.commons = 0; buf.municipal = 0; buf.unzoned = 0;
     buf.total = 0; buf.dominantZone = 0; buf.bonus = 0; buf.restricted = false; buf.encroachedZone = 0;
     if (!this.zoneGrid || this._zonedTileCount <= 0) return buf;
 
@@ -7772,6 +7879,7 @@ window.Sim = window.Sim || {};
         else if (z === 2) buf.estates++;
         else if (z === 3) buf.craft++;
         else if (z === 4) buf.commons++;
+        else if (z === 5) buf.municipal++;
         else buf.unzoned++;
       }
     }
@@ -7783,37 +7891,39 @@ window.Sim = window.Sim || {};
     if (buf.estates > maxCnt) { maxCnt = buf.estates; buf.dominantZone = 2; }
     if (buf.craft > maxCnt) { maxCnt = buf.craft; buf.dominantZone = 3; }
     if (buf.commons > maxCnt) { maxCnt = buf.commons; buf.dominantZone = 4; }
+    if (buf.municipal > maxCnt) { maxCnt = buf.municipal; buf.dominantZone = 5; }
 
     const inv = 1 / buf.total;
     const fPlaza = buf.plaza * inv;
     const fEst = buf.estates * inv;
     const fCraft = buf.craft * inv;
     const fCom = buf.commons * inv;
+    const fMun = buf.municipal * inv;
 
     if (category === 'residential') {
-      buf.bonus = fEst * 160 + (buf.estates === buf.total ? 40 : 0) - (buf.plaza > 0 ? 250 : 0) - (buf.craft > 0 ? 220 : 0) - (buf.commons > 0 ? 280 : 0);
-      buf.restricted = (buf.plaza > 0 || buf.craft > 0 || buf.commons > 0);
-      buf.encroachedZone = buf.commons > 0 ? 4 : (buf.plaza > 0 ? 1 : (buf.craft > 0 ? 3 : 0));
+      buf.bonus = fEst * 160 + (buf.estates === buf.total ? 40 : 0) - (buf.plaza > 0 ? 250 : 0) - (buf.craft > 0 ? 220 : 0) - (buf.commons > 0 ? 280 : 0) - (buf.municipal > 0 ? 260 : 0);
+      buf.restricted = (buf.plaza > 0 || buf.craft > 0 || buf.commons > 0 || buf.municipal > 0);
+      buf.encroachedZone = buf.commons > 0 ? 4 : (buf.municipal > 0 ? 5 : (buf.plaza > 0 ? 1 : (buf.craft > 0 ? 3 : 0)));
     } else if (category === 'civic_plaza') {
-      buf.bonus = fPlaza * 260 + (buf.plaza === buf.total ? 80 : 0) - (buf.craft > 0 ? 50 : 0) - (buf.estates > 0 ? 280 : 0) - (buf.commons > 0 ? 320 : 0);
-      buf.restricted = (buf.commons > 0 || buf.estates > 0);
-      buf.encroachedZone = buf.commons > 0 ? 4 : (buf.estates > 0 ? 2 : 0);
+      buf.bonus = fPlaza * 260 + (buf.plaza === buf.total ? 80 : 0) - (buf.craft > 0 ? 200 : 0) - (buf.estates > 0 ? 280 : 0) - (buf.commons > 0 ? 320 : 0) - (buf.municipal > 0 ? 260 : 0);
+      buf.restricted = (buf.commons > 0 || buf.estates > 0 || buf.municipal > 0);
+      buf.encroachedZone = buf.commons > 0 ? 4 : (buf.estates > 0 ? 2 : (buf.municipal > 0 ? 5 : 0));
     } else if (category === 'craft') {
-      buf.bonus = fCraft * 200 + (buf.craft === buf.total ? 50 : 0) - (buf.plaza > 0 ? 60 : 0) - (buf.estates > 0 ? 260 : 0) - (buf.commons > 0 ? 300 : 0);
-      buf.restricted = (buf.commons > 0 || buf.estates > 0);
-      buf.encroachedZone = buf.commons > 0 ? 4 : (buf.estates > 0 ? 2 : 0);
+      buf.bonus = fCraft * 200 + (buf.craft === buf.total ? 50 : 0) - (buf.plaza > 0 ? 260 : 0) - (buf.estates > 0 ? 260 : 0) - (buf.commons > 0 ? 300 : 0) - (buf.municipal > 0 ? 260 : 0);
+      buf.restricted = (buf.plaza > 0 || buf.estates > 0 || buf.commons > 0 || buf.municipal > 0);
+      buf.encroachedZone = buf.commons > 0 ? 4 : (buf.municipal > 0 ? 5 : (buf.plaza > 0 ? 1 : (buf.estates > 0 ? 2 : 0)));
     } else if (category === 'boarding_hall') {
-      buf.restricted = (buf.commons > 0 || buf.plaza > 0 || buf.craft > 0);
-      buf.encroachedZone = buf.commons > 0 ? 4 : (buf.plaza > 0 ? 1 : (buf.craft > 0 ? 3 : 0));
+      buf.restricted = (buf.commons > 0 || buf.plaza > 0 || buf.craft > 0 || buf.municipal > 0);
+      buf.encroachedZone = buf.commons > 0 ? 4 : (buf.municipal > 0 ? 5 : (buf.plaza > 0 ? 1 : (buf.craft > 0 ? 3 : 0)));
       buf.bonus = fEst * 140 - (buf.restricted ? 260 : 0);
-    } else if (category === 'civic_gaol') {
-      buf.restricted = (buf.commons > 0 || buf.estates > 0);
-      buf.encroachedZone = buf.commons > 0 ? 4 : (buf.estates > 0 ? 2 : 0);
-      buf.bonus = fPlaza * 40 + fCraft * 30 - (buf.restricted ? 260 : 0);
+    } else if (category === 'municipal' || category === 'civic_gaol') {
+      buf.bonus = fMun * 260 + (buf.municipal === buf.total ? 80 : 0) - (buf.plaza > 0 ? 260 : 0) - (buf.estates > 0 ? 280 : 0) - (buf.craft > 0 ? 240 : 0) - (buf.commons > 0 ? 320 : 0);
+      buf.restricted = (buf.plaza > 0 || buf.estates > 0 || buf.craft > 0 || buf.commons > 0);
+      buf.encroachedZone = buf.commons > 0 ? 4 : (buf.estates > 0 ? 2 : (buf.plaza > 0 ? 1 : (buf.craft > 0 ? 3 : 0)));
     } else if (category === 'decor') {
-      buf.bonus = fPlaza * 120 - (buf.craft > 0 ? 30 : 0) - (buf.commons > 0 ? 200 : 0);
-      buf.restricted = (buf.commons > 0);
-      buf.encroachedZone = buf.commons > 0 ? 4 : 0;
+      buf.bonus = fPlaza * 120 - (buf.craft > 0 ? 30 : 0) - (buf.commons > 0 ? 200 : 0) - (buf.municipal > 0 ? 120 : 0);
+      buf.restricted = (buf.commons > 0 || buf.municipal > 0);
+      buf.encroachedZone = buf.commons > 0 ? 4 : (buf.municipal > 0 ? 5 : 0);
     }
     return buf;
   },
@@ -7884,16 +7994,41 @@ window.Sim = window.Sim || {};
     if (!t || t.onFire) return false;
     const T = Sim.CONFIG.TILES;
     const tp = t.type;
-    if (!tp || tp === T.GRASS || tp === T.ASH ||
-        tp === T.WATER || tp === T.CLIFF ||
+    if (!tp || tp === T.WATER || tp === T.CLIFF ||
         tp === T.WOOD_BRIDGE || tp === T.STONE_BRIDGE ||
         tp === T.WOOD_BRIDGE_H || tp === T.STONE_BRIDGE_H) {
       return false;
     }
+    const hasSeasonalDecor = Boolean(this.seasonalDecorGrid && this.seasonalDecorGrid[idx] > 0);
     const isRoadTile = (tp === T.COBBLE_ROAD) ||
       (this.roadGrid && this.roadGrid[idx] > 0) ||
       (tp === T.DIRT && Boolean(t.isRoadDirt));
-    if (tp === T.DIRT && !isRoadTile) return false;
+    if ((tp === T.GRASS || tp === T.ASH) && !hasSeasonalDecor) return false;
+    if (tp === T.DIRT && !isRoadTile && !hasSeasonalDecor) return false;
+
+    // v2.8.3a: Allow clearing outdoor torches, braziers, seasonal decor, & stray outdoor props blocking streets/doors/yards
+    const isOutdoorLamp = (tp === T.TORCH_POST || tp === T.STONE_BRAZIER) && !t.isIndoors;
+    const isStrayOutdoorProp = !t.isIndoors &&
+      (!this.roomGrid || this.roomGrid[idx] === 0) &&
+      (!this.structureEstateGrid || this.structureEstateGrid[idx] === 0) &&
+      (tp === T.MOOT_BENCH || tp === T.TAVERN_TABLE || tp === T.BAR_COUNTER ||
+       tp === T.BED || tp === T.HEARTH || tp === T.BREWING_VAT || tp === T.HALL_CARPET);
+    if (hasSeasonalDecor || isOutdoorLamp || isStrayOutdoorProp) {
+      if (t.playerPropId > 0 || t.arenaId > 0 || (tp && (tp.isPlayerPlaceable || tp.isArenaFloor))) return false;
+      if (this.hasProtectedCorpseOrCrimeScene && this.hasProtectedCorpseOrCrimeScene(x, y)) return false;
+      if (tp === T.CROP_PLOT || tp === T.LIVESTOCK_PADDOCK || tp === T.MEMORIAL ||
+          tp === T.FISHING_DOCK || tp === T.FISH_TRAP ||
+          (!isStrayOutdoorProp && this.isSpecialistPropTile && this.isSpecialistPropTile(tp)) ||
+          tp === T.ANVIL || tp === T.BLOOMERY || tp === T.ARMORY_RACK || tp === T.FORGE_LEDGER) {
+        return false;
+      }
+      if ((this.roomGrid && this.roomGrid[idx] > 0) || (this.structureEstateGrid && this.structureEstateGrid[idx] > 0)) {
+        return false;
+      }
+      if (this.isTileInAnyCivicZone && this.isTileInAnyCivicZone(x, y, '', 0, 0, 0, 0, 0, true)) return false;
+      return true;
+    }
+
     if (this.isTileOwnedOrOccupied(x, y, npcs)) return false;
 
     const isRuin = (tp === T.WOOD_WALL || tp === T.HARDWOOD_WALL || tp === T.STONE_WALL ||

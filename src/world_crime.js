@@ -682,7 +682,12 @@ window.Sim = window.Sim || {};
     culprit.arrestWantedUntil = Math.max(culprit.arrestWantedUntil || 0, this.tickCount + 420);
 
     const officer = this.findArrestEscortOfficer(culprit, preferredOfficer, roster);
-    if (!officer) return false;
+    if (!officer) {
+      if (opts && opts.tribunalSentence && this.gaol) {
+        return this.imprisonConvict(culprit, sentenceDays, reason, preferredOfficer, roster, log, Object.assign({}, opts, { immediate: true }));
+      }
+      return false;
+    }
 
     officer.isSleeping = false;
     officer.homeProject = null;
@@ -839,6 +844,9 @@ window.Sim = window.Sim || {};
     convict.jailReason = reason || 'village crimes';
     const PUBLIC_TRUST_CALLINGS = ['Gravetender', 'Watchman', 'Hearth Priest', 'Healer', 'Tavernkeep'];
     const isSeriousJail = Boolean(remandCaseId > 0 || !isShortDetention || /murder|arson|extort|racket|cult|poison/i.test(reason || ''));
+    if (isSeriousJail || (opts && opts.tribunalSentence)) {
+      convict.convictedCriminal = true;
+    }
     if (isSeriousJail && !convict.geniusRole && PUBLIC_TRUST_CALLINGS.indexOf(convict.calling) !== -1) {
       const strippedRole = convict.calling;
       convict.calling = 'Drifter';
@@ -907,8 +915,11 @@ window.Sim = window.Sim || {};
       convict.action = `Locked in Stone Gaol (${clampedDays}d sentence)`;
       convict.say('Locked behind iron bars...', 'danger', true, 'Locked inside the Stone Gaol!');
       convict.addJournal(this, `Imprisoned in the Stone Gaol for ${clampedDays} days (${convict.jailReason})`);
-      if (convict.societyId > 0 && convict.societyRank === 'leader' && this.dismantleSociety) {
-        this.dismantleSociety(this.getSocietyById(convict.societyId), 'leader_imprisoned', wardenNpc, roster, log);
+      if (convict.societyId > 0 && this.dismantleSociety) {
+        const cSoc = this.getSocietyById(convict.societyId);
+        if (cSoc && !cSoc.dismantled && (convict.societyRank === 'leader' || cSoc.leaderId === convict.id)) {
+          this.dismantleSociety(cSoc, 'leader_imprisoned', wardenNpc, roster, log);
+        }
       }
     }
 
@@ -1952,7 +1963,12 @@ window.Sim = window.Sim || {};
             if (bestSuspect && !bestSuspect.isImprisoned && !bestSuspect.isCondemned && !bestSuspect.isExiled &&
                 (bestSuspect.detainedById || 0) === 0 && !c.remandedSuspectId &&
                 this.hasOpenGaolCell(npcs) && covTrib.freeNonSleuthWatchmen > 0) {
-              this.initiateGaolArrest(bestSuspect, 2, `${c.victimName}'s murder`, null, npcs, log, { shortDetention: true, remandCaseId: c.id });
+              const remandCrimePhrase = c.crimeType === 'racketeering'
+                ? `${c.victimName}'s racketeering`
+                : (c.crimeType === 'dark_cult'
+                  ? `${c.victimName}'s dark conspiracy`
+                  : (c.crimeType === 'arson' ? `torching ${c.victimName}` : `${c.victimName}'s murder`));
+              this.initiateGaolArrest(bestSuspect, 2, remandCrimePhrase, null, npcs, log, { shortDetention: true, remandCaseId: c.id });
               c.remandedSuspectId = bestSuspect.id;
             }
             continue;
@@ -2003,9 +2019,11 @@ window.Sim = window.Sim || {};
               daisPos: [dX, dY],
               urnPos: [this.mootHall.urnX, this.mootHall.urnY],
               roomId: this.mootHall.roomId,
+              inMootHall: true,
               startTick: this.tickCount,
               deadlineTick: this.tickCount + 72
             };
+            if (this.scrubMootHallBloodstains) this.scrubMootHallBloodstains();
             if (log) {
               log(`TRIBUNAL CONVENED: ${bestSuspect.name} summoned before the Civic Moot Hall for ${c.victimName}'s case!`, 'crime', { pos: [dX, dY], npcId: bestSuspect.id });
             }
@@ -2204,13 +2222,17 @@ window.Sim = window.Sim || {};
           this.council.overthrows = (this.council.overthrows || 0) + 1;
           this.stats.tyrantOverthrows = (this.stats.tyrantOverthrows || 0) + 1;
           if (Sim.Logger) {
-            Sim.Logger.record('COUNCIL', `TYRANT OVERTHROWN! Seated Reeve ${bestSuspect.name} deposed by hard forensic tribunal for ${isArsonCase ? 'arson' : 'murder'}!`, {
+            const tyrantCrimeLabel = c.crimeType === 'racketeering'
+              ? 'racketeering'
+              : (c.crimeType === 'dark_cult' ? 'dark conspiracy' : (isArsonCase ? 'arson' : 'murder'));
+            Sim.Logger.record('COUNCIL', `TYRANT OVERTHROWN! Seated Reeve ${bestSuspect.name} deposed by hard forensic tribunal for ${tyrantCrimeLabel}!`, {
               subtype: 'tyrant_overthrow',
               deposedReeve: bestSuspect.name,
               deposedReeveId: bestSuspect.id,
               regime: this.council.regime,
               caseId: c.id,
               victim: c.victimName,
+              crimeType: c.crimeType || 'murder',
               anchors: [...this.getCaseAnchors(c.id, bestSuspect.id)],
               accuserCount: bestAccuserCount
             }, this);
@@ -2260,6 +2282,9 @@ window.Sim = window.Sim || {};
           bestSuspect.wasAlreadyExiledOutlaw = true;
         }
         const verdictLabel = isExecution ? 'Execution' : (isImprisonment ? 'Imprisonment' : 'Exile');
+        if (wasGuilty || isExecution || isImprisonment || isConspiracyCase) {
+          bestSuspect.convictedCriminal = true;
+        }
         this.archiveClosedCase(c, isExecution ? 'Executed' : (isImprisonment ? 'Imprisoned' : 'Exiled'), bestSuspect, wasGuilty);
         const trueKillerObj = npcs[c.killerId - 1];
         const anchorReasons = this.getCaseAnchors(c.id, bestSuspect.id);
@@ -2334,10 +2359,15 @@ window.Sim = window.Sim || {};
 
         if (log) {
           const suspectRole = bestSuspect.isExiled ? 'Outcast' : (bestSuspect.calling || 'Villager');
+          const tribBanner = c.crimeType === 'racketeering'
+            ? `TRIBUNAL (RACKETEERING)! The village accuses ${bestSuspect.name} (${suspectRole}) of extortion conspiracy for ${c.victimName} (${bestAccuserCount}/${quorum} accusers)!`
+            : (c.crimeType === 'dark_cult'
+              ? `TRIBUNAL (HERESY)! The village accuses ${bestSuspect.name} (${suspectRole}) of dark conspiracy for ${c.victimName} (${bestAccuserCount}/${quorum} accusers)!`
+              : (isArsonCase
+                ? `TRIBUNAL (ARSON)! The village accuses ${bestSuspect.name} (${suspectRole}) of torching ${c.victimName} (${bestAccuserCount}/${quorum} accusers)!`
+                : `TRIBUNAL! The village accuses ${bestSuspect.name} (${suspectRole}) of murdering ${c.victimName} (${bestAccuserCount}/${quorum} accusers)!`));
           log(
-            isArsonCase
-              ? `TRIBUNAL (ARSON)! The village accuses ${bestSuspect.name} (${suspectRole}) of torching ${c.victimName} (${bestAccuserCount}/${quorum} accusers)!`
-              : `TRIBUNAL! The village accuses ${bestSuspect.name} (${suspectRole}) of murdering ${c.victimName} (${bestAccuserCount}/${quorum} accusers)!`,
+            tribBanner,
             'crime',
             { pos: tribPos, npcId: bestSuspect.id, vignetteId: tribVigId }
           );
@@ -2385,9 +2415,19 @@ window.Sim = window.Sim || {};
           bestSuspect.savedHomeShells = null;
           bestSuspect.isSleeping = false;
           if (bestSuspect.clearWorkErrand) bestSuspect.clearWorkErrand();
+          const condVerb = c.crimeType === 'racketeering'
+            ? `racketeering for ${c.victimName}`
+            : (c.crimeType === 'dark_cult'
+              ? `dark conspiracy for ${c.victimName}`
+              : (isArsonCase ? `torching ${c.victimName}` : `murdering ${c.victimName}`));
+          const condNoun = c.crimeType === 'racketeering'
+            ? `${c.victimName}'s extortion conspiracy`
+            : (c.crimeType === 'dark_cult'
+              ? `${c.victimName}'s dark conspiracy`
+              : (isArsonCase ? `torching ${c.victimName}` : `${c.victimName}'s murder`));
           bestSuspect.addJournal(this, wasGuilty
-            ? `Condemned to death by tribunal for ${isArsonCase ? `torching ${c.victimName}` : `murdering ${c.victimName}`}`
-            : `Falsely condemned to death for ${isArsonCase ? `torching ${c.victimName}` : `${c.victimName}'s murder`}!`);
+            ? `Condemned to death by tribunal for ${condVerb}`
+            : `Falsely condemned to death for ${condNoun}!`);
 
           // Rally ALL living Watchmen, lead accuser, and high-suspicion accusers to pursue & carry out the execution!
           for (let ai = 0; ai < npcs.length; ai++) {
@@ -2414,13 +2454,21 @@ window.Sim = window.Sim || {};
           if (leadAccuser) {
             leadAccuser.say(`Tribunal verdict: DEATH to ${bestSuspect.name} for ${c.victimName}!!`, 'danger', true, 'Tribunal sentenced suspect to death!');
           }
+          const denyVerb = c.crimeType === 'racketeering'
+            ? `extort for ${c.victimName}`
+            : (c.crimeType === 'dark_cult'
+              ? `conspire in ${c.victimName}`
+              : (isArsonCase ? `burn ${c.victimName}` : `kill ${c.victimName}`));
+          const tribKindLabel = c.crimeType === 'racketeering'
+            ? 'racketeering'
+            : (c.crimeType === 'dark_cult' ? 'heresy' : (isArsonCase ? 'arson' : 'murder'));
           bestSuspect.say(
             wasGuilty
               ? 'Back off—you will never take me alive!!'
-              : `NO!! I am innocent—I did not ${isArsonCase ? `burn ${c.victimName}` : `kill ${c.victimName}`}!!`,
+              : `NO!! I am innocent—I did not ${denyVerb}!!`,
             'danger',
             true,
-            wasGuilty ? 'Defied a murder tribunal!' : 'Pleaded innocence at a Salem tribunal!'
+            wasGuilty ? `Defied a ${tribKindLabel} tribunal!` : 'Pleaded innocence at a Salem tribunal!'
           );
           bestSuspect.startExileRetreat(this, leadAccuser);
         } else if (isImprisonment) {
@@ -2439,12 +2487,28 @@ window.Sim = window.Sim || {};
             }
           }
 
-          this.initiateGaolArrest(bestSuspect, gaolDays, crimeDesc, hearingOfficer || leadAccuser, npcs, log, {
+          const arrested = this.initiateGaolArrest(bestSuspect, gaolDays, crimeDesc, hearingOfficer || leadAccuser, npcs, log, {
             tribunalSentence: true,
             overridePillory: true,
             fromRemand: isRemandedForThisCase,
-            immediate: Boolean(bestSuspect.inPillory || isRemandedForThisCase)
+            immediate: Boolean(bestSuspect.inPillory || isRemandedForThisCase || isConspiracyCase || (c._mootHearingDone && !bestSuspect.isOffMap))
           });
+          if (!arrested && this.gaol && !bestSuspect.isImprisoned) {
+            this.imprisonConvict(bestSuspect, gaolDays, crimeDesc, hearingOfficer || leadAccuser, npcs, log, {
+              tribunalSentence: true,
+              overridePillory: true,
+              fromRemand: isRemandedForThisCase,
+              immediate: true
+            });
+          }
+          const convSocId = c.societyId || bestSuspect.societyId || 0;
+          if (convSocId > 0 && this.dismantleSociety) {
+            const convSoc = this.getSocietyById(convSocId);
+            if (convSoc && !convSoc.dismantled &&
+                (isConspiracyCase || convSoc.leaderId === bestSuspect.id || bestSuspect.societyRank === 'leader')) {
+              this.dismantleSociety(convSoc, 'leader_imprisoned', hearingOfficer || leadAccuser, npcs, log);
+            }
+          }
         } else {
           if (isRemandedForThisCase) {
             bestSuspect.isImprisoned = false;
@@ -2530,9 +2594,19 @@ window.Sim = window.Sim || {};
             'danger',
             true
           );
+          const exileVerb = c.crimeType === 'racketeering'
+            ? `racketeering for ${c.victimName}`
+            : (c.crimeType === 'dark_cult'
+              ? `dark conspiracy for ${c.victimName}`
+              : (isArsonCase ? `torching ${c.victimName}` : `murdering ${c.victimName}`));
+          const exileNoun = c.crimeType === 'racketeering'
+            ? `${c.victimName}'s extortion conspiracy`
+            : (c.crimeType === 'dark_cult'
+              ? `${c.victimName}'s dark conspiracy`
+              : (isArsonCase ? `torching ${c.victimName}` : `${c.victimName}'s murder`));
           bestSuspect.addJournal(this, wasGuilty
-            ? `Banished into exile for ${isArsonCase ? `torching ${c.victimName}` : `murdering ${c.victimName}`}`
-            : `Wrongfully banished for ${isArsonCase ? `torching ${c.victimName}` : `${c.victimName}'s murder`}`);
+            ? `Banished into exile for ${exileVerb}`
+            : `Wrongfully banished for ${exileNoun}`);
           bestSuspect.fleeingToOutlands = true;
           bestSuspect._banishGraceUntil = this.tickCount + 110;
           if (this.inBounds(bestSuspect.x, bestSuspect.y)) {
@@ -2545,15 +2619,25 @@ window.Sim = window.Sim || {};
           if (bestSuspect.fleeTarget) bestSuspect.fleeTarget.ticks = 45;
 
           if (log) {
+            const exileCulprit = c.crimeType === 'racketeering'
+              ? `racketeer behind ${c.victimName}`
+              : (c.crimeType === 'dark_cult'
+                ? `heretic behind ${c.victimName}`
+                : (isArsonCase ? `arsonist who torched ${c.victimName}` : `killer of ${c.victimName}`));
+            const exileCulpritShort = c.crimeType === 'racketeering'
+              ? `racketeer behind ${c.victimName}`
+              : (c.crimeType === 'dark_cult'
+                ? `heretic behind ${c.victimName}`
+                : (isArsonCase ? `arsonist behind ${c.victimName}` : `killer of ${c.victimName}`));
             if (wasGuilty) {
               log(
-                `JUSTICE BY EXILE: The hearth tribunal spared ${bestSuspect.name}'s life and banished the true ${isArsonCase ? `arsonist who torched ${c.victimName}` : `killer of ${c.victimName}`}!`,
+                `JUSTICE BY EXILE: The hearth tribunal spared ${bestSuspect.name}'s life and banished the true ${exileCulprit}!`,
                 'crime',
                 { pos: [bestSuspect.x, bestSuspect.y], npcId: bestSuspect.id }
               );
             } else {
               log(
-                `SALEM TRAGEDY (EXILE): Innocent ${bestSuspect.name} was wrongfully banished—the real ${isArsonCase ? `arsonist behind ${c.victimName}` : `killer of ${c.victimName}`} remains at large!`,
+                `SALEM TRAGEDY (EXILE): Innocent ${bestSuspect.name} was wrongfully banished—the real ${exileCulpritShort} remains at large!`,
                 'crime',
                 { pos: [bestSuspect.x, bestSuspect.y], npcId: bestSuspect.id }
               );
@@ -3849,10 +3933,10 @@ window.Sim = window.Sim || {};
   // v2.8.0a: Zoning Ordinance petty-violation enforcement (halt encroachment + 5-Mark fine + repeat Pillory/detention)
   handleZoningViolation(offender, zoneId, x, y, npcs = null, log = null) {
     if (!this.zoningOrdinanceActive || !offender || !offender.alive) return null;
-    if (zoneId !== 1 && zoneId !== 3 && zoneId !== 4) return null;
+    if (zoneId !== 1 && zoneId !== 3 && zoneId !== 4 && zoneId !== 5) return null;
     const roster = npcs || this._npcsRef || [];
     const emitLog = (typeof log === 'function') ? log : this.log;
-    const zoneName = zoneId === 1 ? 'Revelry Plaza' : (zoneId === 3 ? 'Craft District' : 'Commons Preserve');
+    const zoneName = zoneId === 1 ? 'Revelry Plaza' : (zoneId === 3 ? 'Craft District' : (zoneId === 5 ? 'Municipal Quarter' : 'Commons Preserve'));
 
     if (this.stats) this.stats.zoningViolations = (this.stats.zoningViolations || 0) + 1;
     offender._zoningOffenses = (offender._zoningOffenses || 0) + 1;

@@ -458,14 +458,21 @@
       }
     }
 
-    // Stay near safety of home or campfires (with 12 -> 5 tile hysteresis so Youth never ping-pong at distance 9!)
+    // Stay near safety of home or campfires (with hysteresis + shadow cooldown so Youth never ping-pong!)
+    let tetherAnchorX = -1;
+    let tetherAnchorY = -1;
+    let tetherMaxDist = 10;
     if (this.homeRoomId > 0) {
       const homeDest = this.findHomeTile(world, 'shelter');
       if (homeDest) {
+        tetherAnchorX = homeDest.x;
+        tetherAnchorY = homeDest.y;
+        tetherMaxDist = 10;
         const homeDist = Math.abs(homeDest.x - this.x) + Math.abs(homeDest.y - this.y);
         if (homeDist > 12 && world.tickCount >= (this._outdoorCommitUntil || 0)) {
           this._returnNearHomeUntil = world.tickCount + 36;
           this._shadowTargetId = 0;
+          this._shadowCooldownUntil = Math.max(this._shadowCooldownUntil || 0, world.tickCount + 45);
         } else if (homeDist <= 5) {
           this._returnNearHomeUntil = 0;
         }
@@ -479,8 +486,18 @@
     } else {
       const camp = this.findNearestReachableTile(world, T.CAMPFIRE, 18);
       if (camp) {
+        tetherAnchorX = camp.x;
+        tetherAnchorY = camp.y;
+        tetherMaxDist = 7;
         const campDist = Math.abs(camp.x - this.x) + Math.abs(camp.y - this.y);
-        if (campDist > 7) {
+        if (campDist > 9) {
+          this._returnNearCampUntil = world.tickCount + 36;
+          this._shadowTargetId = 0;
+          this._shadowCooldownUntil = Math.max(this._shadowCooldownUntil || 0, world.tickCount + 55);
+        } else if (campDist <= 4) {
+          this._returnNearCampUntil = 0;
+        }
+        if (campDist > 4 && world.tickCount < (this._returnNearCampUntil || 0)) {
           if (this.moveToward(world, camp.x, camp.y)) {
             this.action = 'Staying close to camp';
             return;
@@ -503,25 +520,30 @@
       return Boolean(mt && mt.isIndoors);
     };
 
+    const isWithinTether = (m) => {
+      if (tetherAnchorX < 0 || !m) return true;
+      return (Math.abs(m.x - tetherAnchorX) + Math.abs(m.y - tetherAnchorY)) <= tetherMaxDist;
+    };
+
     let mentor = null;
     if (this._shadowTargetId > 0 && world.tickCount < (this._shadowUntil || 0)) {
       const lockedM = npcs[this._shadowTargetId - 1];
       if (lockedM && !lockedM.isOffMapOrOut(world) && !lockedM.isImprisoned && !lockedM.isCondemned && !lockedM.isExiled &&
-          lockedM.getStage() !== 'Child' && isMentorSafeInWeather(lockedM) &&
+          lockedM.getStage() !== 'Child' && isMentorSafeInWeather(lockedM) && isWithinTether(lockedM) &&
           (Math.abs(lockedM.x - this.x) + Math.abs(lockedM.y - this.y)) <= 12) {
         mentor = lockedM;
       } else {
         this._shadowTargetId = 0;
       }
     }
-    if (!mentor) {
+    if (!mentor && world.tickCount >= (this._shadowCooldownUntil || 0)) {
       let bestScore = -1;
       for (let i = 0; i < npcs.length; i++) {
         const other = npcs[i];
         if (!other || other === this || other.isOffMapOrOut(world) || other.isImprisoned || other.isCondemned || other.isExiled) continue;
         const stg = other.getStage();
         if (stg === 'Child') continue;
-        if (!isMentorSafeInWeather(other)) continue;
+        if (!isMentorSafeInWeather(other) || !isWithinTether(other)) continue;
         const d = Math.abs(other.x - this.x) + Math.abs(other.y - this.y);
         if (d > 8) continue;
         const knowledge = other.memory.fireFear + other.memory.coldFear + other.memory.rotAwareness + other.memory.spoilAwareness;
@@ -863,6 +885,10 @@
         this.bedX = -1;
         this.bedY = -1;
         this.syncHomeRoom(world);
+        if (this.geniusRole === 'Alchemist' && world.clearStaleAlchemistStationRefs) {
+          world.clearStaleAlchemistStationRefs(this.id, chosenEstId);
+          if (this.setCd && Sim.CD && Sim.CD.PROP_RELOCATE !== undefined) this.setCd(Sim.CD.PROP_RELOCATE, 0);
+        }
         if (world.releaseVacatedEstateIfEmpty) world.releaseVacatedEstateIfEmpty(eid1, npcs, log);
       }
 
@@ -881,6 +907,10 @@
         partner.bedX = -1;
         partner.bedY = -1;
         partner.syncHomeRoom(world);
+        if (partner.geniusRole === 'Alchemist' && world.clearStaleAlchemistStationRefs) {
+          world.clearStaleAlchemistStationRefs(partner.id, chosenEstId);
+          if (partner.setCd && Sim.CD && Sim.CD.PROP_RELOCATE !== undefined) partner.setCd(Sim.CD.PROP_RELOCATE, 0);
+        }
         if (world.releaseVacatedEstateIfEmpty) world.releaseVacatedEstateIfEmpty(eid2, npcs, log);
       }
 
@@ -2791,10 +2821,16 @@
     const isFanaticSpeaker = this.hasTrait('zealot') || this.hasTrait('doomsayer');
     const isPanicScapegoat = (s) => Boolean(s && (s.hasTrait('scapegoat') || s.calling === 'Drifter'));
     const isArsonCase = c.crimeType === 'arson';
+    const isRacketCase = c.crimeType === 'racketeering';
+    const isCultCase = c.crimeType === 'dark_cult';
     const arsonTargetShort = isArsonCase
       ? String(c.victimName || 'village homestead').replace(/\s*\([^)]*\)\s*$/, '').trim()
       : c.victimName;
-    const crimeRumoredDesc = isArsonCase ? `torching ${arsonTargetShort}` : `${c.victimName}'s murder`;
+    const crimeRumoredDesc = isRacketCase
+      ? `${c.victimName}'s racketeering`
+      : (isCultCase
+        ? `${c.victimName}'s dark conspiracy`
+        : (isArsonCase ? `torching ${arsonTargetShort}` : `${c.victimName}'s murder`));
 
     // 0a-sy. v2.0.0a Syndicate Omerta Alibi Cover: protect crewmates from suspicion and deflect onto outsiders
     if (this.societyId > 0 && this.societyType === 'syndicate' && !this.societyExposed &&
@@ -2978,10 +3014,14 @@
       }
       if (this.thoughtCooldown <= 0 && Math.random() < 0.45) {
         this.say(
-          isArsonCase ? `Mark my words, ${suspect.name} torched ${arsonTargetShort}!` : `Mark my words, ${suspect.name} killed ${c.victimName}!`,
+          isRacketCase
+            ? `Mark my words, ${suspect.name} is running ${c.victimName}'s extortion conspiracy!`
+            : (isCultCase
+              ? `Mark my words, ${suspect.name} is behind ${c.victimName}'s dark conspiracy!`
+              : (isArsonCase ? `Mark my words, ${suspect.name} torched ${arsonTargetShort}!` : `Mark my words, ${suspect.name} killed ${c.victimName}!`)),
           'danger',
           false,
-          'Spread murder suspicion at the hearth.'
+          isRacketCase ? 'Spread racketeering suspicion at the hearth.' : (isCultCase ? 'Spread heresy suspicion at the hearth.' : 'Spread murder suspicion at the hearth.')
         );
         this.startConvoLink(listener, 34, 'danger');
       }
@@ -3095,7 +3135,11 @@
         this.say(`Never trusted ${scapegoat.name} skulking on the fringes...`, 'danger', false, 'Blamed an outcast/hermit in hearth rumors.');
       } else {
         this.say(
-          isArsonCase ? `I bet ${scapegoat.name} set fire to ${arsonTargetShort}!` : `I bet ${scapegoat.name} murdered ${c.victimName}!`,
+          isRacketCase
+            ? `I bet ${scapegoat.name} is behind ${c.victimName}'s racketeering!`
+            : (isCultCase
+              ? `I bet ${scapegoat.name} is mixed up in ${c.victimName}'s heresy!`
+              : (isArsonCase ? `I bet ${scapegoat.name} set fire to ${arsonTargetShort}!` : `I bet ${scapegoat.name} murdered ${c.victimName}!`)),
           'danger',
           false,
           'Accused a rival in hearth rumors.'
@@ -4266,9 +4310,18 @@
     if (!sess || sess.tallied) return false;
     if (!this.alive || this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned || this.isCondemned) return false;
     if (this.getStage() === 'Child') return false;
-    if (this.hunger < 22 || this.warmth < 22) return false;
+    if (this.warmth >= 55) this._warmthRetreatLock = false;
+    if (this.warmth < 22) {
+      if (this.homeRoomId > 0) this._warmthRetreatLock = true;
+      return false;
+    }
+    if (this.hunger < 22 || (this._warmthRetreatLock && this.warmth < 55) || (this._shelteringIndoors && this.warmth < 55)) {
+      if (this.warmth < 55 && this._shelteringIndoors && this.homeRoomId > 0) this._warmthRetreatLock = true;
+      return false;
+    }
     if (this.combatTargetId > 0 || (this.detainedById || 0) > 0 || (this.escortPrisonerId || 0) > 0) return false;
     if (this.hasUncontrolledFireNear && this.hasUncontrolledFireNear(world, 2)) return false;
+    if (this._actLockDomain === 'blood_shelter' && this.clearActivityLock) this.clearActivityLock('blood_shelter');
 
     if (sess.eligibleIds && sess.eligibleIds.length > 0 && sess.eligibleIds.indexOf(this.id) === -1) {
       return false;
@@ -4507,18 +4560,22 @@
     const onTransit = curT && (Sim.isAnyDoorTile(curT.type) || curT.type === T.LOFT_STAIRS);
     const onUrn = (this.x === ux && this.y === uy);
     const onPew = Boolean(curT && curT.type === T.MOOT_BENCH);
-    let stacked = false;
+    let displacedBySeated = false;
     if (npcs) {
       for (let i = 0; i < npcs.length; i++) {
         const o = npcs[i];
-        if (o && o !== this && o.alive && !o.isOffMap && !o.inLodging && o.x === this.x && o.y === this.y) {
-          stacked = true;
+        if (!o || o === this || !o.alive || o.isOffMap || o.inLodging || o.x !== this.x || o.y !== this.y) continue;
+        if (o._mootSeatedSessionId === sess.id && o._mootSeatedX === this.x && o._mootSeatedY === this.y && o.id < this.id) {
+          displacedBySeated = true;
           break;
         }
       }
     }
     const benches = (sess.isMootHall && world.mootHall && world.mootHall.benches) ? world.mootHall.benches : null;
-    if (onPew && !stacked && !onTransit && !onUrn) {
+    if (onPew && !displacedBySeated && !onTransit && !onUrn) {
+      this._mootSeatedSessionId = sess.id;
+      this._mootSeatedX = this.x;
+      this._mootSeatedY = this.y;
       this.facingX = 0;
       this.facingY = -1;
       this.action = 'Attending Council session';
@@ -4526,7 +4583,7 @@
       this.moveCooldown = 4;
       return true;
     }
-    if (benches && benches.length > 0 && (!onPew || stacked)) {
+    if (benches && benches.length > 0 && (!onPew || displacedBySeated)) {
       const startIdx = this.id % benches.length;
       let bestBx = -1, bestBy = -1, bestBd = 9999;
       for (let bi = 0; bi < benches.length; bi++) {
@@ -4537,7 +4594,9 @@
         if (npcs) {
           for (let oi = 0; oi < npcs.length; oi++) {
             const o = npcs[oi];
-            if (o && o !== this && o.alive && !o.isOffMap && !o.inLodging && o.x === bx && o.y === by) {
+            if (!o || o === this || !o.alive || o.isOffMap || o.inLodging) continue;
+            if ((o.x === bx && o.y === by) ||
+                (o._mootSeatedSessionId === sess.id && o._mootSeatedX === bx && o._mootSeatedY === by)) {
               taken = true;
               break;
             }
@@ -4549,6 +4608,9 @@
       }
       if (bestBx >= 0 && (bestBx !== this.x || bestBy !== this.y) && this.moveToward(world, bestBx, bestBy)) {
         if (this.x === bestBx && this.y === bestBy) {
+          this._mootSeatedSessionId = sess.id;
+          this._mootSeatedX = bestBx;
+          this._mootSeatedY = bestBy;
           this.facingX = 0;
           this.facingY = -1;
           this.action = 'Attending Council session';
@@ -4558,6 +4620,7 @@
         return true;
       }
     }
+    const stacked = displacedBySeated;
     if (onUrn || onTransit || stacked) {
       let openSpot = null;
       if (sess.isMootHall && sess.roomId > 0 && world.findOpenIndoorFloorTile) {
@@ -4596,6 +4659,7 @@
     if (!this.alive || this.isOffMapOrOut(world) || this.isImprisoned) return false;
     if (this.hunger < 22 || this.warmth < 22 || this.combatTargetId > 0) return false;
     if (this.hasUncontrolledFireNear && this.hasUncontrolledFireNear(world, 2)) return false;
+    if (this._actLockDomain === 'blood_shelter' && this.clearActivityLock) this.clearActivityLock('blood_shelter');
 
     if (this.isSleeping) this.isSleeping = false;
     const daisSlot = (isCouncilor && world.getCouncilDaisSlot) ? world.getCouncilDaisSlot(this, h.daisPos) : null;
@@ -4966,6 +5030,26 @@
         if (requireIdle && world.getPlayerPropAt) {
           const p = world.getPlayerPropAt(ref.x, ref.y);
           if (p && p.activeMode === kind && (p.activeUntilTick || 0) >= world.tickCount) continue;
+        }
+        // v2.8.3: Skip full Dice Tables whose 4 cardinal seats are all blocked or occupied so 5th+ players route to open tables!
+        if (kind === 'dice') {
+          let openSeat = false;
+          for (let sd = 0; sd < 4; sd++) {
+            const sx = ref.x + DIRS_4[sd][0];
+            const sy = ref.y + DIRS_4[sd][1];
+            if (!world.inBounds(sx, sy)) continue;
+            const st = world.grid[sy][sx];
+            if (!st || st.onFire || !st.type.walkable || !this.isPassableForPath(st)) continue;
+            let occ = false;
+            if (npcs) {
+              for (let nj = 0; nj < npcs.length; nj++) {
+                const o = npcs[nj];
+                if (o && o !== this && o.alive && !o.isOffMap && o.x === sx && o.y === sy) { occ = true; break; }
+              }
+            }
+            if (!occ) { openSeat = true; break; }
+          }
+          if (!openSeat) continue;
         }
         const d = Math.abs(ref.x - this.x) + Math.abs(ref.y - this.y);
         const score = d + distBias;

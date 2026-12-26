@@ -969,6 +969,7 @@ window.Sim = window.Sim || {};
 
   quenchAreaWithFlask(cx, cy, throwerNpc = null, log = null) {
     if (!this.inBounds(cx, cy)) return 0;
+    const T = Sim.CONFIG.TILES;
     const dampTicks = (Sim.CONFIG && Sim.CONFIG.FIRE_DAMP_TICKS) ? Sim.CONFIG.FIRE_DAMP_TICKS : 240;
     const W = this.w;
     let doused = 0;
@@ -981,7 +982,9 @@ window.Sim = window.Sim || {};
         const idx = ny * W + nx;
         const t = this.grid[ny][nx];
         if (!t) continue;
+        let wasBurningGrass = false;
         if (t.onFire) {
+          wasBurningGrass = (t.type === T.GRASS);
           const b = t.blazeId > 0 ? this.getBlazeById(t.blazeId) : null;
           if (b) {
             b.extinguishedByVillagers = true;
@@ -998,7 +1001,13 @@ window.Sim = window.Sim || {};
         if (this.fireSmolderGrid) this.fireSmolderGrid[idx] = 0;
         if (this.fireDampGrid && this.fireDampGrid[idx] < dampTicks) this.fireDampGrid[idx] = dampTicks;
         if (t.temp > 38) t.temp = 38;
-        t.moisture = Math.min(1.0, (t.moisture || 0.3) + 0.55);
+        const nextMoist = Math.min(1.0, (t.moisture || 0.3) + 0.55);
+        t.moisture = nextMoist;
+        if (wasBurningGrass) {
+          this.setTile(nx, ny, T.DIRT, null, null, true);
+          this.grid[ny][nx].temp = 38;
+          this.grid[ny][nx].moisture = nextMoist;
+        }
       }
     }
     this.lightDirty = true;
@@ -1020,6 +1029,7 @@ window.Sim = window.Sim || {};
 
   douseTileWithBucket(tx, ty, responderNpc = null, log = null) {
     if (!this.inBounds(tx, ty)) return false;
+    const T = Sim.CONFIG.TILES;
     const t = this.grid[ty][tx];
     if (!t || !t.onFire) return false;
     const idx = ty * this.w + tx;
@@ -1034,10 +1044,18 @@ window.Sim = window.Sim || {};
     t.blazeId = 0;
     t.onFire = false;
     this._activeBurningCount = Math.max(0, (this._activeBurningCount || 0) - 1);
+    const wasBurningGrass = (t.type === T.GRASS);
     if (this.fireSmolderGrid) this.fireSmolderGrid[idx] = 0;
     if (this.fireDampGrid && this.fireDampGrid[idx] < 160) this.fireDampGrid[idx] = 160;
     if (t.temp > 40) t.temp = 40;
-    t.moisture = Math.min(1.0, (t.moisture || 0.3) + 0.50);
+    const nextMoist = Math.min(1.0, (t.moisture || 0.3) + 0.50);
+    t.moisture = nextMoist;
+    if (wasBurningGrass) {
+      const nextTemp = t.temp;
+      this.setTile(tx, ty, T.DIRT, null, null, true);
+      this.grid[ty][tx].temp = nextTemp;
+      this.grid[ty][tx].moisture = nextMoist;
+    }
     this.stats.bucketDouses = (this.stats.bucketDouses || 0) + 1;
     this.lightDirty = true;
     if (b && b.activeBurningTiles <= 1) {
@@ -1503,12 +1521,20 @@ window.Sim = window.Sim || {};
               b.lastX = x;
               b.lastY = y;
             }
+            const wasRainGrass = (tile.type === T.GRASS);
             tile.lastBlazeId = tile.blazeId;
             tile.lastBlazeTick = this.tickCount;
             tile.blazeId = 0;
             tile.onFire = false;
             if (this.fireSmolderGrid) this.fireSmolderGrid[fIdx] = 0;
+            if (this.fireDampGrid && this.fireDampGrid[fIdx] < 75) this.fireDampGrid[fIdx] = 75;
             tile.temp = 65;
+            if (wasRainGrass) {
+              const rainMoist = tile.moisture;
+              this.setTile(x, y, T.DIRT, null, null, true);
+              this.grid[y][x].temp = 65;
+              this.grid[y][x].moisture = rainMoist;
+            }
           } else if (tile.fuel <= 0) {
             const wasWall = this.isWallTile(tile.type) || this.isAnyDoorTile(tile.type);
             const wasBridge = tile.type === T.WOOD_BRIDGE;
@@ -1530,13 +1556,16 @@ window.Sim = window.Sim || {};
         const rIdxH = y * W + x;
         const stillSmoldering = Boolean(tile.onFire && this.fireSmolderGrid && this.fireSmolderGrid[rIdxH] > 0);
         const isLitHearthChk = tile.type === T.HEARTH && tile.fuel > 0;
+        const isLitBloomeryChk = tile.type === T.BLOOMERY && tile.fuel > 0;
         const blockBreakOut = !isLitHearthChk && tile.type !== T.BLOOMERY && this.isHardFirebreakTile(tile.type);
         if (tile.temp > 75 && !stillSmoldering && !blockBreakOut && (!tile.onFire || fireStride === 1 || ((x + y + this.tickCount) % fireStride) === 0)) {
-          // Controlled indoor stone hearth radiates gently; outdoor hearths & campfires warm adjacent tiles!
+          // Controlled indoor stone hearth & enclosed stone bloomery kiln radiate gently without igniting wooden doors/walls!
           const isLitHearth = isLitHearthChk;
+          const isLitBloomery = isLitBloomeryChk;
+          const isContainedKiln = isLitHearth || isLitBloomery;
           const isIndoorOpenFire = tile.type === T.CAMPFIRE && tile.isIndoors;
           const strideBoost = tile.onFire ? fireStride : 1;
-          const transferCoeff = (isLitHearth
+          const transferCoeff = (isContainedKiln
             ? (tile.isIndoors ? 0.011 : 0.022)
             : (isIndoorOpenFire ? 0.036 : (tile.onFire ? 0.018 : 0.025))) * strideBoost;
 
@@ -1567,14 +1596,14 @@ window.Sim = window.Sim || {};
                   continue;
                 }
               }
-              // v1.1.5: Controlled stone-ringed Hearth warms floors/beds (<= 48C) and adjacent walls/doors/racks (<= 54C) safely — NEVER ignites its own house!
-              const hearthCap = isLitHearth ? (neighbor.isIndoors ? 48 : 54) : 0;
-              if (isLitHearth && neighbor.temp >= hearthCap) continue;
+              // v1.1.5 / v2.8.3b: Controlled stone-ringed Hearth (<=48/54C) and enclosed Stone Bloomery (<=64C) warm safely — NEVER ignite adjacent woodwork!
+              const kilnCap = isLitHearth ? (neighbor.isIndoors ? 48 : 54) : (isLitBloomery ? 64 : 0);
+              if (isContainedKiln && neighbor.temp >= kilnCap) continue;
 
               const dist = (dx !== 0 && dy !== 0) ? 1.414 : 1.0;
               const distWeight = dist === 1.0 ? 1.0 : (tile.onFire ? 0.38 : 0.55);
               const dot = (dx / dist) * wx + (dy / dist) * wy;
-              const windFactor = (tile.isIndoors || isLitHearth)
+              const windFactor = (tile.isIndoors || isContainedKiln)
                 ? 1.0
                 : Math.max(0.58, 1.0 + dot * this.windSpeed * 0.90);
               const stoneInsulator = (neighbor.type === T.STONE_WALL || neighbor.type === T.ASHLAR_WALL || neighbor.type === T.STONE_GRANARY)
@@ -1582,8 +1611,8 @@ window.Sim = window.Sim || {};
                 : (neighbor.type === T.COBBLE_ROAD ? 0.16 : 1.0);
 
               let addHeat = (tile.temp - neighbor.temp) * transferCoeff * distWeight * windFactor * stoneInsulator;
-              if (isLitHearth) {
-                const maxAllow = Math.max(0, hearthCap - (neighbor.temp + hd[ny * W + nx]));
+              if (isContainedKiln) {
+                const maxAllow = Math.max(0, kilnCap - (neighbor.temp + hd[ny * W + nx]));
                 if (addHeat > maxAllow) addHeat = maxAllow;
               }
               hd[ny * W + nx] += addHeat;

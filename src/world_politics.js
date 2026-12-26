@@ -536,14 +536,18 @@ window.Sim = window.Sim || {};
         npc.isCondemned || npc.isImprisoned || npc.inPillory || npc.pendingPillory) {
       return false;
     }
-    if ((npc.detainedById || 0) > 0 || (npc.remandCaseId || 0) > 0) return false;
+    if (npc.convictedCriminal || (npc.priorMurderConvictions || 0) > 0) return false;
+    if ((npc.detainedById || 0) > 0 || (npc.remandCaseId || 0) > 0 || (npc._pendingJailDays || 0) > 0) return false;
     if ((npc.arrestWantedUntil || 0) > (this.tickCount || 0)) return false;
     if ((npc.jailSentenceUntil || 0) > (this.tickCount || 0)) return false;
+    if (npc.societyId > 0 && npc.societyExposed && npc.societyRank === 'leader') return false;
     if (npc.getStage && npc.getStage() === 'Child') return false;
     if (this.activeCases && this.activeCases.length > 0) {
       for (let i = 0; i < this.activeCases.length; i++) {
         const c = this.activeCases[i];
-        if (c && !c.closed && c.guiltyId === npc.id) return false;
+        if (!c || c.closed) continue;
+        if (c.guiltyId === npc.id) return false;
+        if ((c.crimeType === 'racketeering' || c.crimeType === 'dark_cult') && c.killerId === npc.id) return false;
       }
     }
     return true;
@@ -847,6 +851,7 @@ window.Sim = window.Sim || {};
     };
     this.activeVoteSession = sess;
     this.lightDirty = true;
+    if (sess.isMootHall && this.scrubMootHallBloodstains) this.scrubMootHallBloodstains();
 
     const venueName = sess.isMootHall ? 'Civic Moot Hall' : 'Town Moot';
     if (Sim.Logger) {
@@ -1451,9 +1456,12 @@ window.Sim = window.Sim || {};
       const curR = this.getCouncilOfficial('reeve', roster);
       const curW = this.getCouncilOfficial('warden', roster);
       const curS = this.getCouncilOfficial('steward', roster);
-      const nextReeveId = (sess.fullTermDue || !curR) ? topId(reeveVotes, 0, 0) : curR.id;
-      const nextWardenId = (sess.fullTermDue || !curW) ? topId(wardenVotes, nextReeveId, 0) : curW.id;
-      const nextStewardId = (sess.fullTermDue || !curS) ? topId(stewardVotes, nextReeveId, nextWardenId) : curS.id;
+      const keepR = (!sess.fullTermDue && curR) ? curR.id : 0;
+      const keepW = (!sess.fullTermDue && curW && curW.id !== keepR) ? curW.id : 0;
+      const keepS = (!sess.fullTermDue && curS && curS.id !== keepR && curS.id !== keepW) ? curS.id : 0;
+      const nextReeveId = keepR || topId(reeveVotes, keepW, keepS);
+      const nextWardenId = keepW || topId(wardenVotes, nextReeveId, keepS);
+      const nextStewardId = keepS || topId(stewardVotes, nextReeveId, nextWardenId);
       const nextReeve = nextReeveId > 0 ? roster[nextReeveId - 1] : null;
       const nextWarden = nextWardenId > 0 ? roster[nextWardenId - 1] : null;
       const nextSteward = nextStewardId > 0 ? roster[nextStewardId - 1] : null;
@@ -1569,6 +1577,11 @@ window.Sim = window.Sim || {};
         o.facingX = 0;
         o.facingY = 1;
       }
+      if (o._mootSeatedSessionId === sess.id) {
+        o._mootSeatedSessionId = 0;
+        o._mootSeatedX = -1;
+        o._mootSeatedY = -1;
+      }
     }
     this.activeVoteSession = null;
     this.lightDirty = true;
@@ -1593,8 +1606,12 @@ window.Sim = window.Sim || {};
     if (c.formed && freePool.length < 3) return null;
 
     const curReeve = this.getCouncilOfficial('reeve', roster);
-    const curWarden = this.getCouncilOfficial('warden', roster);
-    const curSteward = this.getCouncilOfficial('steward', roster);
+    let curWarden = this.getCouncilOfficial('warden', roster);
+    let curSteward = this.getCouncilOfficial('steward', roster);
+    if (curWarden && curReeve && curWarden.id === curReeve.id) curWarden = null;
+    if (curSteward && ((curReeve && curSteward.id === curReeve.id) || (curWarden && curSteward.id === curWarden.id))) {
+      curSteward = null;
+    }
 
     const termDays = (Sim.CONFIG && Sim.CONFIG.COUNCIL_TERM_DAYS) || 15;
     const fullTermDue = !c.formed || this.day >= c.nextElectionDay || forceReason === 'full_term';

@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Illmanor — v2.8.2</title>
-  <link rel="stylesheet" href="style.css?v=281" />
+  <title>Illmanor — v2.8.4a</title>
+  <link rel="stylesheet" href="style.css?v=288" />
   <style>
     .rename-inline-btn { background:transparent; border:1px solid #334155; color:#94a3b8; border-radius:4px; font-size:10px; padding:1px 5px; cursor:pointer; line-height:1.2; margin-left:4px; }
     .rename-inline-btn:hover { color:#fde68a; border-color:#f59e0b; background:#1e293b; }
@@ -112,20 +112,18 @@
       <button type="button" id="zoning-pill" class="zoning-pill" title="Open District Zoning Town-Planning Brush">
         &#128506; Zoning
       </button>
-      <div id="zoning-bar" class="zoning-bar hidden" aria-label="District Zoning Town-Planning Brush">
-        <button type="button" class="zone-btn" data-zone-tool="1" title="Revelry / Plaza: Mead Hall, market stalls, games &amp; decor; discourages private homes"><span class="zone-dot" style="background:#f59e0b"></span>Plaza</button>
+      <div id="zoning-bar" class="zoning-bar hidden" aria-label="District Zoning Town-Planning">
+        <button type="button" class="zone-btn" data-zone-tool="1" title="Revelry / Plaza: Mead Hall, market stalls, arena, archery, bard stage &amp; festival decor"><span class="zone-dot" style="background:#f59e0b"></span>Plaza</button>
         <button type="button" class="zone-btn" data-zone-tool="2" title="Estates / Residential: Cottages, longhouses &amp; manors; keeps noisy industry out"><span class="zone-dot" style="background:#38bdf8"></span>Estates</button>
         <button type="button" class="zone-btn" data-zone-tool="3" title="Craft / Industry: Drying racks, granaries, forges &amp; outdoor depots"><span class="zone-dot" style="background:#ea580c"></span>Craft</button>
         <button type="button" class="zone-btn" data-zone-tool="4" title="Commons / Preserve: No-build greenbelt protecting groves, riverbanks &amp; footpaths"><span class="zone-dot" style="background:#22c55e"></span>Commons</button>
-        <button type="button" class="zone-btn is-clear" data-zone-tool="clear" title="Clear / Salvage: Mark unclaimed ruins &amp; clutter for demolition (never targets owned homes)">&#9935; Clear</button>
-        <button type="button" class="zone-btn is-erase" data-zone-tool="erase" title="Erase / Unzone tiles back to Free-for-All (also right-drag)">&#9003; Erase</button>
+        <button type="button" class="zone-btn" data-zone-tool="5" title="Municipal / Civic: Moot Hall, Stone Gaol &amp; Oak Pillory"><span class="zone-dot" style="background:#607d9c"></span>Municipal</button>
+        <button type="button" class="zone-btn is-clear" data-zone-tool="clear" title="Clear / Salvage: Drag box to mark unclaimed ruins &amp; clutter for demolition (never targets owned homes)">&#9935; Clear</button>
+        <button type="button" class="zone-btn is-erase" data-zone-tool="erase" title="Erase / Unzone: Drag box to clear districts back to Free-for-All">&#9003; Erase</button>
         <span class="zone-sep" aria-hidden="true"></span>
-        <button type="button" class="zone-size-btn" data-zone-size="1" title="1x1 brush">1&times;1</button>
-        <button type="button" class="zone-size-btn active" data-zone-size="3" title="3x3 brush">3&times;3</button>
-        <button type="button" class="zone-size-btn" data-zone-size="5" title="5x5 brush">5&times;5</button>
         <button type="button" id="btn-zone-overlay" class="zone-size-btn" title="Toggle district zoning overlay visibility">Overlay</button>
         <span id="zone-ordinance-pill" class="zone-ordinance-pill" title="Moot Hall Zoning Ordinance charter status">Advisory</span>
-        <button type="button" id="btn-zoning-hide" class="dvr-btn" title="Close Zoning brush (Esc)">&times;</button>
+        <button type="button" id="btn-zoning-hide" class="dvr-btn" title="Close Zoning tools (Esc)">&times;</button>
       </div>
       <div id="survey-banner" class="survey-banner hidden" role="status" aria-live="polite">
         <span class="survey-banner-text">&#128506; <b>Survey Valley Mode</b> — Paint initial districts, then summon your founders.</span>
@@ -439,29 +437,29 @@
     </div>
   </div>
 
-  <script src="src/config.js?v=281"></script>
-  <script src="src/meta.js?v=281"></script>
-  <script src="src/logger.js?v=281"></script>
-  <script src="src/audio.js?v=281"></script>
-  <script src="src/traits.js?v=281"></script>
-  <script src="src/appearances.js?v=281"></script>
-  <script src="src/stage_renderer.js?v=281"></script>
-  <script src="src/world.js?v=281"></script>
-  <script src="src/world_path.js?v=281"></script>
-  <script src="src/world_env.js?v=281"></script>
-  <script src="src/world_estates.js?v=281"></script>
-  <script src="src/world_politics.js?v=281"></script>
-  <script src="src/world_crime.js?v=281"></script>
-  <script src="src/npc.js?v=281"></script>
-  <script src="src/npc_movement.js?v=281"></script>
-  <script src="src/npc_survival.js?v=281"></script>
-  <script src="src/npc_estates.js?v=281"></script>
-  <script src="src/npc_social.js?v=281"></script>
-  <script src="src/npc_crime.js?v=281"></script>
-  <script src="src/save.js?v=281"></script>
-  <script src="src/dvr.js?v=281"></script>
-  <script src="src/renderer.js?v=281"></script>
-  <script src="src/ui.js?v=281"></script>
-  <script src="src/main.js?v=281"></script>
+  <script src="src/config.js?v=288"></script>
+  <script src="src/meta.js?v=288"></script>
+  <script src="src/logger.js?v=288"></script>
+  <script src="src/audio.js?v=288"></script>
+  <script src="src/traits.js?v=288"></script>
+  <script src="src/appearances.js?v=288"></script>
+  <script src="src/stage_renderer.js?v=288"></script>
+  <script src="src/world.js?v=288"></script>
+  <script src="src/world_path.js?v=288"></script>
+  <script src="src/world_env.js?v=288"></script>
+  <script src="src/world_estates.js?v=288"></script>
+  <script src="src/world_politics.js?v=288"></script>
+  <script src="src/world_crime.js?v=288"></script>
+  <script src="src/npc.js?v=288"></script>
+  <script src="src/npc_movement.js?v=288"></script>
+  <script src="src/npc_survival.js?v=288"></script>
+  <script src="src/npc_estates.js?v=288"></script>
+  <script src="src/npc_social.js?v=288"></script>
+  <script src="src/npc_crime.js?v=288"></script>
+  <script src="src/save.js?v=288"></script>
+  <script src="src/dvr.js?v=288"></script>
+  <script src="src/renderer.js?v=288"></script>
+  <script src="src/ui.js?v=288"></script>
+  <script src="src/main.js?v=288"></script>
 </body>
 </html>

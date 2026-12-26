@@ -7,7 +7,7 @@ const assert = require('assert');
 
 // test_v280_district_zoning.js — Verification suite for v2.8.0 District Zoning ("Town-Planning Brush")
 
-const ROOT = __dirname;
+const ROOT = path.resolve(__dirname, '..');
 const SRC_ORDER = [
   'src/config.js', 'src/meta.js', 'src/logger.js', 'src/audio.js', 'src/traits.js',
   'src/appearances.js', 'src/stage_renderer.js', 'src/world.js', 'src/world_path.js',
@@ -46,11 +46,11 @@ for (const rel of SRC_ORDER) {
 }
 const ctx = createSimContext();
 const Sim = ctx.window.Sim;
-assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.2');
+assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.4a');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-assert(html.includes('<title>Illmanor — v2.8.2</title>'));
-assert(html.includes('style.css?v=281'));
-for (const rel of SRC_ORDER) assert(html.includes(`${rel}?v=281`), `Missing ${rel}?v=281`);
+assert(html.includes('<title>Illmanor — v2.8.4a</title>'));
+assert(html.includes('style.css?v=288'));
+for (const rel of SRC_ORDER) assert(html.includes(`${rel}?v=288`), `Missing ${rel}?v=288`);
 assert(!html.includes('?v=277'), 'No stale ?v=277 tags allowed');
 assert(html.includes('id="zoning-pill"') && html.includes('id="zoning-bar"') && html.includes('id="survey-banner"'));
 assert(html.includes('id="menu-survey-checkbox"') && html.includes('id="nw-survey-checkbox"'));
@@ -58,7 +58,7 @@ const uiSrc = fs.readFileSync(path.join(ROOT, 'src/ui.js'), 'utf8');
 assert(uiSrc.includes("ch.id !== 'zoning-pill'"), 'zoning-pill must be whitelisted in scrubCanvasWrap');
 assert(uiSrc.includes("ch.id !== 'zoning-bar'"), 'zoning-bar must be whitelisted in scrubCanvasWrap');
 assert(uiSrc.includes("ch.id !== 'survey-banner'"), 'survey-banner must be whitelisted in scrubCanvasWrap');
-console.log('PASS 1: 24/24 scripts parse, v2.8.0b / ?v=281, markup & scrubCanvasWrap whitelist verified');
+console.log('PASS 1: 24/24 scripts parse, v2.8.0b / ?v=288, markup & scrubCanvasWrap whitelist verified');
 
 // 2. Flat Uint8Array(112 * 68) layers, zero-alloc paint/erase/clear & brush sizes (1x1, 3x3, 5x5)
 assert.strictEqual(Sim.ZONES.PLAZA, 1);
@@ -319,25 +319,28 @@ assert.strictEqual(sZone.craft, 0, 'Normal villager must NOT overlap Craft');
 assert(sZone.estates > 0 && sProj.x0 >= 82, `Expected far valid Estates plot (>=82), got (${sProj.x0},${sProj.y0})`);
 console.log('PASS 7: Hard default filtering, far Estates scan & zero partial-bleed multi-tile check verified');
 
-// 8. v2.8.0a: Both Civic Moot Hall AND Mead Hall reliably choose painted Plaza over closer unzoned ground
+// 8. v2.8.4: Moot Hall chooses Municipal (5) (falling back to Unzoned 0, never Plaza 1), while Mead Hall & Market Stall choose Plaza (1)
 const wCivic = Sim.withSeededRandom('zoning-civic-280a', () => new Sim.World(null, { mapArchetype: 'classic_valley' }));
 for (let y = 4; y <= 34; y++) {
   for (let x = 10; x <= 102; x++) wCivic.setTile(x, y, T.GRASS);
 }
-// Paint Plaza far from center (x=80..96, y=10..24), Commons near center (x=48..62, y=12..22)
-for (let y = 10; y <= 24; y++) {
-  for (let x = 80; x <= 96; x++) wCivic.paintZoneBrush(x, y, 1, 1);
-}
-for (let y = 12; y <= 22; y++) {
-  for (let x = 48; x <= 62; x++) wCivic.paintZoneBrush(x, y, 4, 1);
-}
+// Paint Municipal far west (x=14..28, y=10..22), Plaza far east (x=80..96, y=10..24), Commons near center (x=48..62, y=12..22)
+wCivic.paintZoneRect(14, 10, 28, 22, 5);
+wCivic.paintZoneRect(80, 10, 96, 24, 1);
+wCivic.paintZoneRect(48, 12, 62, 22, 4);
 const cNpc = new Sim.NPC(1, 'Orik', 55, 18, { traits: ['stoic'] });
 const cNpcs = [cNpc];
 wCivic._npcsRef = cNpcs;
 const mootSite = wCivic.planCivicMootHallSite(cNpcs);
 assert(mootSite, 'Moot Hall site must be found');
-const mootZ = wCivic.scoreFootprintForZone(mootSite.x0, mootSite.y0, mootSite.w, mootSite.h, 'civic_plaza');
-assert(mootZ.plaza > 0 && !mootZ.restricted && mootZ.commons === 0 && mootZ.estates === 0, `Moot Hall must choose Plaza without bleeding, got p=${mootZ.plaza} c=${mootZ.commons} e=${mootZ.estates}`);
+const mootZ = wCivic.scoreFootprintForZone(mootSite.x0, mootSite.y0, mootSite.w, mootSite.h, 'municipal');
+assert(mootZ.municipal > 0 && !mootZ.restricted && mootZ.plaza === 0 && mootZ.commons === 0 && mootZ.estates === 0, `Moot Hall must choose Municipal (5) without bleeding, got m=${mootZ.municipal} p=${mootZ.plaza} c=${mootZ.commons} e=${mootZ.estates}`);
+// Erase Municipal -> Moot Hall falls back to Unzoned (0), NOT Plaza (1)
+wCivic.paintZoneRect(14, 10, 28, 22, 'erase');
+const mootUnz = wCivic.planCivicMootHallSite(cNpcs);
+assert(mootUnz, 'Moot Hall unzoned fallback site must be found');
+const mootUnzZ = wCivic.scoreFootprintForZone(mootUnz.x0, mootUnz.y0, mootUnz.w, mootUnz.h, 'municipal');
+assert.strictEqual(mootUnzZ.plaza, 0, 'Without Municipal (5), Moot Hall must fall back to Unzoned (0), never Plaza (1)');
 const tavSite = cNpc.planCivicTavernSite(wCivic, cNpcs);
 assert(tavSite, 'Mead Hall site must be found');
 const tavZ = wCivic.scoreFootprintForZone(tavSite.x0, tavSite.y0, tavSite.w, tavSite.h, 'civic_plaza');
@@ -345,7 +348,7 @@ assert(tavZ.plaza > 0 && !tavZ.restricted && tavZ.commons === 0 && tavZ.estates 
 // Market stall also picks Plaza
 const mktSpot = wCivic.findMarketPlazaSpot();
 assert(mktSpot && wCivic.getZoneAt(mktSpot.x, mktSpot.y) === 1, 'Market stall must pick Plaza');
-console.log('PASS 8: Civic Moot Hall, Mead Hall & Market Stall Plaza-first selection verified');
+console.log('PASS 8: Civic Moot Hall (Municipal 5 -> Unzoned 0), Mead Hall & Market Stall Plaza-first selection verified');
 
 // 9. v2.8.0a: Outdoor Craft storage & Bloomery yard choose Craft (3) and hard-reject Commons (4) & Estates (2)
 const wCraft = Sim.withSeededRandom('zoning-craft-280a', () => new Sim.World(null, { mapArchetype: 'classic_valley' }));
@@ -367,4 +370,201 @@ const forgeSpot = smith.findOutdoorForgeYardSpot(wCraft, 8);
 assert(forgeSpot && wCraft.getZoneAt(forgeSpot.x, forgeSpot.y) === 3, `Bloomery yard must choose Craft (3), got zone=${forgeSpot ? wCraft.getZoneAt(forgeSpot.x, forgeSpot.y) : 'none'}`);
 console.log('PASS 9: Craft zone priority & Commons/Estates rejection for outdoor forge yard verified');
 
-console.log('\nALL v2.8.0a DISTRICT ZONING TESTS PASSED (9/9)!');
+// 10. v2.8.3a: Clear / Salvage removes outdoor torches, braziers, seasonal decor & stray benches while protecting owned/civic/player props
+{
+  const wClr = Sim.withSeededRandom('clear-props-283a', () => new Sim.World(null, { mapArchetype: 'classic_valley' }));
+  wClr._generatingMap = true;
+  for (let y = 10; y <= 30; y++) {
+    for (let x = 20; x <= 45; x++) wClr.setTile(x, y, T.GRASS);
+  }
+  wClr._generatingMap = false;
+  wClr.recalculateRooms();
+  wClr.civicMarks = 200;
+
+  // 4 outdoor clearable targets
+  wClr.setTile(24, 20, T.TORCH_POST);
+  wClr.setTile(26, 20, T.STONE_BRAZIER);
+  wClr.setTile(28, 20, T.MOOT_BENCH);
+  wClr.setTile(30, 20, T.GRASS);
+  const placedDec = wClr.placeSeasonalDecor('spring_bunting_post', 30, 20, null);
+  assert(placedDec, 'Expected seasonal decor placed at (30,20)');
+
+  // Protected player-placed prop (must NOT be clearable)
+  const dice = wClr.placePlayerProp('dice_table', 34, 20, []);
+  assert(dice, 'Expected player dice_table placed at (34,20)');
+
+  // Protected core civic Moot Hall tile
+  wClr.mootHall = { estateId: 99, x0: 38, y0: 18, w: 5, h: 5, doorX: 40, doorY: 22 };
+  wClr.setTile(40, 20, T.TORCH_POST);
+
+  wClr.paintZoneBrush(24, 20, 'clear', 1);
+  wClr.paintZoneBrush(26, 20, 'clear', 1);
+  wClr.paintZoneBrush(28, 20, 'clear', 1);
+  wClr.paintZoneBrush(30, 20, 'clear', 1);
+  wClr.paintZoneBrush(34, 20, 'clear', 1);
+  wClr.paintZoneBrush(40, 20, 'clear', 1);
+
+  const worker = new Sim.NPC(1, 'Tove', 24, 21, { traits: ['salvager'] });
+  worker.inventory.wood = 0;
+  worker.inventory.stone = 0;
+  assert.strictEqual(wClr.isClearableTargetTile(24, 20, [worker]), true, 'Outdoor Torch Post must be clearable');
+  assert.strictEqual(wClr.isClearableTargetTile(26, 20, [worker]), true, 'Outdoor Stone Brazier must be clearable');
+  assert.strictEqual(wClr.isClearableTargetTile(28, 20, [worker]), true, 'Stray outdoor bench must be clearable');
+  assert.strictEqual(wClr.isClearableTargetTile(30, 20, [worker]), true, 'Seasonal decor tile must be clearable');
+  assert.strictEqual(wClr.isClearableTargetTile(34, 20, [worker]), false, 'Player-placed dice_table must stay protected');
+  assert.strictEqual(wClr.isClearableTargetTile(40, 20, [worker]), false, 'Prop inside core Moot Hall footprint must stay protected');
+
+  for (const [tx, ty] of [[24, 20], [26, 20], [28, 20], [30, 20]]) {
+    worker.x = tx; worker.y = ty + 1;
+    assert(worker.stepClearMarkedTile(wClr, [worker]), `Worker should clear (${tx},${ty})`);
+    assert.strictEqual(wClr.grid[ty][tx].type, T.GRASS, `(${tx},${ty}) must become T.GRASS`);
+    assert.strictEqual(wClr.isMarkedForClear(tx, ty), false, `clearGrid at (${tx},${ty}) must auto-clear`);
+    assert.strictEqual(wClr.canPlaceRoadTile(tx, ty), true, `(${tx},${ty}) must be road-placeable after clearing`);
+    assert.strictEqual(wClr.pavePackedEarthAt(tx, ty, worker), true, `Mason/worker must be able to pave (${tx},${ty}) immediately`);
+  }
+  assert.strictEqual(wClr.seasonalDecorGrid[20 * wClr.w + 30], 0, 'seasonalDecorGrid must be cleared');
+  assert.strictEqual(wClr.seasonalDecor.length, 0, 'seasonalDecor array must have no stale entry');
+  assert(worker.inventory.wood >= 2, `Expected reclaimed wood from torch/bench, got ${worker.inventory.wood}`);
+  assert(worker.inventory.stone >= 1, `Expected reclaimed stone from brazier, got ${worker.inventory.stone}`);
+  console.log('PASS 10: Clear/Salvage removes torches, braziers, benches & seasonal decor, reclaims scrap & frees road path');
+}
+
+// 11. v2.8.3c: Drying Racks, Curing Fires, Granaries & Forges choose Craft (3) over Plaza (1) even 30+ tiles away
+{
+  const wUtil = Sim.withSeededRandom('zoning-util-283c', () => new Sim.World(null, { mapArchetype: 'classic_valley' }));
+  wUtil._generatingMap = true;
+  for (let y = 4; y <= 34; y++) {
+    for (let x = 6; x <= 104; x++) wUtil.setTile(x, y, T.GRASS);
+  }
+  wUtil._generatingMap = false;
+  wUtil.recalculateRooms();
+  wUtil.zoningOrdinanceActive = true;
+  wUtil.day = 3;
+  // Paint Plaza (1) around center/camp (x=24..50, y=10..26), Craft (3) far east (x=76..92, y=12..24)
+  for (let y = 10; y <= 26; y++) {
+    for (let x = 24; x <= 50; x++) wUtil.paintZoneBrush(x, y, 1, 1);
+  }
+  for (let y = 12; y <= 24; y++) {
+    for (let x = 76; x <= 92; x++) wUtil.paintZoneBrush(x, y, 3, 1);
+  }
+
+  // (a) scoreFootprintForZone(..., 'craft') hard-rejects Plaza (1)
+  const plazaCraftScore = wUtil.scoreFootprintForZone(30, 15, 3, 3, 'craft');
+  assert.strictEqual(plazaCraftScore.restricted, true, 'Plaza (1) must be restricted for craft category');
+  assert.strictEqual(plazaCraftScore.encroachedZone, 1, 'Expected encroachedZone=1 for Plaza');
+
+  // Place a tempting lit campfire INSIDE Plaza (1) plus a cold drying rack & ASH inside Plaza
+  wUtil.setTile(35, 18, T.CAMPFIRE);
+  wUtil.grid[18][35].fuel = 180;
+  wUtil.grid[18][35].temp = 360;
+  wUtil.setTile(38, 18, T.DRYING_RACK);
+  wUtil.grid[18][38].storage = { berries: 6, rations: 0, wood: 0, stone: 0, grain: 0, smokedMeat: 0, curedLeather: 0, rawMeat: 0, rawHide: 0, rawFish: 0, smokedFish: 0 };
+  wUtil.grid[18][38].temp = 12;
+  wUtil.setTile(39, 18, T.ASH);
+
+  const worker = new Sim.NPC(1, 'Tove', 36, 18, { traits: ['stoic'] });
+  worker.calling = 'Provisioner';
+  worker.inventory.wood = 6;
+  worker.inventory.stone = 6;
+  worker.hunger = 95; worker.warmth = 95; worker.hp = 100;
+  worker.memory.spoilAwareness = 0.8;
+  wUtil._npcsRef = [worker];
+  worker._npcs = [worker];
+
+  // (b) T.ASH inside Plaza (1) must NOT be relit into a curing campfire
+  worker.handleStorageAndPreservation(wUtil, () => {}, false);
+  assert.strictEqual(wUtil.grid[18][39].type, T.ASH, 'T.ASH inside Plaza (1) must NOT be relit as a curing fire');
+
+  // (c) New communal Curing Fire places inside Craft (3), NOT Plaza (1)
+  worker.clearWorkErrand();
+  worker._tendCuringCooldownUntil = 99999;
+  worker._didStationaryWork = false;
+  worker.action = '';
+  worker.x = 36; worker.y = 19;
+  // Walk worker through curing fire placement (or check errand/target coordinates)
+  worker.handleStorageAndPreservation(wUtil, () => {}, false);
+  const fireTargetX = worker._actLockX >= 0 ? worker._actLockX : worker._targetX;
+  const fireTargetY = worker._actLockY >= 0 ? worker._actLockY : worker._targetY;
+  assert(fireTargetX >= 0 && wUtil.getZoneAt(fireTargetX, fireTargetY) === 3,
+    `Curing fire must target Craft (3), got (${fireTargetX},${fireTargetY}) zone=${fireTargetX >= 0 ? wUtil.getZoneAt(fireTargetX, fireTargetY) : 'none'}`);
+
+  // (d) Drying Rack & Stone Granary place inside Craft (3), never inside Plaza (1)
+  worker.clearWorkErrand();
+  worker._targetX = -1; worker._targetY = -1;
+  assert(worker.tryBuildStorageStructure(wUtil, { x: 35, y: 18 }, T.DRYING_RACK, 2, 'wood', 1, () => {}), 'Drying rack build should pick a Craft spot');
+  assert.strictEqual(wUtil.getZoneAt(worker._errandSpotX, worker._errandSpotY), 3,
+    `Drying Rack must choose Craft (3), got (${worker._errandSpotX},${worker._errandSpotY}) zone=${wUtil.getZoneAt(worker._errandSpotX, worker._errandSpotY)}`);
+
+  worker.clearWorkErrand();
+  assert(worker.tryBuildStorageStructure(wUtil, { x: 35, y: 18 }, T.STONE_GRANARY, 3, 'stone', 4, () => {}), 'Stone Granary build should pick a Craft spot');
+  assert.strictEqual(wUtil.getZoneAt(worker._errandSpotX, worker._errandSpotY), 3,
+    `Stone Granary must choose Craft (3), got (${worker._errandSpotX},${worker._errandSpotY}) zone=${wUtil.getZoneAt(worker._errandSpotX, worker._errandSpotY)}`);
+
+  // (e) Outdoor forge yard (Bloomery/Anvil) chooses distant Craft (3) (> 24 tiles away!)
+  const smithSpot = worker.findOutdoorForgeYardSpot(wUtil, 8);
+  assert(smithSpot && wUtil.getZoneAt(smithSpot.x, smithSpot.y) === 3,
+    `Outdoor forge yard must choose distant Craft (3), got ${smithSpot ? `(${smithSpot.x},${smithSpot.y}) z=${wUtil.getZoneAt(smithSpot.x, smithSpot.y)}` : 'null'}`);
+
+  // (f) Without any Craft (3) painted, forge yard & Drying Rack fall back to Unzoned (0) — NEVER Plaza (1)!
+  for (let y = 12; y <= 24; y++) {
+    for (let x = 76; x <= 92; x++) wUtil.paintZoneBrush(x, y, 'erase', 1);
+  }
+  const unzForge = worker.findOutdoorForgeYardSpot(wUtil, 8);
+  assert(unzForge && wUtil.getZoneAt(unzForge.x, unzForge.y) === 0,
+    `Forge yard without Craft must pick Unzoned (0), never Plaza (1), got ${unzForge ? `(${unzForge.x},${unzForge.y}) z=${wUtil.getZoneAt(unzForge.x, unzForge.y)}` : 'null'}`);
+  worker.clearWorkErrand();
+  assert(worker.tryBuildStorageStructure(wUtil, { x: 35, y: 18 }, T.DRYING_RACK, 2, 'wood', 1, () => {}), 'Drying Rack without Craft should pick Unzoned');
+  assert.strictEqual(wUtil.getZoneAt(worker._errandSpotX, worker._errandSpotY), 0,
+    `Drying Rack without Craft must pick Unzoned (0), never Plaza (1), got zone=${wUtil.getZoneAt(worker._errandSpotX, worker._errandSpotY)}`);
+  console.log('PASS 11: Drying Racks, Curing Fires, Granaries & Forges choose Craft (3) and hard-reject Plaza (1)');
+}
+
+// 12. v2.8.3c: Normal villagers (incl. Hunter Gerda with Traits: [] & high-aggression DNA) NEVER build in Craft (3)
+{
+  const wRes = Sim.withSeededRandom('zoning-no-craft-leak-283c', () => new Sim.World(null, { mapArchetype: 'classic_valley' }));
+  wRes._generatingMap = true;
+  for (let y = 4; y <= 34; y++) {
+    for (let x = 4; x <= 106; x++) wRes.setTile(x, y, T.GRASS);
+  }
+  wRes._generatingMap = false;
+  wRes.recalculateRooms();
+  // Paint Craft (3) around the NPCs (x=28..56, y=10..26), Plaza (1) adjacent (x=57..70), Commons (4) west (x=10..27), leave Estates (2) / Unzoned (0) elsewhere
+  for (let y = 8; y <= 28; y++) {
+    for (let x = 10; x <= 27; x++) wRes.paintZoneBrush(x, y, 4, 1);
+    for (let x = 28; x <= 56; x++) wRes.paintZoneBrush(x, y, 3, 1);
+    for (let x = 57; x <= 70; x++) wRes.paintZoneBrush(x, y, 1, 1);
+  }
+  // Test both ordinance active AND advisory mode across 4 callings with Traits: []
+  const cast = [
+    { name: 'Gerda', calling: 'Hunter', aggr: 0.85, emp: 0.15 }, // DNA previously tripped isLandGreedyBuilder()!
+    { name: 'Torin', calling: 'Mason', aggr: 0.72, emp: 0.25 },
+    { name: 'Alden', calling: 'Watchman', aggr: 0.80, emp: 0.20 },
+    { name: 'Mirella', calling: 'Healer', aggr: 0.60, emp: 0.30 }
+  ];
+  for (const ordActive of [true, false]) {
+    wRes.zoningOrdinanceActive = ordActive;
+    for (let trial = 0; trial < 5; trial++) {
+      for (let i = 0; i < cast.length; i++) {
+        const spec = cast[i];
+        const npc = new Sim.NPC(100 + trial * 10 + i, spec.name, 42, 18, { traits: [], calling: spec.calling });
+        npc.traits = [];
+        npc.traitSet = {};
+        npc.dna.aggression = spec.aggr;
+        npc.dna.empathy = spec.emp;
+        npc.homeRoomId = 0;
+        npc.homeProject = null;
+        wRes._npcsRef = [npc];
+        npc.planHomeProject(wRes, [npc], { x: 42, y: 18 }, () => {});
+        assert(npc.homeProject, `${spec.name} (${spec.calling}, ord=${ordActive}) must still find a valid residential plot`);
+        const p = npc.homeProject;
+        const zs = wRes.scoreFootprintForZone(p.x0, p.y0, p.w, p.h, 'residential');
+        assert.strictEqual(zs.craft, 0, `${spec.name} (${spec.calling}, ord=${ordActive}) leaked into Craft (3) at (${p.x0},${p.y0})`);
+        assert.strictEqual(zs.plaza, 0, `${spec.name} (${spec.calling}, ord=${ordActive}) leaked into Plaza (1) at (${p.x0},${p.y0})`);
+        assert.strictEqual(zs.commons, 0, `${spec.name} (${spec.calling}, ord=${ordActive}) leaked into Commons (4) at (${p.x0},${p.y0})`);
+      }
+    }
+  }
+  console.log('PASS 12: Normal villagers (incl. Hunter Gerda Traits: [] w/ high-aggr DNA, Mason, Watchman, Healer) 0/40 Craft/Plaza/Commons leaks');
+}
+
+console.log('\nALL v2.8.3c DISTRICT ZONING TESTS PASSED (12/12)!');

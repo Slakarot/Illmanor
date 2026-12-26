@@ -7,7 +7,7 @@ const assert = require('assert');
 
 // test_v282_fire_counterplay.js — Verification suite for v2.8.2 Fire Counterplay & Smolder Pacing
 
-const ROOT = __dirname;
+const ROOT = path.resolve(__dirname, '..');
 const SRC_ORDER = [
   'src/config.js', 'src/meta.js', 'src/logger.js', 'src/audio.js', 'src/traits.js',
   'src/appearances.js', 'src/stage_renderer.js', 'src/world.js', 'src/world_path.js',
@@ -79,7 +79,7 @@ function buildWoodHouse(w, T, x0, y0) {
   }
 }
 
-// --- TEST 1: Parse all 24 src/*.js & verify v2.8.2 / ?v=281 ---
+// --- TEST 1: Parse all 24 src/*.js & verify v2.8.3b / ?v=288 ---
 for (const rel of SRC_ORDER) {
   const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   new vm.Script(code, { filename: rel });
@@ -87,12 +87,12 @@ for (const rel of SRC_ORDER) {
 const ctx = createSimContext();
 const Sim = ctx.window.Sim;
 const T = Sim.CONFIG.TILES;
-assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.2', `Expected v2.8.2, got ${Sim.BUILD_VERSION}`);
+assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.4a', `Expected v2.8.3b, got ${Sim.BUILD_VERSION}`);
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-assert(html.includes('<title>Illmanor — v2.8.2</title>'), 'index.html title missing v2.8.2');
-assert(html.includes('style.css?v=281'), 'style.css missing ?v=281');
-for (const rel of SRC_ORDER) assert(html.includes(`${rel}?v=281`), `Missing ${rel}?v=281`);
-console.log('PASS 1: All 24/24 src/*.js parse cleanly, v2.8.2 & ?v=281 verified');
+assert(html.includes('<title>Illmanor — v2.8.4a</title>'), 'index.html title missing v2.8.3b');
+assert(html.includes('style.css?v=288'), 'style.css missing ?v=288');
+for (const rel of SRC_ORDER) assert(html.includes(`${rel}?v=288`), `Missing ${rel}?v=288`);
+console.log('PASS 1: All 24/24 src/*.js parse cleanly, v2.8.3b & ?v=288 verified');
 
 // --- TEST 2: Smolder grace period blocks early jump, then spreads after grace expires ---
 {
@@ -202,20 +202,22 @@ console.log('PASS 1: All 24/24 src/*.js parse cleanly, v2.8.2 & ?v=281 verified'
   const alch = new Sim.NPC(1, 'Elara', 21, 22, { ageDays: 26, calling: 'Villager' });
   alch.geniusRole = 'Alchemist';
   alch.homeRoomId = w.grid[22][22].roomId;
-  alch.hunger = 95; alch.warmth = 95; alch.hp = 100;
+  alch.hunger = 95; alch.warmth = 95; alch.hp = alch.maxHp || 100; alch.psyche = 80;
   alch.inventory.herbs = 3;
 
   const wm = new Sim.NPC(2, 'Garrick', 23, 21, { ageDays: 28, calling: 'Watchman' });
-  wm.hunger = 95; wm.warmth = 95; wm.hp = 100;
+  wm.hunger = 95; wm.warmth = 95; wm.hp = wm.maxHp || 100; wm.psyche = 80;
   w._npcsRef = [alch, wm];
 
   // Alchemist brews Quench Flasks (keeps 1, stores 1 on Apothecary Shelf!)
-  for (let t = 0; t < 36; t++) {
-    w.tickCount++;
-    alch.moveCooldown = 0;
-    alch.stepAlchemistDuty(w, [alch, wm], logFn);
-    if (alch.hasQuenchFlask > 0 && (shelf.apothecary.quenchFlask || 0) > 0) break;
-  }
+  Sim.withSeededRandom('fire-alch-282', () => {
+    for (let t = 0; t < 48; t++) {
+      w.tickCount++;
+      alch.moveCooldown = 0;
+      alch.stepAlchemistDuty(w, [alch, wm], logFn);
+      if (alch.hasQuenchFlask > 0 && (shelf.apothecary.quenchFlask || 0) > 0) break;
+    }
+  });
   assert.strictEqual(alch.hasQuenchFlask, 1, 'Alchemist should pocket 1 brewed Quench Flask');
   assert((shelf.apothecary.quenchFlask || 0) >= 1, 'Apothecary Shelf should store surplus brewed Quench Flask');
 
@@ -319,4 +321,150 @@ console.log('PASS 1: All 24/24 src/*.js parse cleanly, v2.8.2 & ?v=281 verified'
   console.log('PASS 6: Sim.Save round-trip & legacy v2.8.1a zero-default hydration verified');
 }
 
-console.log('\nALL v2.8.2 FIRE COUNTERPLAY TESTS PASSED (6/6)!');
+// --- TEST 7: v2.8.3b Prevent repeated STRAY EMBER doorway ignition loops ---
+{
+  // (a) Lit T.BLOOMERY beside a dry T.WOOD_DOOR stays safely capped (<= 70C, no ignition)
+  const wA = makeFlatWorld(Sim);
+  const logsA = [];
+  wA.log = (msg) => logsA.push(msg);
+  buildWoodHouse(wA, T, 40, 29); // door at (42, 33)
+  wA.recalculateRooms();
+  wA.windSpeed = 1.2;
+  wA.windAngle = -Math.PI / 2; // wind blowing north directly onto door
+  wA.setTile(42, 34, T.BLOOMERY);
+  wA.grid[34][42].fuel = 120;
+  wA.grid[34][42].temp = 320;
+  for (let t = 0; t < 150; t++) {
+    wA.tickCount++;
+    wA.stepPhysics();
+    assert(wA.grid[33][42].temp <= 70, `Door heated above 70C by Bloomery on tick ${t}: ${wA.grid[33][42].temp}`);
+    assert.strictEqual(wA.grid[33][42].onFire, false, `Bloomery ignited adjacent door on tick ${t}`);
+  }
+  assert.strictEqual(logsA.filter((m) => m.includes('STRAY EMBER!')).length, 0, 'Bloomery must not emit STRAY EMBER logs');
+
+  // (b) Outdoor T.ASH within 2 tiles of a T.WOOD_DOOR next to a T.DRYING_RACK is NOT relit
+  const wB = makeFlatWorld(Sim);
+  buildWoodHouse(wB, T, 40, 29); // door at (42, 33)
+  wB.setTile(43, 34, T.DRYING_RACK);
+  wB.grid[34][43].storage = { berries: 2, rations: 0, wood: 0, stone: 0, grain: 0, smokedMeat: 0, curedLeather: 0, rawMeat: 1, rawHide: 0, rawFish: 0, smokedFish: 0 };
+  wB.grid[34][43].temp = 12;
+  wB.setTile(42, 34, T.ASH);
+  wB.recalculateRooms();
+  const helper = new Sim.NPC(1, 'Gerda', 43, 35, { ageDays: 28, calling: 'Villager' });
+  helper.inventory.wood = 4;
+  helper.hunger = 95; helper.warmth = 95; helper.hp = 100;
+  helper.homeRoomId = wB.grid[31][42].roomId;
+  helper.handleStorageAndPreservation(wB, () => {}, false);
+  assert.strictEqual(wB.grid[34][42].type, T.ASH, 'Unsafe T.ASH beside doorway must NOT be relit into T.CAMPFIRE');
+
+  // (c) Stomping a burning T.WOOD_DOOR stamps fireDampGrid >= 90 AND snuffs adjacent outdoor T.CAMPFIRE
+  const wC = makeFlatWorld(Sim);
+  const logsC = [];
+  wC.log = (msg) => logsC.push(msg);
+  buildWoodHouse(wC, T, 40, 29); // door at (42, 33)
+  wC.recalculateRooms();
+  wC.setTile(43, 34, T.CAMPFIRE); // Chebyshev 1 diagonal outdoor campfire beside door
+  wC.grid[34][43].fuel = 170;
+  wC.grid[34][43].temp = 360;
+  wC.windSpeed = 1.1;
+  wC.windAngle = -Math.PI * 0.75;
+  wC.igniteTile(42, 33, 'ember', null, [], wC.log);
+  assert.strictEqual(wC.grid[33][42].onFire, true, 'Door should be burning prior to stomp');
+  const stomper = new Sim.NPC(2, 'Rolf', 42, 34, { ageDays: 30, calling: 'Villager' });
+  stomper.hunger = 95; stomper.warmth = 95; stomper.hp = 100;
+  wC.grid[34][42].temp = 24;
+  assert(stomper.tryDouseNearbyFire(wC, [stomper], wC.log), 'Villager should stomp out isolated door spark');
+  assert.strictEqual(wC.grid[33][42].onFire, false, 'Door must be extinguished');
+  assert(wC.fireDampGrid[33 * wC.w + 42] >= 90, `Expected fireDampGrid >= 90 on stomped door, got ${wC.fireDampGrid[33 * wC.w + 42]}`);
+  assert.strictEqual(wC.grid[34][43].type, T.ASH, 'Adjacent unsafe outdoor campfire must be snuffed to T.ASH');
+  const embersBefore = logsC.filter((m) => m.includes('STRAY EMBER!')).length;
+  for (let t = 0; t < 180; t++) {
+    wC.tickCount++;
+    wC.stepPhysics();
+  }
+  const embersAfter = logsC.filter((m) => m.includes('STRAY EMBER!')).length;
+  assert.strictEqual(embersAfter, embersBefore, 'Door must NOT re-ignite after spark stomp + campfire snuff');
+  assert.strictEqual(wC.grid[33][42].onFire, false, 'Door must remain extinguished across 180 ticks');
+  console.log('PASS 7: Bloomery cap, T.ASH doorway guard & stomp dampen/campfire-snuff loop fix verified');
+}
+
+// --- TEST 8: v2.8.3d Scorched extinguished grass -> bare dirt & campfire spacing ---
+{
+  // (a) Bucket, Quench Flask, and Mode 3 stomp convert burning T.GRASS -> T.DIRT while leaving non-grass intact
+  const wA = makeFlatWorld(Sim);
+  wA.setTile(30, 30, T.GRASS);
+  wA.setTile(31, 30, T.GRASS);
+  wA.setTile(32, 30, T.GRASS);
+  wA.setTile(34, 30, T.DRYING_RACK);
+  wA.igniteTile(30, 30, 'ember', null);
+  wA.igniteTile(31, 30, 'ember', null);
+  wA.igniteTile(32, 30, 'ember', null);
+  wA.igniteTile(34, 30, 'ember', null);
+  wA.douseTileWithBucket(30, 30, null, () => {});
+  assert.strictEqual(wA.grid[30][30].type, T.DIRT, 'Bucket-doused burning grass must scorch to T.DIRT');
+  assert.strictEqual(wA.grid[30][30].onFire, false);
+  wA.quenchAreaWithFlask(31, 30, null, () => {});
+  assert.strictEqual(wA.grid[30][31].type, T.DIRT, 'Flask-quenched burning grass must scorch to T.DIRT');
+  wA.douseTileWithBucket(34, 30, null, () => {});
+  assert.strictEqual(wA.grid[30][34].type, T.DRYING_RACK, 'Doused burning Drying Rack must stay T.DRYING_RACK');
+
+  // Mode 3 stomp converts burning T.GRASS -> T.DIRT
+  wA.igniteTile(35, 30, 'ember', null);
+  const stmp = new Sim.NPC(1, 'Hester', 35, 31, { ageDays: 29, calling: 'Villager' });
+  stmp.hunger = 95; stmp.warmth = 95; stmp.hp = 100;
+  wA.grid[31][35].temp = 24;
+  assert(stmp.tryDouseNearbyFire(wA, [stmp], () => {}), 'Stomper should extinguish isolated grass spark');
+  assert.strictEqual(wA.grid[30][35].type, T.DIRT, 'Stomped burning grass must scorch to T.DIRT');
+
+  // (b) After scorching extinguished grass beside a lit campfire, 300 windy ticks cause 0 re-ignitions
+  const wB = makeFlatWorld(Sim);
+  const logsB = [];
+  wB.log = (msg) => logsB.push(msg);
+  wB.windSpeed = 1.5;
+  wB.windAngle = 0; // east onto (41,30)
+  wB.setTile(40, 30, T.CAMPFIRE);
+  wB.grid[30][40].fuel = 220;
+  wB.grid[30][40].temp = 360;
+  wB.setTile(41, 30, T.GRASS);
+  wB.igniteTile(41, 30, 'ember', null, [], wB.log);
+  wB.douseTileWithBucket(41, 30, stmp, wB.log);
+  assert.strictEqual(wB.grid[30][41].type, T.DIRT);
+  const beforeB = logsB.filter((m) => m.includes('STRAY EMBER!')).length;
+  for (let t = 0; t < 300; t++) {
+    wB.tickCount++;
+    wB.grid[30][40].fuel = 220; // keep campfire burning entire test
+    wB.stepPhysics();
+  }
+  const afterB = logsB.filter((m) => m.includes('STRAY EMBER!')).length;
+  assert.strictEqual(afterB, beforeB, 'Scorched grass (now T.DIRT) beside curing fire must NEVER re-ignite');
+
+  // (c) Single curing campfire beside Drying Rack never ignites rack over 200 windy ticks;
+  //     and handleStorageAndPreservation() refuses to relight a 2nd T.ASH campfire within Chebyshev <= 3
+  const wC = makeFlatWorld(Sim);
+  const logsC = [];
+  wC.log = (msg) => logsC.push(msg);
+  wC.windSpeed = 1.5;
+  wC.windAngle = 0;
+  wC.setTile(40, 30, T.CAMPFIRE);
+  wC.grid[30][40].fuel = 220;
+  wC.grid[30][40].temp = 360;
+  wC.setTile(41, 30, T.DRYING_RACK);
+  wC.grid[30][41].storage = { berries: 4, rations: 0, wood: 0, stone: 0, grain: 0, smokedMeat: 0, curedLeather: 0, rawMeat: 0, rawHide: 0, rawFish: 0, smokedFish: 0 };
+  wC.grid[30][41].temp = 12;
+  wC.setTile(42, 31, T.ASH); // Chebyshev 2 from active campfire at (40,30)
+  for (let t = 0; t < 200; t++) {
+    wC.tickCount++;
+    wC.grid[30][40].fuel = 220;
+    wC.stepPhysics();
+  }
+  assert.strictEqual(wC.grid[30][41].onFire, false, 'Single curing campfire must not ignite adjacent Drying Rack over 200 windy ticks');
+  wC.grid[30][41].temp = 12;
+  const prov = new Sim.NPC(2, 'Maren', 42, 32, { ageDays: 30, calling: 'Provisioner' });
+  prov.inventory.wood = 4;
+  prov.hunger = 95; prov.warmth = 95; prov.hp = 100;
+  prov.handleStorageAndPreservation(wC, () => {}, false);
+  assert.strictEqual(wC.grid[31][42].type, T.ASH, 'Must NOT relight a 2nd outdoor campfire within Chebyshev <= 3 of an active campfire');
+  console.log('PASS 8: Scorched extinguished grass -> bare dirt, zero windy re-ignition & curing-fire spacing verified');
+}
+
+console.log('\nALL v2.8.3d FIRE COUNTERPLAY TESTS PASSED (8/8)!');

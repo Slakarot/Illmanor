@@ -1,5 +1,5 @@
 window.Sim = window.Sim || {};
-Sim.BUILD_VERSION = 'v2.8.2';
+Sim.BUILD_VERSION = 'v2.8.4a';
 
 // v2.5.3: Frozen inventory key list for zero-allocation clamping & safe consumption
 Sim.INVENTORY_KEYS = Object.freeze([
@@ -393,6 +393,15 @@ Sim.NPC = class NPC {
     this._tavernCooldownUntil = 0;
     this._tavernBrawlCount = 0;
     this._zoningOffenses = 0;
+    // v2.8.4: Flat monomorphic criminal disqualification & LOOP_WARN hysteresis fields
+    this.convictedCriminal = false;
+    this._returnNearCampUntil = 0;
+    this._shadowCooldownUntil = 0;
+    this._quarryWeatherCdUntil = 0;
+    this._mootSeatedSessionId = 0;
+    this._mootSeatedX = -1;
+    this._mootSeatedY = -1;
+    this._blackmailDebtToId = 0;
     this.isTavernBrawl = false;
     this._tavernBrawlInstigator = false;
     this.namedAfterAncestor = '';
@@ -448,6 +457,7 @@ Sim.NPC = class NPC {
     this.turfFeuds = Object.create(null);
     this.exitTarget = null;
     this._shelteringIndoors = false;
+    this._warmthRetreatLock = false;
     this._shelterCommitUntil = 0;
     this._warmCommitUntil = 0;
     this._outdoorCommitUntil = 0;
@@ -1028,25 +1038,37 @@ Sim.NPC = class NPC {
     return Boolean(w && this._actLockDomain === 'remedy_fetch' && w.tickCount < (this._actLockUntil || 0));
   }
 
+  isExemptForActiveMootSession(world, roomId = 0) {
+    if (!world || !world.mootHall || !this.alive || this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned) return false;
+    if (this.getStage && this.getStage() === 'Child') return false;
+    if (roomId > 0 && roomId !== world.mootHall.roomId) return false;
+    const sess = world.activeVoteSession;
+    if (sess && !sess.tallied && (sess.isMootHall || sess.inMootHall || (sess.roomId > 0 && sess.roomId === world.mootHall.roomId))) {
+      if (!this.isCondemned && (
+        !sess.eligibleIds || sess.eligibleIds.length === 0 ||
+        sess.eligibleIds.indexOf(this.id) !== -1 ||
+        this.voteSessionId === sess.id ||
+        this.isPresidingOnDais ||
+        (world.council && (world.council.reeveId === this.id || world.council.wardenId === this.id || world.council.stewardId === this.id))
+      )) {
+        return true;
+      }
+    }
+    const h = world.activeTribunalHearing;
+    if (h && (h.inMootHall || h.roomId === world.mootHall.roomId)) {
+      if (this.id === h.accusedId || this.id === h.officerId || this.id === h.leadAccuserId ||
+          this.id === h.reeveId || this.id === h.wardenId || this.id === h.stewardId || this.isPresidingOnDais) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   isRoomBloodiedForMe(world, roomId) {
     if (!world || !roomId || roomId <= 0) return false;
     if (this.hasTrait('bloodthirsty') || this.hasTrait('cold_blooded') || this.calling === 'Gravetender') return false;
     if (this._activeIntentTag === 'scrub_blood' || this._activeIntentTag === 'investigate_crime' || this.investigatingTimer > 0) return false;
-    if (world.mootHall && roomId === world.mootHall.roomId) {
-      const mootActive = Boolean(
-        (world.activeVoteSession && world.activeVoteSession.inMootHall) ||
-        (world.activeTribunalHearing && world.activeTribunalHearing.inMootHall)
-      );
-      if (mootActive) {
-        const isCouncilOfficial = Boolean(
-          this.isPresidingOnDais ||
-          (world.council && (world.council.reeveId === this.id ||
-            (Array.isArray(world.council.councilorIds) && world.council.councilorIds.indexOf(this.id) !== -1)))
-        );
-        const isActiveVoter = Boolean(this.voteSessionId > 0 || (this.voteStage && this.voteStage > 0));
-        if (isCouncilOfficial || isActiveVoter) return false;
-      }
-    }
+    if (this.isExemptForActiveMootSession && this.isExemptForActiveMootSession(world, roomId)) return false;
     const cs = world.getBloodiedCorpseInRoom ? world.getBloodiedCorpseInRoom(roomId) : null;
     if (!cs) return false;
     if (this.myMurderCases && this.myMurderCases[cs.id]) return false;
@@ -1574,6 +1596,7 @@ Sim.NPC = class NPC {
     if (!onlyDomain || prev === 'shelter' || onlyDomain === 'shelter') {
       this._shelterCommitUntil = 0;
       this._shelteringIndoors = false;
+    this._warmthRetreatLock = false;
     }
     if (!onlyDomain || prev === 'dusk_hearth' || onlyDomain === 'dusk_hearth') this._duskHearthCommitUntil = 0;
   }
@@ -2851,11 +2874,13 @@ Sim.NPC = class NPC {
           this.extendCd(Sim.CD.LODGING_EXIT, world.tickCount + 140);
           this._outdoorCommitUntil = Math.max(this._outdoorCommitUntil || 0, world.tickCount + 140);
           this._shelteringIndoors = false;
+    this._warmthRetreatLock = false;
           this.setActivityLock('cult_vigil', world.tickCount + 140);
         } else if (calmMorning || hungryExit || (this.hunger <= 22 && countEdibleFood(this.inventory) === 0)) {
           this.extendCd(Sim.CD.LODGING_EXIT, world.tickCount + 120);
           this._outdoorCommitUntil = Math.max(this._outdoorCommitUntil || 0, world.tickCount + 120);
           this._shelteringIndoors = false;
+    this._warmthRetreatLock = false;
           if (hungryExit || this.hunger <= 22) {
             this.setActivityLock('forage_trip', world.tickCount + 90);
           }
@@ -3966,6 +3991,15 @@ Sim.NPC = class NPC {
     if (this._warmingUp && (!(deliveringGaolRation || securingCrimeSceneNow) || this.warmth < 30)) {
       if (this.handleWarmthNeed(world, npcs, log)) return;
     }
+    if (this._warmthRetreatLock) {
+      if (this.warmth >= 55 || this.hunger < 22 || this.combatTargetId > 0 || (this.hasUncontrolledFireNear && this.hasUncontrolledFireNear(world, 2))) {
+        this._warmthRetreatLock = false;
+      } else if (!sit.dangerNearby) {
+        if (this.homeRoomId > 0 && this.stepIndoorHomeLife(world, npcs, log)) return;
+        if (this.handleWarmthNeed(world, npcs, log)) return;
+        this._warmthRetreatLock = false;
+      }
+    }
 
     // 2.0b Continue an active indoor->outdoor doorway exit commitment until cleanly outside (!isIndoors && !== WOOD_DOOR)!
     if (this.exitTarget) {
@@ -4097,6 +4131,13 @@ Sim.NPC = class NPC {
     }
 
     // 3. Urgent Hunger (trait-warped; during Dusk/Night sleep windows avoid non-urgent field berry trips!)
+    if (this.hunger < 25) {
+      if (this._actLockDomain === 'tavern' || this._actLockDomain === 'dusk_hearth') {
+        this.clearActivityLock();
+      }
+      this._tavernVisitUntil = 0;
+      this._duskHearthCommitUntil = 0;
+    }
     const activeTaskCommit = this.getActiveTaskCommit(world);
     const phaseNow = this.getDailyPhase(world);
     const sleepingWindowNow = (phaseNow === 'night' || this.isSleepHour(world)) && !this.isNightCurfewBreaker(world);
@@ -4189,6 +4230,9 @@ Sim.NPC = class NPC {
     } else if (activeTaskCommit === 'market_browse') {
       if (this.stepMarketDayVisit && this.stepMarketDayVisit(world, npcs, log)) return;
       this.clearTaskCommit('market_browse');
+    } else if (activeTaskCommit === 'bloomery_stage') {
+      if (this.geniusRole === 'Blacksmith' && this.stepBlacksmithDuty && this.stepBlacksmithDuty(world, npcs, log)) return;
+      this.clearTaskCommit('bloomery_stage');
     }
     // v2.5.2: Occupied Oak Pillory spectacle — keep active jeer/tomato lock & divert nearby free villagers!
     if (stage !== 'Child' && !this.isExiled && !this.isImprisoned && !this.inPillory &&
@@ -4580,7 +4624,9 @@ Sim.NPC = class NPC {
         this.hunger >= callingDutyFloor && this.warmth > 36 &&
         this.calling && this.calling !== 'Villager' && this.calling !== 'Youth') {
       if (this.calling === 'Tavernkeep' && world.tavern && world.tavernEstateId > 0 &&
-          world.hour >= 6.0 && world.hour < 23.0 && this.hunger > 42 && this.warmth > 40 &&
+          world.hour >= 6.0 && world.hour < 23.0 &&
+          this.hunger > ((world.tavernAle || 0) <= 4 ? 34 : 42) &&
+          this.warmth > ((world.tavernAle || 0) <= 4 ? 34 : 40) &&
           !this.hasActiveWorkErrand(world) &&
           this.stepTavernkeepDuty && this.stepTavernkeepDuty(world, npcs, log)) {
         return;
@@ -4669,6 +4715,9 @@ Sim.NPC = class NPC {
       const wantsShelterNow = snowShelter || rainLeisure || chillySnap;
       if (wantsShelterNow && !this._shelteringIndoors && !(busyWeatherProtected && this.warmth >= 40)) {
         this._shelteringIndoors = true;
+        if (this.warmth < 55) this._warmthRetreatLock = true;
+        if (this._actLockDomain === 'quarry_trek') this.clearActivityLock('quarry_trek');
+        this._quarryWeatherCdUntil = Math.max(this._quarryWeatherCdUntil || 0, world.tickCount + 90);
         this.setActivityLock('shelter', world.tickCount + 180, this.houseX, this.houseY, 'shelter');
       } else if (this._shelteringIndoors) {
         const isFreezingNow = world.weather === 'Snow' || world.ambientTemp < coldSnapCut;
@@ -4709,9 +4758,9 @@ Sim.NPC = class NPC {
       return;
     }
 
-    // 4a3. v1.3.1 Dusk Hearth & Social Block (18:00-22:00): gate off field chores for standard villagers & settle at hearths!
+    // 4a3. v1.3.1 Dusk Hearth & Social Block (18:00-22:00): gate off field chores for standard villagers & settle at hearths (NEVER block critical hunger < 25)!
     const duskWorksLate = this.canWorkFieldAtDusk(world);
-    if (inDuskWindow && !duskWorksLate && !prof.workThroughDusk && !this._justArrivedAction && !this.hasActiveWorkErrand(world) && !sit.dangerNearby) {
+    if (this.hunger >= 25 && inDuskWindow && !duskWorksLate && !prof.workThroughDusk && !this._justArrivedAction && !this.hasActiveWorkErrand(world) && !sit.dangerNearby) {
       if (this.hunger >= 45 && this.warmth >= 50 && this.tryLobbyCouncilOfficial && Math.random() < 0.45 &&
           this.tryLobbyCouncilOfficial(world, npcs, log, false)) {
         return;
@@ -5693,9 +5742,12 @@ Sim.NPC = class NPC {
         return true;
       }
 
-      // v1.7.8b: Anchor village cottage masonry upgrades to home/rooms across the 112x68 valley instead of a 16-tile box around (this.x, this.y)!
+      // v1.7.8b + v2.8.3: Anchor village cottage masonry upgrades across valley; fortify Mead Hall timber walls to Stone Firebreaks once stone >= reserve!
       const masonHome = this.getHomeSearchAnchor(world);
       const myMasonEst = (this.homeRoomId > 0 && world.getEstateIdForRoom) ? world.getEstateIdForRoom(this.homeRoomId) : 0;
+      const tavernReserve = (Sim.CONFIG && Sim.CONFIG.TAVERN_STONE_FORTIFY_RESERVE) ? Sim.CONFIG.TAVERN_STONE_FORTIFY_RESERVE : 24;
+      const villageStoneForWalls = (world.getVillageStoredStone ? world.getVillageStoredStone() : 0) + (this.inventory.stone || 0);
+      const canFortifyTavern = villageStoneForWalls >= tavernReserve;
       let woodCabinWall = null;
       let bestWallScore = 9999;
       let bestD = 9999;
@@ -5703,11 +5755,12 @@ Sim.NPC = class NPC {
         for (let ri = 0; ri < world.rooms.length; ri++) {
           const rm = world.rooms[ri];
           if (!rm || rm.isGaolRoom) continue;
+          if (rm.isTavernRoom && !canFortifyTavern) continue;
           const rmEst = world.getEstateIdForRoom ? world.getEstateIdForRoom(rm.id) : 0;
           const rmEstObj = (rmEst > 0 && world.getEstateById) ? world.getEstateById(rmEst) : null;
           if (rmEstObj && world.canEstateUseStoneWalls && !world.canEstateUseStoneWalls(rmEstObj, null, npcs)) continue;
           if (myMasonEst > 0 && rmEst > 0 && world.areEstatesFeuding && world.areEstatesFeuding(myMasonEst, rmEst)) continue;
-          const ownBonus = (myMasonEst > 0 && rmEst === myMasonEst) ? -24 : 0;
+          const ownBonus = rm.isTavernRoom ? -36 : ((myMasonEst > 0 && rmEst === myMasonEst) ? -24 : 0);
           const bx0 = Math.max(1, rm.minX - 1);
           const bx1 = Math.min(world.w - 2, rm.maxX + 1);
           const by0 = Math.max(1, rm.minY - 1);
@@ -5723,7 +5776,7 @@ Sim.NPC = class NPC {
               if (sc < bestWallScore) {
                 bestWallScore = sc;
                 bestD = dSelf;
-                woodCabinWall = { x, y };
+                woodCabinWall = { x, y, isTavernWall: Boolean(rm.isTavernRoom), rmId: rm.id };
               }
             }
           }
@@ -5733,11 +5786,12 @@ Sim.NPC = class NPC {
         if (this.inventory.stone < 1) {
           if (this.freeCarrySpace() < 1 && this.inventory.berries > 1) this.inventory.berries = 1;
           this.commitWorkErrand(world, 'village_masonry', 90);
-          if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'stone', 1, 32)) return true;
+          if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'stone', 1, 40)) return true;
           return this.seekAndHarvest(world, T.STONE_NODE, 'Quarrying stone for village masonry', log, false);
         }
         if (bestD <= 1) {
           if (Sim.isAnyDoorTile(world.grid[woodCabinWall.y][woodCabinWall.x].type)) return false;
+          const wasTavernFortified = Boolean(world.tavern && world.tavern.isStoneFortified);
           world.setTile(woodCabinWall.x, woodCabinWall.y, T.STONE_WALL, null, this);
           if (this.hasTrait('master_mason')) {
             world.grid[woodCabinWall.y][woodCabinWall.x].integrity = Math.round(T.STONE_WALL.maxIntegrity * 1.35);
@@ -5748,14 +5802,38 @@ Sim.NPC = class NPC {
           }
           this.inventory.stone--;
           this.clearWorkErrand('village_masonry');
-          this.action = 'Masonry upgrade on cottage wall';
+          if (woodCabinWall.isTavernWall) {
+            this.action = 'Fortifying Mead Hall walls with stone';
+            let remainingWood = 0;
+            const trm = world.getRoomById ? world.getRoomById(woodCabinWall.rmId) : null;
+            if (trm) {
+              for (let ty = Math.max(1, trm.minY - 1); ty <= Math.min(world.h - 2, trm.maxY + 1); ty++) {
+                for (let tx = Math.max(1, trm.minX - 1); tx <= Math.min(world.w - 2, trm.maxX + 1); tx++) {
+                  if (world.grid[ty][tx].type === T.WOOD_WALL && world.wallBordersIndoorRoom(tx, ty) > 0) remainingWood++;
+                }
+              }
+            }
+            if (remainingWood === 0 && world.tavern && !wasTavernFortified) {
+              world.tavern.isStoneFortified = true;
+              const emitLog = typeof log === 'function' ? log : world.log;
+              if (emitLog) {
+                emitLog(
+                  `\uD83C\uDFF0 MEAD HALL FORTIFIED! ${this.name} (Mason) finished reinforcing the Grand Mead Hall's outer walls in dressed stone!`,
+                  'build',
+                  { pos: [woodCabinWall.x, woodCabinWall.y], npcId: this.id }
+                );
+              }
+            }
+          } else {
+            this.action = 'Masonry upgrade on cottage wall';
+          }
           this._didStationaryWork = true;
           this.moveCooldown = 4;
           return true;
         }
         if (this.moveAdjacentTo(world, woodCabinWall.x, woodCabinWall.y)) {
           this.commitWorkErrand(world, 'village_masonry', 90);
-          this.action = 'Walking to reinforce neighbor cottage';
+          this.action = woodCabinWall.isTavernWall ? 'Walking to fortify Mead Hall' : 'Walking to reinforce neighbor cottage';
           return true;
         }
       }
@@ -5825,8 +5903,21 @@ Sim.NPC = class NPC {
         return true;
       }
       const shelteredMason = Boolean(this.shouldStaySheltered && this.shouldStaySheltered(world));
-      const canTrekMason = Boolean(this.canStartOutdoorResourceTrek && this.canStartOutdoorResourceTrek(world));
-      const inQuarryTrek = this._actLockDomain === 'quarry_trek' && world.tickCount < (this._actLockUntil || 0);
+      const masonFrostOk = Boolean(this.hasTrait && this.hasTrait('frostborn') && world.weather !== 'Rain' && this.warmth >= 45);
+      const badQuarryWeather = !masonFrostOk && (
+        shelteredMason ||
+        world.weather === 'Snow' ||
+        world.weather === 'Rain' ||
+        world.ambientTemp <= 0 ||
+        this.warmth < 50 ||
+        world.tickCount < (this._quarryWeatherCdUntil || 0)
+      );
+      const canTrekMason = !badQuarryWeather && Boolean(this.canStartOutdoorResourceTrek && this.canStartOutdoorResourceTrek(world));
+      let inQuarryTrek = this._actLockDomain === 'quarry_trek' && world.tickCount < (this._actLockUntil || 0);
+      if (badQuarryWeather && inQuarryTrek) {
+        this.clearActivityLock('quarry_trek');
+        inQuarryTrek = false;
+      }
       // Finish stashing surplus berries BEFORE starting a brand-new quarry trek!
       if (!inQuarryTrek && this.inventory.berries > 2 && this.freeCarrySpace() <= 2) {
         return false;
@@ -6283,13 +6374,23 @@ Sim.NPC = class NPC {
       const tc = this.condemnedCase;
       this.isCondemned = false;
       this.condemnedCase = null;
+      const tcCulpritPhrase = tc.crimeType === 'racketeering'
+        ? `racketeer behind ${tc.victimName}`
+        : (tc.crimeType === 'dark_cult'
+          ? `heretic behind ${tc.victimName}`
+          : (tc.crimeType === 'arson' ? `arsonist who torched ${tc.victimName}` : `murderer of ${tc.victimName}`));
+      const tcRealCulpritPhrase = tc.crimeType === 'racketeering'
+        ? `racketeer behind ${tc.victimName}`
+        : (tc.crimeType === 'dark_cult'
+          ? `heretic behind ${tc.victimName}`
+          : (tc.crimeType === 'arson' ? `arsonist behind ${tc.victimName}` : `killer of ${tc.victimName}`));
       if (this.id === tc.killerId) {
         if (!tc._verdictTruthCounted) {
           tc._verdictTruthCounted = true;
           w.stats.tribunalGuilty++;
         }
         log(
-          `JUSTICE SERVED: Executed ${this.name} was indeed the true ${tc.crimeType === 'arson' ? `arsonist who torched ${tc.victimName}` : `murderer of ${tc.victimName}`}!`,
+          `JUSTICE SERVED: Executed ${this.name} was indeed the true ${tcCulpritPhrase}!`,
           'crime',
           { pos: [this.x, this.y] }
         );
@@ -6299,7 +6400,7 @@ Sim.NPC = class NPC {
           w.stats.tribunalInnocent++;
         }
         log(
-          `SALEM TRAGEDY: Executed ${this.name} was INNOCENT—the real ${tc.crimeType === 'arson' ? `arsonist behind ${tc.victimName}` : `killer of ${tc.victimName}`} remains at large!`,
+          `SALEM TRAGEDY: Executed ${this.name} was INNOCENT—the real ${tcRealCulpritPhrase} remains at large!`,
           'crime',
           { pos: [this.x, this.y] }
         );

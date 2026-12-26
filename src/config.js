@@ -28,6 +28,7 @@ Sim.CONFIG = {
   FIRE_SMOLDER_TICKS: 75,
   FIRE_DAMP_TICKS: 240,
   QUENCH_FLASK_RESERVE_CAP: 6,
+  TAVERN_STONE_FORTIFY_RESERVE: 24,
   FEUD_COOL_DAYS: 18,
   EXILE_ALERT_COOLDOWN: 140,
   CHARITY_COOLDOWN_TICKS: 240,
@@ -166,7 +167,7 @@ Sim.CONFIG = {
     { id: 'carved_lantern',  name: 'Carved Lantern Post',  shortName: 'Lantern',  icon: '\uD83C\uDFEE', w: 1, h: 1, cost: 15,  maxCount: 12, tileKey: 'CARVED_LANTERN',  funAura: 9,  funRadius: 5, allowTavernIndoor: false, desc: 'Weatherproof warm night lamp + passive +Fun aura.' },
     { id: 'founders_statue', name: 'Founders Statue',      shortName: 'Statue',   icon: '\uD83D\uDDFF', w: 1, h: 1, cost: 30,  maxCount: 3,  tileKey: 'FOUNDERS_STATUE', funAura: 18, funRadius: 5, allowTavernIndoor: false, desc: 'Strong civic pride monument (+Fun aura, radius 5).' },
     { id: 'dice_table',      name: 'Dice & Board Table',   shortName: 'Dice',     icon: '\uD83C\uDFB2', w: 1, h: 1, cost: 35,  maxCount: 4,  tileKey: 'DICE_TABLE',      funAura: 8,  funRadius: 4, allowTavernIndoor: true,  desc: 'Off-duty villagers gather to roll dice (+16..20 Fun). Fits outdoors or inside Mead Hall.' },
-    { id: 'bard_stage',      name: 'Bard Stage',           shortName: 'Bard',     icon: '\uD83C\uDFB6', w: 2, h: 1, cost: 45,  maxCount: 2,  tileKey: 'BARD_STAGE',      funAura: 12, funRadius: 5, allowTavernIndoor: false, desc: '2x1 timber stage for lute performances & crowds (+18..22 Fun).' },
+    { id: 'bard_stage',      name: 'Bard Stage',           shortName: 'Bard',     icon: '\uD83C\uDFB6', w: 2, h: 1, cost: 45,  maxCount: 2,  tileKey: 'BARD_STAGE',      funAura: 12, funRadius: 5, allowTavernIndoor: true,  desc: '2x1 timber stage for lute performances & crowds (+18..22 Fun). Fits outdoors or inside Mead Hall.' },
     { id: 'archery_butt',    name: 'Archery Butt',         shortName: 'Archery',  icon: '\uD83C\uDFF9', w: 1, h: 2, cost: 40,  maxCount: 3,  tileKey: 'ARCHERY_BUTT',    funAura: 6,  funRadius: 4, allowTavernIndoor: false, desc: '1x2 range for Hunter & Watchman practice (+16 Fun) & onlookers.' },
     { id: 'pillory',         name: 'Oak Pillory',          shortName: 'Pillory',  icon: '\uD83C\uDF45', w: 1, h: 1, cost: 60,  maxCount: 2,  tileKey: 'PILLORY',         funAura: 4,  funRadius: 4, allowTavernIndoor: false, desc: 'Public stocks for minor offenders; passersby throw rotten tomatoes (+14 Fun).' },
     { id: 'arena',           name: 'Dueling Arena',        shortName: 'Arena',    icon: '\u2694\uFE0F', w: 5, h: 5, cost: 100, maxCount: 1,  tileKey: 'ARENA_SAND',      funAura: 8,  funRadius: 5, allowTavernIndoor: false, desc: '5x5 sanded ring for non-lethal bouts, spectators (+20 Fun) & +5 Marks.' }
@@ -884,19 +885,21 @@ Sim.formatItemList = function formatItemList(items) {
   return out.join(', ');
 };
 
-// v2.8.0: District Zoning ("Town-Planning Brush") constants & palette
+// v2.8.0 / v2.8.4: District Zoning ("Town-Planning") constants & palette
 Sim.ZONES = Object.freeze({
   UNZONED: 0,
   PLAZA: 1,
   ESTATES: 2,
   CRAFT: 3,
-  COMMONS: 4
+  COMMONS: 4,
+  MUNICIPAL: 5
 });
 
 Sim.ZONE_META = Object.freeze({
-  0: Object.freeze({ id: 0, key: 'unzoned', name: 'Unzoned (Free-for-All)', shortName: 'Unzoned', color: '#64748b', fill: 'rgba(100, 116, 139, 0.0)', border: 'rgba(148, 163, 184, 0.35)', desc: 'Free-for-all building without zoning preference.' }),
-  1: Object.freeze({ id: 1, key: 'plaza',   name: 'Revelry / Plaza',       shortName: 'Plaza',   color: '#f59e0b', fill: 'rgba(245, 158, 11, 0.24)', border: '#fbbf24', desc: 'Magnet for Mead Hall, market stalls, games & decor; discourages private homes.' }),
-  2: Object.freeze({ id: 2, key: 'estates', name: 'Estates / Residential', shortName: 'Estates', color: '#38bdf8', fill: 'rgba(56, 189, 248, 0.22)', border: '#7dd3fc', desc: 'Magnet for cottages, longhouses & manors; discourages noisy industry.' }),
-  3: Object.freeze({ id: 3, key: 'craft',   name: 'Craft / Industry',      shortName: 'Craft',   color: '#ea580c', fill: 'rgba(234, 88, 12, 0.24)',  border: '#fb923c', desc: 'Magnet for drying racks, granaries, forges & outdoor storage.' }),
-  4: Object.freeze({ id: 4, key: 'commons', name: 'Commons / Preserve',    shortName: 'Commons', color: '#22c55e', fill: 'rgba(34, 197, 94, 0.22)',  border: '#4ade80', desc: 'No-build greenbelt preserving berry groves, riverbanks & footpaths.' })
+  0: Object.freeze({ id: 0, key: 'unzoned',   name: 'Unzoned (Free-for-All)', shortName: 'Unzoned',   color: '#64748b', fill: 'rgba(100, 116, 139, 0.0)',  border: 'rgba(148, 163, 184, 0.35)', desc: 'Free-for-all building without zoning preference.' }),
+  1: Object.freeze({ id: 1, key: 'plaza',     name: 'Revelry / Plaza',        shortName: 'Plaza',     color: '#f59e0b', fill: 'rgba(245, 158, 11, 0.24)',  border: '#fbbf24', desc: 'Mead Hall, market stalls, arena, archery, bard stage & festival decor; discourages private homes.' }),
+  2: Object.freeze({ id: 2, key: 'estates',   name: 'Estates / Residential',  shortName: 'Estates',   color: '#38bdf8', fill: 'rgba(56, 189, 248, 0.22)',  border: '#7dd3fc', desc: 'Magnet for cottages, longhouses & manors; discourages noisy industry.' }),
+  3: Object.freeze({ id: 3, key: 'craft',     name: 'Craft / Industry',       shortName: 'Craft',     color: '#ea580c', fill: 'rgba(234, 88, 12, 0.24)',   border: '#fb923c', desc: 'Magnet for drying racks, granaries, forges & outdoor storage.' }),
+  4: Object.freeze({ id: 4, key: 'commons',   name: 'Commons / Preserve',     shortName: 'Commons',   color: '#22c55e', fill: 'rgba(34, 197, 94, 0.22)',   border: '#4ade80', desc: 'No-build greenbelt preserving berry groves, riverbanks & footpaths.' }),
+  5: Object.freeze({ id: 5, key: 'municipal', name: 'Municipal / Civic',      shortName: 'Municipal', color: '#607d9c', fill: 'rgba(96, 125, 156, 0.28)',  border: '#94b8d8', desc: 'Government & justice quarter for Moot Hall, Stone Gaol & Oak Pillory.' })
 });

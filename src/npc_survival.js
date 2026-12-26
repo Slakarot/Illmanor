@@ -41,6 +41,14 @@
       else if (isStarvingEmergency && (this.inventory.ashlar || 0) > 0) this.inventory.ashlar--;
       else if (isStarvingEmergency && (this.inventory.curedLeather || 0) > 0) this.inventory.curedLeather--;
       else if (isStarvingEmergency && (this.inventory.rawHide || 0) > 0) this.inventory.rawHide--;
+      else if (isStarvingEmergency && (this.inventory.herbs || 0) > 0) this.inventory.herbs--;
+      else if (isStarvingEmergency && (this.inventory.ingot || 0) > 0) this.inventory.ingot--;
+      else if (isStarvingEmergency && (this.inventory.rawMeat || 0) > 0) this.inventory.rawMeat--;
+      else if (isStarvingEmergency && (this.inventory.rawFish || 0) > 0) this.inventory.rawFish--;
+      else if (isStarvingEmergency && (this.inventory.poultice || 0) > 0) this.inventory.poultice--;
+      else if (isStarvingEmergency && (this.inventory.frostTonic || 0) > 0) this.inventory.frostTonic--;
+      else if (isStarvingEmergency && (this.inventory.calmingDraught || 0) > 0) this.inventory.calmingDraught--;
+      else if (isStarvingEmergency && (this.inventory.nightshade || 0) > 0) this.inventory.nightshade--;
       else return false;
     }
 
@@ -92,7 +100,7 @@
         const oid = tile.storage.ownerId;
         const ownerNpc = (oid > 0 && npcs) ? npcs[oid - 1] : null;
         if (ownerNpc && ownerNpc.alive && ownerNpc.isExiled) return false;
-        if (ownerNpc && ownerNpc.alive && ownerNpc.geniusRole === 'Cultivator' && !this.isFriendlyStorage(world, tile, sx, sy)) {
+        if (ownerNpc && ownerNpc.alive && ownerNpc.geniusRole === 'Cultivator' && this.hunger >= 20 && !this.isFriendlyStorage(world, tile, sx, sy)) {
           return false;
         }
         return true;
@@ -660,6 +668,34 @@
                   if (this.checkCrimeSceneDiscovery && this.checkCrimeSceneDiscovery(world, this._npcs || world.npcs, log)) return true;
                   continue;
                 }
+                if (world.roadGrid && world.roadGrid[fy * world.w + fx] > 0) continue;
+                if (world.isTileInCemeteryZone && world.isTileInCemeteryZone(fx, fy, true)) continue;
+                if (world._zonedTileCount > 0 && world.zoneGrid) {
+                  const az = world.zoneGrid[fy * world.w + fx];
+                  if (az === 1 || az === 2 || az === 4 || az === 5) continue;
+                }
+                let ashSafe = true;
+                for (let cdy = -3; cdy <= 3 && ashSafe; cdy++) {
+                  const ny = fy + cdy;
+                  if (ny < 0 || ny >= world.h) continue;
+                  for (let cdx = -3; cdx <= 3; cdx++) {
+                    const nx = fx + cdx;
+                    if (nx < 0 || nx >= world.w) continue;
+                    const nt = world.grid[ny][nx];
+                    const ntp = nt.type;
+                    if (ntp === T.CAMPFIRE && !nt.isIndoors && (nx !== fx || ny !== fy)) {
+                      ashSafe = false;
+                      break;
+                    }
+                    if (Math.abs(cdx) <= 2 && Math.abs(cdy) <= 2 &&
+                        (ntp === T.WOOD_WALL || ntp === T.HARDWOOD_WALL || Sim.isAnyDoorTile(ntp) ||
+                         (world.roomGrid && world.roomGrid[ny * world.w + nx] > 0))) {
+                      ashSafe = false;
+                      break;
+                    }
+                  }
+                }
+                if (!ashSafe) continue;
                 fireSpot = { x: fx, y: fy };
                 isAsh = true;
                 neededWood = 2;
@@ -688,6 +724,39 @@
                   if (this.inventory.wood < 2) {
                     this._tendCuringCooldownUntil = world.tickCount + 180;
                   } else {
+                    let relightSafe = !(world.roadGrid && world.roadGrid[fireSpot.y * world.w + fireSpot.x] > 0) &&
+                      !(world.isTileInCemeteryZone && world.isTileInCemeteryZone(fireSpot.x, fireSpot.y, true));
+                    if (relightSafe && world._zonedTileCount > 0 && world.zoneGrid) {
+                      const rz = world.zoneGrid[fireSpot.y * world.w + fireSpot.x];
+                      if (rz === 1 || rz === 2 || rz === 4 || rz === 5) relightSafe = false;
+                    }
+                    for (let cdy = -3; cdy <= 3 && relightSafe; cdy++) {
+                      const ny = fireSpot.y + cdy;
+                      if (ny < 0 || ny >= world.h) continue;
+                      for (let cdx = -3; cdx <= 3; cdx++) {
+                        const nx = fireSpot.x + cdx;
+                        if (nx < 0 || nx >= world.w) continue;
+                        const nt = world.grid[ny][nx];
+                        const ntp = nt.type;
+                        if (ntp === T.CAMPFIRE && !nt.isIndoors && (nx !== fireSpot.x || ny !== fireSpot.y)) {
+                          relightSafe = false;
+                          break;
+                        }
+                        if (Math.abs(cdx) <= 2 && Math.abs(cdy) <= 2 &&
+                            (ntp === T.WOOD_WALL || ntp === T.HARDWOOD_WALL || Sim.isAnyDoorTile(ntp) ||
+                             (world.roomGrid && world.roomGrid[ny * world.w + nx] > 0))) {
+                          relightSafe = false;
+                          break;
+                        }
+                      }
+                    }
+                    if (!relightSafe) {
+                      this._tendCuringCooldownUntil = world.tickCount + 180;
+                      return false;
+                    }
+                    if (this.memory.fireFear >= 0.35) {
+                      this.clearGrassRing(world, fireSpot.x, fireSpot.y, 1);
+                    }
                     world.setTile(fireSpot.x, fireSpot.y, T.CAMPFIRE);
                     world.grid[fireSpot.y][fireSpot.x].fuel = T.CAMPFIRE.fuel || 170;
                     this.inventory.wood -= 2;
@@ -820,60 +889,118 @@
       this.calling === 'Provisioner' ||
       (world.day >= 2 && (this.isCommonfolk || this.calling === 'Mason') && world.boardingHalls && world.boardingHalls.length > 0);
     if (canBuildRack) {
-      let rackCamp = this.findNearestReachableTile(world, T.CAMPFIRE, 24, (t) => !t.isIndoors && t.fuel > 0);
-      if (!rackCamp && world.day >= 2 && (this.calling === 'Provisioner' || this.calling === 'Mason' || this.isCommonfolk)) {
+      const hasZonesRack = Boolean(world._zonedTileCount > 0 && world.zoneGrid);
+      const craftCntRack = hasZonesRack
+        ? (world._zoneCounts ? world._zoneCounts.craft : (world.getZoneCounts ? world.getZoneCounts().craft : 0))
+        : 0;
+      let rackCamp = null;
+      if (hasZonesRack) {
+        if (craftCntRack > 0) {
+          rackCamp = this.findNearestReachableTile(world, T.CAMPFIRE, 56, (t, tx, ty) => !t.isIndoors && t.fuel > 0 && world.zoneGrid[ty * world.w + tx] === 3);
+        } else {
+          rackCamp = this.findNearestReachableTile(world, T.CAMPFIRE, 40, (t, tx, ty) => !t.isIndoors && t.fuel > 0 && world.zoneGrid[ty * world.w + tx] === 0);
+        }
+      } else {
+        rackCamp = this.findNearestReachableTile(world, T.CAMPFIRE, 24, (t) => !t.isIndoors && t.fuel > 0);
+      }
+      const allowBuildCuringFire = hasZonesRack
+        ? ((world.day >= 2 || craftCntRack > 0) && (this.calling === 'Provisioner' || this.calling === 'Mason' || this.isCommonfolk || craftCntRack > 0))
+        : (world.day >= 2 && (this.calling === 'Provisioner' || this.calling === 'Mason' || this.isCommonfolk));
+      let anotherBuildingCuringFire = false;
+      if (!rackCamp && allowBuildCuringFire && this._npcs) {
+        for (let ci = 0; ci < this._npcs.length; ci++) {
+          const o = this._npcs[ci];
+          if (!o || o === this || !o.alive) continue;
+          if ((o._actLockDomain === 'curing_wood' && world.tickCount < (o._actLockUntil || 0)) ||
+              (o._taskCommitTag === 'curing_fire_build' && o.getActiveTaskCommit && o.getActiveTaskCommit(world))) {
+            anotherBuildingCuringFire = true;
+            break;
+          }
+        }
+      }
+      if (!rackCamp && allowBuildCuringFire && !anotherBuildingCuringFire) {
         // Light 1 communal outdoor curing campfire (cost: 2 wood) on open commons >= 4 tiles clear of Boarding Hall doors
         const ax = (world.boardingHalls && world.boardingHalls[0]) ? world.boardingHalls[0].doorX : this.x;
         const ay = (world.boardingHalls && world.boardingHalls[0]) ? world.boardingHalls[0].doorY + 5 : this.y;
-        let fireSpot = null;
-        for (let r = 0; r <= 12 && !fireSpot; r++) {
-          for (let dy = -r; dy <= r && !fireSpot; dy++) {
-            for (let dx = -r; dx <= r && !fireSpot; dx++) {
-              if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-              const fx = ax + dx, fy = ay + dy;
-              if (!world.inBounds(fx, fy)) continue;
-              const ft = world.grid[fy][fx];
-              if (!ft || ft.isIndoors || (world.roomGrid && world.roomGrid[fy * world.w + fx] > 0) || ft.onFire) continue;
-              if (ft.type !== T.GRASS && ft.type !== T.DIRT && ft.type !== T.ASH) continue;
-              if (world.roadGrid && world.roadGrid[fy * world.w + fx] > 0) continue;
-              if (world.isTileInBoardingHallZone && world.isTileInBoardingHallZone(fx, fy, 4, 5)) continue;
-              if (world.isTileInTavernZone && world.isTileInTavernZone(fx, fy, 2)) continue;
-              if (world.isTileInCemeteryZone && world.isTileInCemeteryZone(fx, fy, true)) continue;
-              if (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(fx, fy)) continue;
-              if (world.lotEstateGrid && world.lotEstateGrid[fy * world.w + fx] > 0) continue;
-              let clearAround = true;
-              for (let cdy = -3; cdy <= 3 && clearAround; cdy++) {
-                for (let cdx = -3; cdx <= 3; cdx++) {
-                  const nx = fx + cdx, ny = fy + cdy;
-                  if (!world.inBounds(nx, ny)) continue;
-                  const nIdx = ny * world.w + nx;
-                  const nt = world.grid[ny][nx];
-                  const ntp = nt.type;
-                  const cDist = Math.max(Math.abs(cdx), Math.abs(cdy));
-                  if (ntp === T.WOOD_WALL || ntp === T.HARDWOOD_WALL || Sim.isAnyDoorTile(ntp) || (world.roomGrid && world.roomGrid[nIdx] > 0)) {
-                    clearAround = false;
-                    break;
-                  }
-                  if (cDist <= 2 && (Sim.isWallTile(ntp) || ntp === T.TREE)) {
-                    clearAround = false;
-                    break;
-                  }
-                  if (cDist <= 1 && (ntp === T.WOOD_CRATE || ntp === T.DRYING_RACK || ntp === T.STONE_GRANARY)) {
-                    for (let sdy = -1; sdy <= 1 && clearAround; sdy++) {
-                      for (let sdx = -1; sdx <= 1; sdx++) {
-                        const snx = nx + sdx, sny = ny + sdy;
-                        if (!world.inBounds(snx, sny)) continue;
-                        const sntp = world.grid[sny][snx].type;
-                        if (sntp === T.WOOD_WALL || sntp === T.HARDWOOD_WALL || Sim.isAnyDoorTile(sntp)) {
-                          clearAround = false;
-                          break;
-                        }
-                      }
+        const isValidCuringFireSpot = (fx, fy) => {
+          if (!world.inBounds(fx, fy)) return false;
+          const ft = world.grid[fy][fx];
+          if (!ft || ft.isIndoors || (world.roomGrid && world.roomGrid[fy * world.w + fx] > 0) || ft.onFire) return false;
+          if (ft.type !== T.GRASS && ft.type !== T.DIRT && ft.type !== T.ASH) return false;
+          if (world.roadGrid && world.roadGrid[fy * world.w + fx] > 0) return false;
+          if (world.isTileInBoardingHallZone && world.isTileInBoardingHallZone(fx, fy, 4, 5)) return false;
+          if (world.isTileInTavernZone && world.isTileInTavernZone(fx, fy, 2)) return false;
+          if (world.isTileInCemeteryZone && world.isTileInCemeteryZone(fx, fy, true)) return false;
+          if (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(fx, fy)) return false;
+          if (world.lotEstateGrid && world.lotEstateGrid[fy * world.w + fx] > 0) return false;
+          if (hasZonesRack && world.isSameRiverBank && !world.isSameRiverBank(this.x, this.y, fx, fy)) return false;
+          for (let cdy = -4; cdy <= 4; cdy++) {
+            for (let cdx = -4; cdx <= 4; cdx++) {
+              const nx = fx + cdx, ny = fy + cdy;
+              if (!world.inBounds(nx, ny)) continue;
+              const nIdx = ny * world.w + nx;
+              const nt = world.grid[ny][nx];
+              const ntp = nt.type;
+              const cDist = Math.max(Math.abs(cdx), Math.abs(cdy));
+              if (ntp === T.CAMPFIRE && !nt.isIndoors && nt.fuel > 0) {
+                return false;
+              }
+              if (cDist <= 3 && (ntp === T.WOOD_WALL || ntp === T.HARDWOOD_WALL || Sim.isAnyDoorTile(ntp) || (world.roomGrid && world.roomGrid[nIdx] > 0))) {
+                return false;
+              }
+              if (cDist <= 2 && (Sim.isWallTile(ntp) || ntp === T.TREE)) {
+                return false;
+              }
+              if (cDist <= 1 && (ntp === T.WOOD_CRATE || ntp === T.DRYING_RACK || ntp === T.STONE_GRANARY)) {
+                for (let sdy = -1; sdy <= 1; sdy++) {
+                  for (let sdx = -1; sdx <= 1; sdx++) {
+                    const snx = nx + sdx, sny = ny + sdy;
+                    if (!world.inBounds(snx, sny)) continue;
+                    const sntp = world.grid[sny][snx].type;
+                    if (sntp === T.WOOD_WALL || sntp === T.HARDWOOD_WALL || Sim.isAnyDoorTile(sntp)) {
+                      return false;
                     }
                   }
                 }
               }
-              if (clearAround) fireSpot = { x: fx, y: fy };
+            }
+          }
+          return true;
+        };
+        let fireSpot = null;
+        if (hasZonesRack) {
+          // v2.8.3c: Tier 1 = Craft (3) full-map scan, Tier 2 = Unzoned (0) full-map scan, Tier 3 = local fallback
+          let bestCX = -1, bestCY = -1, bestCD = Infinity;
+          let bestUX = -1, bestUY = -1, bestUD = Infinity;
+          const zg = world.zoneGrid;
+          for (let fy = 2; fy < world.h - 2; fy++) {
+            const rOff = fy * world.w;
+            for (let fx = 2; fx < world.w - 2; fx++) {
+              const zv = zg[rOff + fx];
+              if (zv === 3) {
+                const d = Math.abs(fx - ax) + Math.abs(fy - ay);
+                if (d < bestCD && isValidCuringFireSpot(fx, fy)) {
+                  bestCD = d; bestCX = fx; bestCY = fy;
+                }
+              } else if (zv === 0 && bestCX < 0) {
+                const d = Math.abs(fx - ax) + Math.abs(fy - ay);
+                if (d < bestUD && isValidCuringFireSpot(fx, fy)) {
+                  bestUD = d; bestUX = fx; bestUY = fy;
+                }
+              }
+            }
+          }
+          if (bestCX >= 0) fireSpot = { x: bestCX, y: bestCY };
+          else if (bestUX >= 0) fireSpot = { x: bestUX, y: bestUY };
+        }
+        if (!fireSpot) {
+          for (let r = 0; r <= 12 && !fireSpot; r++) {
+            for (let dy = -r; dy <= r && !fireSpot; dy++) {
+              for (let dx = -r; dx <= r && !fireSpot; dx++) {
+                if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+                const fx = ax + dx, fy = ay + dy;
+                if (isValidCuringFireSpot(fx, fy)) fireSpot = { x: fx, y: fy };
+              }
             }
           }
         }
@@ -887,6 +1014,9 @@
           }
           if ((Math.abs(fireSpot.x - this.x) + Math.abs(fireSpot.y - this.y)) <= 1) {
             this.inventory.wood -= 2;
+            if (this.memory.fireFear >= 0.35) {
+              this.clearGrassRing(world, fireSpot.x, fireSpot.y, 1);
+            }
             world.setTile(fireSpot.x, fireSpot.y, T.CAMPFIRE, null, this);
             world.grid[fireSpot.y][fireSpot.x].fuel = 220;
             world.grid[fireSpot.y][fireSpot.x].temp = 360;
@@ -1095,7 +1225,7 @@
     };
   },
 
-  canPlaceOutdoorCommunalStorageAt(world, tx, ty, structType) {
+  canPlaceOutdoorCommunalStorageAt(world, tx, ty, structType, skipBfs = false) {
     if (!world.inBounds(tx, ty)) return false;
     const T = Sim.CONFIG.TILES;
     if (world.roadGrid && world.roadGrid[ty * world.w + tx] > 0) return false;
@@ -1151,7 +1281,7 @@
     }
     if (solidNeighbors >= 2) return false;
 
-    if (this.canReachTileBFS && !this.canReachTileBFS(world, tx, ty, 24)) return false;
+    if (!skipBfs && this.canReachTileBFS && !this.canReachTileBFS(world, tx, ty, 24)) return false;
     return true;
   },
 
@@ -1162,6 +1292,10 @@
       return false;
     }
     const T = Sim.CONFIG.TILES;
+    const hasZones = Boolean(world._zonedTileCount > 0 && world.zoneGrid && world.scoreFootprintForZone);
+    const craftCnt = hasZones
+      ? (world._zoneCounts ? world._zoneCounts.craft : (world.getZoneCounts ? world.getZoneCounts().craft : 0))
+      : 0;
 
     // Reuse our locked spot if still valid so builders don't hop spots every tick!
     let spot = null;
@@ -1170,7 +1304,12 @@
       const prevT = world.grid[this._errandSpotY][this._errandSpotX];
       const upgradingCrate = structType === T.STONE_GRANARY && prevT.type === T.WOOD_CRATE;
       const isRackIndoor = structType === T.DRYING_RACK && (prevT.isIndoors || (world.roomGrid && world.roomGrid[this._errandSpotY * world.w + this._errandSpotX] > 0));
-      const validReuse = !isRackIndoor && (upgradingCrate ||
+      let reuseZoneOk = true;
+      if (hasZones && !prevT.isIndoors) {
+        const rz = world.zoneGrid[this._errandSpotY * world.w + this._errandSpotX];
+        if (rz === 1 || rz === 2 || rz === 4 || rz === 5 || (craftCnt > 0 && rz === 0)) reuseZoneOk = false;
+      }
+      const validReuse = reuseZoneOk && !isRackIndoor && (upgradingCrate ||
                          ((prevT.type === T.GRASS || prevT.type === T.DIRT || prevT.type === T.ASH) && !prevT.onFire));
       if (validReuse && (!prevT.isIndoors || prevT.type === T.WOOD_CRATE || this.canPlaceInteriorPropAt(world, this._errandSpotX, this._errandSpotY, false)) &&
           (prevT.isIndoors || !(world.isTileInCultivatorPlotZone && world.isTileInCultivatorPlotZone(this._errandSpotX, this._errandSpotY, 1))) &&
@@ -1183,18 +1322,21 @@
 
     // Stone Granary can directly upgrade an old moldy Wood Crate!
     if (!spot && structType === T.STONE_GRANARY) {
-      spot = this.findHomeAnchoredStorage(world, (t, sx, sy) =>
-        t.type === T.WOOD_CRATE && this.isFriendlyStorage(world, t, sx, sy) && !this.isSpotClaimedByOtherBuilder(world, this._npcs, sx, sy),
-        36
-      );
+      spot = this.findHomeAnchoredStorage(world, (t, sx, sy) => {
+        if (t.type !== T.WOOD_CRATE || !this.isFriendlyStorage(world, t, sx, sy) || this.isSpotClaimedByOtherBuilder(world, this._npcs, sx, sy)) return false;
+        if (hasZones && !t.isIndoors && craftCnt > 0) {
+          const cz = world.zoneGrid[sy * world.w + sx];
+          if (cz === 1 || cz === 2 || cz === 4 || cz === 5) return false;
+        }
+        return true;
+      }, 36);
     }
 
     if (!spot) {
       const campTile = world.grid[camp.y][camp.x];
       const campIsHearth = campTile.type === T.HEARTH;
       const campIsIndoorHearth = campIsHearth && campTile.isIndoors && campTile.roomId > 0;
-      const hasZones = Boolean(world._zonedTileCount > 0 && world.scoreFootprintForZone);
-      const isOkStorageTile = (tx, ty) => {
+      const isOkStorageTile = (tx, ty, skipBfs = false) => {
         if (!world.inBounds(tx, ty)) return false;
         if (tx === this.x && ty === this.y && this.inventory[matName] >= cost) return false;
         if (this.isSpotClaimedByOtherBuilder(world, this._npcs, tx, ty)) return false;
@@ -1207,7 +1349,7 @@
         if (tile.isIndoors && !this.canPlaceInteriorPropAt(world, tx, ty, false)) return false;
         if (!tile.isIndoors && world.isTileInCultivatorPlotZone && world.isTileInCultivatorPlotZone(tx, ty, 1)) return false;
         if (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(tx, ty)) return false;
-        if (!tile.isIndoors && !this.canPlaceOutdoorCommunalStorageAt(world, tx, ty, structType)) return false;
+        if (!tile.isIndoors && !this.canPlaceOutdoorCommunalStorageAt(world, tx, ty, structType, skipBfs)) return false;
         if (this.blocksAnyDoorway(world, tx, ty)) return false;
         const validGround = tile.type === T.GRASS || tile.type === T.DIRT || tile.type === T.ASH ||
           (tile.isIndoors && structType !== T.DRYING_RACK && (tile.type === T.WOOD_FLOOR || tile.type === T.STONE_FLOOR));
@@ -1215,48 +1357,85 @@
       };
 
       if (hasZones) {
-        // v2.8.0b: Radial expansion with O(1) zone check BEFORE BFS; caps total BFS checks per call!
-        let bestCraftX = -1, bestCraftY = -1;
-        let bestUnzX = -1, bestUnzY = -1;
-        let bestFbX = -1, bestFbY = -1;
-        let bfsChecks = 0;
-        const maxR = 20;
-        for (let rad = 1; rad <= maxR && bestCraftX < 0 && bfsChecks < 6; rad++) {
-          for (let dy = -rad; dy <= rad && bestCraftX < 0 && bfsChecks < 6; dy++) {
-            for (let dx = -rad; dx <= rad && bestCraftX < 0 && bfsChecks < 6; dx++) {
-              if (Math.max(Math.abs(dx), Math.abs(dy)) !== rad) continue;
+        // v2.8.3c: Full-map zero-alloc 3-tier Craft zone scan:
+        // Tier 1 = Craft (3), Tier 2 = strictly Unzoned (0), Tier 3 = last-resort fallback.
+        // Hard-rejects Plaza (1), Estates (2), and Commons (4) whenever any Craft or Unzoned tile exists!
+        if (structType !== T.DRYING_RACK && campIsIndoorHearth && this.homeRoomId > 0) {
+          for (let dy = -2; dy <= 2 && !spot; dy++) {
+            for (let dx = -2; dx <= 2 && !spot; dx++) {
               const tx = camp.x + dx;
               const ty = camp.y + dy;
               if (!world.inBounds(tx, ty)) continue;
               const tile = world.grid[ty][tx];
-              if (!tile || tile.onFire) continue;
-              if (tile.isIndoors) {
-                if (bestUnzX < 0 && isOkStorageTile(tx, ty)) {
-                  bestUnzX = tx; bestUnzY = ty;
-                }
-                continue;
-              }
-              const zVal = world.zoneGrid[ty * world.w + tx];
-              if (zVal === 3) {
-                if (isOkStorageTile(tx, ty)) {
-                  bestCraftX = tx; bestCraftY = ty;
-                }
-                bfsChecks++;
-              } else if (zVal !== 4 && zVal !== 2) {
-                if (bestUnzX < 0 && isOkStorageTile(tx, ty)) {
-                  bestUnzX = tx; bestUnzY = ty;
-                  bfsChecks++;
-                }
-              } else if (bestFbX < 0 && isOkStorageTile(tx, ty)) {
-                bestFbX = tx; bestFbY = ty;
-                bfsChecks++;
+              if (tile && tile.isIndoors && tile.roomId === this.homeRoomId && isOkStorageTile(tx, ty, true)) {
+                spot = { x: tx, y: ty };
               }
             }
           }
         }
-        if (bestCraftX >= 0) spot = { x: bestCraftX, y: bestCraftY };
-        else if (bestUnzX >= 0) spot = { x: bestUnzX, y: bestUnzY };
-        else if (bestFbX >= 0) spot = { x: bestFbX, y: bestFbY };
+        if (!spot) {
+          let bestCraftX = -1, bestCraftY = -1, bestCraftScore = Infinity;
+          let bestUnzX = -1, bestUnzY = -1, bestUnzD = Infinity;
+          let bestFbX = -1, bestFbY = -1, bestFbD = Infinity;
+          const zg = world.zoneGrid;
+          const isRack = structType === T.DRYING_RACK;
+          for (let ty = 1; ty < world.h - 1; ty++) {
+            const rOff = ty * world.w;
+            for (let tx = 1; tx < world.w - 1; tx++) {
+              const tile = world.grid[ty][tx];
+              if (!tile || tile.onFire || tile.isIndoors) continue;
+              const zVal = zg[rOff + tx];
+              if (zVal === 3) {
+                const tp = tile.type;
+                if (tp !== T.GRASS && tp !== T.DIRT && tp !== T.ASH) continue;
+                let score = Math.abs(tx - camp.x) + Math.abs(ty - camp.y);
+                if (isRack) {
+                  let nearCraftFire = false;
+                  for (let fy = Math.max(1, ty - 2); fy <= Math.min(world.h - 2, ty + 2) && !nearCraftFire; fy++) {
+                    const fOff = fy * world.w;
+                    for (let fx = Math.max(1, tx - 2); fx <= Math.min(world.w - 2, tx + 2); fx++) {
+                      const ft = world.grid[fy][fx];
+                      if (ft && ft.type === T.CAMPFIRE && !ft.isIndoors && ft.fuel > 0 && zg[fOff + fx] === 3) {
+                        nearCraftFire = true;
+                        break;
+                      }
+                    }
+                  }
+                  if (nearCraftFire) score -= 1000;
+                }
+                if (score >= bestCraftScore) continue;
+                if (world.isSameRiverBank && !world.isSameRiverBank(this.x, this.y, tx, ty)) continue;
+                if (isOkStorageTile(tx, ty, true)) {
+                  bestCraftScore = score;
+                  bestCraftX = tx; bestCraftY = ty;
+                }
+              } else if (zVal === 0 && bestCraftX < 0) {
+                const tp = tile.type;
+                if (tp !== T.GRASS && tp !== T.DIRT && tp !== T.ASH) continue;
+                const d = Math.abs(tx - camp.x) + Math.abs(ty - camp.y);
+                if (d >= bestUnzD) continue;
+                if (world.isSameRiverBank && !world.isSameRiverBank(this.x, this.y, tx, ty)) continue;
+                if (isOkStorageTile(tx, ty, true)) {
+                  bestUnzD = d;
+                  bestUnzX = tx; bestUnzY = ty;
+                }
+              } else if (bestCraftX < 0 && bestUnzX < 0) {
+                const tp = tile.type;
+                if (tp !== T.GRASS && tp !== T.DIRT && tp !== T.ASH) continue;
+                const d = Math.abs(tx - camp.x) + Math.abs(ty - camp.y);
+                if (d >= bestFbD) continue;
+                if (world.isSameRiverBank && !world.isSameRiverBank(this.x, this.y, tx, ty)) continue;
+                if (isOkStorageTile(tx, ty, true)) {
+                  bestFbD = d;
+                  bestFbX = tx; bestFbY = ty;
+                }
+              }
+            }
+          }
+          if (bestCraftX >= 0) spot = { x: bestCraftX, y: bestCraftY };
+          else if (bestUnzX >= 0) spot = { x: bestUnzX, y: bestUnzY };
+          else if (bestFbX >= 0) spot = { x: bestFbX, y: bestFbY };
+        }
       } else {
         const radii = structType === T.DRYING_RACK ? (campIsIndoorHearth ? [4, 5, 6] : [1, 2]) : [distFromFire, 2];
         for (let ri = 0; ri < radii.length && !spot; ri++) {
@@ -2109,13 +2288,21 @@
       }
       const emberClear = (fx, fy, rad) => {
         if (world.isTileEmberClear && !world.isTileEmberClear(fx, fy)) return false;
-        for (let cdy = -rad; cdy <= rad; cdy++) {
-          for (let cdx = -rad; cdx <= rad; cdx++) {
+        const scanR = Math.max(rad, 3);
+        for (let cdy = -scanR; cdy <= scanR; cdy++) {
+          for (let cdx = -scanR; cdx <= scanR; cdx++) {
             const nx = fx + cdx, ny = fy + cdy;
             if (!world.inBounds(nx, ny)) continue;
             const nIdx = ny * world.w + nx;
-            const ntp = world.grid[ny][nx].type;
-            if (ntp === T.WOOD_WALL || ntp === T.HARDWOOD_WALL || Sim.isAnyDoorTile(ntp) || (world.roomGrid && world.roomGrid[nIdx] > 0)) {
+            const nt = world.grid[ny][nx];
+            const ntp = nt.type;
+            if (Math.abs(cdx) <= 3 && Math.abs(cdy) <= 3 &&
+                ntp === T.CAMPFIRE && !nt.isIndoors && nt.fuel > 0 && (nx !== fx || ny !== fy)) {
+              return false;
+            }
+            if (Math.abs(cdx) <= rad && Math.abs(cdy) <= rad &&
+                (ntp === T.WOOD_WALL || ntp === T.HARDWOOD_WALL || Sim.isAnyDoorTile(ntp) ||
+                 (world.roomGrid && world.roomGrid[nIdx] > 0))) {
               return false;
             }
           }
@@ -2552,6 +2739,7 @@
     // v1.7.2: Never starve while resting warm & safe indoors!
     if (this.hunger < 28 && carriedFood === 0) {
       this._shelteringIndoors = false;
+      this._warmthRetreatLock = false;
       if (this.withdrawFoodFromStorage(world)) return true;
       return false;
     }
@@ -2574,6 +2762,7 @@
     if (!homeLit && this.inventory.wood < 1 && (this.warmth < 55 || world.weather === 'Snow' || world.ambientTemp < 4)) {
       this.setCd(Sim.CD.UNHEATED_HOME, (world.tickCount || 0) + 55);
       this._shelteringIndoors = false;
+      this._warmthRetreatLock = false;
       this._shelterCommitUntil = 0;
       if (this.handleWarmthNeed(world, npcs, log)) return true;
       return false;
@@ -2614,6 +2803,9 @@
       if ((this.x !== shelterDest.x || this.y !== shelterDest.y) && this.moveToward(world, shelterDest.x, shelterDest.y)) {
         const isStorm = world.weather === 'Rain' || world.weather === 'Snow';
         this._indoorDwellUntil = Math.max(this._indoorDwellUntil || 0, world.tickCount + (isStorm ? 180 : 40));
+        if (this._actLockDomain === 'quarry_trek') this.clearActivityLock('quarry_trek');
+        this._quarryWeatherCdUntil = Math.max(this._quarryWeatherCdUntil || 0, world.tickCount + 90);
+        if (this.warmth < 55) this._warmthRetreatLock = true;
         this.action = world.weather === 'Snow' ? 'Heading home out of the snow' : (isStorm ? 'Heading home out of the rain' : 'Retreating home for warmth');
         if (Math.random() < 0.04) {
           this.say(world.weather === 'Snow' ? 'Blizzard coming down—heading inside!' : (isStorm ? 'Heading home out of the rain!' : 'Heading inside for the night.'));
@@ -2624,6 +2816,7 @@
     }
 
     // Inside our cozy roofed Hearth Room: refresh indoor dwell hysteresis while storming/chilly (180t for storms!)
+    if (this.warmth >= 55) this._warmthRetreatLock = false;
     if (world.weather === 'Rain' || world.weather === 'Snow' || this.warmth < 75) {
       const stormHold = (world.weather === 'Rain' || world.weather === 'Snow') ? 180 : 40;
       this._indoorDwellUntil = Math.max(this._indoorDwellUntil || 0, world.tickCount + stormHold);
@@ -3359,16 +3552,73 @@
         b.lastX = fx;
         b.lastY = fy;
       }
+      const wasBurningGrass = (ft.type === T.GRASS);
+      const wasRackOrCrate = (ft.type === T.DRYING_RACK || ft.type === T.WOOD_CRATE);
       ft.lastBlazeId = ft.blazeId;
       ft.lastBlazeTick = world.tickCount;
       ft.blazeId = 0;
       ft.onFire = false;
       if (world.fireSmolderGrid) world.fireSmolderGrid[fy * world.w + fx] = 0;
+      if (world.fireDampGrid && world.fireDampGrid[fy * world.w + fx] < 90) {
+        world.fireDampGrid[fy * world.w + fx] = 90;
+      }
       ft.temp = Math.min(ft.temp, 45);
+      if (wasBurningGrass) {
+        const nextTemp = ft.temp;
+        const nextMoist = ft.moisture;
+        world.setTile(fx, fy, T.DIRT, null, null, true);
+        world.grid[fy][fx].temp = nextTemp;
+        world.grid[fy][fx].moisture = nextMoist;
+      }
+      let snuffedUnsafeFire = false;
+      if (ft.type === T.WOOD_DOOR || ft.type === T.WOOD_WALL || ft.type === T.HARDWOOD_WALL) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = fy + dy;
+          if (ny < 0 || ny >= world.h) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = fx + dx;
+            if (nx < 0 || nx >= world.w) continue;
+            const nt = world.grid[ny][nx];
+            if (nt && nt.type === T.CAMPFIRE && !nt.isIndoors) {
+              world.setTile(nx, ny, T.ASH, null, null, false);
+              snuffedUnsafeFire = true;
+            }
+          }
+        }
+      } else if (wasRackOrCrate) {
+        let litCampCount = 0;
+        for (let dy = -2; dy <= 2; dy++) {
+          const ny = fy + dy;
+          if (ny < 0 || ny >= world.h) continue;
+          for (let dx = -2; dx <= 2; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = fx + dx;
+            if (nx < 0 || nx >= world.w) continue;
+            const nt = world.grid[ny][nx];
+            if (nt && nt.type === T.CAMPFIRE && !nt.isIndoors && nt.fuel > 0) {
+              litCampCount++;
+              if (litCampCount >= 2) {
+                world.setTile(nx, ny, T.ASH, null, null, false);
+                snuffedUnsafeFire = true;
+              }
+            }
+          }
+        }
+      }
       this.action = 'Beating out flames!';
       this._didStationaryWork = true;
       if (this.thoughtCooldown <= 0) {
-        this.say('Smothered that spark before it caught the roof!', 'danger', false, 'Beat out encroaching wildfire flames!');
+        this.say(
+          snuffedUnsafeFire
+            ? 'Snuffed that unsafe campfire beside the doorway!'
+            : 'Smothered that spark before it caught the roof!',
+          'danger',
+          false,
+          snuffedUnsafeFire
+            ? 'Snuffed an unsafe outdoor campfire beside a wooden structure!'
+            : 'Beat out encroaching wildfire flames!'
+        );
       }
       this.moveCooldown = 3;
       return true;
@@ -3916,9 +4166,10 @@
       return true;
     }
 
-    // 3. Daytime Safe-Surplus Brewing (06:00-17:30): seasonal safety floor (Winter stricter 3.5*livingPop; Spring/Summer/Autumn 2.2*adultCount)!
+    // 3. Daytime Safe-Surplus Brewing (06:00-17:30, plus early-evening top-up up to 20:30 when cask <= 6)
     const aleCap = world.tavernAleCap || 60;
-    if ((world.tavernAle || 0) < aleCap && world.hour >= 6.0 && world.hour < 17.5 && world.tickCount >= (this._brewCooldownUntil || 0)) {
+    const inBrewWindow = world.hour >= 6.0 && (world.hour < 17.5 || (world.hour < 20.5 && (world.tavernAle || 0) <= 6));
+    if ((world.tavernAle || 0) < aleCap && inBrewWindow && world.tickCount >= (this._brewCooldownUntil || 0)) {
       let livingPop = 0;
       let adultCount = 0;
       if (npcs) {
@@ -3948,10 +4199,10 @@
           const isBerryFallback = !canBrewGrain && canBrewBerryMead;
           const used = world.consumeSurplusRawForBrewing(2, tvLive.vatX, tvLive.vatY, isBerryFallback ? Math.min(safetyFloor, 16) : safetyFloor);
           if (used >= 2) {
-            const aleGain = isBerryFallback ? 2 : 3;
+            const aleGain = isBerryFallback ? 4 : 6;
             world.tavernAle = Math.min(aleCap, (world.tavernAle || 0) + aleGain);
             if (world.stats) world.stats.tavernAle = world.tavernAle;
-            this._brewCooldownUntil = world.tickCount + (isBerryFallback ? 54 : 36);
+            this._brewCooldownUntil = world.tickCount + (isBerryFallback ? 36 : 28);
             this.action = isBerryFallback ? 'Brewing berry mead at the Tavern' : 'Brewing mead at the Tavern';
             this._didStationaryWork = true;
             if (this.thoughtCooldown <= 0 && Math.random() < 0.25) {

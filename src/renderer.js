@@ -6279,21 +6279,70 @@ window.Sim = window.Sim || {};
       }
     }
 
-    if (activeTool && App.hoverX >= 0 && App.hoverY >= 0 && w.inBounds(App.hoverX, App.hoverY)) {
-      const sz = (App.zoningBrushSize >= 5) ? 5 : ((App.zoningBrushSize >= 3) ? 3 : 1);
-      const half = sz >> 1;
-      const x0 = Math.max(0, App.hoverX - half);
-      const y0 = Math.max(0, App.hoverY - half);
-      const x1 = Math.min(W - 1, App.hoverX + half);
-      const y1 = Math.min(H - 1, App.hoverY + half);
+    const zd = App.zoneDrag;
+    if (zd && zd.active) {
+      const x0 = Math.max(0, Math.min(zd.startX, zd.curX));
+      const x1 = Math.min(W - 1, Math.max(zd.startX, zd.curX));
+      const y0 = Math.max(0, Math.min(zd.startY, zd.curY));
+      const y1 = Math.min(H - 1, Math.max(zd.startY, zd.curY));
+      const wTiles = x1 - x0 + 1;
+      const hTiles = y1 - y0 + 1;
+      let stroke = '#e2e8f0';
+      let fill = 'rgba(226, 232, 240, 0.16)';
+      if (zd.mode === 'clear') {
+        stroke = '#f87171';
+        fill = 'rgba(239, 68, 68, 0.24)';
+      } else if (zd.mode === 'erase') {
+        stroke = '#cbd5e1';
+        fill = 'rgba(148, 163, 184, 0.20)';
+      } else {
+        const zId = Number(zd.mode);
+        if (ZMETA[zId]) {
+          stroke = ZMETA[zId].border;
+          fill = ZMETA[zId].fill;
+        }
+      }
+      const rx = x0 * S;
+      const ry = y0 * S;
+      const rw = wTiles * S;
+      const rh = hTiles * S;
+      ctx.save();
+      ctx.fillStyle = fill;
+      ctx.fillRect(rx, ry, rw, rh);
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 3]);
+      ctx.strokeRect(rx + 0.5, ry + 0.5, rw - 1, rh - 1);
+      ctx.setLineDash([]);
+      const label = `${wTiles}\u00d7${hTiles}`;
+      ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+      const tw = ctx.measureText(label).width + 10;
+      const th = 16;
+      const curPx = zd.curX * S + S + 6;
+      const curPy = zd.curY * S + S + 6;
+      const lx = Math.max(2, Math.min(W * S - tw - 2, curPx));
+      const ly = Math.max(2, Math.min(H * S - th - 2, curPy));
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
+      ctx.fillRect(lx, ly, tw, th);
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(lx + 0.5, ly + 0.5, tw - 1, th - 1);
+      ctx.fillStyle = '#f8fafc';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, lx + tw * 0.5, ly + th * 0.5 + 0.5);
+      ctx.restore();
+    } else if (activeTool && App.hoverX >= 0 && App.hoverY >= 0 && w.inBounds(App.hoverX, App.hoverY)) {
+      const x0 = App.hoverX;
+      const y0 = App.hoverY;
       let stroke = '#e2e8f0';
       let fill = 'rgba(226, 232, 240, 0.14)';
       if (activeTool === 'clear') {
         stroke = '#f87171';
-        fill = 'rgba(239, 68, 68, 0.22)';
+        fill = 'rgba(239, 68, 68, 0.20)';
       } else if (activeTool === 'erase') {
         stroke = '#cbd5e1';
-        fill = 'rgba(148, 163, 184, 0.18)';
+        fill = 'rgba(148, 163, 184, 0.16)';
       } else {
         const zId = Number(activeTool);
         if (ZMETA[zId]) {
@@ -6304,9 +6353,11 @@ window.Sim = window.Sim || {};
       ctx.save();
       ctx.fillStyle = fill;
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 1.75;
-      ctx.fillRect(x0 * S, y0 * S, (x1 - x0 + 1) * S, (y1 - y0 + 1) * S);
-      ctx.strokeRect(x0 * S + 0.5, y0 * S + 0.5, (x1 - x0 + 1) * S - 1, (y1 - y0 + 1) * S - 1);
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 2]);
+      ctx.fillRect(x0 * S, y0 * S, S, S);
+      ctx.strokeRect(x0 * S + 0.5, y0 * S + 0.5, S - 1, S - 1);
+      ctx.setLineDash([]);
       ctx.restore();
     }
   }

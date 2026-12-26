@@ -7,7 +7,7 @@ const assert = require('assert');
 
 // test_v281_mason_roads.js — Verification suite for v2.8.1 Mason-Built Hub-and-Spoke Roads
 
-const ROOT = __dirname;
+const ROOT = path.resolve(__dirname, '..');
 const SRC_ORDER = [
   'src/config.js', 'src/meta.js', 'src/logger.js', 'src/audio.js', 'src/traits.js',
   'src/appearances.js', 'src/stage_renderer.js', 'src/world.js', 'src/world_path.js',
@@ -92,7 +92,7 @@ function buildHouse(w, T, x0, y0, doorOffX = 2, isMoot = false, isTavern = false
   }
 }
 
-// --- TEST 1: Parse all 24 src/*.js & verify v2.8.1a / ?v=281 ---
+// --- TEST 1: Parse all 24 src/*.js & verify v2.8.1a / ?v=288 ---
 for (const rel of SRC_ORDER) {
   const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   new vm.Script(code, { filename: rel });
@@ -100,12 +100,12 @@ for (const rel of SRC_ORDER) {
 const ctx = createSimContext();
 const Sim = ctx.window.Sim;
 const T = Sim.CONFIG.TILES;
-assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.2', `Expected v2.8.2, got ${Sim.BUILD_VERSION}`);
+assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.4a', `Expected v2.8.3a, got ${Sim.BUILD_VERSION}`);
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-assert(html.includes('<title>Illmanor — v2.8.2</title>'), 'index.html title missing v2.8.1a');
-assert(html.includes('style.css?v=281'), 'style.css missing ?v=281');
-for (const rel of SRC_ORDER) assert(html.includes(`${rel}?v=281`), `Missing ${rel}?v=281`);
-console.log('PASS 1: All 24/24 src/*.js parse cleanly, v2.8.1a & ?v=281 verified');
+assert(html.includes('<title>Illmanor — v2.8.4a</title>'), 'index.html title missing v2.8.1a');
+assert(html.includes('style.css?v=288'), 'style.css missing ?v=288');
+for (const rel of SRC_ORDER) assert(html.includes(`${rel}?v=288`), `Missing ${rel}?v=288`);
+console.log('PASS 1: All 24/24 src/*.js parse cleanly, v2.8.1a & ?v=288 verified');
 
 // --- TEST 2: Normal NPC walking no longer generates desire paths on grass ---
 {

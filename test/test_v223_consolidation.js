@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const ROOT = __dirname;
+const ROOT = path.resolve(__dirname, '..');
 
 // Minimal mock canvas context that records draw calls & pixel fills for stage verification
 function makeMockCtx() {

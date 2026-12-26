@@ -102,7 +102,15 @@
           }
         }
         const est = world.getEstateByRoomId ? world.getEstateByRoomId(t.roomId) : null;
+        const prevHomeRoomId = this.homeRoomId;
         this.homeRoomId = (est && est.hearthRoomId > 0) ? est.hearthRoomId : t.roomId;
+        if (this.geniusRole === 'Alchemist' && est && est.id > 0 && prevHomeRoomId !== this.homeRoomId &&
+            world.clearStaleAlchemistStationRefs) {
+          world.clearStaleAlchemistStationRefs(this.id, est.id);
+          if (this.setCd && Sim.CD && Sim.CD.PROP_RELOCATE !== undefined) {
+            this.setCd(Sim.CD.PROP_RELOCATE, 0);
+          }
+        }
         this.recordSavedHomeShells(world, est, t.roomId);
         return this.homeRoomId;
       }
@@ -585,6 +593,10 @@
       this.bedX = -1;
       this.bedY = -1;
       this.syncHomeRoom(world);
+      if (this.geniusRole === 'Alchemist' && world.clearStaleAlchemistStationRefs) {
+        world.clearStaleAlchemistStationRefs(this.id, bestEst.id);
+        if (this.setCd && Sim.CD && Sim.CD.PROP_RELOCATE !== undefined) this.setCd(Sim.CD.PROP_RELOCATE, 0);
+      }
 
       const householdClaimants = [this];
       if (partner) {
@@ -600,6 +612,10 @@
         partner.bedX = -1;
         partner.bedY = -1;
         partner.syncHomeRoom(world);
+        if (partner.geniusRole === 'Alchemist' && world.clearStaleAlchemistStationRefs) {
+          world.clearStaleAlchemistStationRefs(partner.id, bestEst.id);
+          if (partner.setCd && Sim.CD && Sim.CD.PROP_RELOCATE !== undefined) partner.setCd(Sim.CD.PROP_RELOCATE, 0);
+        }
         householdClaimants.push(partner);
       }
       if (prevEst1 > 0 && prevEst1 !== bestEst.id && world.releaseVacatedEstateIfEmpty) {
@@ -1278,7 +1294,8 @@
       if (this.tryBuildCivicLamp(world, npcs, log)) return true;
     }
 
-    const camp = this.findNearestReachableTile(world, T.CAMPFIRE, 16) ||
+    const campRad = this.memory.fireFear >= 0.35 ? 36 : 16;
+    const camp = this.findNearestReachableTile(world, T.CAMPFIRE, campRad) ||
                  this.findNearestReachableTile(world, T.HEARTH, 16, (t) => t.fuel > 0);
 
     // 1. Clear bare-dirt firebreaks around outdoor campfires once fireFear >= 0.35
@@ -1774,18 +1791,26 @@
       const tp = world.grid[bestY][bestX].type;
       const bIdx = bestY * W + bestX;
       const wasCobble = tp === T.COBBLE_ROAD || (world.roadGrid && world.roadGrid[bIdx] === 2);
+      const hadDecor = Boolean(world.seasonalDecorGrid && world.seasonalDecorGrid[bIdx] > 0);
       if (this.inventory) {
         if (wasCobble || tp === T.STONE_WALL || tp === T.ASHLAR_WALL || tp === T.STONE_FLOOR ||
-            tp === T.STONE_NODE || tp === T.IRON_ORE || tp === T.STONE_GRANARY) {
+            tp === T.STONE_NODE || tp === T.IRON_ORE || tp === T.STONE_GRANARY ||
+            tp === T.STONE_BRAZIER || tp === T.HEARTH) {
           this.inventory.stone = Math.min(8, (this.inventory.stone || 0) + 1);
         } else if (tp === T.WOOD_WALL || tp === T.HARDWOOD_WALL || tp === T.WOOD_DOOR ||
-                   tp === T.WOOD_FLOOR || tp === T.WOOD_CRATE || tp === T.TREE || tp === T.DRYING_RACK) {
+                   tp === T.WOOD_FLOOR || tp === T.WOOD_CRATE || tp === T.TREE || tp === T.DRYING_RACK ||
+                   tp === T.TORCH_POST || tp === T.MOOT_BENCH || tp === T.TAVERN_TABLE ||
+                   tp === T.BAR_COUNTER || tp === T.BED || tp === T.BREWING_VAT) {
           this.inventory.wood = Math.min(8, (this.inventory.wood || 0) + 1);
         }
+      }
+      if (hadDecor && world.removeSeasonalDecorAt) {
+        world.removeSeasonalDecorAt(bestX, bestY);
       }
       world.grid[bestY][bestX].isRoadDirt = false;
       world.grid[bestY][bestX].traffic = 0;
       world.setTile(bestX, bestY, T.GRASS);
+      if (world.porchLanternGrid) world.porchLanternGrid[bIdx] = 0;
       if (world.roadGrid && world.roadGrid[bIdx] !== 0) {
         if (world.roadGrid[bIdx] === 1 && world.stats) world.stats.dirtPaths = Math.max(0, (world.stats.dirtPaths || 0) - 1);
         else if (world.roadGrid[bIdx] === 2 && world.stats) world.stats.cobbleRoads = Math.max(0, (world.stats.cobbleRoads || 0) - 1);
@@ -1793,6 +1818,9 @@
       }
       world.grid[bestY][bestX].isRoadDirt = false;
       world.grid[bestY][bestX].traffic = 0;
+      if (tp === T.TORCH_POST || tp === T.STONE_BRAZIER || hadDecor) {
+        world.lightDirty = true;
+      }
       if (world.stats) world.stats.clearTilesReclaimed = (world.stats.clearTilesReclaimed || 0) + 1;
       if (world._clearTileCount > 0 && world.clearGrid[bIdx] === 1) {
         world.clearGrid[bIdx] = 0;
@@ -2107,6 +2135,9 @@
           }
         }
         if (other.homeProject) {
+          const hasZ = Boolean(world._zonedTileCount > 0 && world.zoneGrid);
+          const canDefyP = !this.isExiled && this.hasTrait && (this.hasTrait('turf_builder') || this.hasTrait('covetous'));
+          if (hasZ && !canDefyP && other.homeProject.encroachedZone > 0) continue;
           this.homeProject = other.homeProject;
           return;
         }
@@ -2174,22 +2205,26 @@
     let bestScore = -9999;
     const isGreedy = !this.isExiled && this.isLandGreedyBuilder();
     const hasZones = Boolean(world._zonedTileCount > 0 && world.scoreFootprintForZone);
-    const canDefyZone = !this.isExiled && (amb.isTurfBuilder || isGreedy || (this.hasTrait && this.hasTrait('covetous')));
+    // v2.8.3c: Only explicit encroachment traits ([turf_builder] / [covetous]) may defy district zoning — never DNA-only builders!
+    const canDefyZone = !this.isExiled && (amb.isTurfBuilder || (this.hasTrait && this.hasTrait('covetous')));
     const maxPasses = 2;
 
     if (hasZones) {
-      // v2.8.0a: Hard default district filtering + full-map scan before any fallback!
+      // v2.8.0a / v2.8.3c: Hard default district filtering + full-map scan before any fallback!
       const evalResCand = (cx, cy, candW, candH, buf, allowLotEncroach, zoneMode) => {
         if (cx < 2 || cy < 2 || cx + candW + 1 >= world.w || cy + candH + 1 >= world.h) return -1e9;
         const zScore = world.scoreFootprintForZone(cx, cy, candW, candH, 'residential');
-        if (zoneMode === 'estates_only' && (zScore.estates <= 0 || zScore.restricted)) return -1e9;
-        if (zoneMode === 'non_forbidden' && zScore.restricted) return -1e9;
+        const isEstMode = zoneMode === 'estates_only' || zoneMode === 'estates_relaxed';
+        const isNonForbMode = zoneMode === 'non_forbidden' || zoneMode === 'non_forbidden_relaxed';
+        const isRelaxed = zoneMode === 'estates_relaxed' || zoneMode === 'non_forbidden_relaxed';
+        if (isEstMode && (zScore.estates <= 0 || zScore.restricted)) return -1e9;
+        if (isNonForbMode && zScore.restricted) return -1e9;
         const zBonus = zScore.bonus;
         const zEncroach = (zoneMode === 'fallback') ? 0 : (zScore.restricted ? (zScore.encroachedZone || 0) : 0);
         const zAllEst = (zScore.estates === zScore.total);
 
         const ringInfo = world.getHousingRingInfo ? world.getHousingRingInfo(cx + candW * 0.5, cy + candH * 0.5) : null;
-        if (ringInfo && zoneMode !== 'fallback') {
+        if (ringInfo && zoneMode !== 'fallback' && !isRelaxed) {
           const fitsRing = (candW <= ringInfo.maxW && candH <= ringInfo.maxH) ||
                            (candW <= ringInfo.maxH && candH <= ringInfo.maxW);
           if (!fitsRing) return -1e9;
@@ -2269,9 +2304,13 @@
         return sc;
       };
 
-      const scanSizes = sizeCandidates.some((sz) => sz[0] === 5 && sz[1] === 5)
+      let scanSizes = sizeCandidates.some((sz) => sz[0] === 5 && sz[1] === 5)
         ? sizeCandidates
         : sizeCandidates.concat([[5, 5]]);
+      if (!forceOuterFrontier) {
+        if (!scanSizes.some((sz) => sz[0] === 5 && sz[1] === 4)) scanSizes = scanSizes.concat([[5, 4]]);
+        if (!scanSizes.some((sz) => sz[0] === 4 && sz[1] === 5)) scanSizes = scanSizes.concat([[4, 5]]);
+      }
 
       // Tier A: Bounded defiance chance ONLY for [turf_builder] / greedy / [covetous]
       if (canDefyZone && Math.random() < (world.zoningOrdinanceActive ? 0.08 : 0.14)) {
@@ -2331,7 +2370,7 @@
             for (let cy = 2; cy + candH + 1 < world.h; cy += step) {
               for (let cx = 2; cx + candW + 1 < world.w; cx += step) {
                 const zc = world.zoneGrid[(cy + (candH >> 1)) * world.w + (cx + (candW >> 1))];
-                if (zc === 1 || zc === 3 || zc === 4) continue;
+                if (zc === 1 || zc === 3 || zc === 4 || zc === 5) continue;
                 evalResCand(cx, cy, candW, candH, buf, step === 1, 'non_forbidden');
               }
             }
@@ -2339,8 +2378,38 @@
         }
       }
 
-      // Tier D: True last-resort global safety fallback ONLY when ZERO Estates or Unzoned plots exist on the map!
-      if (chosenX < 0) {
+      // Tier C2: Ring-relaxed full-map Estates -> Unzoned sweep before ever permitting forbidden-zone fallback (skipped for upsize)
+      if (!forceOuterFrontier && chosenX < 0) {
+        const estCount2 = world._zoneCounts ? world._zoneCounts.estates : (world.getZoneCounts ? world.getZoneCounts().estates : 0);
+        if (estCount2 > 0) {
+          for (let si = 0; si < scanSizes.length && chosenX < 0; si++) {
+            const candW = scanSizes[si][0];
+            const candH = scanSizes[si][1];
+            for (let cy = 2; cy + candH + 1 < world.h; cy++) {
+              for (let cx = 2; cx + candW + 1 < world.w; cx++) {
+                if (world.zoneGrid[(cy + (candH >> 1)) * world.w + (cx + (candW >> 1))] !== 2) continue;
+                evalResCand(cx, cy, candW, candH, 1, true, 'estates_relaxed');
+              }
+            }
+          }
+        }
+      }
+      if (!forceOuterFrontier && chosenX < 0) {
+        for (let si = 0; si < scanSizes.length && chosenX < 0; si++) {
+          const candW = scanSizes[si][0];
+          const candH = scanSizes[si][1];
+          for (let cy = 2; cy + candH + 1 < world.h; cy++) {
+            for (let cx = 2; cx + candW + 1 < world.w; cx++) {
+              const zc = world.zoneGrid[(cy + (candH >> 1)) * world.w + (cx + (candW >> 1))];
+              if (zc === 1 || zc === 3 || zc === 4 || zc === 5) continue;
+              evalResCand(cx, cy, candW, candH, 1, true, 'non_forbidden_relaxed');
+            }
+          }
+        }
+      }
+
+      // Tier D: True last-resort global safety fallback ONLY when ZERO Estates or Unzoned plots exist on the map (never for upsize!)
+      if (!forceOuterFrontier && chosenX < 0) {
         for (let si = 0; si < scanSizes.length && chosenX < 0; si++) {
           const candW = scanSizes[si][0];
           const candH = scanSizes[si][1];
@@ -2855,8 +2924,8 @@
                     }
                     if (world._zonedTileCount > 0 && world.zoneGrid && !inOurExisting) {
                       const zAt = world.zoneGrid[cy * world.w + cx];
-                      // v2.8.0b: Explicitly allow Estates (2) and Unzoned (0) on every pass; only reject Plaza (1), Commons (4), or non-workshop Craft (3)
-                      if (zAt === 1 || zAt === 4 || (!forceWorkshop && zAt === 3)) {
+                      // v2.8.0b / v2.8.4: Explicitly allow Estates (2) and Unzoned (0) on every pass; reject Plaza (1), Commons (4), Municipal (5), or non-workshop Craft (3)
+                      if (zAt === 1 || zAt === 4 || zAt === 5 || (!forceWorkshop && zAt === 3)) {
                         valid = false;
                         break;
                       }
@@ -5034,6 +5103,7 @@
     const hasZones = Boolean(world._zonedTileCount > 0 && world.zoneGrid && world.scoreFootprintForZone);
     const passConfigs = hasZones
       ? [
+          { radX: world.w, radY: world.h, allowLotYard: true, sizes: [[5, 5], [5, 4], [4, 5]], zoneTier: 'municipal_only' },
           { radX: world.w, radY: world.h, allowLotYard: true, sizes: [[5, 5], [5, 4], [4, 5]], zoneTier: 'non_forbidden' },
           { radX: world.w, radY: world.h, allowLotYard: true, sizes: [[5, 5], [5, 4], [4, 5]], zoneTier: 'fallback' }
         ]
@@ -5058,9 +5128,12 @@
 
         for (let y0 = minY; y0 <= maxY; y0++) {
           for (let x0 = minX; x0 <= maxX; x0++) {
-            if (cfg.zoneTier === 'non_forbidden') {
-              const zg = world.scoreFootprintForZone(x0, y0, gw, gh, 'civic_gaol');
+            let munBonus = 0;
+            if (cfg.zoneTier === 'municipal_only' || cfg.zoneTier === 'non_forbidden') {
+              const zg = world.scoreFootprintForZone(x0, y0, gw, gh, 'municipal');
               if (zg.restricted) continue;
+              if (cfg.zoneTier === 'municipal_only' && zg.municipal <= 0) continue;
+              munBonus = zg.total > 0 ? ((zg.municipal / zg.total) * 260) : 0;
             }
             let valid = true;
             let treePenalty = 0;
@@ -5199,7 +5272,7 @@
             const distSelf = Math.abs((x0 + (gw >> 1)) - this.x) + Math.abs((y0 + (gh >> 1)) - this.y);
             const sizeBonus = (gw === 5 && gh === 4) ? 8 : (gw * gh >= 20 ? 5 : 0);
             const hubFit = distHub < 4 ? -14 : -Math.abs(distHub - 8) * 1.8;
-            const score = 120 + sizeBonus + hubFit - distSelf * 0.45 - treePenalty - lotPenalty - roadPenalty;
+            const score = 120 + munBonus + sizeBonus + hubFit - distSelf * 0.45 - treePenalty - lotPenalty - roadPenalty;
             if (score > bestScore) {
               bestScore = score;
               bestSite = {
@@ -5811,10 +5884,10 @@
     const hubX = estCount > 0 ? Math.round(sumX / estCount) : this.x;
     const hubY = estCount > 0 ? Math.round(sumY / estCount) : this.y;
 
-    // v1.5.1: Grand 9x7 Mead Hall (7x5 = 35 indoor tiles), fallback 8x6 only if terrain is tightly hemmed in
+    // v2.8.3: Expanded Grand Mead Hall 12x8 (10x6 interior), compact 10x8 fallback if terrain is hemmed in
     const sizeSpecs = [
-      { tw: 9, th: 7 },
-      { tw: 8, th: 6 }
+      { tw: 12, th: 8 },
+      { tw: 10, th: 8 }
     ];
     const hasZones = Boolean(world._zonedTileCount > 0 && world.zoneGrid && world.scoreFootprintForZone);
     const passConfigs = hasZones
@@ -5847,11 +5920,13 @@
             if (hasZones && cfgPass.zoneTier !== 'fallback') {
               const zt = world.scoreFootprintForZone(x0, y0, tw, th, 'civic_plaza');
               if (zt.restricted) continue;
-              const sDoorX = x0 + Math.floor(tw / 2);
+              const sDoorX = x0 + Math.floor(tw / 2) - 1;
+              const sDoorX2 = sDoorX + 1;
               const sStoopY = y0 + th;
               const stZ = (world.inBounds(sDoorX, sStoopY) && world.zoneGrid) ? world.zoneGrid[sStoopY * world.w + sDoorX] : 0;
-              if (stZ === 4 || stZ === 2) continue;
-              if (cfgPass.zoneTier === 'plaza_only' && zt.plaza <= 0 && stZ !== 1) continue;
+              const stZ2 = (world.inBounds(sDoorX2, sStoopY) && world.zoneGrid) ? world.zoneGrid[sStoopY * world.w + sDoorX2] : 0;
+              if (stZ === 4 || stZ === 2 || stZ2 === 4 || stZ2 === 2) continue;
+              if (cfgPass.zoneTier === 'plaza_only' && zt.plaza <= 0 && stZ !== 1 && stZ2 !== 1) continue;
             }
             let valid = true;
             let treePen = 0;
@@ -5918,15 +5993,21 @@
               continue;
             }
 
-            const doorX = x0 + Math.floor(tw / 2);
+            const doorX = x0 + Math.floor(tw / 2) - 1;
+            const doorX2 = doorX + 1;
             const doorY = y0 + th - 1;
             const stoopX = doorX;
+            const stoopX2 = doorX2;
             const stoopY = y0 + th;
-            if (!world.inBounds(stoopX, stoopY)) continue;
+            if (!world.inBounds(stoopX, stoopY) || !world.inBounds(stoopX2, stoopY)) continue;
             const stp = world.grid[stoopY][stoopX].type;
-            const stpHard = world.isHardNaturalObstacle ? world.isHardNaturalObstacle(stp) : (stp === T.STONE_NODE);
-            if ((!stp.walkable && stp !== T.TREE && stp !== T.BERRY_BUSH) || stpHard || stp.isDoor ||
-                stp.isStorage || stp.isLamp || stp === T.CAMPFIRE || stp === T.HEARTH || stp === T.BLOOMERY || stp === T.MEMORIAL) {
+            const stp2 = world.grid[stoopY][stoopX2].type;
+            const stoopBad = (st) => {
+              const hard = world.isHardNaturalObstacle ? world.isHardNaturalObstacle(st) : (st === T.STONE_NODE);
+              return (!st.walkable && st !== T.TREE && st !== T.BERRY_BUSH) || hard || st.isDoor ||
+                     st.isStorage || st.isLamp || st === T.CAMPFIRE || st === T.HEARTH || st === T.BLOOMERY || st === T.MEMORIAL;
+            };
+            if (stoopBad(stp) || stoopBad(stp2)) {
               continue;
             }
 
@@ -5937,34 +6018,37 @@
             const score = 100 - distHub * 1.4 - treePen - lotPen + Math.min(8, roadBonus) + zTav;
             if (score > bestScore) {
               bestScore = score;
-              const tables = (tw >= 9)
+              // North-wall service layout (hearth, bar counter, brewing vat on y0+1) & tucked side tables leaving wide open common room!
+              const bars = (tw >= 12)
                 ? [
-                    [x0 + 2, y0 + 3],
-                    [x0 + 3, y0 + 3],
-                    [x0 + 5, y0 + 3],
-                    [x0 + 6, y0 + 3]
+                    [x0 + 5, y0 + 1],
+                    [x0 + 6, y0 + 1],
+                    [x0 + 7, y0 + 1]
                   ]
                 : [
-                    [x0 + 2, y0 + 3],
-                    [x0 + 5, y0 + 3]
+                    [x0 + 4, y0 + 1],
+                    [x0 + 5, y0 + 1]
                   ];
+              const tables = [
+                [x0 + 1, y0 + 4],
+                [x0 + tw - 2, y0 + 4]
+              ];
               bestSite = {
                 x0,
                 y0,
                 w: tw,
                 h: th,
                 doorX,
+                doorX2,
                 doorY,
                 stoopX,
+                stoopX2,
                 stoopY,
                 hearthX: x0 + 1,
-                hearthY: y0 + 2,
+                hearthY: y0 + 1,
                 vatX: x0 + tw - 2,
                 vatY: y0 + 1,
-                bars: [
-                  [x0 + tw - 4, y0 + 1],
-                  [x0 + tw - 3, y0 + 1]
-                ],
+                bars,
                 tables,
                 ticksSpent: 0
               };
@@ -6046,6 +6130,7 @@
       }
     };
     considerClear(tp.stoopX, tp.stoopY);
+    if (tp.stoopX2 !== undefined && tp.stoopX2 !== tp.stoopX) considerClear(tp.stoopX2, tp.stoopY);
     for (let y = tp.y0; y < tp.y0 + tp.h; y++) {
       for (let x = tp.x0; x < tp.x0 + tp.w; x++) {
         const gt = world.grid[y][x];
@@ -6082,13 +6167,14 @@
       return false;
     }
 
-    // 2. Build Perimeter Walls (North wall + corners = STONE_WALL; side & front walls = WOOD_WALL)
+    // 2. Build Perimeter Walls (North wall + corners = STONE_WALL; side & front walls = WOOD_WALL; skip 2-tile south entrance!)
+    const doorX2 = (tp.doorX2 !== undefined) ? tp.doorX2 : tp.doorX;
     let nextWall = null;
     let bestWallD = 9999;
     for (let y = tp.y0; y < tp.y0 + tp.h; y++) {
       for (let x = tp.x0; x < tp.x0 + tp.w; x++) {
         const onPerim = (x === tp.x0 || x === tp.x0 + tp.w - 1 || y === tp.y0 || y === tp.y0 + tp.h - 1);
-        if (!onPerim || (x === tp.doorX && y === tp.doorY)) continue;
+        if (!onPerim || (y === tp.doorY && (x === tp.doorX || x === doorX2))) continue;
         const isCorner = (x === tp.x0 || x === tp.x0 + tp.w - 1) && (y === tp.y0 || y === tp.y0 + tp.h - 1);
         const wantType = (y === tp.y0 || isCorner) ? T.STONE_WALL : T.WOOD_WALL;
         if (world.grid[y][x].type !== wantType) {
@@ -6216,15 +6302,42 @@
     if (this.inventory.wood < 1) {
       return this.acquireCivicTavernMaterial(world, npcs, 'wood', log);
     }
-    const inDoorReach = Math.abs(tp.doorX - this.x) <= 1 && Math.abs(tp.doorY - this.y) <= 1 &&
-                        !(this.x === tp.doorX && this.y === tp.doorY) &&
+    const doorCols = (doorX2 !== tp.doorX) ? [tp.doorX, doorX2] : [tp.doorX];
+    let pendingDoorX = -1;
+    for (let di = 0; di < doorCols.length; di++) {
+      if (world.grid[tp.doorY][doorCols[di]].type !== T.WOOD_DOOR) {
+        pendingDoorX = doorCols[di];
+        break;
+      }
+    }
+    if (pendingDoorX < 0) pendingDoorX = tp.doorX;
+    const inDoorReach = Math.abs(pendingDoorX - this.x) <= 1 && Math.abs(tp.doorY - this.y) <= 1 &&
+                        !(this.x === pendingDoorX && this.y === tp.doorY) &&
                         !(this.x >= tp.x0 && this.x < tp.x0 + tp.w && this.y >= tp.y0 && this.y < tp.y0 + tp.h);
     if (inDoorReach) {
-      world.setTile(tp.doorX, tp.doorY, T.WOOD_DOOR, null, this);
+      world.setTile(pendingDoorX, tp.doorY, T.WOOD_DOOR, null, this);
       this.inventory.wood--;
+      // Check if any door leaf of the 2-tile entrance still remains unhung
+      let stillMissing = false;
+      for (let di = 0; di < doorCols.length; di++) {
+        if (world.grid[tp.doorY][doorCols[di]].type !== T.WOOD_DOOR) {
+          stillMissing = true;
+          break;
+        }
+      }
+      if (stillMissing) {
+        tp.lastProgressTick = world.tickCount;
+        this.commitWorkErrand(world, 'civic_tavern', 60);
+        this.action = 'Hanging Mead Hall double doors';
+        this._didStationaryWork = true;
+        this.moveCooldown = 2;
+        return true;
+      }
+      const leftDoorX = Math.min(tp.doorX, doorX2);
+      const rightDoorX = Math.max(tp.doorX, doorX2);
       if (world.mountPorchLantern) {
-        if (world.inBounds(tp.doorX - 1, tp.doorY)) world.mountPorchLantern(tp.doorX - 1, tp.doorY, this);
-        if (world.inBounds(tp.doorX + 1, tp.doorY)) world.mountPorchLantern(tp.doorX + 1, tp.doorY, this);
+        if (world.inBounds(leftDoorX - 1, tp.doorY)) world.mountPorchLantern(leftDoorX - 1, tp.doorY, this);
+        if (world.inBounds(rightDoorX + 1, tp.doorY)) world.mountPorchLantern(rightDoorX + 1, tp.doorY, this);
       }
       world.recalculateRooms();
       world.recalculateLightGrid();
@@ -7360,8 +7473,8 @@
                 const idx = gy * world.w + gx;
                 if (hasZones) {
                   const zv = world.zoneGrid[idx];
-                  // v2.8.0b: Allow Unzoned (0), Estates (2), and Craft (3) under Zoning Ordinance; avoid Plaza (1) & Commons (4) on Pass 0!
-                  if (cPass === 0 && (zv === 1 || zv === 4)) {
+                  // v2.8.0b / v2.8.4: Allow Unzoned (0), Estates (2), and Craft (3) under Zoning Ordinance; avoid Plaza (1), Commons (4) & Municipal (5) on Pass 0!
+                  if (cPass === 0 && (zv === 1 || zv === 4 || zv === 5)) {
                     valid = false;
                     break;
                   }
@@ -8794,37 +8907,79 @@
       const useHouse = this.homeRoomId > 0 && this.houseX >= 0 && world.inBounds(this.houseX, this.houseY);
       const cx = useHouse ? this.houseX : (this.homeX >= 0 && world.inBounds(this.homeX, this.homeY) ? this.homeX : this.x);
       const cy = useHouse ? this.houseY : (this.homeY >= 0 && world.inBounds(this.homeX, this.homeY) ? this.homeY : this.y);
+      const nearDoor = (fx, fy) => {
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = fy + dy;
+          if (ny < 0 || ny >= world.h) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = fx + dx;
+            if (nx < 0 || nx >= world.w) continue;
+            if (Sim.isAnyDoorTile(world.grid[ny][nx].type)) return true;
+          }
+        }
+        return false;
+      };
+      const adjWoodWall = (fx, fy) => {
+        for (let i = 0; i < 4; i++) {
+          const nx = fx + DIRS_4[i][0];
+          const ny = fy + DIRS_4[i][1];
+          if (!world.inBounds(nx, ny)) continue;
+          const ntp = world.grid[ny][nx].type;
+          if (ntp === T.WOOD_WALL || ntp === T.HARDWOOD_WALL) return true;
+        }
+        return false;
+      };
       if (world._zonedTileCount > 0 && world.zoneGrid) {
-        // v2.8.0a: Tier 1 = Craft (3), Tier 2 = Unzoned/non-forbidden (hard-rejects Commons 4 & Estates 2!), Tier 3 = fallback
-        let bestCraft = null, bestCraftD = Infinity;
-        let bestUnz = null, bestUnzD = Infinity;
-        let bestFb = null, bestFbD = Infinity;
-        const maxScan = 24;
-        for (let dy = -maxScan; dy <= maxScan; dy++) {
-          for (let dx = -maxScan; dx <= maxScan; dx++) {
-            const d = Math.abs(dx) + Math.abs(dy);
+        // v2.8.3c: Full-map zero-alloc scan: Craft (3) -> Unzoned (0) -> fallback. Hard-rejects Plaza (1), Estates (2) & Commons (4)!
+        let bestCraftX = -1, bestCraftY = -1, bestCraftD = Infinity;
+        let bestCraftWX = -1, bestCraftWY = -1, bestCraftWD = Infinity;
+        let bestUnzX = -1, bestUnzY = -1, bestUnzD = Infinity;
+        let bestUnzWX = -1, bestUnzWY = -1, bestUnzWD = Infinity;
+        let bestFbX = -1, bestFbY = -1, bestFbD = Infinity;
+        const zg = world.zoneGrid;
+        for (let fy = 1; fy < world.h - 1; fy++) {
+          const rOff = fy * world.w;
+          for (let fx = 1; fx < world.w - 1; fx++) {
+            const d = Math.abs(fx - cx) + Math.abs(fy - cy);
             if (d < 2) continue;
-            const fx = cx + dx;
-            const fy = cy + dy;
-            if (!world.inBounds(fx, fy)) continue;
             const ft = world.grid[fy][fx];
             if (!ft || ft.isIndoors || ft.onFire) continue;
             if (ft.type !== T.GRASS && ft.type !== T.DIRT && ft.type !== T.ASH) continue;
-            if (world.roadGrid && world.roadGrid[fy * world.w + fx] > 0) continue;
+            const zv = zg[rOff + fx];
+            if (zv === 3) {
+              if (d >= bestCraftD && (bestCraftX >= 0 || d >= bestCraftWD)) continue;
+            } else if (zv === 0) {
+              if (bestCraftX >= 0 || bestCraftWX >= 0) continue;
+              if (d >= bestUnzD && (bestUnzX >= 0 || d >= bestUnzWD)) continue;
+            } else {
+              if (bestCraftX >= 0 || bestCraftWX >= 0 || bestUnzX >= 0 || bestUnzWX >= 0) continue;
+              if (d >= bestFbD) continue;
+            }
+            if (world.isSameRiverBank && !world.isSameRiverBank(this.x, this.y, fx, fy)) continue;
+            if (world.roadGrid && world.roadGrid[rOff + fx] > 0) continue;
             if (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(fx, fy)) continue;
             if (this.blocksAnyDoorway && this.blocksAnyDoorway(world, fx, fy)) continue;
+            if (nearDoor(fx, fy)) continue;
             if (world.isTileInCemeteryZone && world.isTileInCemeteryZone(fx, fy, true)) continue;
-            const zv = world.zoneGrid[fy * world.w + fx];
+            const touchesWood = adjWoodWall(fx, fy);
             if (zv === 3) {
-              if (d < bestCraftD) { bestCraftD = d; bestCraft = { x: fx, y: fy }; }
-            } else if (zv !== 4 && zv !== 2) {
-              if (d < bestUnzD) { bestUnzD = d; bestUnz = { x: fx, y: fy }; }
+              if (!touchesWood && d < bestCraftD) { bestCraftD = d; bestCraftX = fx; bestCraftY = fy; }
+              else if (touchesWood && d < bestCraftWD) { bestCraftWD = d; bestCraftWX = fx; bestCraftWY = fy; }
+            } else if (zv === 0) {
+              if (!touchesWood && d < bestUnzD) { bestUnzD = d; bestUnzX = fx; bestUnzY = fy; }
+              else if (touchesWood && d < bestUnzWD) { bestUnzWD = d; bestUnzWX = fx; bestUnzWY = fy; }
             } else if (d < bestFbD) {
-              bestFbD = d; bestFb = { x: fx, y: fy };
+              bestFbD = d; bestFbX = fx; bestFbY = fy;
             }
           }
         }
-        return bestCraft || bestUnz || bestFb;
+        if (bestCraftX >= 0) return { x: bestCraftX, y: bestCraftY };
+        if (bestCraftWX >= 0) return { x: bestCraftWX, y: bestCraftWY };
+        if (bestUnzX >= 0) return { x: bestUnzX, y: bestUnzY };
+        if (bestUnzWX >= 0) return { x: bestUnzWX, y: bestUnzWY };
+        if (bestFbX >= 0) return { x: bestFbX, y: bestFbY };
+        return null;
       }
       for (let pass = 0; pass < 2; pass++) {
         const allowRough = pass === 1;
@@ -8843,6 +8998,8 @@
               if (world.roadGrid && world.roadGrid[fy * world.w + fx] > 0) continue;
               if (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(fx, fy)) continue;
               if (this.blocksAnyDoorway && this.blocksAnyDoorway(world, fx, fy)) continue;
+              if (nearDoor(fx, fy)) continue;
+              if (!allowRough && adjWoodWall(fx, fy)) continue;
               if (world.isTileInCemeteryZone && world.isTileInCemeteryZone(fx, fy, true)) continue;
               return { x: fx, y: fy };
             }
@@ -9182,17 +9339,20 @@
               this.seekAndHarvest(world, T.TREE, 'Cutting charcoal timber for bloomery', emitLog, false, 36)) {
             this._outdoorCommitUntil = Math.max(this._outdoorCommitUntil || 0, world.tickCount + 55);
             this.setActivityLock('timber_trek', world.tickCount + 65, this._targetX, this._targetY, 'timber_trek');
+            if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'bloomery_stage', 50, 'Cutting charcoal timber for bloomery');
             return true;
           }
           return false;
         }
         if (bd > 1) {
           if (this.moveAdjacentTo(world, bloomery.x, bloomery.y) || this.moveToward(world, bloomery.x, bloomery.y)) {
+            if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'bloomery_stage', 50, 'Hauling ore to Bloomery');
             this.action = 'Hauling ore to Bloomery';
             return true;
           }
           return false;
         }
+        if (this.clearTaskCommit) this.clearTaskCommit('bloomery_stage');
         const bt = bloomery.tile;
         if ((this.inventory.ore || 0) > 0 && bloomStock.ore < 6) {
           const put = Math.min(this.inventory.ore, 6 - bloomStock.ore);
@@ -10212,22 +10372,70 @@
         }
       };
 
+      const findCompactFallbackSpot = () => {
+        if (!est || !est.roomIds || !world.getRoomById) return null;
+        for (let ri = 0; ri < est.roomIds.length; ri++) {
+          const rm = world.getRoomById(est.roomIds[ri]);
+          if (!rm) continue;
+          if (this.countRoomBareFloors(world, rm.id) < 2) continue;
+          for (let y = rm.minY; y <= rm.maxY; y++) {
+            const row = world.grid[y];
+            if (!row) continue;
+            for (let x = rm.minX; x <= rm.maxX; x++) {
+              const t = row[x];
+              if (!t || !t.isIndoors || t.roomId !== rm.id || t.onFire) continue;
+              if (t.type === T.BED || (t.type && t.type.isDoor)) continue;
+              if (!this.isBareInteriorFloorTile(t)) continue;
+              if (this.blocksAnyDoorway(world, x, y)) continue;
+              if (this.wouldBlockRoomDoorEgress(world, x, y, false)) continue;
+              if (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(x, y)) continue;
+              if (this.isTargetBlacklisted && this.isTargetBlacklisted(world, x, y)) continue;
+              return { x, y };
+            }
+          }
+        }
+        return null;
+      };
+
+      const makeCarryRoomForStation = (keepMat, needStone, needWood) => {
+        if (this.freeCarrySpace() >= 1) return true;
+        const inv = this.inventory;
+        if (!inv) return false;
+        if ((inv.berries || 0) > 1) { inv.berries--; return true; }
+        if ((inv.herbs || 0) > 2) { inv.herbs--; return true; }
+        if ((inv.grain || 0) > 1) { inv.grain--; return true; }
+        if ((inv.poultice || 0) > 1) { inv.poultice--; return true; }
+        if ((inv.frostTonic || 0) > 1) { inv.frostTonic--; return true; }
+        if ((inv.calmingDraught || 0) > 1) { inv.calmingDraught--; return true; }
+        if ((inv.berries || 0) > 0) { inv.berries--; return true; }
+        if ((inv.herbs || 0) > 0) { inv.herbs--; return true; }
+        if (keepMat !== 'stone' && (inv.stone || 0) > needStone) { inv.stone--; return true; }
+        if (keepMat !== 'wood' && (inv.wood || 0) > needWood) { inv.wood--; return true; }
+        return this.freeCarrySpace() >= 1;
+      };
+
       const tryBuildIndoorAlchemyProp = (tp, needStone, needWood, label, subtype) => {
         if (!est) return false;
         if (this.tryRelocateOrphanedProp(world, [tp], null, needStone, needWood, emitLog)) return true;
-        const spot = this.findEstateLedgerFloorSpot(world, est, 'Alchemist');
-        if (!spot) return this.tryAnnexWorkshopForMissingStation(world, npcs, emitLog);
+        let spot = this.findEstateLedgerFloorSpot(world, est, 'Alchemist');
+        if (!spot) {
+          if (this.tryAnnexWorkshopForMissingStation(world, npcs, emitLog)) return true;
+          spot = findCompactFallbackSpot();
+        }
+        if (!spot) return false;
         if ((this.inventory.stone || 0) < needStone) {
           if (needsPreHaulMealBreak()) return false;
-          if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'stone', needStone - (this.inventory.stone || 0), 24)) return true;
-          if (this.freeCarrySpace() < 1 && this.inventory.berries > 1) this.inventory.berries = 1;
-          return this.seekAndHarvest(world, T.STONE_NODE, `Quarrying stone for ${label}`, emitLog, false, 36);
+          makeCarryRoomForStation('stone', needStone, needWood);
+          if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'stone', needStone - (this.inventory.stone || 0), 80)) return true;
+          if (this.trySalvageRuin && this.trySalvageRuin(world, npcs, 'stone', emitLog)) return true;
+          return this.seekAndHarvest(world, T.STONE_NODE, `Quarrying stone for ${label}`, emitLog, false, 72);
         }
         if ((this.inventory.wood || 0) < needWood) {
           if (needsPreHaulMealBreak()) return false;
-          if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'wood', needWood - (this.inventory.wood || 0), 24)) return true;
-          if (this.freeCarrySpace() < 1 && this.inventory.berries > 1) this.inventory.berries = 1;
-          return this.seekAndHarvest(world, T.TREE, `Cutting timber for ${label}`, emitLog, false, 36);
+          makeCarryRoomForStation('wood', needStone, needWood);
+          if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'wood', needWood - (this.inventory.wood || 0), 80)) return true;
+          if (this.trySalvageRuin && this.trySalvageRuin(world, npcs, 'wood', emitLog)) return true;
+          return this.seekAndHarvest(world, T.TREE, `Cutting timber for ${label}`, emitLog, false, 72);
         }
         const d = Math.abs(spot.x - this.x) + Math.abs(spot.y - this.y);
         if (d <= 1) {
@@ -10236,7 +10444,13 @@
           stampAlchemyOwner(world.grid[spot.y][spot.x], tp);
           this.inventory.stone = Math.max(0, (this.inventory.stone || 0) - needStone);
           this.inventory.wood = Math.max(0, (this.inventory.wood || 0) - needWood);
-          this.setCd(Sim.CD.PROP_RELOCATE, world.tickCount + 2400);
+          const allBuilt = Boolean(
+            (tp === T.ALEMBIC || alembic) &&
+            (tp === T.APOTHECARY_SHELF || shelf) &&
+            (tp === T.ALCHEMY_LEDGER || ledger)
+          );
+          if (allBuilt) this.setCd(Sim.CD.PROP_RELOCATE, world.tickCount + 2400);
+          else this.setCd(Sim.CD.PROP_RELOCATE, 0);
           this._didStationaryWork = true;
           this.moveCooldown = 4;
           this.action = `Built ${label}!`;
@@ -10255,7 +10469,7 @@
           }
           return true;
         }
-        if (this.moveToward(world, spot.x, spot.y)) {
+        if (this.moveAdjacentTo(world, spot.x, spot.y) || this.moveToward(world, spot.x, spot.y)) {
           this.action = `Installing ${label}`;
           return true;
         }
@@ -10266,28 +10480,33 @@
       if (!alembic && est) {
         const useIngot = (this.inventory.ingot || 0) >= 1;
         if (useIngot) {
-          const spot = this.findEstateLedgerFloorSpot(world, est, 'Alchemist');
-          if (!spot && this.tryAnnexWorkshopForMissingStation(world, npcs, emitLog)) return true;
+          let spot = this.findEstateLedgerFloorSpot(world, est, 'Alchemist');
+          if (!spot) {
+            if (this.tryAnnexWorkshopForMissingStation(world, npcs, emitLog)) return true;
+            spot = findCompactFallbackSpot();
+          }
           if (spot && (this.inventory.stone || 0) >= 2) {
             const d = Math.abs(spot.x - this.x) + Math.abs(spot.y - this.y);
             if (d <= 1) {
-              world.setTile(spot.x, spot.y, T.ALEMBIC, null, this);
-              stampAlchemyOwner(world.grid[spot.y][spot.x], T.ALEMBIC);
-              this.inventory.stone -= 2;
-              this.inventory.ingot -= 1;
-              this.setCd(Sim.CD.PROP_RELOCATE, world.tickCount + 2400);
-              this._didStationaryWork = true;
-              this.moveCooldown = 4;
-              this.action = 'Built Distilling Alembic!';
-              if (Sim.Logger) {
-                Sim.Logger.record('ESTATE_EXPAND', `${this.name} built Distilling Alembic inside Estate #${myEstId}`, {
-                  subtype: 'alembic_crafted', owner: this.name, ownerId: this.id, estateId: myEstId, pos: [spot.x, spot.y]
-                }, world);
+              if (this.canPlaceLedgerDeskAt(world, spot.x, spot.y, true)) {
+                world.setTile(spot.x, spot.y, T.ALEMBIC, null, this);
+                stampAlchemyOwner(world.grid[spot.y][spot.x], T.ALEMBIC);
+                this.inventory.stone -= 2;
+                this.inventory.ingot -= 1;
+                if (shelf && ledger) this.setCd(Sim.CD.PROP_RELOCATE, world.tickCount + 2400);
+                else this.setCd(Sim.CD.PROP_RELOCATE, 0);
+                this._didStationaryWork = true;
+                this.moveCooldown = 4;
+                this.action = 'Built Distilling Alembic!';
+                if (Sim.Logger) {
+                  Sim.Logger.record('ESTATE_EXPAND', `${this.name} built Distilling Alembic inside Estate #${myEstId}`, {
+                    subtype: 'alembic_crafted', owner: this.name, ownerId: this.id, estateId: myEstId, pos: [spot.x, spot.y]
+                  }, world);
+                }
+                if (emitLog) emitLog(`[EUREKA] \u2726 Alchemist ${this.name} installed a copper Distilling Alembic inside ${est.houseName || `Estate #${myEstId}`}!`, 'build', { pos: [spot.x, spot.y], npcId: this.id });
+                return true;
               }
-              if (emitLog) emitLog(`[EUREKA] \u2726 Alchemist ${this.name} installed a copper Distilling Alembic inside ${est.houseName || `Estate #${myEstId}`}!`, 'build', { pos: [spot.x, spot.y], npcId: this.id });
-              return true;
-            }
-            if (this.moveToward(world, spot.x, spot.y)) {
+            } else if (this.moveAdjacentTo(world, spot.x, spot.y) || this.moveToward(world, spot.x, spot.y)) {
               this.action = 'Installing Distilling Alembic';
               return true;
             }

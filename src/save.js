@@ -467,6 +467,19 @@ window.Sim = window.Sim || {};
     if (world.alchemyFormulas && typeof world.alchemyFormulas === 'object') {
       world.alchemyFormulas.quenchFlask = Boolean(world.alchemyFormulas.quenchFlask ?? false);
     }
+    if (world.tavern && typeof world.tavern === 'object') {
+      world.tavern.doorX2 = world.tavern.doorX2 ?? world.tavern.doorX;
+      world.tavern.isStoneFortified = Boolean(world.tavern.isStoneFortified ?? false);
+      if (!Array.isArray(world.tavern.doors)) {
+        world.tavern.doors = (world.tavern.doorX2 !== world.tavern.doorX)
+          ? [[world.tavern.doorX, world.tavern.doorY], [world.tavern.doorX2, world.tavern.doorY]]
+          : [[world.tavern.doorX, world.tavern.doorY]];
+      }
+    }
+    if (world.tavernProject && typeof world.tavernProject === 'object') {
+      world.tavernProject.doorX2 = world.tavernProject.doorX2 ?? world.tavernProject.doorX;
+      world.tavernProject.stoopX2 = world.tavernProject.stoopX2 ?? world.tavernProject.stoopX;
+    }
 
     // 3. Reconstruct tile grid + sparse tileExtras
     const gd = wData.gridData;
@@ -587,6 +600,15 @@ window.Sim = window.Sim || {};
       n._taskCommitLabel = nd._taskCommitLabel ?? '';
       n._foodDeliveryTargetId = nd._foodDeliveryTargetId ?? 0;
       n._zoningOffenses = nd._zoningOffenses ?? 0;
+      n.convictedCriminal = Boolean(nd.convictedCriminal);
+      n._returnNearCampUntil = nd._returnNearCampUntil ?? 0;
+      n._shadowCooldownUntil = nd._shadowCooldownUntil ?? 0;
+      n._quarryWeatherCdUntil = nd._quarryWeatherCdUntil ?? 0;
+      n._mootSeatedSessionId = nd._mootSeatedSessionId ?? 0;
+      n._mootSeatedX = nd._mootSeatedX ?? -1;
+      n._mootSeatedY = nd._mootSeatedY ?? -1;
+      n._blackmailDebtToId = nd._blackmailDebtToId ?? 0;
+      n._warmthRetreatLock = Boolean(nd._warmthRetreatLock);
       n.hasQuenchFlask = nd.hasQuenchFlask ? 1 : 0;
       n.hasWaterBucket = nd.hasWaterBucket ? 1 : 0;
       n._fireTargetX = nd._fireTargetX ?? -1;

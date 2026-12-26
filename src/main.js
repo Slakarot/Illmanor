@@ -395,16 +395,61 @@ window.Sim = window.Sim || {};
     startCamY: 0,
     suppressClick: false
   };
-  const zonePaintState = {
+  App.zoneDrag = {
     active: false,
     mode: '',
-    lastTx: -1,
-    lastTy: -1
+    startX: -1,
+    startY: -1,
+    curX: -1,
+    curY: -1
   };
   App.zoningTool = '';
-  App.zoningBrushSize = 3;
   App.showZoneOverlay = false;
   App._surveyPendingOpts = null;
+  App.beginZoneDrag = function beginZoneDrag(tx, ty, mode) {
+    if (!App.world || !mode) return false;
+    const cx = Math.max(0, Math.min(App.world.w - 1, tx | 0));
+    const cy = Math.max(0, Math.min(App.world.h - 1, ty | 0));
+    const zd = App.zoneDrag;
+    zd.active = true;
+    zd.mode = String(mode);
+    zd.startX = cx;
+    zd.startY = cy;
+    zd.curX = cx;
+    zd.curY = cy;
+    return true;
+  };
+  App.updateZoneDrag = function updateZoneDrag(tx, ty) {
+    if (!App.world || !App.zoneDrag.active) return false;
+    App.zoneDrag.curX = Math.max(0, Math.min(App.world.w - 1, tx | 0));
+    App.zoneDrag.curY = Math.max(0, Math.min(App.world.h - 1, ty | 0));
+    return true;
+  };
+  App.commitZoneDrag = function commitZoneDrag() {
+    const zd = App.zoneDrag;
+    if (!zd.active || !App.world) return 0;
+    const changed = App.world.paintZoneRect
+      ? App.world.paintZoneRect(zd.startX, zd.startY, zd.curX, zd.curY, zd.mode)
+      : 0;
+    zd.active = false;
+    zd.mode = '';
+    zd.startX = -1;
+    zd.startY = -1;
+    zd.curX = -1;
+    zd.curY = -1;
+    return changed;
+  };
+  App.cancelZoneDrag = function cancelZoneDrag() {
+    const zd = App.zoneDrag;
+    const wasActive = zd.active;
+    zd.active = false;
+    zd.mode = '';
+    zd.startX = -1;
+    zd.startY = -1;
+    zd.curX = -1;
+    zd.curY = -1;
+    return wasActive;
+  };
   const panKeys = { up: false, down: false, left: false, right: false };
 
   function updateCanvasCursor() {
@@ -1712,6 +1757,11 @@ window.Sim = window.Sim || {};
   canvas.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     if (App.inMainMenu) return;
+    if (App.zoneDrag && App.zoneDrag.active) {
+      App.cancelZoneDrag();
+      dragState.suppressClick = true;
+      return;
+    }
     if (App.placementTool) {
       App.placementTool = '';
       App.movingPropId = 0;
@@ -1722,19 +1772,18 @@ window.Sim = window.Sim || {};
   canvas.addEventListener('mousedown', (e) => {
     if (App.inMainMenu) return;
     dragState.suppressClick = false;
-    if (App.zoningTool && !App.dvrMode && App.world && (e.button === 0 || e.button === 2)) {
+    if (App.zoneDrag && App.zoneDrag.active && e.button === 2) {
+      e.preventDefault();
+      App.cancelZoneDrag();
+      dragState.suppressClick = true;
+      return;
+    }
+    if (App.zoningTool && !App.dvrMode && App.world && e.button === 0) {
       const pt = screenToWorld(e.clientX, e.clientY);
       if (pt) {
         e.preventDefault();
-        const mode = (e.button === 2) ? 'erase' : App.zoningTool;
-        zonePaintState.active = true;
-        zonePaintState.mode = mode;
-        zonePaintState.lastTx = pt.tx;
-        zonePaintState.lastTy = pt.ty;
         dragState.suppressClick = true;
-        if (App.world.paintZoneBrush) {
-          App.world.paintZoneBrush(pt.tx, pt.ty, mode, App.zoningBrushSize || 3);
-        }
+        App.beginZoneDrag(pt.tx, pt.ty, App.zoningTool);
         return;
       }
     }
@@ -1768,7 +1817,30 @@ window.Sim = window.Sim || {};
   });
 
   if (window.addEventListener) {
+    window.addEventListener('contextmenu', (e) => {
+      if (App.zoneDrag && App.zoneDrag.active) {
+        e.preventDefault();
+        App.cancelZoneDrag();
+        dragState.suppressClick = true;
+      }
+    });
     window.addEventListener('mousemove', (e) => {
+      if (App.zoneDrag && App.zoneDrag.active && App.world) {
+        const pt = screenToWorld(e.clientX, e.clientY);
+        if (pt) {
+          App.updateZoneDrag(pt.tx, pt.ty);
+        } else {
+          const rect = canvas.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            const cx = (e.clientX - rect.left) * (canvas.width / rect.width);
+            const cy = (e.clientY - rect.top) * (canvas.height / rect.height);
+            const gx = Math.floor(App.camera.x + cx / (S0 * App.camera.zoom));
+            const gy = Math.floor(App.camera.y + cy / (S0 * App.camera.zoom));
+            App.updateZoneDrag(gx, gy);
+          }
+        }
+        return;
+      }
       if (!dragState.pending && !dragState.active) return;
       const screenDx = e.clientX - dragState.startClientX;
       const screenDy = e.clientY - dragState.startClientY;
@@ -1815,18 +1887,14 @@ window.Sim = window.Sim || {};
       panKeys.left = false;
       panKeys.right = false;
     };
-    window.addEventListener('mouseup', () => {
-      zonePaintState.active = false;
-      zonePaintState.mode = '';
-      zonePaintState.lastTx = -1;
-      zonePaintState.lastTy = -1;
+    window.addEventListener('mouseup', (e) => {
+      if (App.zoneDrag && App.zoneDrag.active && (!e || e.button === 0)) {
+        App.commitZoneDrag();
+      }
       endCameraDrag(false);
     });
     window.addEventListener('blur', () => {
-      zonePaintState.active = false;
-      zonePaintState.mode = '';
-      zonePaintState.lastTx = -1;
-      zonePaintState.lastTy = -1;
+      App.cancelZoneDrag();
       endCameraDrag(true);
     });
   }
@@ -1876,12 +1944,6 @@ window.Sim = window.Sim || {};
     }
     App.hoverX = gx;
     App.hoverY = gy;
-    if (zonePaintState.active && App.world && App.world.paintZoneBrush &&
-        (gx !== zonePaintState.lastTx || gy !== zonePaintState.lastTy)) {
-      zonePaintState.lastTx = gx;
-      zonePaintState.lastTy = gy;
-      App.world.paintZoneBrush(gx, gy, zonePaintState.mode || App.zoningTool, App.zoningBrushSize || 3);
-    }
     const hp = App.getInteractivePropAt ? App.getInteractivePropAt(gx, gy) : null;
     const isProp = Boolean(hp);
     App.hoverPropKind = hp ? hp.kind : '';
@@ -2153,6 +2215,10 @@ window.Sim = window.Sim || {};
           App.placementTool = '';
           App.movingPropId = 0;
           if (App.syncPlacementToolbarUi) App.syncPlacementToolbarUi();
+          return;
+        }
+        if (App.zoneDrag && App.zoneDrag.active) {
+          App.cancelZoneDrag();
           return;
         }
         if (App.zoningTool) {

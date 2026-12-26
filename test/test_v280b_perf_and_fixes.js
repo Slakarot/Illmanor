@@ -7,7 +7,7 @@ const assert = require('assert');
 
 // test_v280b_perf_and_fixes.js — Verification suite for v2.8.0b
 
-const ROOT = __dirname;
+const ROOT = path.resolve(__dirname, '..');
 const SRC_ORDER = [
   'src/config.js', 'src/meta.js', 'src/logger.js', 'src/audio.js', 'src/traits.js',
   'src/appearances.js', 'src/stage_renderer.js', 'src/world.js', 'src/world_path.js',
@@ -39,7 +39,7 @@ function createSimContext() {
   return ctx;
 }
 
-// 1. Parse all 24 scripts & verify v2.8.0b / ?v=281
+// 1. Parse all 24 scripts & verify v2.8.0b / ?v=288
 for (const rel of SRC_ORDER) {
   const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   new vm.Script(code, { filename: rel });
@@ -47,13 +47,13 @@ for (const rel of SRC_ORDER) {
 const ctx = createSimContext();
 const Sim = ctx.window.Sim;
 const T = Sim.CONFIG.TILES;
-assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.2');
+assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.4a');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-assert(html.includes('<title>Illmanor — v2.8.2</title>'));
-assert(html.includes('style.css?v=281'));
-for (const rel of SRC_ORDER) assert(html.includes(`${rel}?v=281`), `Missing ${rel}?v=281`);
+assert(html.includes('<title>Illmanor — v2.8.4a</title>'));
+assert(html.includes('style.css?v=288'));
+for (const rel of SRC_ORDER) assert(html.includes(`${rel}?v=288`), `Missing ${rel}?v=288`);
 assert(!html.includes('?v=277'));
-console.log('PASS 1: All 24/24 src/*.js parse cleanly, v2.8.0b & ?v=281 verified');
+console.log('PASS 1: All 24/24 src/*.js parse cleanly, v2.8.0b & ?v=288 verified');
 
 // Helper: build a clean 5x5 wooden cottage at (x0, y0)
 function buildHouse(w, x0, y0) {

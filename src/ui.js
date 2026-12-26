@@ -3563,7 +3563,7 @@ window.Sim = window.Sim || {};
           <div class="meta-box" style="grid-column: span 2;">Pillory Terms: <b>${s.pillorySentences || 0}</b> • Tomatoes: <b style="color:#f87171">${s.tomatoThrows || 0}</b> • Arena Bouts: <b style="color:#fbbf24">${s.arenaBouts || 0}</b></div>
           <div class="meta-box" style="grid-column: span 2;">Market Days: <b style="color:#fde68a">${s.marketVisits || 0}</b> • Trades: <b style="color:#4ade80">${s.marketTrades || 0}</b> • Exports: <b style="color:#38bdf8">${s.marketExports || 0}</b>${App.world.marketDay && App.world.marketDay.active ? ' <span style="color:#fbbf24">(Open Now!)</span>' : ''}</div>
           <div class="meta-box" style="grid-column: span 2;">Valley Gate: <b style="color:#fde68a">${s.crossroadsEvents || 0}</b> Waves • Admitted: <b style="color:#4ade80">${s.crossroadsAdmitted || 0}</b> • Barred: <b style="color:#94a3b8">${s.crossroadsBarred || 0}</b>${App.world.crossroads && App.world.crossroads.active ? ' <span style="color:#fbbf24">(Waiting!)</span>' : ''}</div>
-          <div class="meta-box" style="grid-column: span 2;">${(() => { const zc = App.world.getZoneCounts ? App.world.getZoneCounts() : { plaza: 0, estates: 0, craft: 0, commons: 0, clear: 0 }; const law = App.world.zoningOrdinanceActive; return `Zoning: <b style="color:${law ? '#4ade80' : '#94a3b8'}">${law ? 'Law Active' : 'Advisory'}</b> • P:${zc.plaza} E:${zc.estates} C:${zc.craft} G:${zc.commons}${zc.clear > 0 ? ` • Clear: <b style="color:#fca5a5">${zc.clear}</b>` : ''}${s.zoningViolations > 0 ? ` • Viol: <b style="color:#f87171">${s.zoningViolations}</b>` : ''}`; })()}</div>
+          <div class="meta-box" style="grid-column: span 2;">${(() => { const zc = App.world.getZoneCounts ? App.world.getZoneCounts() : { plaza: 0, estates: 0, craft: 0, commons: 0, municipal: 0, clear: 0 }; const law = App.world.zoningOrdinanceActive; return `Zoning: <b style="color:${law ? '#4ade80' : '#94a3b8'}">${law ? 'Law Active' : 'Advisory'}</b> • P:${zc.plaza} E:${zc.estates} C:${zc.craft} G:${zc.commons} M:${zc.municipal || 0}${zc.clear > 0 ? ` • Clear: <b style="color:#fca5a5">${zc.clear}</b>` : ''}${s.zoningViolations > 0 ? ` • Viol: <b style="color:#f87171">${s.zoningViolations}</b>` : ''}`; })()}</div>
           <div class="meta-box" style="grid-column: span 2;">Holiday: ${(() => { const festOn = App.world.isCurrentSeasonFestival ? App.world.isCurrentSeasonFestival() : true; const theme = escapeLogHtml(((cfg.SEASONAL_THEMES || {})[App.world.season]) || App.world.season); const fCal = App.world.formatFestivalMask ? App.world.formatFestivalMask(App.world.yearFestivalMask, true) : ''; return festOn ? `<b style="color:#fde68a">${theme}</b> <span style="color:#4ade80">(Festival)</span>` : `<b style="color:#94a3b8">Off-Season</b>`; })()} • Decor: <b>${(App.world.seasonalDecor && App.world.seasonalDecor.length) || 0}/${App.world.getSeasonalDecorCap ? App.world.getSeasonalDecorCap() : 16}</b> • Y${App.world.year || 1}: <b>${App.world.formatFestivalMask ? App.world.formatFestivalMask(App.world.yearFestivalMask, true) : 'None'}</b> • [Festive]: <b>${App.npcs.filter((x) => x && x.alive && !x.isOffMap && x.hasTrait && x.hasTrait('festive')).length}</b></div>
         </div>
       </div>
@@ -4818,16 +4818,12 @@ window.Sim = window.Sim || {};
 
   function syncZoningToolbarUi() {
     const tool = App.zoningTool || '';
-    const size = (App.zoningBrushSize >= 5) ? 5 : ((App.zoningBrushSize >= 3) ? 3 : 1);
     if (zoningPillEl) {
       zoningPillEl.classList.toggle('active', Boolean(tool) || Boolean(zoningBarEl && !zoningBarEl.classList.contains('hidden')));
     }
     if (zoningBarEl) {
       zoningBarEl.querySelectorAll('[data-zone-tool]').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.zoneTool === String(tool));
-      });
-      zoningBarEl.querySelectorAll('[data-zone-size]').forEach((btn) => {
-        btn.classList.toggle('active', Number(btn.dataset.zoneSize) === size);
       });
     }
     if (zoneOverlayBtnEl) {
@@ -4838,7 +4834,7 @@ window.Sim = window.Sim || {};
       zoneOrdPillEl.textContent = isLaw ? 'Ordinance Law' : 'Advisory';
       zoneOrdPillEl.classList.toggle('is-law', isLaw);
       zoneOrdPillEl.title = isLaw
-        ? 'Moot Hall Zoning Ordinance ACTIVE — Plaza & Commons encroachments are enforced by Watchmen.'
+        ? 'Moot Hall Zoning Ordinance ACTIVE — District encroachments are enforced by Watchmen.'
         : 'Advisory preference magnets — Moot Hall can vote to enact a binding Zoning Ordinance.';
     }
   }
@@ -4875,6 +4871,7 @@ window.Sim = window.Sim || {};
   if (zoningBarEl) {
     zoningBarEl.addEventListener('click', (e) => {
       if (e.target.closest && e.target.closest('#btn-zoning-hide')) {
+        if (App.cancelZoneDrag) App.cancelZoneDrag();
         zoningBarEl.classList.add('hidden');
         App.zoningTool = '';
         syncZoningToolbarUi();
@@ -4885,14 +4882,9 @@ window.Sim = window.Sim || {};
         syncZoningToolbarUi();
         return;
       }
-      const sizeBtn = e.target.closest ? e.target.closest('[data-zone-size]') : null;
-      if (sizeBtn) {
-        App.zoningBrushSize = Number(sizeBtn.dataset.zoneSize) || 3;
-        syncZoningToolbarUi();
-        return;
-      }
       const toolBtn = e.target.closest ? e.target.closest('[data-zone-tool]') : null;
       if (toolBtn) {
+        if (App.cancelZoneDrag) App.cancelZoneDrag();
         const nextTool = toolBtn.dataset.zoneTool;
         App.placementTool = '';
         App.movingPropId = 0;

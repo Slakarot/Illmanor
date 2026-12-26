@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const ROOT = __dirname;
+const ROOT = path.resolve(__dirname, '..');
 
 global.window = global;
 global.performance = { now: () => 0 };

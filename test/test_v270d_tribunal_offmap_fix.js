@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const ROOT = __dirname;
+const ROOT = path.resolve(__dirname, '..');
 global.window = global;
 global.performance = { now: () => 0 };
 global.document = {
@@ -41,7 +41,7 @@ for (const rel of SRC_ORDER) {
 
 const Sim = global.Sim;
 const T = Sim.CONFIG.TILES;
-assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.2');
+assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.4a');
 
 function setupScenario(suspectStartsOffMap) {
   const w = new Sim.World(null, { skipGenerate: true });

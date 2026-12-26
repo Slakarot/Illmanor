@@ -1471,12 +1471,19 @@
       const fleeClause = wasFleeing ? ' while fleeing' : '';
       let banner = '';
       if (tc) {
-        const crimePhrase = isArson ? `torching ${tc.victimName}` : `${tc.victimName}'s murder`;
+        const isRacket = tc.crimeType === 'racketeering';
+        const isCult = tc.crimeType === 'dark_cult';
+        const crimePhrase = isRacket
+          ? `${tc.victimName}'s racketeering`
+          : (isCult
+            ? `${tc.victimName}'s dark conspiracy`
+            : (isArson ? `torching ${tc.victimName}` : `${tc.victimName}'s murder`));
         if (isGuilty) {
-          const truthLabel = isArson ? 'True Arsonist' : 'True Killer';
+          const truthLabel = isRacket ? 'True Racketeer' : (isCult ? 'True Cultist' : (isArson ? 'True Arsonist' : 'True Killer'));
           banner = `SENTENCE CARRIED OUT! ${execLabel} executed ${victim.name}${fleeClause} for ${crimePhrase} (${truthLabel})!`;
         } else {
-          banner = `SENTENCE CARRIED OUT (WRONGFUL EXECUTION)! ${execLabel} executed innocent ${victim.name}${fleeClause} for ${crimePhrase} — the real ${isArson ? 'arsonist' : 'killer'} remains at large!`;
+          const realCulpritWord = isRacket ? 'racketeer' : (isCult ? 'heretic' : (isArson ? 'arsonist' : 'killer'));
+          banner = `SENTENCE CARRIED OUT (WRONGFUL EXECUTION)! ${execLabel} executed innocent ${victim.name}${fleeClause} for ${crimePhrase} — the real ${realCulpritWord} remains at large!`;
         }
       } else {
         banner = `SENTENCE CARRIED OUT! ${execLabel} executed condemned outlaw ${victim.name}${fleeClause}!`;
@@ -6244,36 +6251,63 @@
 
       if (isCorruptFixer) {
         let taken = 0;
-        if ((target.inventory.rations || 0) > 0) {
-          const g = Math.min(2, target.inventory.rations);
-          target.inventory.rations = Math.max(0, target.inventory.rations - g);
-          this.inventory.rations += g;
-          taken += g;
-        } else if ((target.inventory.berries || 0) > 0) {
-          const g = Math.min(2, target.inventory.berries);
-          target.inventory.berries = Math.max(0, target.inventory.berries - g);
-          this.inventory.berries += g;
-          taken += g;
+        let takenLabel = 'rations';
+        const tributeKeys = [
+          ['rations', 'rations'],
+          ['smokedMeat', 'smoked meat'],
+          ['smokedFish', 'smoked fish'],
+          ['grain', 'grain'],
+          ['berries', 'berries']
+        ];
+        for (let ki = 0; ki < tributeKeys.length && taken === 0; ki++) {
+          const [key, label] = tributeKeys[ki];
+          if ((target.inventory[key] || 0) > 0) {
+            const g = Math.min(2, target.inventory[key]);
+            target.inventory[key] = Math.max(0, target.inventory[key] - g);
+            this.inventory[key] = (this.inventory[key] || 0) + g;
+            taken = g;
+            takenLabel = label;
+          }
         }
         this._extortedTargets[target.id] = world.day;
         this._lastBlackmailTargetId = target.id;
         this._lastBlackmailTargetName = target.name;
         this._lastBlackmailTrait = traitId;
         this._lastBlackmailDay = world.day;
-        target.adjustTrust(this.id, -0.25);
-        this.action = `Extorting hush-tribute from ${target.name}`;
-        this.say(`Nice little secret, ${target.name}. Keep the tribute flowing.`, 'warn', false);
-        if (Sim.Logger) {
-          Sim.Logger.record('FORENSICS', `Corrupt Fixer ✦ Sleuth ${this.name} blackmailed ${target.name} over hidden [${tDef.name}] (${taken} rations)`, {
-            subtype: 'blackmail_extortion',
-            sleuth: this.name,
-            sleuthId: this.id,
-            target: target.name,
-            targetId: target.id,
-            trait: traitId,
-            tribute: taken,
-            pos: [this.x, this.y]
-          }, world);
+        if (taken > 0) {
+          target.adjustTrust(this.id, -0.25);
+          this.action = `Extorting hush-tribute from ${target.name}`;
+          this.say(`Nice little secret, ${target.name}. Keep the tribute flowing.`, 'warn', false);
+          if (Sim.Logger) {
+            Sim.Logger.record('FORENSICS', `Corrupt Fixer ✦ Sleuth ${this.name} blackmailed ${target.name} over hidden [${tDef.name}] (${taken} ${takenLabel})`, {
+              subtype: 'blackmail_extortion',
+              sleuth: this.name,
+              sleuthId: this.id,
+              target: target.name,
+              targetId: target.id,
+              trait: traitId,
+              tribute: taken,
+              tributeKind: takenLabel,
+              pos: [this.x, this.y]
+            }, world);
+          }
+        } else {
+          target.adjustTrust(this.id, -0.30);
+          target._blackmailDebtToId = this.id;
+          this.action = `Extracting hush-favor from ${target.name}`;
+          this.say(`You owe me a quiet favor, ${target.name}—don't forget it.`, 'warn', false);
+          if (Sim.Logger) {
+            Sim.Logger.record('FORENSICS', `Corrupt Fixer ✦ Sleuth ${this.name} blackmailed ${target.name} over hidden [${tDef.name}] (hush-favor debt)`, {
+              subtype: 'blackmail_debt',
+              sleuth: this.name,
+              sleuthId: this.id,
+              target: target.name,
+              targetId: target.id,
+              trait: traitId,
+              tribute: 0,
+              pos: [this.x, this.y]
+            }, world);
+          }
         }
       } else {
         if (!target.exposedDarkTraits) target.exposedDarkTraits = [];
@@ -6565,6 +6599,7 @@
   }
   Sim.NPC.prototype.seekAlternateShelterFromCorpse = function seekAlternateShelterFromCorpse(world, npcs, log = null, forSleep = false) {
     if (!world || this.isOffMapOrOut(world) || !world.inBounds(this.x, this.y)) return false;
+    if (this.isExemptForActiveMootSession && this.isExemptForActiveMootSession(world, 0)) return false;
     this._warmingTarget = null;
     this._shelteringIndoors = false;
     const curTile = world.grid[this.y] && world.grid[this.y][this.x];
@@ -6779,20 +6814,8 @@
     if (this.isRoomBloodiedForMe && !this.isRoomBloodiedForMe(world, cur.roomId)) {
       return false;
     }
-    if (world.mootHall && cur.roomId === world.mootHall.roomId) {
-      const mootActive = Boolean(
-        (world.activeVoteSession && world.activeVoteSession.inMootHall) ||
-        (world.activeTribunalHearing && world.activeTribunalHearing.inMootHall)
-      );
-      if (mootActive) {
-        const isCouncilOfficial = Boolean(
-          this.isPresidingOnDais ||
-          (world.council && (world.council.reeveId === this.id ||
-            (Array.isArray(world.council.councilorIds) && world.council.councilorIds.indexOf(this.id) !== -1)))
-        );
-        const isActiveVoter = Boolean(this.voteSessionId > 0 || (this.voteStage && this.voteStage > 0));
-        if (isCouncilOfficial || isActiveVoter) return false;
-      }
+    if (this.isExemptForActiveMootSession && this.isExemptForActiveMootSession(world, cur.roomId)) {
+      return false;
     }
     const isCaseInvestigator = this.calling === 'Watchman' || this.geniusRole === 'Sleuth' ||
       this.hasTrait('inquisitor') || this.getStage() === 'Elder' || this.dna.caution > 0.60;

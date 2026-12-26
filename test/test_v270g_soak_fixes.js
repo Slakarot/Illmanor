@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const ROOT = __dirname;
+const ROOT = path.resolve(__dirname, '..');
 global.window = global;
 global.performance = { now: () => 0 };
 global.document = {
@@ -38,13 +38,13 @@ for (const rel of SRC_ORDER) {
 }
 const Sim = global.Sim;
 const T = Sim.CONFIG.TILES;
-assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.2');
+assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.4a');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-assert(html.includes('<title>Illmanor — v2.8.2</title>'));
-assert(html.includes('style.css?v=281'));
-for (const rel of SRC_ORDER) assert(html.includes(`${rel}?v=281`), `Missing ${rel}?v=281`);
+assert(html.includes('<title>Illmanor — v2.8.4a</title>'));
+assert(html.includes('style.css?v=288'));
+for (const rel of SRC_ORDER) assert(html.includes(`${rel}?v=288`), `Missing ${rel}?v=288`);
 assert(!html.includes('?v=277'));
-console.log('PASS 1: All 24/24 src/*.js parse cleanly, v2.8.0b & ?v=281 verified');
+console.log('PASS 1: All 24/24 src/*.js parse cleanly, v2.8.0b & ?v=288 verified');
 
 function makeFlatWorld() {
   const w = new Sim.World(null, { skipGenerate: true });

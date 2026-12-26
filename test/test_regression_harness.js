@@ -3,15 +3,15 @@
 
 // Canonical 5,000-Tick Seeded Regression Harness (v2.2.3)
 // Modes:
-//   node test_regression_harness.js --write-baseline   Writes regression_baseline.json
-//   node test_regression_harness.js                    Verifies all 3 seeds x 50 checkpoints against baseline
+//   node test/test_regression_harness.js --write-baseline   Writes regression_baseline.json
+//   node test/test_regression_harness.js                    Verifies all 3 seeds x 50 checkpoints against baseline
 
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const ROOT = __dirname;
-const BASELINE_PATH = path.join(ROOT, 'regression_baseline.json');
+const ROOT = path.resolve(__dirname, '..');
+const BASELINE_PATH = path.join(__dirname, 'regression_baseline.json');
 const SEEDS = [101, 202, 303];
 const TOTAL_TICKS = 5000;
 const CHECKPOINT_STEP = 100;

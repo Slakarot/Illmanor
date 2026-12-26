@@ -46,11 +46,11 @@ for (const rel of SRC_ORDER) {
 }
 const ctx = createSimContext();
 const Sim = ctx.window.Sim;
-assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.4a');
+assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.5');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-assert(html.includes('<title>Illmanor — v2.8.4a</title>'));
-assert(html.includes('style.css?v=288'));
-for (const rel of SRC_ORDER) assert(html.includes(`${rel}?v=288`), `Missing ${rel}?v=288`);
+assert(html.includes('<title>Illmanor — v2.8.5</title>'));
+assert(html.includes('style.css?v=289'));
+for (const rel of SRC_ORDER) assert(html.includes(`${rel}?v=289`), `Missing ${rel}?v=289`);
 assert(!html.includes('?v=277'), 'No stale ?v=277 tags allowed');
 assert(html.includes('id="zoning-pill"') && html.includes('id="zoning-bar"') && html.includes('id="survey-banner"'));
 assert(html.includes('id="menu-survey-checkbox"') && html.includes('id="nw-survey-checkbox"'));
@@ -58,7 +58,7 @@ const uiSrc = fs.readFileSync(path.join(ROOT, 'src/ui.js'), 'utf8');
 assert(uiSrc.includes("ch.id !== 'zoning-pill'"), 'zoning-pill must be whitelisted in scrubCanvasWrap');
 assert(uiSrc.includes("ch.id !== 'zoning-bar'"), 'zoning-bar must be whitelisted in scrubCanvasWrap');
 assert(uiSrc.includes("ch.id !== 'survey-banner'"), 'survey-banner must be whitelisted in scrubCanvasWrap');
-console.log('PASS 1: 24/24 scripts parse, v2.8.0b / ?v=288, markup & scrubCanvasWrap whitelist verified');
+console.log('PASS 1: 24/24 scripts parse, v2.8.0b / ?v=289, markup & scrubCanvasWrap whitelist verified');
 
 // 2. Flat Uint8Array(112 * 68) layers, zero-alloc paint/erase/clear & brush sizes (1x1, 3x3, 5x5)
 assert.strictEqual(Sim.ZONES.PLAZA, 1);

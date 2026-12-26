@@ -121,7 +121,7 @@ function buildMockMootHall(w, T, x0 = 20, y0 = 10) {
   return w.mootHall;
 }
 
-// --- TEST 1: Parse all 24/24 src/*.js & verify v2.8.4a / ?v=288 ---
+// --- TEST 1: Parse all 24/24 src/*.js & verify v2.8.4a / ?v=289 ---
 {
   const ctx = createSimContext();
   for (let i = SRC_ORDER.length - 3; i < SRC_ORDER.length; i++) {
@@ -129,12 +129,12 @@ function buildMockMootHall(w, T, x0 = 20, y0 = 10) {
     new vm.Script(code, { filename: SRC_ORDER[i] });
   }
   const Sim = ctx.Sim;
-  assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.4a');
+  assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.5');
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-  assert(html.includes('<title>Illmanor — v2.8.4a</title>'));
-  assert(html.includes('style.css?v=288'));
-  for (const rel of SRC_ORDER) assert(html.includes(`${rel}?v=288`), `Missing ${rel}?v=288`);
-  console.log('PASS 1: All 24/24 src/*.js parse cleanly, v2.8.4a & ?v=288 verified');
+  assert(html.includes('<title>Illmanor — v2.8.5</title>'));
+  assert(html.includes('style.css?v=289'));
+  for (const rel of SRC_ORDER) assert(html.includes(`${rel}?v=289`), `Missing ${rel}?v=289`);
+  console.log('PASS 1: All 24/24 src/*.js parse cleanly, v2.8.4a & ?v=289 verified');
 }
 
 // --- TEST 2: Bloodied Moot Hall doorway auto-scrub + mid-session exemption ---

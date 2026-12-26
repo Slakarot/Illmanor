@@ -38,13 +38,13 @@ for (const rel of SRC_ORDER) {
 }
 const Sim = global.Sim;
 const T = Sim.CONFIG.TILES;
-assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.4a');
+assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.5');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-assert(html.includes('<title>Illmanor — v2.8.4a</title>'));
-assert(html.includes('style.css?v=288'));
-for (const rel of SRC_ORDER) assert(html.includes(`${rel}?v=288`), `Missing ${rel}?v=288`);
+assert(html.includes('<title>Illmanor — v2.8.5</title>'));
+assert(html.includes('style.css?v=289'));
+for (const rel of SRC_ORDER) assert(html.includes(`${rel}?v=289`), `Missing ${rel}?v=289`);
 assert(!html.includes('?v=277'));
-console.log('PASS 1: All 24/24 src/*.js parse cleanly, v2.8.0b & ?v=288 verified');
+console.log('PASS 1: All 24/24 src/*.js parse cleanly, v2.8.0b & ?v=289 verified');
 
 function makeFlatWorld() {
   const w = new Sim.World(null, { skipGenerate: true });

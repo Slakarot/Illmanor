@@ -7764,7 +7764,27 @@ window.Sim = window.Sim || {};
     const T = Sim.CONFIG.TILES;
     let mode = 'zone';
     let targetZone = 0;
-    if (tool === 'clear') {
+    let onlyZone = 0;
+    if (typeof tool === 'string' && tool.indexOf('erase_only:') === 0) {
+      const sub = tool.slice(11);
+      if (sub === 'clear') {
+        mode = 'erase_clear';
+      } else if (sub === 'erase' || sub === '0' || sub === 'unzoned') {
+        mode = 'erase';
+      } else if (sub === 'plaza' || sub === '1') {
+        mode = 'erase_zone'; onlyZone = 1;
+      } else if (sub === 'estates' || sub === '2') {
+        mode = 'erase_zone'; onlyZone = 2;
+      } else if (sub === 'craft' || sub === '3') {
+        mode = 'erase_zone'; onlyZone = 3;
+      } else if (sub === 'commons' || sub === '4') {
+        mode = 'erase_zone'; onlyZone = 4;
+      } else if (sub === 'municipal' || sub === '5') {
+        mode = 'erase_zone'; onlyZone = 5;
+      } else {
+        return 0;
+      }
+    } else if (tool === 'clear') {
       mode = 'clear';
     } else if (tool === 'erase' || tool === 0 || tool === '0' || tool === 'unzoned') {
       mode = 'erase';
@@ -7797,7 +7817,26 @@ window.Sim = window.Sim || {};
       const row = this.grid[y];
       for (let x = minX; x <= maxX; x++) {
         const idx = rOff + x;
-        if (mode === 'erase') {
+        if (mode === 'erase_clear') {
+          if (this.clearGrid[idx] !== 0) {
+            this.clearGrid[idx] = 0;
+            this._clearTileCount = Math.max(0, this._clearTileCount - 1);
+            zcObj.clear = Math.max(0, zcObj.clear - 1);
+            changed++;
+          }
+        } else if (mode === 'erase_zone') {
+          const prevZ = this.zoneGrid[idx];
+          if (prevZ === onlyZone) {
+            this.zoneGrid[idx] = 0;
+            this._zonedTileCount = Math.max(0, this._zonedTileCount - 1);
+            if (prevZ === 1) zcObj.plaza = Math.max(0, zcObj.plaza - 1);
+            else if (prevZ === 2) zcObj.estates = Math.max(0, zcObj.estates - 1);
+            else if (prevZ === 3) zcObj.craft = Math.max(0, zcObj.craft - 1);
+            else if (prevZ === 4) zcObj.commons = Math.max(0, zcObj.commons - 1);
+            else if (prevZ === 5) zcObj.municipal = Math.max(0, zcObj.municipal - 1);
+            changed++;
+          }
+        } else if (mode === 'erase') {
           const prevZ = this.zoneGrid[idx];
           const prevC = this.clearGrid[idx];
           if (prevZ !== 0) {

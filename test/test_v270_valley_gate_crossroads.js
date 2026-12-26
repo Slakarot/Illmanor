@@ -60,19 +60,19 @@ for (const rel of SRC_ORDER) {
 
 const Sim = global.Sim;
 const T = Sim.CONFIG.TILES;
-assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.4a', `Expected v2.8.3a, got ${Sim.BUILD_VERSION}`);
+assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.5', `Expected v2.8.3a, got ${Sim.BUILD_VERSION}`);
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-assert(html.includes('<title>Illmanor — v2.8.4a</title>'), 'index.html title must be v2.8.3a');
-assert(html.includes('style.css?v=288'), 'style.css must use ?v=288');
+assert(html.includes('<title>Illmanor — v2.8.5</title>'), 'index.html title must be v2.8.3a');
+assert(html.includes('style.css?v=289'), 'style.css must use ?v=289');
 assert(html.includes('id="crossroads-overlay"'), 'index.html must include #crossroads-overlay');
 assert(html.includes('id="btn-cr-bar-gate"'), 'index.html must include #btn-cr-bar-gate');
 assert(html.includes('id="chk-cr-pause-arrive"'), 'index.html must include #chk-cr-pause-arrive');
 assert(html.includes('id="btn-cr-pause-now"'), 'index.html must include #btn-cr-pause-now');
 for (const rel of SRC_ORDER) {
-  assert(html.includes(`${rel}?v=288`), `index.html missing ${rel}?v=288`);
+  assert(html.includes(`${rel}?v=289`), `index.html missing ${rel}?v=289`);
 }
 assert(!html.includes('?v=277'), 'No stale ?v=277 tags allowed');
-console.log('PASS 2: Version v2.8.3a, #crossroads-overlay markup & index.html ?v=288 tags verified');
+console.log('PASS 2: Version v2.8.3a, #crossroads-overlay markup & index.html ?v=289 tags verified');
 
 function makeWorld() {
   const w = new Sim.World(null, { skipGenerate: true });

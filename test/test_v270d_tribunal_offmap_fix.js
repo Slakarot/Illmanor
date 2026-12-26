@@ -41,7 +41,7 @@ for (const rel of SRC_ORDER) {
 
 const Sim = global.Sim;
 const T = Sim.CONFIG.TILES;
-assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.4a');
+assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.5');
 
 function setupScenario(suspectStartsOffMap) {
   const w = new Sim.World(null, { skipGenerate: true });

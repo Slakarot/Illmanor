@@ -39,7 +39,7 @@ function createSimContext() {
   return ctx;
 }
 
-// 1. Parse all 24 scripts & verify v2.8.0b / ?v=288
+// 1. Parse all 24 scripts & verify v2.8.0b / ?v=289
 for (const rel of SRC_ORDER) {
   const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   new vm.Script(code, { filename: rel });
@@ -47,13 +47,13 @@ for (const rel of SRC_ORDER) {
 const ctx = createSimContext();
 const Sim = ctx.window.Sim;
 const T = Sim.CONFIG.TILES;
-assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.4a');
+assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.5');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-assert(html.includes('<title>Illmanor — v2.8.4a</title>'));
-assert(html.includes('style.css?v=288'));
-for (const rel of SRC_ORDER) assert(html.includes(`${rel}?v=288`), `Missing ${rel}?v=288`);
+assert(html.includes('<title>Illmanor — v2.8.5</title>'));
+assert(html.includes('style.css?v=289'));
+for (const rel of SRC_ORDER) assert(html.includes(`${rel}?v=289`), `Missing ${rel}?v=289`);
 assert(!html.includes('?v=277'));
-console.log('PASS 1: All 24/24 src/*.js parse cleanly, v2.8.0b & ?v=288 verified');
+console.log('PASS 1: All 24/24 src/*.js parse cleanly, v2.8.0b & ?v=289 verified');
 
 // Helper: build a clean 5x5 wooden cottage at (x0, y0)
 function buildHouse(w, x0, y0) {

@@ -6287,9 +6287,13 @@ window.Sim = window.Sim || {};
       const y1 = Math.min(H - 1, Math.max(zd.startY, zd.curY));
       const wTiles = x1 - x0 + 1;
       const hTiles = y1 - y0 + 1;
+      const isRightErase = Boolean(zd.eraseActive || (typeof zd.mode === 'string' && zd.mode.indexOf('erase_only:') === 0));
       let stroke = '#e2e8f0';
       let fill = 'rgba(226, 232, 240, 0.16)';
-      if (zd.mode === 'clear') {
+      if (isRightErase) {
+        stroke = '#fb7185';
+        fill = 'rgba(244, 63, 94, 0.22)';
+      } else if (zd.mode === 'clear') {
         stroke = '#f87171';
         fill = 'rgba(239, 68, 68, 0.24)';
       } else if (zd.mode === 'erase') {
@@ -6314,7 +6318,7 @@ window.Sim = window.Sim || {};
       ctx.setLineDash([5, 3]);
       ctx.strokeRect(rx + 0.5, ry + 0.5, rw - 1, rh - 1);
       ctx.setLineDash([]);
-      const label = `${wTiles}\u00d7${hTiles}`;
+      const label = isRightErase ? `${wTiles}\u00d7${hTiles} Trim` : `${wTiles}\u00d7${hTiles}`;
       ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
       const tw = ctx.measureText(label).width + 10;
       const th = 16;

@@ -1,5 +1,5 @@
 window.Sim = window.Sim || {};
-Sim.BUILD_VERSION = 'v2.8.4a';
+Sim.BUILD_VERSION = 'v2.8.5';
 
 // v2.5.3: Frozen inventory key list for zero-allocation clamping & safe consumption
 Sim.INVENTORY_KEYS = Object.freeze([

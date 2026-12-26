@@ -2518,7 +2518,10 @@ body.in-main-menu #survey-banner,
 body.in-main-menu #vignette-pill,
 body.in-main-menu #tile-hover-tooltip,
 body.in-main-menu #eureka-toast,
-body.in-main-menu #codex-toast {
+body.in-main-menu #codex-toast,
+body.in-main-menu #tutorial-card,
+body.in-main-menu #help-popover,
+body.in-main-menu #hud-rich-tooltip {
   display: none !important;
 }
 body.in-main-menu .workspace {
@@ -2543,6 +2546,257 @@ body.in-main-menu #sim-canvas {
   box-shadow: none;
   cursor: default;
 }
+
+/* --- v2.8.5: Help Button, First-Time Tutorial Card, Quick Controls Popover & Rich Tooltips --- */
+.help-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 99px;
+  background: #1e293b;
+  color: #fde68a;
+  border: 1px solid #475569;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.help-btn:hover,
+.help-btn.active {
+  background: #272013;
+  border-color: #f59e0b;
+  color: #fef3c7;
+}
+.tutorial-card {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 282px;
+  max-width: calc(100% - 24px);
+  z-index: 38;
+  background: rgba(15, 23, 42, 0.94);
+  border: 1px solid #d97706;
+  border-radius: 10px;
+  padding: 10px 12px;
+  color: #e2e8f0;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  pointer-events: auto;
+}
+.tutorial-card.hidden { display: none; }
+.tutorial-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+.tutorial-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: #fde68a;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.tutorial-progress {
+  font-size: 10px;
+  font-weight: 700;
+  color: #0f172a;
+  background: #f59e0b;
+  padding: 1px 6px;
+  border-radius: 99px;
+}
+.tutorial-skip-btn {
+  background: transparent;
+  border: 1px solid #334155;
+  color: #94a3b8;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 7px;
+  cursor: pointer;
+}
+.tutorial-skip-btn:hover {
+  color: #e2e8f0;
+  border-color: #64748b;
+  background: #1e293b;
+}
+.tutorial-steps-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.tutorial-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: rgba(30, 41, 59, 0.55);
+  border: 1px solid transparent;
+  font-size: 10.5px;
+  line-height: 1.32;
+}
+.tutorial-step.is-active {
+  background: rgba(120, 53, 15, 0.28);
+  border-color: rgba(245, 158, 11, 0.65);
+}
+.tutorial-step.is-done {
+  opacity: 0.68;
+  background: rgba(6, 78, 59, 0.24);
+  border-color: rgba(16, 185, 129, 0.35);
+}
+.tutorial-check {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  border-radius: 99px;
+  border: 1px solid #64748b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9.5px;
+  font-weight: 800;
+  margin-top: 1px;
+  color: #94a3b8;
+}
+.tutorial-step.is-active .tutorial-check {
+  border-color: #f59e0b;
+  color: #fde68a;
+}
+.tutorial-step.is-done .tutorial-check {
+  border-color: #10b981;
+  background: #065f46;
+  color: #a7f3d0;
+}
+.tutorial-step-body { display: flex; flex-direction: column; gap: 1px; }
+.tutorial-step-title { font-weight: 700; color: #f8fafc; }
+.tutorial-step.is-done .tutorial-step-title { text-decoration: line-through; color: #a7f3d0; }
+.tutorial-step-desc { color: #94a3b8; font-size: 10px; }
+.tutorial-complete {
+  margin-top: 8px;
+  padding: 9px 10px;
+  border-radius: 7px;
+  background: rgba(6, 78, 59, 0.35);
+  border: 1px solid #10b981;
+  text-align: center;
+}
+.tutorial-complete.hidden { display: none; }
+.tutorial-complete-title { font-size: 12px; font-weight: 800; color: #a7f3d0; }
+.tutorial-complete-sub { font-size: 10px; color: #cbd5e1; margin: 3px 0 8px; }
+.tutorial-done-btn {
+  width: 100%;
+  background: linear-gradient(180deg, #10b981, #059669);
+  color: #f8fafc;
+  border: 1px solid #6ee7b7;
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tutorial-done-btn:hover { background: linear-gradient(180deg, #34d399, #059669); }
+.help-popover {
+  position: fixed;
+  top: 48px;
+  right: 14px;
+  width: 316px;
+  max-width: calc(100vw - 24px);
+  z-index: 680;
+  background: rgba(15, 23, 42, 0.97);
+  border: 1px solid #475569;
+  border-radius: 10px;
+  padding: 11px 13px;
+  color: #e2e8f0;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+}
+.help-popover.hidden { display: none; }
+.help-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #fde68a;
+  margin-bottom: 8px;
+}
+.help-pop-section {
+  border-top: 1px solid #1e293b;
+  padding-top: 7px;
+  margin-top: 7px;
+}
+.help-pop-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: #94a3b8;
+  margin-bottom: 4px;
+}
+.help-pop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  padding: 2px 0;
+  color: #cbd5e1;
+}
+.help-keys { white-space: nowrap; }
+.help-popover kbd {
+  background: #0b111e;
+  border: 1px solid #475569;
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  color: #f8fafc;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  font-family: inherit;
+}
+.help-pop-footer {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #1e293b;
+  display: flex;
+  justify-content: flex-end;
+}
+.help-replay-btn {
+  background: #78350f;
+  border: 1px solid #f59e0b;
+  color: #fef3c7;
+  border-radius: 6px;
+  padding: 5px 11px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.help-replay-btn:hover { background: #92400e; }
+.hud-rich-tooltip {
+  position: fixed;
+  z-index: 720;
+  pointer-events: none;
+  max-width: 310px;
+  background: rgba(9, 13, 22, 0.97);
+  border: 1px solid #475569;
+  border-left: 3px solid #f59e0b;
+  border-radius: 7px;
+  padding: 7px 9px;
+  color: #e2e8f0;
+  font-size: 11px;
+  line-height: 1.35;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
+}
+.hud-rich-tooltip.hidden { display: none; }
+.hrt-title { font-weight: 800; color: #fde68a; margin-bottom: 2px; }
+.hrt-body { color: #e2e8f0; font-size: 10.5px; }
+.hrt-footer { color: #94a3b8; font-size: 9.5px; margin-top: 4px; padding-top: 4px; border-top: 1px solid #1e293b; }
 
 .main-menu-overlay {
   position: fixed;

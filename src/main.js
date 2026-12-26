@@ -401,22 +401,28 @@ window.Sim = window.Sim || {};
     startX: -1,
     startY: -1,
     curX: -1,
-    curY: -1
+    curY: -1,
+    button: 0,
+    eraseActive: false
   };
+  App._lastNonZeroSpeed = 1;
+  App._tutCamNotified = false;
   App.zoningTool = '';
   App.showZoneOverlay = false;
   App._surveyPendingOpts = null;
-  App.beginZoneDrag = function beginZoneDrag(tx, ty, mode) {
+  App.beginZoneDrag = function beginZoneDrag(tx, ty, mode, isRightErase = false) {
     if (!App.world || !mode) return false;
     const cx = Math.max(0, Math.min(App.world.w - 1, tx | 0));
     const cy = Math.max(0, Math.min(App.world.h - 1, ty | 0));
     const zd = App.zoneDrag;
     zd.active = true;
-    zd.mode = String(mode);
+    zd.mode = isRightErase ? ('erase_only:' + String(mode)) : String(mode);
     zd.startX = cx;
     zd.startY = cy;
     zd.curX = cx;
     zd.curY = cy;
+    zd.button = isRightErase ? 2 : 0;
+    zd.eraseActive = Boolean(isRightErase);
     return true;
   };
   App.updateZoneDrag = function updateZoneDrag(tx, ty) {
@@ -437,6 +443,8 @@ window.Sim = window.Sim || {};
     zd.startY = -1;
     zd.curX = -1;
     zd.curY = -1;
+    zd.button = 0;
+    zd.eraseActive = false;
     return changed;
   };
   App.cancelZoneDrag = function cancelZoneDrag() {
@@ -448,6 +456,8 @@ window.Sim = window.Sim || {};
     zd.startY = -1;
     zd.curX = -1;
     zd.curY = -1;
+    zd.button = 0;
+    zd.eraseActive = false;
     return wasActive;
   };
   const panKeys = { up: false, down: false, left: false, right: false };
@@ -1739,6 +1749,10 @@ window.Sim = window.Sim || {};
     cam.y = worldTileY - (pt.canvasY / S0) / cam.zoom;
     clampCamera();
     syncCameraUi();
+    if (!App._tutCamNotified) {
+      App._tutCamNotified = true;
+      if (Sim.Tutorial && Sim.Tutorial.onAction) Sim.Tutorial.onAction('camera_pan');
+    }
 
     const after = screenToWorld(e.clientX, e.clientY);
     if (after) {
@@ -1757,9 +1771,12 @@ window.Sim = window.Sim || {};
   canvas.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     if (App.inMainMenu) return;
-    if (App.zoneDrag && App.zoneDrag.active) {
+    if (App.zoneDrag && App.zoneDrag.active && App.zoneDrag.button === 0) {
       App.cancelZoneDrag();
       dragState.suppressClick = true;
+      return;
+    }
+    if (App.zoningTool || (App.zoneDrag && App.zoneDrag.active)) {
       return;
     }
     if (App.placementTool) {
@@ -1772,19 +1789,27 @@ window.Sim = window.Sim || {};
   canvas.addEventListener('mousedown', (e) => {
     if (App.inMainMenu) return;
     dragState.suppressClick = false;
-    if (App.zoneDrag && App.zoneDrag.active && e.button === 2) {
+    if (App.zoneDrag && App.zoneDrag.active && App.zoneDrag.button === 0 && e.button === 2) {
       e.preventDefault();
       App.cancelZoneDrag();
       dragState.suppressClick = true;
       return;
     }
-    if (App.zoningTool && !App.dvrMode && App.world && e.button === 0) {
+    if (App.zoningTool && !App.dvrMode && App.world) {
       const pt = screenToWorld(e.clientX, e.clientY);
       if (pt) {
-        e.preventDefault();
-        dragState.suppressClick = true;
-        App.beginZoneDrag(pt.tx, pt.ty, App.zoningTool);
-        return;
+        if (e.button === 0 && !App.zoneDrag.active) {
+          e.preventDefault();
+          dragState.suppressClick = true;
+          App.beginZoneDrag(pt.tx, pt.ty, App.zoningTool, false);
+          return;
+        }
+        if (e.button === 2 && !App.zoneDrag.active) {
+          e.preventDefault();
+          dragState.suppressClick = true;
+          App.beginZoneDrag(pt.tx, pt.ty, App.zoningTool, true);
+          return;
+        }
       }
     }
     if (e.button === 2 || e.button === 1) {
@@ -1818,8 +1843,10 @@ window.Sim = window.Sim || {};
 
   if (window.addEventListener) {
     window.addEventListener('contextmenu', (e) => {
-      if (App.zoneDrag && App.zoneDrag.active) {
+      if (App.zoningTool || (App.zoneDrag && App.zoneDrag.active)) {
         e.preventDefault();
+      }
+      if (App.zoneDrag && App.zoneDrag.active && App.zoneDrag.button === 0) {
         App.cancelZoneDrag();
         dragState.suppressClick = true;
       }
@@ -1869,6 +1896,10 @@ window.Sim = window.Sim || {};
       cam.y = dragState.startCamY - (dCanvasY / cam.zoom) / S0;
       clampCamera();
       syncCameraUi();
+      if (!App._tutCamNotified) {
+        App._tutCamNotified = true;
+        if (Sim.Tutorial && Sim.Tutorial.onAction) Sim.Tutorial.onAction('camera_pan');
+      }
     });
 
     const endCameraDrag = (fromBlur) => {
@@ -1888,8 +1919,13 @@ window.Sim = window.Sim || {};
       panKeys.right = false;
     };
     window.addEventListener('mouseup', (e) => {
-      if (App.zoneDrag && App.zoneDrag.active && (!e || e.button === 0)) {
+      if (App.zoneDrag && App.zoneDrag.active && (!e || e.button === App.zoneDrag.button)) {
+        const wasRightErase = Boolean(App.zoneDrag.eraseActive);
+        const dragMode = App.zoneDrag.mode;
         App.commitZoneDrag();
+        if (!App.inMainMenu && Sim.Tutorial && Sim.Tutorial.onAction) {
+          Sim.Tutorial.onAction(wasRightErase ? 'zone_right_drag' : 'zone_left_drag', { mode: dragMode });
+        }
       }
       endCameraDrag(false);
     });
@@ -2046,6 +2082,9 @@ window.Sim = window.Sim || {};
       } else if (App.world.placePlayerProp) {
         const placed = App.world.placePlayerProp(App.placementTool, tx, ty, App.npcs, App.addLog);
         if (placed) {
+          if (!App.inMainMenu && Sim.Tutorial && Sim.Tutorial.onAction) {
+            Sim.Tutorial.onAction('place_prop', { kind: App.placementTool });
+          }
           const def = App.world.getPlaceableDef ? App.world.getPlaceableDef(App.placementTool) : null;
           const curCount = (def && App.world.countPlayerPropsByKind) ? App.world.countPlayerPropsByKind(App.placementTool) : 0;
           const effCost = App.world.getEffectivePlaceableCost ? App.world.getEffectivePlaceableCost(App.placementTool) : (def ? def.cost : 0);
@@ -2156,8 +2195,13 @@ window.Sim = window.Sim || {};
 
   document.querySelectorAll('[data-speed]').forEach(btn => {
     btn.addEventListener('click', () => {
-      App.simSpeed = Number(btn.dataset.speed);
+      const nextSpd = Number(btn.dataset.speed);
+      if (nextSpd > 0) App._lastNonZeroSpeed = nextSpd;
+      App.simSpeed = nextSpd;
       syncLiveSpeedButtons();
+      if (!App.inMainMenu && Sim.Tutorial && Sim.Tutorial.onAction) {
+        Sim.Tutorial.onAction('speed_change', { speed: nextSpd });
+      }
     });
   });
 
@@ -2192,6 +2236,10 @@ window.Sim = window.Sim || {};
   if (window.addEventListener) {
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if (App.closeHelpPopover && App.isHelpPopoverOpen && App.isHelpPopoverOpen()) {
+          App.closeHelpPopover();
+          return;
+        }
         if (App.closeCodexModal && App.isCodexOpen && App.isCodexOpen()) {
           App.closeCodexModal();
           return;
@@ -2219,6 +2267,9 @@ window.Sim = window.Sim || {};
         }
         if (App.zoneDrag && App.zoneDrag.active) {
           App.cancelZoneDrag();
+          if (!App.inMainMenu && Sim.Tutorial && Sim.Tutorial.onAction) {
+            Sim.Tutorial.onAction('zone_cancel_esc');
+          }
           return;
         }
         if (App.zoningTool) {
@@ -2254,6 +2305,25 @@ window.Sim = window.Sim || {};
       if (isEditableTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
 
       const k = e.key;
+      if (k === ' ' || e.code === 'Space') {
+        e.preventDefault();
+        if (App.simSpeed > 0) {
+          App._lastNonZeroSpeed = App.simSpeed;
+          App.simSpeed = 0;
+        } else {
+          App.simSpeed = App._lastNonZeroSpeed || 1;
+        }
+        syncLiveSpeedButtons();
+        if (Sim.Tutorial && Sim.Tutorial.onAction) {
+          Sim.Tutorial.onAction('speed_change', { speed: App.simSpeed });
+        }
+        return;
+      }
+      if (k === '?') {
+        e.preventDefault();
+        if (App.toggleHelpPopover) App.toggleHelpPopover();
+        return;
+      }
       if (k === 'w' || k === 'W' || k === 'ArrowUp') { panKeys.up = true; e.preventDefault(); return; }
       if (k === 's' || k === 'S' || k === 'ArrowDown') { panKeys.down = true; e.preventDefault(); return; }
       if (k === 'a' || k === 'A' || k === 'ArrowLeft') { panKeys.left = true; e.preventDefault(); return; }
@@ -2315,6 +2385,10 @@ window.Sim = window.Sim || {};
         cam.y += dy * panSpeed * dt;
         clampCamera();
         syncCameraUi();
+      }
+      if (!App._tutCamNotified && !App.inMainMenu) {
+        App._tutCamNotified = true;
+        if (Sim.Tutorial && Sim.Tutorial.onAction) Sim.Tutorial.onAction('camera_pan');
       }
       return;
     }

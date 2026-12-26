@@ -10,7 +10,7 @@ window.Sim = window.Sim || {};
       spawnDeathMarker, spawnChroniclePing
     } = App;
 
-  const chronicleAllBtn = document.getElementById('btn-chronicle-all');
+  const chronicleAllBtn = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('btn-chronicle-all') : null;
   const uiTimeEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('ui-time') : null;
   const uiSeasonEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('ui-season') : null;
   const uiTempEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('ui-temp') : null;
@@ -127,6 +127,7 @@ window.Sim = window.Sim || {};
               ch.id !== 'zoning-pill' &&
               ch.id !== 'zoning-bar' &&
               ch.id !== 'survey-banner' &&
+              ch.id !== 'tutorial-card' &&
               ch.id !== 'vignette-pill' &&
               ch.id !== 'crossroads-overlay') {
             cw.removeChild(ch);
@@ -503,6 +504,9 @@ window.Sim = window.Sim || {};
     }
     if (target) {
       App.setSelection({ type: 'npc', id: target.id, npc: target });
+      if (!App.inMainMenu && Sim.Tutorial && Sim.Tutorial.onAction) {
+        Sim.Tutorial.onAction('inspect_npc', { npcId: target.id });
+      }
     } else {
       App.clearSelection();
     }
@@ -4740,13 +4744,13 @@ window.Sim = window.Sim || {};
 
   if (civicFunListEl && cfg.PLACEABLES) {
     civicFunListEl.innerHTML = cfg.PLACEABLES.map((p) => (
-      `<button type="button" class="civic-place-btn" data-place-kind="${p.id}" title="${escapeLogHtml(p.desc)} (${p.w}x${p.h}, ${p.cost} Marks)">` +
+      `<button type="button" class="civic-place-btn" data-place-kind="${p.id}" title="${escapeLogHtml(p.name)} — ${p.cost} Civic Marks&#10;${escapeLogHtml(p.desc)} (${p.w}x${p.h})">` +
       `<span class="cpb-icon">${p.icon}</span><span class="cpb-name">${escapeLogHtml(p.shortName)}</span>` +
-      `<span class="cpb-count">0/${p.maxCount || '\u221e'}</span><span class="cpb-cost">${p.cost}</span>` +
+      `<span class="cpb-count">0/${p.maxCount || '\u221e'}</span><span class="cpb-cost">&#129689;${p.cost}</span>` +
       `</button>`
     )).join('') +
-    `<button type="button" class="civic-place-btn is-move" data-place-kind="move" title="Move any player-placed civic prop for free (0 Marks)"><span class="cpb-icon">&#9995;</span><span class="cpb-name">Move</span><span class="cpb-cost">Free</span></button>` +
-    `<button type="button" class="civic-place-btn is-demolish" data-place-kind="demolish" title="Demolish player-placed prop (+50% Marks refund)"><span class="cpb-icon">&#128296;</span><span class="cpb-name">Refund</span><span class="cpb-cost">50%</span></button>`;
+    `<button type="button" class="civic-place-btn is-move" data-place-kind="move" title="Move Prop — Free (0 Civic Marks)&#10;Relocate any player-placed civic or fun prop with zero cost."><span class="cpb-icon">&#9995;</span><span class="cpb-name">Move</span><span class="cpb-cost">Free</span></button>` +
+    `<button type="button" class="civic-place-btn is-demolish" data-place-kind="demolish" title="Refund / Demolish — +50% Civic Marks&#10;Remove a player-placed civic or fun prop and recover half its cost."><span class="cpb-icon">&#128296;</span><span class="cpb-name">Refund</span><span class="cpb-cost">50%</span></button>`;
   }
 
   function syncPlacementToolbarUi() {
@@ -4783,12 +4787,17 @@ window.Sim = window.Sim || {};
         const cntEl = btn.querySelector('.cpb-count');
         if (cntEl) cntEl.textContent = max > 0 ? `${cur}/${max}` : `${cur}`;
         const costEl = btn.querySelector('.cpb-cost');
-        if (costEl) costEl.textContent = effCost === 0 ? 'FREE' : String(effCost);
+        if (costEl) costEl.textContent = effCost === 0 ? 'FREE' : `\uD83E\uDE99${effCost}`;
         const auraNote = def.funAura > 0 ? ' • 35%/0% aura within 6 tiles of same type' : '';
         const statusNote = atCap
           ? ' [LIMIT REACHED — Refund one to relocate]'
           : (unaff ? ` [Need ${effCost - marks} more Marks]` : (effCost === 0 ? ' [FREE — Frontier Grounds perk!]' : ''));
-        btn.title = `${def.desc} (${def.w}x${def.h}, ${effCost === 0 ? 'FREE' : `${effCost} Marks`} • Placed: ${max > 0 ? `${cur}/${max}` : cur}${auraNote})${statusNote}`;
+        const nextTitle = `${def.name} — ${effCost === 0 ? 'FREE' : `${effCost} Civic Marks`}\n${def.desc} (${def.w}\u00d7${def.h} • Placed: ${max > 0 ? `${cur}/${max}` : cur}${auraNote})${statusNote}`;
+        if (btn.dataset && btn.dataset._nativeTitle !== undefined) {
+          btn.dataset._nativeTitle = nextTitle;
+        } else {
+          btn.title = nextTitle;
+        }
       }
     });
   }
@@ -4939,22 +4948,24 @@ window.Sim = window.Sim || {};
     });
   }
 
-  document.querySelectorAll('[data-tab]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      setSidebarTab(btn.dataset.tab);
-    });
-  });
-
-  // --- v1.0.4: LIVE ROSTER FILTER PILLS, SEARCH, & ROW / PIN CLICK DELEGATION ---
-  document.querySelectorAll('[data-roster-filter]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      App.rosterFilterMode = btn.dataset.rosterFilter || 'all';
-      document.querySelectorAll('[data-roster-filter]').forEach(b => {
-        b.classList.toggle('active', b === btn);
+  if (typeof document !== 'undefined' && document.querySelectorAll) {
+    document.querySelectorAll('[data-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        setSidebarTab(btn.dataset.tab);
       });
-      renderRoster();
     });
-  });
+
+    // --- v1.0.4: LIVE ROSTER FILTER PILLS, SEARCH, & ROW / PIN CLICK DELEGATION ---
+    document.querySelectorAll('[data-roster-filter]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        App.rosterFilterMode = btn.dataset.rosterFilter || 'all';
+        document.querySelectorAll('[data-roster-filter]').forEach(b => {
+          b.classList.toggle('active', b === btn);
+        });
+        renderRoster();
+      });
+    });
+  }
 
   if (rosterClanBarEl) {
     rosterClanBarEl.addEventListener('click', (e) => {
@@ -5043,7 +5054,7 @@ window.Sim = window.Sim || {};
 
   // --- v1.0.3 & v1.1.5: CHRONICLE 'ALL' MODE, CATEGORY CHECKBOX SYNC & CLICK-TO-PING ---
   function syncAllCategoryCheckboxNodes() {
-    document.querySelectorAll('[data-chronicle-cat]').forEach(cb => {
+    ((typeof document !== 'undefined' && document.querySelectorAll) ? document.querySelectorAll('[data-chronicle-cat]') : []).forEach(cb => {
       const cat = cb.dataset.chronicleCat;
       if (!cat) return;
       cb.checked = Boolean(App.chronicleShowAll || chronicleFilters[cat]);
@@ -5075,7 +5086,7 @@ window.Sim = window.Sim || {};
     });
   }
 
-  document.querySelectorAll('[data-chronicle-cat]').forEach(cb => {
+  ((typeof document !== 'undefined' && document.querySelectorAll) ? document.querySelectorAll('[data-chronicle-cat]') : []).forEach(cb => {
     const cat = cb.dataset.chronicleCat;
     if (!cat) return;
     cb.checked = Boolean(App.chronicleShowAll || chronicleFilters[cat]);
@@ -5167,8 +5178,9 @@ window.Sim = window.Sim || {};
   }
 
   // --- v1.0.1 BLACK BOX FLIGHT RECORDER COPY / EXPORT & SHIFT+L SHORTCUT ---
-  const copyLogBtn = document.getElementById('btn-copy-log');
-  const exportLogBtn = document.getElementById('btn-export-log');
+  const _getEl = (id) => (typeof document !== 'undefined' && document.getElementById) ? document.getElementById(id) : null;
+  const copyLogBtn = _getEl('btn-copy-log');
+  const exportLogBtn = _getEl('btn-export-log');
 
   function flashDevBtn(btn, label, origLabel) {
     if (!btn) return;
@@ -5243,14 +5255,14 @@ window.Sim = window.Sim || {};
     });
   }
 
-  const customNamesBtn = document.getElementById('btn-custom-names');
-  const customNamesModal = document.getElementById('custom-names-modal');
-  const customNamesTextarea = document.getElementById('custom-names-textarea');
-  const customNamesStatus = document.getElementById('custom-names-status');
-  const customNamesSaveBtn = document.getElementById('btn-custom-names-save');
-  const customNamesClearBtn = document.getElementById('btn-custom-names-clear');
-  const customNamesCloseBtn = document.getElementById('btn-custom-names-close');
-  const customNamesCloseX = document.getElementById('custom-names-close-x');
+  const customNamesBtn = _getEl('btn-custom-names');
+  const customNamesModal = _getEl('custom-names-modal');
+  const customNamesTextarea = _getEl('custom-names-textarea');
+  const customNamesStatus = _getEl('custom-names-status');
+  const customNamesSaveBtn = _getEl('btn-custom-names-save');
+  const customNamesClearBtn = _getEl('btn-custom-names-clear');
+  const customNamesCloseBtn = _getEl('btn-custom-names-close');
+  const customNamesCloseX = _getEl('custom-names-close-x');
   let activeCustomNameMode = (Sim.getCustomNameConfig ? Sim.getCustomNameConfig().mode : 'founders');
 
   function syncCustomNamesModalUi() {
@@ -5988,8 +6000,291 @@ window.Sim = window.Sim || {};
   }
   ensureCrossroadsDomRefs();
 
+  // --- v2.8.5: Non-Blocking 5-Step Guided Tutorial, Rich Hover Tooltips & Quick Controls Popover ---
+  const TUTORIAL_DONE_KEY = 'illmanor_tutorial_done';
+  const TUTORIAL_STEPS = Object.freeze([
+    Object.freeze({ id: 'explore',       title: 'Explore the Valley',   desc: 'Pan camera (WASD / drag) or adjust speed (Space to pause).' }),
+    Object.freeze({ id: 'inspect',       title: 'Meet the Locals',      desc: 'Click any villager to see their calling, traits & live thoughts.' }),
+    Object.freeze({ id: 'plan_district', title: 'Plan a District',      desc: 'Open Zoning, pick a district, and Left-Click + Drag a box.' }),
+    Object.freeze({ id: 'trim_zone',     title: 'Trim with Right-Drag', desc: 'Right-Click + Drag over a zone to erase only the active layer (or Esc).' }),
+    Object.freeze({ id: 'boost_morale',  title: 'Boost Morale',         desc: 'Spend Civic Marks in Civic & Fun to place a morale prop.' })
+  ]);
+  const ACTION_TO_STEP_IDX = Object.freeze({
+    camera_pan: 0,
+    speed_change: 0,
+    inspect_npc: 1,
+    zone_left_drag: 2,
+    zone_right_drag: 3,
+    zone_cancel_esc: 3,
+    place_prop: 4
+  });
+
+  const tutCardEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('tutorial-card') : null;
+  const tutProgEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('tutorial-progress') : null;
+  const tutListEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('tutorial-steps-list') : null;
+  const tutCompleteEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('tutorial-complete') : null;
+  const tutSkipBtnEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('btn-tutorial-skip') : null;
+  const tutDoneBtnEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('btn-tutorial-done') : null;
+
+  const helpBtnEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('btn-help') : null;
+  const helpPopEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('help-popover') : null;
+  const helpCloseBtnEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('btn-help-close') : null;
+  const helpReplayBtnEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('btn-help-replay-tutorial') : null;
+  const richTipEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('hud-rich-tooltip') : null;
+
+  let tutStorage = (typeof localStorage !== 'undefined' && localStorage) ? localStorage : null;
+  const tutCompleted = [false, false, false, false, false];
+  let tutDismissed = false;
+
+  function readTutDone() {
+    try {
+      return Boolean(tutStorage && tutStorage.getItem && tutStorage.getItem(TUTORIAL_DONE_KEY) === '1');
+    } catch (_) {
+      return false;
+    }
+  }
+  function writeTutDone(done) {
+    try {
+      if (!tutStorage) return;
+      if (done && tutStorage.setItem) tutStorage.setItem(TUTORIAL_DONE_KEY, '1');
+      else if (!done && tutStorage.removeItem) tutStorage.removeItem(TUTORIAL_DONE_KEY);
+    } catch (_) {}
+  }
+
+  tutDismissed = readTutDone();
+
+  function getTutCompletedCount() {
+    let c = 0;
+    for (let i = 0; i < tutCompleted.length; i++) if (tutCompleted[i]) c++;
+    return c;
+  }
+
+  function renderTutorial() {
+    const doneCount = getTutCompletedCount();
+    const allDone = doneCount === TUTORIAL_STEPS.length;
+    if (tutCardEl && tutCardEl.classList) {
+      tutCardEl.classList.toggle('hidden', tutDismissed);
+    }
+    if (tutProgEl) {
+      tutProgEl.textContent = `${doneCount}/${TUTORIAL_STEPS.length}`;
+    }
+    if (tutListEl) {
+      let activeIdx = -1;
+      for (let i = 0; i < tutCompleted.length; i++) {
+        if (!tutCompleted[i]) { activeIdx = i; break; }
+      }
+      let html = '';
+      for (let i = 0; i < TUTORIAL_STEPS.length; i++) {
+        const st = TUTORIAL_STEPS[i];
+        const isDone = tutCompleted[i];
+        const isAct = !isDone && i === activeIdx;
+        const cls = isDone ? 'tutorial-step is-done' : (isAct ? 'tutorial-step is-active' : 'tutorial-step');
+        html += `<li class="${cls}" data-tutorial-step="${st.id}">` +
+          `<span class="tutorial-check">${isDone ? '\u2713' : (i + 1)}</span>` +
+          `<span class="tutorial-step-body">` +
+          `<span class="tutorial-step-title">${escapeLogHtml(st.title)}</span>` +
+          `<span class="tutorial-step-desc">${escapeLogHtml(st.desc)}</span>` +
+          `</span></li>`;
+      }
+      tutListEl.innerHTML = html;
+    }
+    if (tutCompleteEl && tutCompleteEl.classList) {
+      tutCompleteEl.classList.toggle('hidden', !allDone);
+    }
+  }
+
+  const Tutorial = {
+    DONE_KEY: TUTORIAL_DONE_KEY,
+    STEPS: TUTORIAL_STEPS,
+    _setStorage(store) {
+      tutStorage = store || null;
+      tutDismissed = readTutDone();
+      renderTutorial();
+    },
+    getState() {
+      const doneCount = getTutCompletedCount();
+      return {
+        dismissed: tutDismissed,
+        completed: tutCompleted.slice(),
+        doneCount,
+        total: TUTORIAL_STEPS.length,
+        isComplete: doneCount === TUTORIAL_STEPS.length
+      };
+    },
+    isDismissed() { return tutDismissed; },
+    isComplete() { return getTutCompletedCount() === TUTORIAL_STEPS.length; },
+    completeStep(idOrIdx) {
+      if (tutDismissed) return false;
+      let idx = -1;
+      if (typeof idOrIdx === 'number') {
+        if (idOrIdx >= 0 && idOrIdx < TUTORIAL_STEPS.length) idx = idOrIdx | 0;
+      } else {
+        for (let i = 0; i < TUTORIAL_STEPS.length; i++) {
+          if (TUTORIAL_STEPS[i].id === idOrIdx) { idx = i; break; }
+        }
+      }
+      if (idx < 0 || tutCompleted[idx]) return false;
+      tutCompleted[idx] = true;
+      renderTutorial();
+      return true;
+    },
+    onAction(actionType) {
+      if (App && App.inMainMenu) return false;
+      if (tutDismissed || getTutCompletedCount() === TUTORIAL_STEPS.length) return false;
+      const idx = ACTION_TO_STEP_IDX[actionType];
+      if (idx === undefined) return false;
+      if (tutCompleted[idx]) return false;
+      tutCompleted[idx] = true;
+      renderTutorial();
+      return true;
+    },
+    dismiss() {
+      tutDismissed = true;
+      writeTutDone(true);
+      renderTutorial();
+    },
+    replay() {
+      tutDismissed = false;
+      for (let i = 0; i < tutCompleted.length; i++) tutCompleted[i] = false;
+      if (App) App._tutCamNotified = false;
+      writeTutDone(false);
+      closeHelpPopover();
+      renderTutorial();
+    },
+    render: renderTutorial
+  };
+  Sim.Tutorial = Tutorial;
+  App.Tutorial = Tutorial;
+
+  function isHelpPopoverOpen() {
+    return Boolean(helpPopEl && helpPopEl.classList && !helpPopEl.classList.contains('hidden'));
+  }
+  function openHelpPopover() {
+    if (!helpPopEl || !helpPopEl.classList) return;
+    helpPopEl.classList.remove('hidden');
+    if (helpBtnEl) {
+      if (helpBtnEl.classList) helpBtnEl.classList.add('active');
+      if (helpBtnEl.setAttribute) helpBtnEl.setAttribute('aria-expanded', 'true');
+    }
+  }
+  function closeHelpPopover() {
+    if (!helpPopEl || !helpPopEl.classList) return;
+    helpPopEl.classList.add('hidden');
+    if (helpBtnEl) {
+      if (helpBtnEl.classList) helpBtnEl.classList.remove('active');
+      if (helpBtnEl.setAttribute) helpBtnEl.setAttribute('aria-expanded', 'false');
+    }
+  }
+  function toggleHelpPopover() {
+    if (isHelpPopoverOpen()) closeHelpPopover();
+    else openHelpPopover();
+  }
+
+  if (tutSkipBtnEl && tutSkipBtnEl.addEventListener) {
+    tutSkipBtnEl.addEventListener('click', () => Tutorial.dismiss());
+  }
+  if (tutDoneBtnEl && tutDoneBtnEl.addEventListener) {
+    tutDoneBtnEl.addEventListener('click', () => Tutorial.dismiss());
+  }
+  if (helpBtnEl && helpBtnEl.addEventListener) {
+    helpBtnEl.addEventListener('click', (e) => {
+      if (e && e.stopPropagation) e.stopPropagation();
+      toggleHelpPopover();
+    });
+  }
+  if (helpCloseBtnEl && helpCloseBtnEl.addEventListener) {
+    helpCloseBtnEl.addEventListener('click', () => closeHelpPopover());
+  }
+  if (helpReplayBtnEl && helpReplayBtnEl.addEventListener) {
+    helpReplayBtnEl.addEventListener('click', () => Tutorial.replay());
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('click', (e) => {
+      if (!isHelpPopoverOpen()) return;
+      const t = e && e.target;
+      if (helpPopEl && helpPopEl.contains && helpPopEl.contains(t)) return;
+      if (helpBtnEl && helpBtnEl.contains && helpBtnEl.contains(t)) return;
+      closeHelpPopover();
+    });
+  }
+
+  // Instant rich hover tooltips for Town-Planning & Civic/Fun toolbar buttons
+  let activeRichTipBtn = null;
+  function hideRichTooltip() {
+    if (activeRichTipBtn) {
+      const saved = activeRichTipBtn.dataset && activeRichTipBtn.dataset._nativeTitle;
+      if (saved && activeRichTipBtn.setAttribute) {
+        activeRichTipBtn.setAttribute('title', saved);
+      }
+      if (activeRichTipBtn.dataset) delete activeRichTipBtn.dataset._nativeTitle;
+      activeRichTipBtn = null;
+    }
+    if (richTipEl && richTipEl.classList) richTipEl.classList.add('hidden');
+  }
+  function showRichTooltip(btn) {
+    if (!richTipEl || !btn || !btn.getAttribute) return;
+    if (activeRichTipBtn && activeRichTipBtn !== btn) hideRichTooltip();
+    const raw = (btn.dataset && btn.dataset._nativeTitle) || btn.getAttribute('title') || '';
+    if (!raw) return;
+    if (btn.dataset) btn.dataset._nativeTitle = raw;
+    if (btn.removeAttribute) btn.removeAttribute('title');
+    activeRichTipBtn = btn;
+    const lines = raw.split('\n');
+    const first = lines[0] || '';
+    const sepIdx = first.indexOf(':');
+    let html = '';
+    if (lines.length >= 2 && sepIdx > 0 && sepIdx < 36) {
+      html += `<div class="hrt-title">${escapeLogHtml(first.slice(0, sepIdx))}</div>`;
+      html += `<div class="hrt-body">${escapeLogHtml(first.slice(sepIdx + 1).trim())}</div>`;
+      html += `<div class="hrt-footer">${escapeLogHtml(lines.slice(1).join(' • '))}</div>`;
+    } else if (lines.length >= 2) {
+      html += `<div class="hrt-title">${escapeLogHtml(first)}</div>`;
+      html += `<div class="hrt-body">${escapeLogHtml(lines.slice(1).join('\n'))}</div>`;
+    } else {
+      html += `<div class="hrt-body">${escapeLogHtml(first)}</div>`;
+    }
+    richTipEl.innerHTML = html;
+    richTipEl.classList.remove('hidden');
+    if (btn.getBoundingClientRect && richTipEl.style) {
+      const rect = btn.getBoundingClientRect();
+      const vw = (typeof window !== 'undefined' && window.innerWidth) || 1280;
+      const tipW = (richTipEl.offsetWidth > 0) ? richTipEl.offsetWidth : 280;
+      const tipH = (richTipEl.offsetHeight > 0) ? richTipEl.offsetHeight : 64;
+      const left = Math.max(8, Math.min(vw - tipW - 8, rect.left));
+      const top = Math.max(8, rect.top - tipH - 8);
+      richTipEl.style.left = `${Math.round(left)}px`;
+      richTipEl.style.top = `${Math.round(top)}px`;
+    }
+  }
+  function bindRichTooltips(container, selector) {
+    if (!container || !container.addEventListener) return;
+    container.addEventListener('mouseover', (e) => {
+      const btn = e && e.target && e.target.closest ? e.target.closest(selector) : null;
+      if (btn) showRichTooltip(btn);
+    });
+    container.addEventListener('mouseout', (e) => {
+      if (!activeRichTipBtn) return;
+      const rel = e && e.relatedTarget;
+      if (rel && activeRichTipBtn.contains && activeRichTipBtn.contains(rel)) return;
+      hideRichTooltip();
+    });
+    container.addEventListener('focusin', (e) => {
+      const btn = e && e.target && e.target.closest ? e.target.closest(selector) : null;
+      if (btn) showRichTooltip(btn);
+    });
+    container.addEventListener('focusout', () => hideRichTooltip());
+  }
+  bindRichTooltips(zoningBarEl, '.zone-btn');
+  bindRichTooltips(civicFunBarEl, '.civic-place-btn');
+  renderTutorial();
+
   Sim.UI = {
       PROP_INSPECTORS,
+      Tutorial,
+      openHelpPopover,
+      closeHelpPopover,
+      toggleHelpPopover,
+      isHelpPopoverOpen,
       isChronicleEntryVisible,
       loadChronicleFilters,
       saveChronicleFilters,

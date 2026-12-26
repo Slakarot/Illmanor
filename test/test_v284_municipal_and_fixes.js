@@ -63,7 +63,7 @@ function makeOpenWorld(Sim, seed = 'v284-open') {
   return w;
 }
 
-// --- TEST 1: All 24/24 src/*.js parse cleanly, v2.8.4 & ?v=288, Municipal UI & no freehand brush sizes ---
+// --- TEST 1: All 24/24 src/*.js parse cleanly, v2.8.4 & ?v=289, Municipal UI & no freehand brush sizes ---
 for (const rel of SRC_ORDER) {
   const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   new vm.Script(code, { filename: rel });
@@ -71,16 +71,16 @@ for (const rel of SRC_ORDER) {
 const ctx = createSimContext();
 const Sim = ctx.window.Sim;
 const T = Sim.CONFIG.TILES;
-assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.4a');
+assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.5');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-assert(html.includes('<title>Illmanor — v2.8.4a</title>'));
-assert(html.includes('style.css?v=288'));
-for (const rel of SRC_ORDER) assert(html.includes(`${rel}?v=288`), `Missing ${rel}?v=288`);
+assert(html.includes('<title>Illmanor — v2.8.5</title>'));
+assert(html.includes('style.css?v=289'));
+for (const rel of SRC_ORDER) assert(html.includes(`${rel}?v=289`), `Missing ${rel}?v=289`);
 assert(html.includes('data-zone-tool="5"'), 'Missing Municipal (5) button in #zoning-bar');
 assert(!html.includes('data-zone-size='), 'Freehand brush-size buttons must be removed');
 assert.strictEqual(Sim.ZONES.MUNICIPAL, 5);
 assert.strictEqual(Sim.ZONE_META[5].key, 'municipal');
-console.log('PASS 1: All 24/24 src/*.js parse cleanly, v2.8.4 / ?v=288, Municipal button & marquee UI verified');
+console.log('PASS 1: All 24/24 src/*.js parse cleanly, v2.8.4 / ?v=289, Municipal button & marquee UI verified');
 
 // --- TEST 2: Municipal (5) routes Moot Hall, Stone Gaol & Pillory; Plaza (1) stays for Mead Hall & fun; Mason Cobble + Save ---
 {

@@ -79,7 +79,7 @@ function buildWoodHouse(w, T, x0, y0) {
   }
 }
 
-// --- TEST 1: Parse all 24 src/*.js & verify v2.8.3b / ?v=288 ---
+// --- TEST 1: Parse all 24 src/*.js & verify v2.8.3b / ?v=289 ---
 for (const rel of SRC_ORDER) {
   const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   new vm.Script(code, { filename: rel });
@@ -87,12 +87,12 @@ for (const rel of SRC_ORDER) {
 const ctx = createSimContext();
 const Sim = ctx.window.Sim;
 const T = Sim.CONFIG.TILES;
-assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.4a', `Expected v2.8.3b, got ${Sim.BUILD_VERSION}`);
+assert.strictEqual(Sim.BUILD_VERSION, 'v2.8.5', `Expected v2.8.3b, got ${Sim.BUILD_VERSION}`);
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-assert(html.includes('<title>Illmanor — v2.8.4a</title>'), 'index.html title missing v2.8.3b');
-assert(html.includes('style.css?v=288'), 'style.css missing ?v=288');
-for (const rel of SRC_ORDER) assert(html.includes(`${rel}?v=288`), `Missing ${rel}?v=288`);
-console.log('PASS 1: All 24/24 src/*.js parse cleanly, v2.8.3b & ?v=288 verified');
+assert(html.includes('<title>Illmanor — v2.8.5</title>'), 'index.html title missing v2.8.3b');
+assert(html.includes('style.css?v=289'), 'style.css missing ?v=289');
+for (const rel of SRC_ORDER) assert(html.includes(`${rel}?v=289`), `Missing ${rel}?v=289`);
+console.log('PASS 1: All 24/24 src/*.js parse cleanly, v2.8.3b & ?v=289 verified');
 
 // --- TEST 2: Smolder grace period blocks early jump, then spreads after grace expires ---
 {

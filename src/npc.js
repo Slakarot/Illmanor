@@ -1,5 +1,5 @@
 window.Sim = window.Sim || {};
-Sim.BUILD_VERSION = 'v2.8.12b';
+Sim.BUILD_VERSION = 'v2.8.13';
 
 // v2.8.10: Module-level frozen bark pools (zero hot-loop allocations, zero Math.random())
 const NPC_BARKS_COLD = Object.freeze([
@@ -6571,7 +6571,7 @@ Sim.NPC = class NPC {
       }
     }
 
-    const deathCat = (wasCondemned || (causeKey === 'fire' && this._killedByArson))
+    const deathCat = (wasCondemned || causeKey === 'execution' || (causeKey === 'fire' && this._killedByArson))
       ? 'crime'
       : ((causeKey === 'combat' || causeKey === 'fire') ? 'drama' : 'life');
     if (typeof log === 'function') {

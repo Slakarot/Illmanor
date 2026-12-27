@@ -7426,7 +7426,7 @@
   // Wrap die() so deceased metadata (wasCondemned, isExiled, homeEstateId) enriches pendingMemorials & queues Pariah Fringe Cairns
   const _origDieV120 = Sim.NPC.prototype.die;
   if (typeof _origDieV120 === 'function') {
-    Sim.NPC.prototype.die = function dieV120(message, log, world, causeKey = 'starvation') {
+    Sim.NPC.prototype.die = function dieV120(message, log, world, causeKey = 'starvation', extraMeta = null) {
       const w = world || this._world;
       const hadWasCondemned = Boolean(this.isCondemned || this.wasCondemned);
       const hadIsExiled = Boolean(this.isExiled);
@@ -7455,7 +7455,7 @@
         }
       }
 
-      const res = _origDieV120.call(this, message, log, world, causeKey);
+      const res = _origDieV120.call(this, message, log, world, causeKey, extraMeta);
       if (hadWasCondemned) this.wasCondemned = true;
 
       if (w && w._npcsRef) {

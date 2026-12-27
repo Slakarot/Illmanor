@@ -1758,10 +1758,49 @@ window.Sim = window.Sim || {};
       }
     }
 
-    // Spotted exile immediately aborts stealth raid and either fights if cornered or sprints for the nearest border!
+    // v2.8.13: Desperation-tiered outcast reaction (0 = Cautious flee, 1 = Bold ignore civilians / flee Guards, 2 = Stand & brawl Guards)
     exile.squatEstateId = 0;
     exile.isSleeping = false;
-    if (!exile.combatTargetId) {
+    const despTier = exile.getOutcastDesperationTier ? exile.getOutcastDesperationTier() : 0;
+    let nearestGuard = null;
+    let nearestGuardD = 999;
+    for (let gi = 0; gi < roster.length; gi++) {
+      const go = roster[gi];
+      if (!go || !go.alive || go.isOffMap || go.isExiled || go.isImprisoned || go.isCondemned) continue;
+      if (go.calling !== 'Watchman') continue;
+      const gd = Math.abs(go.x - exile.x) + Math.abs(go.y - exile.y);
+      if (gd < nearestGuardD) {
+        nearestGuardD = gd;
+        nearestGuard = go;
+      }
+    }
+    const guardClose = Boolean(spotter.calling === 'Watchman' || (nearestGuard && nearestGuardD <= 7));
+    if (despTier >= 2) {
+      exile.fleeingToOutlands = false;
+      const fightTarget = (spotter.calling === 'Watchman' && Math.abs(spotter.x - exile.x) + Math.abs(spotter.y - exile.y) <= 7)
+        ? spotter
+        : ((nearestGuard && nearestGuardD <= 7) ? nearestGuard : null);
+      if (fightTarget) {
+        exile.combatTargetId = fightTarget.id;
+        exile.combatTimer = Math.max(exile.combatTimer || 0, 36);
+        exile.isNonLethalBrawl = true;
+        exile.action = 'Cornered outcast—brawling Guard!';
+        exile.say('Done running! Bring it on!', 'danger', true);
+      } else {
+        exile.action = 'Desperate raid—refusing to flee!';
+        exile.say('I have nothing left to lose!', 'danger', true);
+      }
+    } else if (despTier === 1) {
+      if (guardClose) {
+        exile.fleeingToOutlands = true;
+        exile.action = 'Guard spotted—falling back!';
+        exile.say('A Guard! Pulling back!', 'danger', true);
+      } else {
+        exile.fleeingToOutlands = false;
+        exile.action = 'Pushing past civilians to raid!';
+        exile.say('Out of my way—I need supplies!', 'danger', true);
+      }
+    } else if (!exile.combatTargetId) {
       exile.fleeingToOutlands = true;
       exile.action = 'Spotted—sprinting for the border!';
       exile.say('Curse that lantern—spotted!!', 'danger', true);

@@ -169,11 +169,18 @@ window.Sim = window.Sim || {};
     }
   }
 
+  const EXECUTION_BARKS = Object.freeze([
+    `"Wait, why did they paint an X right here?"`,
+    `"Is that shadow... getting bigger?"`,
+    `"Look, I can explain—"`,
+    `"Note to self: don't stand under heavy iron."`
+  ]);
+
   function resolveAnimVariant(category, subtype, actor, target, spec = null, id = 1) {
     const cat = String(category || '');
     const sm = (spec && spec.subMode) ? String(spec.subMode) : '';
     const w = (spec && spec.weaponUsed) ? String(spec.weaponUsed) : ((actor && actor.tool) || 'none');
-    if (cat === 'murder' || cat === 'execution' || cat === 'arena_bout' || cat === 'tavern_brawl' || cat === 'boundary_brawl') {
+    if (cat === 'murder' || cat === 'arena_bout' || cat === 'tavern_brawl' || cat === 'boundary_brawl') {
       if (hasTrait(actor, 'cold_blooded') || w === 'iron_blade' || w === 'pry_dagger') return 1;
       if (hasTrait(actor, 'brawler') || w === 'wood_club' || w === 'none') return 2;
       return 0;
@@ -324,9 +331,9 @@ window.Sim = window.Sim || {};
       return `"No witnesses. No mercy."`;
     }
     if (category === 'execution') {
-      if (hasTrait(actor, 'stoic')) return `"By order of the town. It is done."`;
-      if (hasTrait(actor, 'zealot')) return `"Justice burns clean today."`;
-      return `"The trial's sentence is carried out."`;
+      const tVal = (spec && typeof spec.tick === 'number') ? (spec.tick | 0) : _nextId;
+      const aId = (actor && actor.id) ? (actor.id | 0) : 0;
+      return EXECUTION_BARKS[((tVal + aId) >>> 0) % EXECUTION_BARKS.length];
     }
     if (category === 'tribunal') {
       const v = (spec && spec.verdict) ? String(spec.verdict).toUpperCase() : 'GUILTY';
@@ -442,8 +449,9 @@ window.Sim = window.Sim || {};
     if (!world || !spec || !spec.category) return null;
     const AppMod = Sim.Appearances;
     const curTick = world.tickCount || 0;
-    // v2.2.3: High-priority crimes (theft, mugging, murder, arson, sabotage, execution) are NEVER throttled or dropped same-tick.
-    if (spec.category === 'pursuit') {
+    const isPriority = Boolean(spec.force || spec.priority || spec.category === 'execution');
+    // v2.8.13: Official executions & priority/force vignettes bypass minor-event and combat cooldowns!
+    if (!isPriority && spec.category === 'pursuit') {
       const aId = (spec.actor && spec.actor.id) ? spec.actor.id : 0;
       const tId = (spec.target && spec.target.id) ? spec.target.id : 0;
       const pKey = `${aId}_${tId}`;
@@ -570,7 +578,7 @@ window.Sim = window.Sim || {};
       quorumNeeded: typeof spec.quorumNeeded === 'number' ? spec.quorumNeeded : 0,
       stolenItems: spec.stolenItems ? String(spec.stolenItems) : '',
       weaponUsed: spec.weaponUsed ? String(spec.weaponUsed) : ((snapActor && snapActor.weaponUsed) || 'none'),
-      barkText: pickTraitBark(spec.category, spec.actor || snapActor, spec.target || snapTarget, Object.assign({}, spec, { subtype }))
+      barkText: pickTraitBark(spec.category, spec.actor || snapActor, spec.target || snapTarget, Object.assign({}, spec, { subtype, tick: curTick }))
     };
 
     _ring[_head] = vig;
@@ -647,7 +655,7 @@ window.Sim = window.Sim || {};
     // Lethal / Ambush
     Object.freeze({ id: 'murder_ambush', category: 'murder', subtype: 'murder', subMode: 'ambush', targetKind: '', stageBackdrop: 'forest', durationFrames: 155, hasActorB: true, weaponUsed: 'iron_blade', verdict: '', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
     Object.freeze({ id: 'murder_passion', category: 'murder', subtype: 'murder', subMode: 'crime_of_passion', targetKind: '', stageBackdrop: 'wood_cabin', durationFrames: 155, hasActorB: true, weaponUsed: 'stone_axe', verdict: '', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
-    Object.freeze({ id: 'execution', category: 'execution', subtype: 'execution', subMode: '', targetKind: '', stageBackdrop: 'town_plaza', durationFrames: 155, hasActorB: true, weaponUsed: 'iron_axe', verdict: '', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
+    Object.freeze({ id: 'execution', category: 'execution', subtype: 'execution', subMode: '', targetKind: '', stageBackdrop: 'town_plaza', durationFrames: 160, hasActorB: true, weaponUsed: 'none', verdict: 'JUSTICE DROPPED!', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
     Object.freeze({ id: 'affair_crime_of_passion', category: 'affair_exposed', subtype: 'affair_exposed', subMode: 'crime_of_passion', targetKind: '', stageBackdrop: 'wood_cabin', durationFrames: 155, hasActorB: true, weaponUsed: 'stone_axe', verdict: '', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
     // Betrayal / Domestic / Mediation
     Object.freeze({ id: 'affair_caught_indoors', category: 'affair_exposed', subtype: 'affair_exposed', subMode: 'caught_indoors', targetKind: '', stageBackdrop: 'wood_cabin', durationFrames: 155, hasActorB: true, weaponUsed: 'none', verdict: 'BOND SHATTERED', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),

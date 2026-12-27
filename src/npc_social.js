@@ -3190,15 +3190,16 @@
 
   tryPeacemakerIntervene(world, npcs, log) {
     if (this.isOffMapOrOut(world)) return false;
+    if (this.combatTargetId > 0) return false;
     if (this.onCd(Sim.CD.PEACEMAKER_LOCK, world.tickCount)) return false;
     for (let i = 0; i < npcs.length; i++) {
       const fighter = npcs[i];
-      if (!fighter || fighter === this || fighter.isOffMapOrOut(world) || fighter.isImprisoned || fighter.combatTargetId <= 0) continue;
+      if (!fighter || fighter === this || fighter.id === this.id || fighter.isOffMapOrOut(world) || fighter.isImprisoned || fighter.combatTargetId <= 0) continue;
       if (fighter.onCd(Sim.CD.BRAWL_PACIFIED, world.tickCount)) continue;
       const d = Math.abs(fighter.x - this.x) + Math.abs(fighter.y - this.y);
       if (d > 6) continue;
       const foe = npcs[fighter.combatTargetId - 1];
-      if (!foe || foe.isOffMapOrOut(world) || foe.isImprisoned || foe.isCondemned || fighter.isCondemned) continue;
+      if (!foe || foe === this || foe.id === this.id || fighter.id === this.id || foe.isOffMapOrOut(world) || foe.isImprisoned || foe.isCondemned || fighter.isCondemned) continue;
       if (foe.onCd(Sim.CD.BRAWL_PACIFIED, world.tickCount)) continue;
       // Only halt non-lethal brawls or local arguments (never shield a condemned tribunal murderer)
       if (!fighter.isNonLethalBrawl && fighter.getTrust(foe.id) < -0.75) continue;

@@ -4,14 +4,14 @@ Sim.CHRONICLE_CATEGORIES = ['crime', 'drama', 'life', 'season', 'build'];
 
 Sim.classifyChronicleCategory = function classifyChronicleCategory(text, rawCategory = '') {
   const s = String(text || '');
-  if (/^SENTENCE CARRIED OUT\b/i.test(s)) {
+  if (/^(SENTENCE CARRIED OUT|JUSTICE DROPPED)\b/i.test(s)) {
     return 'crime';
   }
   if (rawCategory === 'crime' || rawCategory === 'drama' || rawCategory === 'life' ||
       rawCategory === 'season' || rawCategory === 'build') {
     return rawCategory;
   }
-  if (/\b(SENTENCE CARRIED OUT|WRONGFUL EXECUTION|TYRANT OVERTHROWN|REEVE'S PARDON|MAYOR'S PARDON|CORRUPT COMMUTATION|CORRUPT PARDON|CORRUPT SENTENCING|MURDER|CRIME SCENE|EYEWITNESS|TRIBUNAL|TRIAL|JUSTICE|SALEM TRAGEDY|COLD CASE|ARSON|IMPRISONED|GAOL|TOWN JAIL|JAIL|PILLORY|STOCKS|ALERT|EXILE SPOTTED|Outcast|Outlands|raided|mugged|burgling|pilfer|drive off)\b/i.test(s)) {
+  if (/\b(SENTENCE CARRIED OUT|JUSTICE DROPPED|WRONGFUL EXECUTION|TYRANT OVERTHROWN|REEVE'S PARDON|MAYOR'S PARDON|CORRUPT COMMUTATION|CORRUPT PARDON|CORRUPT SENTENCING|MURDER|CRIME SCENE|EYEWITNESS|TRIBUNAL|TRIAL|JUSTICE|SALEM TRAGEDY|COLD CASE|ARSON|IMPRISONED|GAOL|TOWN JAIL|JAIL|PILLORY|STOCKS|ALERT|EXILE SPOTTED|Outcast|Outlands|raided|mugged|burgling|pilfer|drive off)\b/i.test(s)) {
     return 'crime';
   }
   if (/\b(HEARTH ELECTION|BY-ELECTION|COUNCIL|HEARTH TITHE|TRAUMA AWAKENED|BETRAYAL|STRAY EMBER|DROUGHT WILDFIRE|STRUCTURE FIRE|has caught fire|caught fire at|extinguished the major|beat out the major|burned out near|burned to death in the blaze|TERRITORY FEUD|confronted|skirmish|brawl|slain in combat|combat wounds|desecrated|ENGINE ERROR)\b/i.test(s)) {
@@ -245,6 +245,12 @@ Sim.World = class World {
       this.tomatoThrows[ti] = { active: false, fromX: 0, fromY: 0, toX: 0, toY: 0, startTick: 0, durationTicks: 14, throwerId: 0, targetId: 0 };
     }
     this._tomatoThrowHead = 0;
+    this.MAX_ANVIL_DROPS = 4;
+    this.anvilDrops = new Array(this.MAX_ANVIL_DROPS);
+    for (let ai = 0; ai < this.MAX_ANVIL_DROPS; ai++) {
+      this.anvilDrops[ai] = { active: false, x: 0, y: 0, startTick: 0, victimId: 0 };
+    }
+    this._anvilDropHead = 0;
     this.seasonalDecor = [];
     this._nextSeasonalDecorId = 1;
     this.seasonalDecorGrid = new Int16Array(maxCells);
@@ -3036,9 +3042,30 @@ Sim.World = class World {
         }
       }
     }
+    if (this.anvilDrops) {
+      for (let ai = 0; ai < this.anvilDrops.length; ai++) {
+        const ad = this.anvilDrops[ai];
+        if (ad && ad.active && this.tickCount >= ad.startTick + 120) {
+          ad.active = false;
+        }
+      }
+    }
     if (this.stepDuelingArenas) this.stepDuelingArenas(this._npcsRef, this.log);
     if (this.stepMarketDay) this.stepMarketDay(this._npcsRef, this.log);
     this.stepPhysics();
+  }
+
+  recordAnvilDrop(x, y, victimId = 0) {
+    if (!this.anvilDrops || this.anvilDrops.length === 0) return null;
+    const head = (this._anvilDropHead | 0) % this.MAX_ANVIL_DROPS;
+    const slot = this.anvilDrops[head];
+    this._anvilDropHead = (head + 1) % this.MAX_ANVIL_DROPS;
+    slot.active = true;
+    slot.x = x | 0;
+    slot.y = y | 0;
+    slot.startTick = this.tickCount | 0;
+    slot.victimId = victimId | 0;
+    return slot;
   }
 
   createDefaultCrossroads() {

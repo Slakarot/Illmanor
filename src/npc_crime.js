@@ -135,8 +135,19 @@
     this.suspicion[caseId][suspectId] = next;
   },
 
+  // v2.8.13: Deterministic outcast desperation tier (0 = Cautious, 1 = Bold Raider, 2 = Nothing Left to Lose)
+  getOutcastDesperationTier() {
+    const psyche = this.psyche !== undefined ? this.psyche : 72;
+    const hunger = this.hunger !== undefined ? this.hunger : 80;
+    const warmth = this.warmth !== undefined ? this.warmth : 80;
+    if (psyche < 25 || hunger < 20 || warmth < 22) return 2;
+    if (psyche < 50 || hunger < 42 || warmth < 42) return 1;
+    return 0;
+  },
+
   canExileApproachTown(world, npcs) {
     if (!this.isExiled) return true;
+    if (this.getOutcastDesperationTier() >= 1) return true;
     if ((this.squatEstateId || 0) > 0) return true;
     const isNight = world.hour >= 20.5 || world.hour < 5.0;
     if (isNight && this.hunger < 25) return true;
@@ -1501,13 +1512,13 @@
             : (isArson ? `torching ${tc.victimName}` : `${tc.victimName}'s murder`));
         if (isGuilty) {
           const truthLabel = isRacket ? 'True Racketeer' : (isCult ? 'True Cultist' : (isArson ? 'True Arsonist' : 'True Killer'));
-          banner = `SENTENCE CARRIED OUT! ${execLabel} executed ${victim.name}${fleeClause} for ${crimePhrase} (${truthLabel})!`;
+          banner = `JUSTICE DROPPED! ${victim.name} was officially flattened by the Town Anvil${fleeClause} under ${execLabel}'s supervision for ${crimePhrase} (${truthLabel})!`;
         } else {
           const realCulpritWord = isRacket ? 'racketeer' : (isCult ? 'heretic' : (isArson ? 'arsonist' : 'killer'));
-          banner = `SENTENCE CARRIED OUT (WRONGFUL EXECUTION)! ${execLabel} executed innocent ${victim.name}${fleeClause} for ${crimePhrase} — the real ${realCulpritWord} remains at large!`;
+          banner = `JUSTICE DROPPED (WRONGFUL EXECUTION)! Innocent ${victim.name} was officially flattened by the Town Anvil${fleeClause} under ${execLabel}'s supervision for ${crimePhrase} — the real ${realCulpritWord} remains at large!`;
         }
       } else {
-        banner = `SENTENCE CARRIED OUT! ${execLabel} executed condemned outlaw ${victim.name}${fleeClause}!`;
+        banner = `JUSTICE DROPPED! Condemned outlaw ${victim.name} was officially flattened by the Town Anvil${fleeClause} under ${execLabel}'s supervision!`;
       }
 
       if (npcs && world.inBounds(victim.x, victim.y)) {
@@ -1526,7 +1537,9 @@
       if (Sim.DVR && Sim.DVR.recordVignette) {
         const ev = Sim.DVR.recordVignette(world, {
           category: 'execution',
-          headline: `Execution: ${this.name} Executes ${victim.name}`,
+          force: true,
+          priority: true,
+          headline: `Justice Dropped: ${victim.name} Flattened by Town Anvil`,
           x: victim.x,
           y: victim.y,
           originX: this.x,
@@ -1535,10 +1548,13 @@
           target: victim,
           hpBefore: execHpBefore,
           hpAfter: 0,
-          weaponUsed: this.tool || 'iron_axe',
-          actorFlags: { bloodied: true }
+          weaponUsed: 'none',
+          verdict: 'JUSTICE DROPPED!'
         });
         if (ev) execVigId = ev.id;
+      }
+      if (world && world.recordAnvilDrop) {
+        world.recordAnvilDrop(victim.x, victim.y, victim.id);
       }
       victim.die(banner, log, world, 'execution', { vignetteId: execVigId });
       victim.wasCondemned = true;
@@ -2423,8 +2439,9 @@
       return true;
     }
 
-    // Low-HP retreat check (< 30 HP and cautious or outnumbered)
-    if (this.hp < 30) {
+    // Low-HP retreat check (< 30 HP and cautious or outnumbered) — desperate Tier-2 outcasts stand their ground!
+    const desperateOutcastStand = Boolean(this.isExiled && this.getOutcastDesperationTier && this.getOutcastDesperationTier() >= 2);
+    if (this.hp < 30 && !desperateOutcastStand) {
       let alliesNear = 0;
       let foesNear = 0;
       for (let i = 0; i < npcs.length; i++) {
@@ -4850,11 +4867,37 @@
     // 1. Check if any clan villager spots this Exile (full daytime visibility if caught on a lit lightGrid > 0 tile!)
     this.checkExileSpottedByVillage(world, npcs, log);
 
-    // 2. If engaged in melee at <= 1 tile and unable to break free, fight for life!
+    const despTier = this.getOutcastDesperationTier ? this.getOutcastDesperationTier() : 0;
+    let nearestGuard = null;
+    let nearestGuardD = 999;
+    if (npcs) {
+      for (let gi = 0; gi < npcs.length; gi++) {
+        const go = npcs[gi];
+        if (!go || !go.alive || go === this || go.isOffMapOrOut(world) || go.isImprisoned || go.isExiled || go.isCondemned) continue;
+        if (go.calling !== 'Watchman') continue;
+        const gd = Math.abs(go.x - this.x) + Math.abs(go.y - this.y);
+        if (gd < nearestGuardD) {
+          nearestGuardD = gd;
+          nearestGuard = go;
+        }
+      }
+    }
+
+    // 2. Desperate Tier-2 outcasts disable border-flee and brawl intercepting Guards!
+    if (despTier >= 2 && nearestGuard && nearestGuardD <= 7) {
+      this.fleeingToOutlands = false;
+      this.combatTargetId = nearestGuard.id;
+      this.combatTimer = Math.max(this.combatTimer || 0, 36);
+      this.isNonLethalBrawl = true;
+      this.action = 'Nothing left to lose—brawling Guard!';
+      return this.stepCombat(world, npcs, log);
+    }
+
+    // If engaged in melee at <= 1 tile and unable to break free, fight for life!
     if (this.combatTargetId > 0) {
       const foe = npcs[this.combatTargetId - 1];
       if (foe && !foe.isOffMapOrOut(world) && !foe.isImprisoned && (Math.abs(foe.x - this.x) + Math.abs(foe.y - this.y) <= 1)) {
-        if (!this.fleeingToOutlands || Math.random() < 0.45) {
+        if (despTier >= 2 || !this.fleeingToOutlands || Math.random() < 0.45) {
           return this.stepCombat(world, npcs, log);
         }
       }
@@ -4862,7 +4905,9 @@
 
     const isDawnOrDay = world.hour >= 4.2 && world.hour < 19.0;
     const m = this.exileMission;
-    const alertChasingMe = world.exileAlertTimer > 0 && world.exileAlertTargetId === this.id;
+    const guardClose = Boolean(nearestGuard && nearestGuardD <= 7);
+    const alertChasingMe = (world.exileAlertTimer > 0 && world.exileAlertTargetId === this.id) &&
+      (despTier === 0 || (despTier === 1 && guardClose));
     const inEntryGrace = Boolean(
       m && !isDawnOrDay && !alertChasingMe &&
       (world.tickCount - (m.startTick || 0)) < 24
@@ -4871,10 +4916,16 @@
       m && !m.completed && !isDawnOrDay && !alertChasingMe &&
       (world.tickCount < (this._raidGraceUntil || 0) || inEntryGrace)
     );
-    if (inRaidGrace && !alertChasingMe) {
+    if (despTier >= 2 && ((m && !m.completed) || guardClose)) {
+      this.fleeingToOutlands = false;
+    } else if (despTier === 1 && guardClose) {
+      this.fleeingToOutlands = true;
+    } else if (inRaidGrace && !alertChasingMe) {
       this.fleeingToOutlands = false;
     }
-    const shouldLeaveMap = !m || (!inRaidGrace && this.fleeingToOutlands) || isDawnOrDay || (Boolean(m.completed) && !inEntryGrace);
+    const shouldLeaveMap = despTier >= 2
+      ? (!m || isDawnOrDay || (Boolean(m.completed) && !inEntryGrace && !guardClose))
+      : (!m || (despTier === 1 && guardClose) || (!inRaidGrace && this.fleeingToOutlands) || isDawnOrDay || (Boolean(m.completed) && !inEntryGrace));
 
     // 3. Flee / Retreat across the nearest valley map edge into world.outlands (zero perimeter rubber-banding!)
     if (shouldLeaveMap) {
@@ -6407,8 +6458,8 @@
     }
     if (!opponent) return false;
 
-    // Give present Tavernkeep a chance to defuse before punches fly
-    if (tavernkeepHere) {
+    // Give present Tavernkeep a chance to defuse before punches fly (never mediate own fight)
+    if (tavernkeepHere && tavernkeepHere.id !== this.id && tavernkeepHere.id !== opponent.id) {
       const defuseChance = Math.min(
         0.75,
         0.35 + (tavernkeepHere.hasTrait('peacemaker') ? 0.22 : 0) + (tavernkeepHere.hasTrait('silver_tongued') ? 0.12 : 0)

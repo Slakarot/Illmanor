@@ -464,4 +464,27 @@ console.log(`[PASS] 3. Full-roster simulation: ${DVR.EVENT_ROSTER.length}/${DVR.
   console.log('[PASS] 6. v2.8.12a exile_alert Border-Sighting storyboard verified (3 beats, non-combat HUD, EXILE SPOTTED!)');
 }
 
-console.log('\nALL v2.2.3d + v2.8.12a FULL-ROSTER DVR STORYBOARD ANTI-STUB CHECKS PASSED!');
+// 7. v2.8.13 Spec: 160-frame execution Anvil-Drop Storyboard
+{
+  const execEntry = DVR.EVENT_ROSTER.find(e => e.id === 'execution');
+  assert(execEntry && execEntry.durationFrames === 160 && execEntry.isMutual === false && execEntry.weaponUsed === 'none', 'execution roster entry must be 160f non-combat');
+  const execVig = buildVig(execEntry);
+  const xf10 = renderFrame(execVig, 10, 160);
+  const xf36 = renderFrame(execVig, 36, 160);
+  const xf70 = renderFrame(execVig, 70, 160);
+  const xf96 = renderFrame(execVig, 96, 160);
+  const xf120 = renderFrame(execVig, 120, 160);
+  assert.strictEqual(xf10.useTwoWayHUD, false, 'execution must not use two-way combat HUD');
+  assert.strictEqual(xf10.activePhase, 'exec_chalk_x', 'Beat 1 must be exec_chalk_x');
+  assert.strictEqual(xf36.actorPose, 'walk', 'Official must walk back out of drop zone');
+  assert.strictEqual(xf36.actorDir, -1, 'Official must face left while stepping back');
+  assert.strictEqual(xf70.activePhase, 'exec_look_up', 'Beat 2 must be exec_look_up');
+  assert.strictEqual(xf70.targetDrawn, true, 'Convict still visible during Beat 2');
+  assert.strictEqual(xf96.hitstopActive, true, 'Beat 3 impact hitstop at f=95..98');
+  assert.strictEqual(xf96.cameraShake, 2, 'Beat 3 2px vertical camera shake');
+  assert.strictEqual(xf120.targetDrawn, false, 'Convict replaced by anvil during Beat 4');
+  assert.strictEqual(xf120.bannerText, 'JUSTICE DROPPED!', 'Beat 4 banner must be JUSTICE DROPPED!');
+  console.log('[PASS] 7. v2.8.13 execution Anvil-Drop storyboard verified (160f, 4f hitstop, 2px shake, JUSTICE DROPPED!)');
+}
+
+console.log('\nALL v2.2.3d + v2.8.12a + v2.8.13 FULL-ROSTER DVR STORYBOARD ANTI-STUB CHECKS PASSED!');

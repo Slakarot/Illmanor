@@ -1442,6 +1442,42 @@ window.Sim = window.Sim || {};
     drawPixelText(c, '!', cx, cy - 4, '#fef08a', 1, '#090d16');
   }
 
+  function drawQuestionMark(c, cx, cy) {
+    px(c, cx - 6, cy - 7, 12, 12, '#1e293b');
+    px(c, cx - 6, cy - 7, 12, 1, '#93c5fd'); px(c, cx - 6, cy + 4, 12, 1, '#93c5fd');
+    px(c, cx - 6, cy - 7, 1, 12, '#93c5fd'); px(c, cx + 5, cy - 7, 1, 12, '#93c5fd');
+    drawPixelText(c, '?', cx, cy - 4, '#e0f2fe', 1, '#090d16');
+  }
+
+  // Chunky outlined 16-bit iron Blacksmith's Anvil resting on footY centered at cx
+  function drawStageAnvil(c, cx, footY) {
+    const x = Math.round(cx);
+    const fy = Math.round(footY);
+    // Dark outline silhouette
+    px(c, x - 16, fy - 20, 10, 5, '#0f172a');
+    px(c, x - 10, fy - 21, 24, 7, '#0f172a');
+    px(c, x - 7, fy - 14, 16, 7, '#0f172a');
+    px(c, x - 11, fy - 7, 24, 7, '#0f172a');
+    px(c, x - 13, fy - 4, 28, 4, '#0f172a');
+    // Broad flanged base
+    px(c, x - 12, fy - 3, 26, 2, '#334155');
+    px(c, x - 10, fy - 6, 22, 3, '#475569');
+    px(c, x - 10, fy - 6, 22, 1, '#64748b');
+    // Waisted iron body
+    px(c, x - 6, fy - 13, 14, 7, '#334155');
+    px(c, x - 5, fy - 13, 6, 7, '#475569');
+    // Tapered horn (left)
+    px(c, x - 15, fy - 19, 8, 3, '#64748b');
+    px(c, x - 14, fy - 19, 7, 1, '#cbd5e1');
+    px(c, x - 12, fy - 16, 5, 1, '#334155');
+    // Flat working face & steel highlight
+    px(c, x - 9, fy - 20, 22, 5, '#475569');
+    px(c, x - 9, fy - 20, 22, 2, '#94a3b8');
+    px(c, x - 8, fy - 20, 19, 1, '#e2e8f0');
+    // Heel hardy hole detail
+    px(c, x + 9, fy - 19, 2, 2, '#1e293b');
+  }
+
   function drawPixelSpark(c, cx, cy, r, col) {
     px(c, cx - r, cy, r * 2 + 1, 1, col);
     px(c, cx, cy - r, 1, r * 2 + 1, col);
@@ -1900,7 +1936,7 @@ window.Sim = window.Sim || {};
       (cat === 'affair_exposed' && sm === 'jealous_brawl') ||
       (cat === 'apprehension' && vig.resistedArrest && vig.isMutual)
     );
-    const isMurderCutscene = (cat === 'murder' || cat === 'execution' || (cat === 'affair_exposed' && sm === 'crime_of_passion'));
+    const isMurderCutscene = (cat === 'murder' || (cat === 'affair_exposed' && sm === 'crime_of_passion'));
 
     // --- PASS 1: Render entire stage onto crisp 256x144 pixel buffer ---
     sc.save();
@@ -2177,6 +2213,139 @@ window.Sim = window.Sim || {};
           tel.actorX = aSock.cx; tel.targetX = tSock.cx;
           tel.leftHp = aDispHp; tel.rightHp = dispHp;
         }
+      }
+    } else if (cat === 'execution' && tSnap) {
+      // v2.8.13: 160-frame Slapstick Anvil-Drop Execution Ceremony (non-combat HUD, chalk X, 4f hitstop, JUSTICE DROPPED!)
+      const f = Math.round(t * 160);
+      const tx = 166;
+      const isHitstop = (f >= 95 && f <= 98);
+      const isFlash = (f >= 95 && f <= 96);
+      shakeY = isHitstop ? ((f & 1) ? 2 : -2) : 0;
+
+      sc.save();
+      if (shakeY) sc.translate(0, shakeY);
+      drawStageBackdrop(sc, STAGE_W, STAGE_H, vig, t, tel);
+
+      // Painted white chalk X on the drop-zone ground across all frames
+      pxLine(sc, tx - 14, BASE_FOOT_Y - 3, tx + 14, BASE_FOOT_Y + 3, '#cbd5e1', 2);
+      pxLine(sc, tx - 14, BASE_FOOT_Y + 3, tx + 14, BASE_FOOT_Y - 3, '#cbd5e1', 2);
+      pxLine(sc, tx - 12, BASE_FOOT_Y - 3, tx + 12, BASE_FOOT_Y + 3, '#f8fafc', 1);
+      pxLine(sc, tx - 12, BASE_FOOT_Y + 3, tx + 12, BASE_FOOT_Y - 3, '#f8fafc', 1);
+
+      let ax = 124, aDir = 1, aPose = 'raise_banner', aStep = 0;
+      let tPose = 'wrists_together';
+      let anvilY = -999;
+      let activePhase = 'exec_chalk_x';
+
+      if (f <= 45) {
+        // Beat 1: Official reads scroll beside chalk X, then walks briskly backward out of the drop zone
+        activePhase = 'exec_chalk_x';
+        if (f <= 17) {
+          ax = 124; aDir = 1; aPose = 'raise_banner'; aStep = 0;
+        } else {
+          ax = Math.round(lerp(124, 84, segU(f, 18, 45)));
+          aDir = -1; aPose = 'walk'; aStep = computeStepIdx(ax, 124, 4);
+        }
+        tPose = 'wrists_together';
+      } else if (f <= 85) {
+        // Beat 2: Expanding dark elliptical shadow -> convict looks up (? -> !) and flinches
+        activePhase = 'exec_look_up';
+        ax = 84; aDir = 1; aPose = 'idle_guard'; aStep = 0;
+        tPose = f >= 68 ? 'hit_recoil' : 'wrists_together';
+      } else if (f <= 102) {
+        // Beat 3: Plummeting iron anvil (easeInQuad), 4-frame hitstop, white flash & cartoon dust puffs
+        activePhase = isHitstop ? 'exec_impact_hitstop' : 'exec_anvil_drop';
+        ax = 84; aDir = 1; aPose = 'idle_guard'; aStep = 0;
+        tPose = 'hit_recoil';
+        const du = segU(f, 86, 95);
+        anvilY = Math.round(lerp(-18, BASE_FOOT_Y + 1, du * du));
+      } else {
+        // Beat 4: Convict replaced by anvil on chalk X; settling motes; deadpan nod; JUSTICE DROPPED!
+        activePhase = 'exec_aftermath';
+        ax = 84; aDir = 1;
+        aPose = (f >= 112 && f <= 126) ? 'bow' : 'idle_guard';
+        aStep = 0;
+        anvilY = BASE_FOOT_Y + 1;
+      }
+
+      // Ground shadow expanding over chalk X during Beats 2-4
+      if (f >= 46) {
+        const su = f <= 85 ? segU(f, 46, 85) : 1;
+        const srx = Math.round(4 + su * 14);
+        const sry = Math.round(2 + su * 4);
+        sc.save();
+        sc.fillStyle = `rgba(9, 13, 22, ${0.28 + su * 0.42})`;
+        sc.beginPath();
+        sc.ellipse(tx, BASE_FOOT_Y + 1, srx, sry, 0, 0, Math.PI * 2);
+        sc.fill();
+        sc.restore();
+      }
+
+      // Official (Actor A) holding scroll
+      drawStageFigure(sc, ax, BASE_FOOT_Y, 1, aSnap, { pose: aPose, stepIdx: aStep, heldProp: 'ballot_scroll' }, { facing: aDir });
+
+      // Convict (Actor B) visible monotonically through f=102, then replaced by the anvil from f=103..160
+      if (f <= 102) {
+        drawStageFigure(sc, tx, BASE_FOOT_Y, 1, tSnap, { pose: tPose, stepIdx: 0 }, { facing: -1, inIrons: true });
+      }
+
+      // Crisp ? -> ! pop above convict's head
+      if (f >= 48 && f <= 67) {
+        drawQuestionMark(sc, tx, BASE_FOOT_Y - 46);
+      } else if (f >= 68 && f <= 85) {
+        drawShockBang(sc, tx, BASE_FOOT_Y - 46);
+      }
+
+      // Chunky 16-bit iron anvil
+      if (anvilY > -100) {
+        drawStageAnvil(sc, tx, anvilY);
+      }
+
+      // Expanding ring of cartoon dust puffs on impact (f=95..102) & settling motes (f=103..136)
+      if (f >= 95 && f <= 102) {
+        const pu = segU(f, 95, 102);
+        const pr = 8 + pu * 26;
+        sc.save();
+        sc.fillStyle = `rgba(226, 232, 240, ${(1 - pu * 0.55) * 0.9})`;
+        for (let k = 0; k < 6; k++) {
+          const ang = (k / 6) * Math.PI + Math.PI;
+          const dx = Math.cos(ang) * pr;
+          const dy = Math.sin(ang) * (pr * 0.35);
+          const rr = Math.round(5 - pu * 2);
+          px(sc, tx + dx - rr, BASE_FOOT_Y - 3 + dy - rr, rr * 2, rr * 2, k & 1 ? '#e2e8f0' : '#cbd5e1');
+        }
+        sc.restore();
+      } else if (f >= 103 && f <= 136) {
+        const mu = segU(f, 103, 136);
+        for (let m = 0; m < 4; m++) {
+          const side = (m & 1) ? 1 : -1;
+          const mx = tx + side * (16 + m * 3 + Math.round(mu * 10));
+          const my = BASE_FOOT_Y - 4 - Math.round(mu * 12) + (m & 2);
+          px(sc, mx, my, 2, 2, m & 1 ? '#cbd5e1' : '#94a3b8');
+        }
+      }
+
+      // White impact flash overlay on the sharpest impact frames
+      if (isFlash) {
+        sc.save();
+        sc.globalAlpha = f === 95 ? 0.65 : 0.35;
+        px(sc, 0, 0, STAGE_W, STAGE_H, '#ffffff');
+        sc.restore();
+      }
+      sc.restore();
+
+      if (f >= 106) {
+        drawStageRimBanner(sc, 'JUSTICE DROPPED!', 'rgba(69,10,10,0.95)', '#f59e0b', '#fde68a');
+      }
+      if (tel) {
+        tel.activePhase = activePhase;
+        tel.actorX = ax; tel.actorDir = aDir; tel.actorStepIdx = aStep; tel.actorPose = aPose;
+        tel.targetX = tx;
+        tel.hitstopActive = isHitstop;
+        tel.cameraShake = Math.abs(shakeY);
+        tel.anvilY = anvilY;
+        tel.bannerText = 'JUSTICE DROPPED!';
+        tel.useTwoWayHUD = false;
       }
     } else if (isMurderCutscene && tSnap) {
       // Town of Salem Theatrical Shadow Ambush / Execution / Crime of Passion (155 frames, 4-frame creep & sprint!)
@@ -3486,6 +3655,11 @@ window.Sim = window.Sim || {};
         tel.cameraShake = Math.abs(shakeY);
         tel.bannerText = 'CONTRABAND';
       }
+    } else if (cat === 'execution') {
+      drawStageNameplate(ctx, 10, 8, 228, aSnap, aSnap.hpAfter, aSnap.hpAfter, { ...npBase, side: 'left', statusLabel: '\u2696 Official Sentence', statusColor: '#1d4ed8' });
+      if (tSnap) {
+        drawStageNameplate(ctx, 274, 8, 228, tSnap, tSnap.hpAfter, tSnap.hpAfter, { ...npBase, side: 'right', statusLabel: '\u2620 Condemned', statusColor: '#991b1b' });
+      }
     } else if (cat === 'exile_alert') {
       // v2.8.12a: Dedicated 150-frame Border Sighting storyboard (no clash, no HP bars, no PREVAILS banner)
       const f = Math.round(t * 150);
@@ -3597,6 +3771,11 @@ window.Sim = window.Sim || {};
     if (useTwoWayHUD) {
       drawStageNameplate(ctx, 10, 8, 228, aSnap, aDispHp, aTrailHp, { ...npBase, side: 'left', propId: aPropHUD });
       if (tSnap) drawStageNameplate(ctx, 274, 8, 228, tSnap, dispHp, trailHp, { ...npBase, side: 'right', propId: tPropHUD });
+    } else if (cat === 'execution') {
+      drawStageNameplate(ctx, 10, 8, 228, aSnap, aSnap.hpAfter, aSnap.hpAfter, { ...npBase, side: 'left', statusLabel: '\u2696 Official Sentence', statusColor: '#1d4ed8' });
+      if (tSnap) {
+        drawStageNameplate(ctx, 274, 8, 228, tSnap, tSnap.hpAfter, tSnap.hpAfter, { ...npBase, side: 'right', statusLabel: '\u2620 Condemned', statusColor: '#991b1b' });
+      }
     } else if (cat === 'exile_alert') {
       if (!tSnap) {
         drawStageNameplate(ctx, 142, 8, 228, aSnap, aSnap.hpAfter, aSnap.hpAfter, { ...npBase, side: 'left', statusLabel: '\u26A0 Banished Outlaw', statusColor: '#b91c1c' });

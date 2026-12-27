@@ -808,6 +808,27 @@ window.Sim = window.Sim || {};
     const _seenTomatoThrower = new Int32Array(MAX_TOMATO_SLOTS);
     const _seenTomatoTarget = new Int32Array(MAX_TOMATO_SLOTS);
 
+    // v2.8.13: Pre-allocated 4-slot overworld anvil-drop VFX pool (mirrors tomatoFx, zero GC)
+    const MAX_ANVIL_FX = 4;
+    const anvilFx = new Array(MAX_ANVIL_FX);
+    for (let i = 0; i < MAX_ANVIL_FX; i++) {
+      anvilFx[i] = {
+        active: false,
+        gx: 0,
+        gy: 0,
+        elapsed: 0,
+        shadowDur: 0.30,
+        dropDur: 0.22,
+        lingerDur: 1.50,
+        dustSpawned: false
+      };
+    }
+    let anvilFxHead = 0;
+    let _seenAnvilWorldRef = null;
+    const _seenAnvilTick = new Int32Array(MAX_ANVIL_FX);
+    _seenAnvilTick.fill(-1);
+    const _seenAnvilVictim = new Int32Array(MAX_ANVIL_FX);
+
   function spawnEurekaRing(gx, gy, npcId = 0) {
     if (!eurekaRings || !MAX_EUREKA_RINGS) return;
     const r = eurekaRings[eurekaRingHead];
@@ -978,6 +999,30 @@ window.Sim = window.Sim || {};
     _seenTomatoTick.fill(-1);
     _seenTomatoThrower.fill(0);
     _seenTomatoTarget.fill(0);
+  }
+
+  function clearAnvilFx() {
+    for (let i = 0; i < MAX_ANVIL_FX; i++) {
+      anvilFx[i].active = false;
+    }
+    anvilFxHead = 0;
+    _seenAnvilWorldRef = null;
+    _seenAnvilTick.fill(-1);
+    _seenAnvilVictim.fill(0);
+  }
+
+  function spawnAnvilFx(gx, gy) {
+    const fx = anvilFx[anvilFxHead];
+    anvilFxHead = (anvilFxHead + 1) % MAX_ANVIL_FX;
+    fx.active = true;
+    fx.gx = gx;
+    fx.gy = gy;
+    fx.elapsed = 0;
+    fx.shadowDur = 0.30;
+    fx.dropDur = 0.22;
+    fx.lingerDur = 1.50;
+    fx.dustSpawned = false;
+    return fx;
   }
 
   function drawRoundedRect(x, y, w, h, r) {
@@ -4468,6 +4513,7 @@ window.Sim = window.Sim || {};
     drawVillagerPawns(S);
     drawMarketDay(S, frameDt);
     drawTomatoThrows(S, frameDt);
+    drawAnvilDrops(S, frameDt);
     drawActivePlaceableAnims(S);
 
     // --- PASS 3: SMOKE, TUMBLING LEAVES, SNOWFLAKES, RAIN RIPPLES & WEATHER ATMOSPHERE ---
@@ -7394,6 +7440,113 @@ window.Sim = window.Sim || {};
     }
   }
 
+  function syncAnvilFxFromWorld(w) {
+    if (!w || !w.anvilDrops) return;
+    if (_seenAnvilWorldRef !== w) {
+      clearAnvilFx();
+      _seenAnvilWorldRef = w;
+    }
+    const count = Math.min(w.anvilDrops.length, MAX_ANVIL_FX);
+    const nowTick = w.tickCount || 0;
+    for (let i = 0; i < count; i++) {
+      const ad = w.anvilDrops[i];
+      if (!ad || !ad.active) {
+        _seenAnvilTick[i] = -1;
+        _seenAnvilVictim[i] = 0;
+        continue;
+      }
+      const vicId = ad.victimId || 0;
+      if (_seenAnvilTick[i] === ad.startTick && _seenAnvilVictim[i] === vicId) continue;
+      _seenAnvilTick[i] = ad.startTick;
+      _seenAnvilVictim[i] = vicId;
+      const fx = spawnAnvilFx(ad.x, ad.y);
+      const ageTicks = nowTick - ad.startTick;
+      if (ageTicks > 3) {
+        fx.elapsed = Math.min(fx.shadowDur + fx.dropDur + fx.lingerDur, (ageTicks - 3) * 0.08);
+        if (fx.elapsed >= fx.shadowDur + fx.dropDur) fx.dustSpawned = true;
+      }
+    }
+  }
+
+  function drawAnvilDrops(S, frameDt) {
+    syncAnvilFxFromWorld(App.world);
+    const dt = (typeof frameDt === 'number' && frameDt > 0) ? Math.min(0.05, frameDt) : (App.frameDt > 0 ? Math.min(0.05, App.frameDt) : (1 / 60));
+    for (let i = 0; i < MAX_ANVIL_FX; i++) {
+      const fx = anvilFx[i];
+      if (!fx || !fx.active) continue;
+      fx.elapsed += dt;
+      const totalDur = fx.shadowDur + fx.dropDur + fx.lingerDur;
+      if (fx.elapsed >= totalDur) {
+        fx.active = false;
+        continue;
+      }
+      const cx = (fx.gx + 0.5) * S;
+      const gy = (fx.gy + 0.72) * S;
+      const impactT = fx.shadowDur + fx.dropDur;
+      let fadeAlpha = 1;
+      if (fx.elapsed > impactT) {
+        const lu = Math.max(0, Math.min(1, (fx.elapsed - impactT) / fx.lingerDur));
+        fadeAlpha = lu > 0.6 ? Math.max(0, 1 - (lu - 0.6) / 0.4) : 1;
+      }
+
+      // Expanding ground shadow + subtle chalk X
+      const su = fx.elapsed < fx.shadowDur ? (fx.elapsed / fx.shadowDur) : 1;
+      ctx.save();
+      ctx.globalAlpha = fadeAlpha;
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.75)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(cx - 4.5, gy - 2.2); ctx.lineTo(cx + 4.5, gy + 2.2);
+      ctx.moveTo(cx - 4.5, gy + 2.2); ctx.lineTo(cx + 4.5, gy - 2.2);
+      ctx.stroke();
+
+      ctx.fillStyle = `rgba(9, 13, 22, ${0.26 + su * 0.38})`;
+      ctx.beginPath();
+      ctx.ellipse(cx, gy, 2.5 + su * 5.0, 1.2 + su * 1.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Falling or resting crisp 16x16 iron anvil (drops from ~64px above)
+      if (fx.elapsed >= fx.shadowDur) {
+        let anvilFootY = gy;
+        if (fx.elapsed < impactT) {
+          const du = Math.max(0, Math.min(1, (fx.elapsed - fx.shadowDur) / fx.dropDur));
+          anvilFootY = gy - (1 - du * du) * 64;
+        } else {
+          if (!fx.dustSpawned) {
+            fx.dustSpawned = true;
+            for (let k = 0; k < 6; k++) {
+              const ang = (k / 6) * Math.PI * 2;
+              const spd = 0.5 + (k & 1) * 0.35;
+              spawnParticle(1, cx + Math.cos(ang) * 2, gy - 1, Math.cos(ang) * spd, -0.35 - (k % 3) * 0.15, 22, 2.1, 0);
+            }
+          }
+          const puffT = Math.max(0, Math.min(1, (fx.elapsed - impactT) / 0.35));
+          if (puffT < 1) {
+            ctx.fillStyle = `rgba(226, 232, 240, ${(1 - puffT) * 0.7})`;
+            const spread = 4 + puffT * 9;
+            ctx.beginPath();
+            ctx.arc(cx - spread, gy - 1, 2.8 - puffT * 1.2, 0, Math.PI * 2);
+            ctx.arc(cx + spread, gy - 1, 2.8 - puffT * 1.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        const ax = cx;
+        const ay = anvilFootY;
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(ax - 7, ay - 10, 14, 4);
+        ctx.fillRect(ax - 4, ay - 6, 8, 3);
+        ctx.fillRect(ax - 6, ay - 3, 12, 3);
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(ax - 6, ay - 9, 12, 2);
+        ctx.fillRect(ax - 3, ay - 6, 6, 3);
+        ctx.fillRect(ax - 5, ay - 2, 10, 2);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(ax - 6, ay - 9, 10, 1);
+      }
+      ctx.restore();
+    }
+  }
+
   function drawParticipantOverlay(kind, tx, ty, ignorePropId, S) {
     const w = App.world;
     if (!w) return;
@@ -8078,6 +8231,10 @@ window.Sim = window.Sim || {};
       clearTomatoFx,
       drawTomatoThrows,
       _tomatoFxPool: tomatoFx,
+      clearAnvilFx,
+      spawnAnvilFx,
+      drawAnvilDrops,
+      _anvilFxPool: anvilFx,
       drawRoundedRect,
       isHorizontalBridgeTile,
       bakeTerrainCache,

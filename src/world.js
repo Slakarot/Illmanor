@@ -11,13 +11,13 @@ Sim.classifyChronicleCategory = function classifyChronicleCategory(text, rawCate
       rawCategory === 'season' || rawCategory === 'build') {
     return rawCategory;
   }
-  if (/\b(SENTENCE CARRIED OUT|WRONGFUL EXECUTION|TYRANT OVERTHROWN|REEVE'S PARDON|CORRUPT COMMUTATION|CORRUPT PARDON|CORRUPT SENTENCING|MURDER|CRIME SCENE|EYEWITNESS|TRIBUNAL|JUSTICE|SALEM TRAGEDY|COLD CASE|ARSON|IMPRISONED|GAOL|ALERT|EXILE SPOTTED|Outcast|Outlands|raided|mugged|burgling|pilfer|drive off)\b/i.test(s)) {
+  if (/\b(SENTENCE CARRIED OUT|WRONGFUL EXECUTION|TYRANT OVERTHROWN|REEVE'S PARDON|MAYOR'S PARDON|CORRUPT COMMUTATION|CORRUPT PARDON|CORRUPT SENTENCING|MURDER|CRIME SCENE|EYEWITNESS|TRIBUNAL|TRIAL|JUSTICE|SALEM TRAGEDY|COLD CASE|ARSON|IMPRISONED|GAOL|TOWN JAIL|JAIL|PILLORY|STOCKS|ALERT|EXILE SPOTTED|Outcast|Outlands|raided|mugged|burgling|pilfer|drive off)\b/i.test(s)) {
     return 'crime';
   }
   if (/\b(HEARTH ELECTION|BY-ELECTION|COUNCIL|HEARTH TITHE|TRAUMA AWAKENED|BETRAYAL|STRAY EMBER|DROUGHT WILDFIRE|STRUCTURE FIRE|has caught fire|caught fire at|extinguished the major|beat out the major|burned out near|burned to death in the blaze|TERRITORY FEUD|confronted|skirmish|brawl|slain in combat|combat wounds|desecrated|ENGINE ERROR)\b/i.test(s)) {
     return 'drama';
   }
-  if (/\b(WANDERING HOMESTEADERS|HALLOWED GROUND|Pariah Cairn|Homestead Grave|re-interred|welcomed a child|came of age|became a respected Elder|courted, bonded|adopted|Memorial Cairn|gifted food|passed away|starved to death|froze to death|completed their gaol sentence|reformed)\b/i.test(s)) {
+  if (/\b(WANDERING HOMESTEADERS|HALLOWED GROUND|Pariah Cairn|Homestead Grave|re-interred|welcomed a child|came of age|became a respected Elder|courted, bonded|adopted|Memorial Cairn|gifted food|passed away|starved to death|froze to death|completed their gaol sentence|completed their jail sentence|ENGAGED|MARRIED|reformed)\b/i.test(s)) {
     return 'life';
   }
   if (/\b(Spring thaw|Summer heat|Autumn winds|DEEP WINTER|BLIZZARD|steady rain|heavy snow|dry heatwave|skies clear|strangers awaken)\b/i.test(s)) {
@@ -142,6 +142,8 @@ Sim.World = class World {
     // v2.8.0: District Zoning ("Town-Planning Brush") flat layers + counters (zero per-tick allocations!)
     this.zoneGrid = new Uint8Array(maxCells);
     this.clearGrid = new Uint8Array(maxCells);
+    // v2.8.12: Living Town Maturity — walkable cosmetic ambient prop layer (0 = empty, 1..20 = prop ID)
+    this.ambientClutterGrid = new Uint8Array(maxCells);
     this._zonedTileCount = 0;
     this._clearTileCount = 0;
     this._zoneCounts = { plaza: 0, estates: 0, craft: 0, commons: 0, clear: 0 };
@@ -179,6 +181,7 @@ Sim.World = class World {
     this._estateById = new Array(512);
     this._nextEstateId = 0;
     this.estateHistory = Object.create(null);
+    this._derelictEstateCount = 0;
     this.abandonedSites = [];
     this._nextAbandonedSiteId = 1;
     this._inConnectivityPass = false;
@@ -890,7 +893,13 @@ Sim.World = class World {
             }
           }
         }
-        deadEst.isVacant = false;
+        if (this.clearEstateVacancyState) {
+          this.clearEstateVacancyState(deadEid);
+        } else {
+          deadEst.isVacant = false;
+          deadEst.vacantSinceDay = 0;
+          deadEst.derelictForSalvage = false;
+        }
         deadEst.pendingHeirId = 0;
         deadEst.ownerId = heirId;
         if (!Array.isArray(deadEst.owners)) deadEst.owners = [];
@@ -899,6 +908,8 @@ Sim.World = class World {
         const hist = this.estateHistory && this.estateHistory[deadEid];
         if (hist) {
           hist.isVacant = false;
+          hist.vacantSinceDay = 0;
+          hist.derelictForSalvage = false;
           hist.pendingHeirId = 0;
           hist.ownerId = heirId;
           hist.owners = deadEst.owners.slice();
@@ -907,7 +918,7 @@ Sim.World = class World {
         if (emitLog) {
           const cx = (deadEst.minX + deadEst.maxX) >> 1;
           const cy = (deadEst.minY + deadEst.maxY) >> 1;
-          emitLog(`${heir.name} inherited ${deadNpc.name}'s ${tierDesc} (Estate #${deadEid}).`, 'life', {
+          emitLog(`${heir.name} inherited ${deadNpc.name}'s ${tierDesc} (${this.getEstateDisplayName ? this.getEstateDisplayName(deadEid, roster) : `Estate #${deadEid}`}).`, 'life', {
             pos: [cx, cy],
             npcId: heir.id,
             vignetteId: null
@@ -959,19 +970,27 @@ Sim.World = class World {
         deadEst.pendingHeirId = pendingYouthHeir.id;
         deadEst.ownerId = 0;
         deadEst.owners = Array.isArray(deadEst.owners) ? deadEst.owners.filter((id) => id !== deadNpc.id) : [];
-        if (!hasOtherLivingResident) deadEst.isVacant = true;
+        if (!hasOtherLivingResident) {
+          deadEst.isVacant = true;
+          deadEst.vacantSinceDay = 0;
+          deadEst.derelictForSalvage = false;
+        }
         const hist = this.estateHistory && this.estateHistory[deadEid];
         if (hist) {
           hist.pendingHeirId = pendingYouthHeir.id;
           hist.ownerId = 0;
           hist.owners = deadEst.owners.slice();
-          if (!hasOtherLivingResident) hist.isVacant = true;
+          if (!hasOtherLivingResident) {
+            hist.isVacant = true;
+            hist.vacantSinceDay = 0;
+            hist.derelictForSalvage = false;
+          }
         }
         this._estateResCacheTick = -999;
         if (emitLog) {
           const cx = (deadEst.minX + deadEst.maxX) >> 1;
           const cy = (deadEst.minY + deadEst.maxY) >> 1;
-          emitLog(`Estate #${deadEid} held in trust for Youth heir ${pendingYouthHeir.name}.`, 'life', {
+          emitLog(`${this.getEstateDisplayName ? this.getEstateDisplayName(deadEid, roster) : `Estate #${deadEid}`} held in trust for Youth heir ${pendingYouthHeir.name}.`, 'life', {
             pos: [cx, cy],
             npcId: pendingYouthHeir.id,
             vignetteId: null
@@ -1172,6 +1191,7 @@ Sim.World = class World {
     this.mootQuenchFlasks = 0;
     if (this.cemeteryGrid) this.cemeteryGrid.fill(0);
     if (this.crimeHeatGrid) this.crimeHeatGrid.fill(0);
+    if (this.ambientClutterGrid) this.ambientClutterGrid.fill(0);
     if (this.storyMarkers) {
       for (let i = 0; i < this.storyMarkers.length; i++) this.storyMarkers[i].active = false;
     }
@@ -2267,8 +2287,13 @@ Sim.World = class World {
       if (this._zoneCounts) this._zoneCounts.clear = Math.max(0, this._zoneCounts.clear - 1);
       this._zoneOverlayDirty = true;
     }
+    if (this.ambientClutterGrid && this.ambientClutterGrid[dCellIdx] !== 0 &&
+        tileDef !== T.GRASS && tileDef !== T.DIRT) {
+      this.ambientClutterGrid[dCellIdx] = 0;
+    }
 
     const tile = this.createTile(tileDef);
+    if (tileDef === T.FISHING_DOCK) tile.builtDay = this.day || 1;
     if (tileDef === T.CAMPFIRE) {
       tile.temp = 360;
       tile.fuel = Math.max(tile.fuel || 0, T.CAMPFIRE.fuel || 170);
@@ -2637,10 +2662,12 @@ Sim.World = class World {
         const resB = this._estateResCache[eb];
         const sideInfoA = (this.formatFeudSideLabel && ea >= 1000) ? this.formatFeudSideLabel(ea, roster) : null;
         const sideInfoB = (this.formatFeudSideLabel && eb >= 1000) ? this.formatFeudSideLabel(eb, roster) : null;
-        const nameA = sideInfoA ? sideInfoA.label : ((resA && resA.leadOwnerName) ? resA.leadOwnerName : `Estate #${ea}`);
-        const nameB = sideInfoB ? sideInfoB.label : ((resB && resB.leadOwnerName) ? resB.leadOwnerName : `Estate #${eb}`);
-        const titleA = sideInfoA ? sideInfoA.shortLabel : `Estate #${ea}`;
-        const titleB = sideInfoB ? sideInfoB.shortLabel : `Estate #${eb}`;
+        const dispA = this.getEstateDisplayName ? this.getEstateDisplayName(ea, roster) : `Estate #${ea}`;
+        const dispB = this.getEstateDisplayName ? this.getEstateDisplayName(eb, roster) : `Estate #${eb}`;
+        const nameA = sideInfoA ? sideInfoA.label : ((resA && resA.leadOwnerName) ? resA.leadOwnerName : dispA);
+        const nameB = sideInfoB ? sideInfoB.label : ((resB && resB.leadOwnerName) ? resB.leadOwnerName : dispB);
+        const titleA = sideInfoA ? sideInfoA.shortLabel : dispA;
+        const titleB = sideInfoB ? sideInfoB.shortLabel : dispB;
 
         const ax0 = estA.lotMinX !== undefined ? estA.lotMinX : estA.minX - 2;
         const ay0 = estA.lotMinY !== undefined ? estA.lotMinY : estA.minY - 2;
@@ -2666,7 +2693,7 @@ Sim.World = class World {
           score: risk,
           riskLabel: risk >= 65 ? 'High Clash Risk' : 'Turf Friction',
           riskColor: risk >= 65 ? '#f87171' : '#fbbf24',
-          title: (ea >= 1000 || eb >= 1000) ? `${titleA} & ${titleB}` : `Estate #${ea} & #${eb} Border`,
+          title: (ea >= 1000 || eb >= 1000) ? `${titleA} & ${titleB}` : `${titleA} & ${titleB} Border`,
           detail: `${nameA} vs ${nameB} (Active ${ageDays}d / ${coolDays}d cool)`,
           x: Math.max(0, Math.min(this.w - 1, midX)),
           y: Math.max(0, Math.min(this.h - 1, midY)),
@@ -2904,6 +2931,8 @@ Sim.World = class World {
       this.evaluateCrossroadsArrival(this._npcsRef, this.log);
       if (this.evaluateBoardingLoftGraduation) this.evaluateBoardingLoftGraduation(this._npcsRef, this.log);
       if (this.evaluateAbandonedBuildSites) this.evaluateAbandonedBuildSites(this._npcsRef, this.log);
+      if (this.evaluateVacantEstateWatchdog) this.evaluateVacantEstateWatchdog(this._npcsRef, this.log);
+      if (this.stepDailyAmbientMaturity) this.stepDailyAmbientMaturity(this._npcsRef);
       if (this.evaluateEncroachmentGrievances) this.evaluateEncroachmentGrievances(this._npcsRef, this.log);
       this.pruneGhostFeudPairs(this._npcsRef);
       this.evaluateEmergentClans(this._npcsRef, this.log);
@@ -3708,7 +3737,7 @@ Sim.World = class World {
       best._callingEvalTick = this.tickCount;
       best._callingRetentionUntil = this.tickCount + 2520;
       if (best.isCommonfolk && best.promoteFromCommonfolk) {
-        best.promoteFromCommonfolk(this, `filled ${targetRole} vacancy`, log, { keepCallingLock: true });
+        best.promoteFromCommonfolk(this, `filled ${Sim.getCallingDisplayName ? Sim.getCallingDisplayName(targetRole) : targetRole} vacancy`, log, { keepCallingLock: true });
       }
       if (best.addJournal) best.addJournal(this, journalLine);
       if (best.say) best.say(sayLine, 'eureka', true);
@@ -3746,8 +3775,8 @@ Sim.World = class World {
           return s;
         },
         'I will tend the Mead Hall kegs and keep our hearths lively!',
-        'Took charge of the Civic Mead Hall as Tavernkeep',
-        (b) => `TAVERNKEEP APPOINTED: ${b.name} stepped up behind the bar at the Grand Mead Hall!`
+        'Took charge of the Mead Hall as Bartender',
+        (b) => `BARTENDER APPOINTED: ${b.name} stepped up behind the bar at the Mead Hall!`
       );
     }
 
@@ -3771,8 +3800,8 @@ Sim.World = class World {
           return s;
         },
         'Someone must honor the fallen and keep the graves tended.',
-        'Assumed duty as the village Gravetender',
-        (b) => `GRAVETENDER SUCCESSION: ${b.name} took up the spade as the village's new Gravetender.`
+        'Assumed duty as the village Undertaker',
+        (b) => `UNDERTAKER SUCCESSION: ${b.name} took up the spade as the village's new Undertaker.`
       );
     }
 
@@ -3796,8 +3825,8 @@ Sim.World = class World {
           return s;
         },
         'Someone has to walk the beat and keep the peace!',
-        'Took up the lantern as a village Watchman',
-        (b) => `WATCHMAN APPOINTED: ${b.name} stepped up to guard the valley as Watchman!`
+        'Took up the lantern as a village Guard',
+        (b) => `GUARD APPOINTED: ${b.name} stepped up to keep the peace as a Guard!`
       );
     }
 

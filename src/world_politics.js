@@ -293,7 +293,7 @@ window.Sim = window.Sim || {};
       kind: 'charter',
       charterType: 'demolition',
       targetEstateId: est.id,
-      title: `Demolition Charter: Estate #${est.id}`,
+      title: `Demolition Charter: ${this.getEstateDisplayName ? this.getEstateDisplayName(est.id, roster) : `Estate #${est.id}`}`,
       durationTicks: 150
     }, roster, emitLog);
     if (sess && opts && opts.immediate) {
@@ -503,7 +503,7 @@ window.Sim = window.Sim || {};
           }, this);
         }
         if (emitLog) {
-          emitLog(`TAVERN CHARTER PASSED! ${reeve ? `Reeve ${reeve.name} and the Council` : 'The Village Council'} approved building a Grand Civic Mead Hall (${result.yesScore} vs ${result.noScore})!`, 'drama');
+          emitLog(`TAVERN CHARTER PASSED! ${reeve ? `Mayor ${reeve.name} and the Council` : 'The Village Council'} approved building a Grand Mead Hall (${result.yesScore} vs ${result.noScore})!`, 'drama');
         }
       } else {
         this.tavernCharterCooldownUntilDay = this.day + 10;
@@ -595,7 +595,7 @@ window.Sim = window.Sim || {};
         reeve.hasTrait('pacifist') || reeve.calling === 'Healer') {
       return {
         regime: 'Merciful Order',
-        decree: 'Merciful Order — Gaol Rehab & Winter Relief'
+        decree: 'Merciful Order — Jail Rehab & Winter Relief'
       };
     }
     return {
@@ -619,6 +619,7 @@ window.Sim = window.Sim || {};
   applyCitizenLobbySway(lobbyist, official, issue, npcs = null, log = null, isPassing = false) {
     if (!this.council || !this.council.formed || !lobbyist || !official || !issue) return false;
     const title = this.getCouncilTitle(official.id) || 'Councilor';
+    const titleDisp = Sim.getCouncilTitleDisplayName ? Sim.getCouncilTitleDisplayName(title) : title;
     let power = isPassing ? 0.38 : 0.62;
     if (lobbyist.hasTrait && lobbyist.hasTrait('silver_tongued')) {
       power *= 2.0;
@@ -712,7 +713,7 @@ window.Sim = window.Sim || {};
     }
 
     if (corruptVector && Sim.Logger) {
-      Sim.Logger.record('COUNCIL', `${title} ${official.name} was bent by ${lobbyist.name} on ${issue.label} (${corruptVector})`, {
+      Sim.Logger.record('COUNCIL', `${titleDisp} ${official.name} was bent by ${lobbyist.name} on ${issue.label} (${corruptVector})`, {
         subtype: 'corrupt_interference',
         vector: corruptVector,
         official: official.name,
@@ -731,7 +732,7 @@ window.Sim = window.Sim || {};
     lobbyist._lobbyCooldownUntil = Math.max(lobbyist._lobbyCooldownUntil || 0, this.tickCount + minCd);
 
     if (Sim.Logger) {
-      Sim.Logger.record('COUNCIL', `${lobbyist.name} lobbied ${title} ${official.name} on ${issue.label} [sway=${signed >= 0 ? '+' : ''}${signed.toFixed(2)}${bribed ? ', BRIBE=' + bribeItem : ''}]`, {
+      Sim.Logger.record('COUNCIL', `${lobbyist.name} lobbied ${titleDisp} ${official.name} on ${issue.label} [sway=${signed >= 0 ? '+' : ''}${signed.toFixed(2)}${bribed ? ', BRIBE=' + bribeItem : ''}]`, {
         subtype: bribed ? 'bribe' : (isPassing ? 'passing_lobby' : 'lobby'),
         lobbyist: lobbyist.name,
         lobbyistId: lobbyist.id,
@@ -773,7 +774,7 @@ window.Sim = window.Sim || {};
     if (bribed && (log || this.log) && Math.random() < 0.45) {
       const emit = log || this.log;
       emit(
-        `COUNCIL BRIBE! ${lobbyist.name} slipped a ${bribeFmt} gift to ${title} ${official.name} while lobbying on ${issue.label}!`,
+        `COUNCIL BRIBE! ${lobbyist.name} slipped a ${bribeFmt} gift to ${titleDisp} ${official.name} while lobbying on ${issue.label}!`,
         'drama',
         { pos: [official.x, official.y], npcId: official.id, vignetteId: brVigId }
       );
@@ -853,9 +854,9 @@ window.Sim = window.Sim || {};
     this.lightDirty = true;
     if (sess.isMootHall && this.scrubMootHallBloodstains) this.scrubMootHallBloodstains();
 
-    const venueName = sess.isMootHall ? 'Civic Moot Hall' : 'Town Moot';
+    const venueName = sess.isMootHall ? 'Town Hall' : 'Town Square';
     if (Sim.Logger) {
-      Sim.Logger.record('COUNCIL', `Moot summons opened for ${sess.title} at ${venueName} (${sess.urnPos[0]},${sess.urnPos[1]}) — ${eligibleIds.length} eligible voters`, {
+      Sim.Logger.record('COUNCIL', `Town summons opened for ${sess.title} at ${venueName} (${sess.urnPos[0]},${sess.urnPos[1]}) — ${eligibleIds.length} eligible voters`, {
         subtype: 'moot_summons',
         sessionId: sess.id,
         kind: sess.kind,
@@ -869,7 +870,7 @@ window.Sim = window.Sim || {};
     }
     const emitLog = log || this.log;
     if (emitLog) {
-      emitLog(`MOOT SUMMONS: Villagers summoned to the ${venueName} for ${sess.title}!`, 'drama', { pos: [sess.urnPos[0], sess.urnPos[1]] });
+      emitLog(`TOWN SUMMONS: Villagers summoned to the ${venueName} for ${sess.title}!`, 'drama', { pos: [sess.urnPos[0], sess.urnPos[1]] });
     }
     return sess;
   },
@@ -1165,10 +1166,10 @@ window.Sim = window.Sim || {};
         sess.deadlineTick = Math.max(sess.deadlineTick, this.tickCount + 168);
         this.lightDirty = true;
         if (speaker && !speaker.isCommonfolk && speaker.say) {
-          speaker.say('The Council is seated\u2014open the Moot Hall doors!', 'social', false);
+          speaker.say('The Council is seated\u2014open the Town Hall doors!', 'social', false);
         }
         if (Sim.Logger) {
-          Sim.Logger.record('COUNCIL', `Moot Hall doors opened for ${sess.title} (${seatedCouncilors}/${availableCouncilors} Councilors seated)`, {
+          Sim.Logger.record('COUNCIL', `Town Hall doors opened for ${sess.title} (${seatedCouncilors}/${availableCouncilors} Councilors seated)`, {
             subtype: 'moot_doors_open',
             sessionId: sess.id,
             seatedCouncilors,
@@ -1360,7 +1361,7 @@ window.Sim = window.Sim || {};
           }
         }
         if (emitLog) {
-          emitLog(`DEMOLITION CHARTER BLOCKED! Estate #${targetEid} survived the vote (${forScore.toFixed(1)} vs ${againstScore.toFixed(1)}) — anger swells across Illmanor.`, 'drama', { pos: urnPos, vignetteId: null });
+          emitLog(`DEMOLITION CHARTER BLOCKED! ${this.getEstateDisplayName ? this.getEstateDisplayName(targetEid, roster) : `Estate #${targetEid}`} survived the vote (${forScore.toFixed(1)} vs ${againstScore.toFixed(1)}) — anger swells across Illmanor.`, 'drama', { pos: urnPos, vignetteId: null });
         }
       }
     } else if (sess.kind === 'charter' && sess.charterType === 'zoning') {
@@ -1471,9 +1472,9 @@ window.Sim = window.Sim || {};
         c.reeveId = nextReeve.id;
         c.wardenId = nextWarden ? nextWarden.id : 0;
         c.stewardId = nextSteward ? nextSteward.id : 0;
-        if (nextReeve.isCommonfolk && nextReeve.promoteFromCommonfolk) nextReeve.promoteFromCommonfolk(this, 'elected Reeve', emitLog);
-        if (nextWarden && nextWarden.isCommonfolk && nextWarden.promoteFromCommonfolk) nextWarden.promoteFromCommonfolk(this, 'elected Warden', emitLog);
-        if (nextSteward && nextSteward.isCommonfolk && nextSteward.promoteFromCommonfolk) nextSteward.promoteFromCommonfolk(this, 'elected Steward', emitLog);
+        if (nextReeve.isCommonfolk && nextReeve.promoteFromCommonfolk) nextReeve.promoteFromCommonfolk(this, 'elected Mayor', emitLog);
+        if (nextWarden && nextWarden.isCommonfolk && nextWarden.promoteFromCommonfolk) nextWarden.promoteFromCommonfolk(this, 'elected Sheriff', emitLog);
+        if (nextSteward && nextSteward.isCommonfolk && nextSteward.promoteFromCommonfolk) nextSteward.promoteFromCommonfolk(this, 'elected Treasurer', emitLog);
         // v2.4.0d: Holding Council office can awaken [Turf-Builder] political ambition
         const newCouncilOfficials = [nextReeve, nextWarden, nextSteward];
         for (let ci = 0; ci < newCouncilOfficials.length; ci++) {
@@ -1495,26 +1496,26 @@ window.Sim = window.Sim || {};
           c.lobbyBias.clemency *= 0.5;
           c.lobbyBias.tavern = (c.lobbyBias.tavern || 0) * 0.5;
         }
-        outcomeLabel = `Reeve ${nextReeve.name} (${c.regime})`;
+        outcomeLabel = `Mayor ${nextReeve.name} (${c.regime})`;
         let elVigId = 0;
         if (Sim.DVR && Sim.DVR.recordVignette) {
           const ev = Sim.DVR.recordVignette(this, {
             category: 'election',
-            headline: `Council Elected: Reeve ${nextReeve.name}`,
+            headline: `Council Elected: Mayor ${nextReeve.name}`,
             x: (this.mootHall && this.mootHall.daisX) || nextReeve.x,
             y: (this.mootHall && this.mootHall.daisY) || nextReeve.y,
             stageBackdrop: (this.mootEstateId > 0 && this.mootHall) ? 'moot_hall' : 'town_plaza',
             actor: nextReeve,
             target: nextWarden || null,
             official: nextSteward || null,
-            verdict: `REEVE ${nextReeve.name.toUpperCase()} — ${c.regime.toUpperCase()}`
+            verdict: `MAYOR ${nextReeve.name.toUpperCase()} — ${c.regime.toUpperCase()}`
           });
           if (ev) elVigId = ev.id;
         }
-        if (nextReeve.addJournal) nextReeve.addJournal(this, `Elected Village Reeve (${c.regime})`);
-        if (nextReeve.say) nextReeve.say(`As Reeve, I decree: ${c.regime}!`, 'eureka', true, 'Elected to the Village Council!');
+        if (nextReeve.addJournal) nextReeve.addJournal(this, `Elected Town Mayor (${c.regime})`);
+        if (nextReeve.say) nextReeve.say(`As Mayor, I decree: ${c.regime}!`, 'eureka', true, 'Elected to the Village Council!');
         if (Sim.Logger) {
-          Sim.Logger.record('COUNCIL', `${sess.fullTermDue ? 'Hearth Election' : 'Emergency By-Election'} seated Reeve ${nextReeve.name} [${c.regime}], Warden ${nextWarden ? nextWarden.name : 'None'}, Steward ${nextSteward ? nextSteward.name : 'None'} (ballots=${physicalBallots})`, {
+          Sim.Logger.record('COUNCIL', `${sess.fullTermDue ? 'Hearth Election' : 'Emergency By-Election'} seated Mayor ${nextReeve.name} [${c.regime}], Sheriff ${nextWarden ? nextWarden.name : 'None'}, Treasurer ${nextSteward ? nextSteward.name : 'None'} (ballots=${physicalBallots})`, {
             subtype: sess.fullTermDue ? 'election' : 'by_election',
             termNumber: c.termNumber,
             voters: activeEligible,
@@ -1537,7 +1538,7 @@ window.Sim = window.Sim || {};
         }
         if (emitLog) {
           emitLog(
-            `${sess.fullTermDue ? `HEARTH ELECTION (Term ${c.termNumber})` : 'COUNCIL BY-ELECTION'}! Tallied ${physicalBallots} ballots at the urn — Reeve ${nextReeve.name} (${c.regime}), Warden ${nextWarden ? nextWarden.name : '—'}, Steward ${nextSteward ? nextSteward.name : '—'}!`,
+            `${sess.fullTermDue ? `HEARTH ELECTION (Term ${c.termNumber})` : 'COUNCIL BY-ELECTION'}! Tallied ${physicalBallots} ballots at the urn — Mayor ${nextReeve.name} (${c.regime}), Sheriff ${nextWarden ? nextWarden.name : '—'}, Treasurer ${nextSteward ? nextSteward.name : '—'}!`,
             'drama',
             { pos: urnPos, npcId: nextReeve.id, vignetteId: elVigId }
           );
@@ -1745,9 +1746,9 @@ window.Sim = window.Sim || {};
     c.reeveId = nextReeve.id;
     c.wardenId = nextWarden ? nextWarden.id : 0;
     c.stewardId = nextSteward ? nextSteward.id : 0;
-    if (nextReeve.isCommonfolk && nextReeve.promoteFromCommonfolk) nextReeve.promoteFromCommonfolk(this, 'elected Reeve', log);
-    if (nextWarden && nextWarden.isCommonfolk && nextWarden.promoteFromCommonfolk) nextWarden.promoteFromCommonfolk(this, 'elected Warden', log);
-    if (nextSteward && nextSteward.isCommonfolk && nextSteward.promoteFromCommonfolk) nextSteward.promoteFromCommonfolk(this, 'elected Steward', log);
+    if (nextReeve.isCommonfolk && nextReeve.promoteFromCommonfolk) nextReeve.promoteFromCommonfolk(this, 'elected Mayor', log);
+    if (nextWarden && nextWarden.isCommonfolk && nextWarden.promoteFromCommonfolk) nextWarden.promoteFromCommonfolk(this, 'elected Sheriff', log);
+    if (nextSteward && nextSteward.isCommonfolk && nextSteward.promoteFromCommonfolk) nextSteward.promoteFromCommonfolk(this, 'elected Treasurer', log);
 
     const regInfo = this.deriveReeveRegime(nextReeve, highFear);
     c.regime = regInfo.regime;
@@ -1776,14 +1777,14 @@ window.Sim = window.Sim || {};
     }
 
     if (nextReeve.id !== prevReeveId && nextReeve.addJournal) {
-      nextReeve.addJournal(this, `Elected Village Reeve (${c.regime})`);
-      if (nextReeve.say) nextReeve.say(`As Reeve, I decree: ${c.regime}!`, 'eureka', true, 'Elected to the Village Council!');
+      nextReeve.addJournal(this, `Elected Town Mayor (${c.regime})`);
+      if (nextReeve.say) nextReeve.say(`As Mayor, I decree: ${c.regime}!`, 'eureka', true, 'Elected to the Village Council!');
     }
     if (nextWarden && nextWarden.id !== prevWardenId && nextWarden.addJournal) {
-      nextWarden.addJournal(this, 'Elected Village Warden of the Watch');
+      nextWarden.addJournal(this, 'Elected Town Sheriff');
     }
     if (nextSteward && nextSteward.id !== prevStewardId && nextSteward.addJournal) {
-      nextSteward.addJournal(this, 'Elected Village Steward of Civic Works');
+      nextSteward.addJournal(this, 'Elected Town Treasurer');
     }
 
     const darkTraits = [];
@@ -1792,7 +1793,7 @@ window.Sim = window.Sim || {};
     if (nextReeve.hasTrait('pyromaniac')) darkTraits.push('pyromaniac');
 
     if (Sim.Logger) {
-      Sim.Logger.record('COUNCIL', `${fullTermDue ? 'Hearth Election' : 'Emergency By-Election'} seated Reeve ${nextReeve.name} [${c.regime}], Warden ${nextWarden ? nextWarden.name : 'None'}, Steward ${nextSteward ? nextSteward.name : 'None'}`, {
+      Sim.Logger.record('COUNCIL', `${fullTermDue ? 'Hearth Election' : 'Emergency By-Election'} seated Mayor ${nextReeve.name} [${c.regime}], Sheriff ${nextWarden ? nextWarden.name : 'None'}, Treasurer ${nextSteward ? nextSteward.name : 'None'}`, {
         subtype: fullTermDue ? 'election' : 'by_election',
         termNumber: c.termNumber,
         voters: freePool.length,
@@ -1816,13 +1817,13 @@ window.Sim = window.Sim || {};
     if (emitLog) {
       if (fullTermDue) {
         emitLog(
-          `HEARTH ELECTION (Term ${c.termNumber})! The clan elected Reeve ${nextReeve.name} (${nextReeve.calling}, ${c.regime}), Warden ${nextWarden ? nextWarden.name : '—'} & Steward ${nextSteward ? nextSteward.name : '—'}!`,
+          `HEARTH ELECTION (Term ${c.termNumber})! The clan elected Mayor ${nextReeve.name} (${Sim.getCallingDisplayName ? Sim.getCallingDisplayName(nextReeve.calling) : nextReeve.calling}, ${c.regime}), Sheriff ${nextWarden ? nextWarden.name : '—'} & Treasurer ${nextSteward ? nextSteward.name : '—'}!`,
           'drama',
           { pos: [nextReeve.x, nextReeve.y], npcId: nextReeve.id }
         );
       } else {
         emitLog(
-          `COUNCIL BY-ELECTION! Seated Reeve ${nextReeve.name} (${c.regime}), Warden ${nextWarden ? nextWarden.name : '—'} & Steward ${nextSteward ? nextSteward.name : '—'} to fill the vacant seat!`,
+          `COUNCIL BY-ELECTION! Seated Mayor ${nextReeve.name} (${c.regime}), Sheriff ${nextWarden ? nextWarden.name : '—'} & Treasurer ${nextSteward ? nextSteward.name : '—'} to fill the vacant seat!`,
           'drama',
           { pos: [nextReeve.x, nextReeve.y], npcId: nextReeve.id }
         );
@@ -1876,7 +1877,7 @@ window.Sim = window.Sim || {};
         }
         if (c.lobbyBias && c.lobbyBias.inmatePardonBias) delete c.lobbyBias.inmatePardonBias[inm.id];
         inm.action = `Quietly pardoned by kin ${off.name}`;
-        if (inm.addJournal) inm.addJournal(this, `Released from the Stone Gaol by a corrupt pardon from ${off.name}`);
+        if (inm.addJournal) inm.addJournal(this, `Released from the Town Jail by a corrupt pardon from ${off.name}`);
         this._estateResCacheTick = -1;
 
         let outraged = 0;
@@ -1892,7 +1893,7 @@ window.Sim = window.Sim || {};
         }
         const offTitle = this.getCouncilTitle(off.id) || 'Councilor';
         if (Sim.Logger) {
-          Sim.Logger.record('COUNCIL', `Self-Dealing ${offTitle} ${off.name} corruptly pardoned kin ${inm.name} from the Stone Gaol (outraged=${outraged})`, {
+          Sim.Logger.record('COUNCIL', `Self-Dealing ${Sim.getCouncilTitleDisplayName ? Sim.getCouncilTitleDisplayName(offTitle) : offTitle} ${off.name} corruptly pardoned kin ${inm.name} from the Town Jail (outraged=${outraged})`, {
             subtype: 'corrupt_pardon',
             official: off.name,
             officialId: off.id,
@@ -1906,7 +1907,7 @@ window.Sim = window.Sim || {};
         }
         if (emitLog) {
           emitLog(
-            `CORRUPT PARDON! ${offTitle} ${off.name} unlocked the Stone Gaol for kin ${inm.name}—outraging ${outraged} villagers!`,
+            `CORRUPT PARDON! ${Sim.getCouncilTitleDisplayName ? Sim.getCouncilTitleDisplayName(offTitle) : offTitle} ${off.name} unlocked the Town Jail for kin ${inm.name}—outraging ${outraged} villagers!`,
             'crime',
             { pos: [inm.x, inm.y], npcId: off.id }
           );
@@ -1989,10 +1990,10 @@ window.Sim = window.Sim || {};
               }
             }
           }
-          favored.action = `Pardoned from Stone Gaol by Reeve ${reeve.name}`;
+          favored.action = `Pardoned from Town Jail by Mayor ${reeve.name}`;
           if (favored.adjustTrust) favored.adjustTrust(reeve.id, 0.45);
-          if (favored.addJournal) favored.addJournal(this, `Granted a Reeve's Pardon by ${reeve.name} (${pardonReason})`);
-          if (favored.say) favored.say(`Reeve ${reeve.name} unlocked my cell!`, 'eureka', true);
+          if (favored.addJournal) favored.addJournal(this, `Granted a Mayor's Pardon by ${reeve.name} (${pardonReason})`);
+          if (favored.say) favored.say(`Mayor ${reeve.name} unlocked my cell! Perks of knowing people.`, 'eureka', true);
           this._estateResCacheTick = -1;
 
           // Outrage victim kin, Watchmen & Inquisitors (-0.65 trust toward corrupt Reeve!)
@@ -2006,13 +2007,13 @@ window.Sim = window.Sim || {};
               if (o.adjustTrust) o.adjustTrust(reeve.id, -0.65);
               outraged++;
               if (outraged <= 2 && o.say) {
-                o.say(`Corrupt Reeve ${reeve.name} pardoned ${favored.name}!!`, 'danger', true, 'Outraged by a corrupt Reeve pardon!');
+                o.say(`Corrupt Mayor ${reeve.name} pardoned ${favored.name}!!`, 'danger', true, 'Outraged by a corrupt Mayor pardon!');
               }
             }
           }
 
           if (Sim.Logger) {
-            Sim.Logger.record('COUNCIL', `Self-Serving Reeve ${reeve.name} issued Reeve's Pardon freeing ${favored.name} (${pardonReason}, outraged=${outraged})`, {
+            Sim.Logger.record('COUNCIL', `Self-Serving Mayor ${reeve.name} issued Mayor's Pardon freeing ${favored.name} (${pardonReason}, outraged=${outraged})`, {
               subtype: 'reeve_pardon',
               reeve: reeve.name,
               reeveId: reeve.id,
@@ -2027,7 +2028,7 @@ window.Sim = window.Sim || {};
 
           if (emitLog) {
             emitLog(
-              `REEVE'S PARDON! Corrupt Reeve ${reeve.name} pardoned ${favored.name} (${pardonReason}) out of the Stone Gaol—outraging ${outraged} villagers!`,
+              `MAYOR'S PARDON! Corrupt Mayor ${reeve.name} pardoned ${favored.name} (${pardonReason}) out of the Town Jail—outraging ${outraged} villagers!`,
               'crime',
               { pos: [favored.x, favored.y], npcId: reeve.id }
             );
@@ -2087,10 +2088,10 @@ window.Sim = window.Sim || {};
           this.stats.councilTithes = (this.stats.councilTithes || 0) + 1;
           reeve.action = 'Collecting Hearth Tithe ration';
           if (reeve.say && Math.random() < 0.55) {
-            reeve.say('A modest Hearth Tithe for the Reeve\'s burdens.', 'social', false);
+            reeve.say('A modest Hearth Tithe for the Mayor\'s... "expenses."', 'social', false);
           }
           if (Sim.Logger) {
-            Sim.Logger.record('COUNCIL', `Self-Serving Reeve ${reeve.name} skimmed 1 ${item} as a Hearth Tithe at (${sx},${sy})`, {
+            Sim.Logger.record('COUNCIL', `Self-Serving Mayor ${reeve.name} skimmed 1 ${item} as a Hearth Tithe at (${sx},${sy})`, {
               subtype: 'hearth_tithe',
               reeve: reeve.name,
               reeveId: reeve.id,
@@ -2118,11 +2119,12 @@ window.Sim = window.Sim || {};
     }
     const info = (id > 0 && this.getEstateResidentsInfo) ? this.getEstateResidentsInfo(id, list) : null;
     const name = (info && info.leadOwnerName) || (this.estateHistory && this.estateHistory[id] && this.estateHistory[id].lastOwnerNames) || '';
+    const estDisp = (id > 0 && this.getEstateDisplayName) ? this.getEstateDisplayName(id, list) : `Estate #${id}`;
     return {
       isHomeless: false,
-      name: name || `Estate #${id}`,
-      shortLabel: `Estate #${id}`,
-      label: name ? `${name} (Estate #${id})` : `Estate #${id}`
+      name: name || estDisp,
+      shortLabel: estDisp,
+      label: estDisp
     };
   },
 

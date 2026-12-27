@@ -146,8 +146,8 @@ Sim.CONFIG = {
     OCCULT_SHRINE:    { id: 50, name: 'Twilight Cult Shrine',   color: '#581c87', ignition: Infinity, fuel: 0,   cooling: 0.06,  maxIntegrity: 260, walkable: true,  isOccultShrine: true, isSpecialistProp: true, propKind: 'occult_shrine' },
     COUNCIL_DAIS:     { id: 51, name: 'Council Dais',           color: '#854d0e', ignition: Infinity, fuel: 0,   cooling: 0.05,  maxIntegrity: 320, walkable: true,  isCouncilDais: true, isSpecialistProp: true, propKind: 'moot_hall' },
     BALLOT_URN:       { id: 52, name: 'Ballot Urn',             color: '#92400e', ignition: Infinity, fuel: 0,   cooling: 0.05,  maxIntegrity: 300, walkable: true,  isBallotUrn: true, isSpecialistProp: true, propKind: 'moot_hall' },
-    MOOT_BENCH:       { id: 53, name: 'Moot Hall Pew',          color: '#713f12', ignition: Infinity, fuel: 0,   cooling: 0.045, maxIntegrity: 260, walkable: true,  isMootBench: true, isSpecialistProp: true, propKind: 'moot_hall' },
-    HALL_CARPET:      { id: 54, name: 'Moot Hall Runner',       color: '#7f1d1d', ignition: Infinity, fuel: 0,   cooling: 0.045, maxIntegrity: 260, walkable: true,  isFloor: true, isHallCarpet: true },
+    MOOT_BENCH:       { id: 53, name: 'Town Hall Pew',          color: '#713f12', ignition: Infinity, fuel: 0,   cooling: 0.045, maxIntegrity: 260, walkable: true,  isMootBench: true, isSpecialistProp: true, propKind: 'moot_hall' },
+    HALL_CARPET:      { id: 54, name: 'Town Hall Runner',       color: '#7f1d1d', ignition: Infinity, fuel: 0,   cooling: 0.045, maxIntegrity: 260, walkable: true,  isFloor: true, isHallCarpet: true },
     FISHING_DOCK:     { id: 55, name: 'Timber Fishing Pier',    color: '#784824', ignition: 230,      fuel: 95,  cooling: 0.14,  maxIntegrity: 160, walkable: true,  isFishingDock: true, isSpecialistProp: true, propKind: 'fishing_dock' },
     FISH_TRAP:        { id: 56, name: 'Wicker Fish Trap',       color: '#8f6b32', ignition: 220,      fuel: 65,  cooling: 0.16,  maxIntegrity: 120, walkable: false, isFishTrap: true, isSpecialistProp: true, propKind: 'fish_trap' },
     CLIFF:            { id: 57, name: 'Granite Crag Cliff',     color: '#475569', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 0,   walkable: false, isCliff: true, isHardObstacle: true, isResourceNode: false },
@@ -157,9 +157,19 @@ Sim.CONFIG = {
     DICE_TABLE:       { id: 61, name: 'Dice & Board Table',     color: '#92400e', ignition: 195,      fuel: 80,  cooling: 0.05,  maxIntegrity: 160, walkable: true,  isFunProp: true, isPlayerPlaceable: true, propKind: 'fun_prop', funAura: 8, funRadius: 4, placeKey: 'dice_table', cost: 35 },
     BARD_STAGE:       { id: 62, name: 'Bard Stage',             color: '#7c2d12', ignition: 205,      fuel: 90,  cooling: 0.05,  maxIntegrity: 190, walkable: true,  isFunProp: true, isPlayerPlaceable: true, propKind: 'fun_prop', funAura: 12, funRadius: 5, placeKey: 'bard_stage', cost: 45 },
     ARCHERY_BUTT:     { id: 63, name: 'Archery Butt',           color: '#a16207', ignition: 200,      fuel: 70,  cooling: 0.06,  maxIntegrity: 160, walkable: false, isFunProp: true, isPlayerPlaceable: true, propKind: 'fun_prop', funAura: 6, funRadius: 4, placeKey: 'archery_butt', cost: 40 },
-    PILLORY:          { id: 64, name: 'Oak Pillory',            color: '#78350f', ignition: 215,      fuel: 95,  cooling: 0.05,  maxIntegrity: 240, walkable: true,  isPillory: true, isFunProp: true, isPlayerPlaceable: true, propKind: 'pillory', funAura: 4, funRadius: 4, placeKey: 'pillory', cost: 60 },
+    PILLORY:          { id: 64, name: 'Stocks',                 color: '#78350f', ignition: 215,      fuel: 95,  cooling: 0.05,  maxIntegrity: 240, walkable: true,  isPillory: true, isFunProp: true, isPlayerPlaceable: true, propKind: 'pillory', funAura: 4, funRadius: 4, placeKey: 'pillory', cost: 60 },
     ARENA_POST:       { id: 65, name: 'Dueling Arena Post',     color: '#78350f', ignition: Infinity, fuel: 0,   cooling: 0.07,  maxIntegrity: 400, walkable: false, isArenaPerimeter: true, isPlayerPlaceable: true, propKind: 'arena', placeKey: 'arena', cost: 100 },
-    ARENA_SAND:       { id: 66, name: 'Dueling Arena Sand',     color: '#b49463', ignition: Infinity, fuel: 0,   cooling: 0.10,  maxIntegrity: 400, walkable: true,  isArenaFloor: true, isPlayerPlaceable: true, propKind: 'arena', funAura: 8, funRadius: 5, placeKey: 'arena', cost: 100 }
+    ARENA_SAND:       { id: 66, name: 'Dueling Arena Sand',     color: '#b49463', ignition: Infinity, fuel: 0,   cooling: 0.10,  maxIntegrity: 400, walkable: true,  isArenaFloor: true, isPlayerPlaceable: true, propKind: 'arena', funAura: 8, funRadius: 5, placeKey: 'arena', cost: 100 },
+    DECOR_LANTERN:        { id: 67, name: 'Iron Street Lantern',    color: '#f59e0b', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: true,  isAnimatedDecor: true, decorLight: 'lantern', isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'decor_lantern', cost: 3 },
+    DECOR_BRAZIER:        { id: 68, name: 'Stone Brazier',          color: '#ea580c', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: false, isAnimatedDecor: true, decorLight: 'brazier', isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'decor_brazier', cost: 5 },
+    DECOR_BANNER_POST:    { id: 69, name: 'Clan Banner Post',       color: '#d97706', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: true,  isAnimatedDecor: true, isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'decor_banner_post', cost: 4 },
+    DECOR_FLOWER_BED:     { id: 70, name: 'Flower Bed',             color: '#ec4899', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: true,  isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'decor_flower_bed', cost: 2 },
+    DECOR_HEDGE:          { id: 71, name: 'Trimmed Hedge',          color: '#15803d', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: true,  isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'decor_hedge', cost: 2 },
+    DECOR_FOUNTAIN:       { id: 72, name: 'Stone Fountain',         color: '#38bdf8', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: false, isAnimatedDecor: true, isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'decor_fountain', cost: 8 },
+    DECOR_BENCH:          { id: 73, name: 'Wooden Bench',           color: '#92400e', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: true,  isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'decor_bench', cost: 3 },
+    DECOR_FENCE:          { id: 74, name: 'Timber Fence',           color: '#78350f', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: true,  isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'decor_fence', cost: 2 },
+    DECOR_SIGNPOST:       { id: 75, name: 'Wooden Signpost',        color: '#a16207', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: true,  isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'decor_signpost', cost: 3 },
+    DECOR_BARREL_CLUSTER: { id: 76, name: 'Barrel & Crate Cluster', color: '#b45309', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: true,  isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'decor_barrel_cluster', cost: 3 }
   },
 
   PLACEABLES: [
@@ -168,9 +178,20 @@ Sim.CONFIG = {
     { id: 'founders_statue', name: 'Founders Statue',      shortName: 'Statue',   icon: '\uD83D\uDDFF', w: 1, h: 1, cost: 30,  maxCount: 3,  tileKey: 'FOUNDERS_STATUE', funAura: 18, funRadius: 5, allowTavernIndoor: false, desc: 'Strong civic pride monument (+Fun aura, radius 5).' },
     { id: 'dice_table',      name: 'Dice & Board Table',   shortName: 'Dice',     icon: '\uD83C\uDFB2', w: 1, h: 1, cost: 35,  maxCount: 4,  tileKey: 'DICE_TABLE',      funAura: 8,  funRadius: 4, allowTavernIndoor: true,  desc: 'Off-duty villagers gather to roll dice (+16..20 Fun). Fits outdoors or inside Mead Hall.' },
     { id: 'bard_stage',      name: 'Bard Stage',           shortName: 'Bard',     icon: '\uD83C\uDFB6', w: 2, h: 1, cost: 45,  maxCount: 2,  tileKey: 'BARD_STAGE',      funAura: 12, funRadius: 5, allowTavernIndoor: true,  desc: '2x1 timber stage for lute performances & crowds (+18..22 Fun). Fits outdoors or inside Mead Hall.' },
-    { id: 'archery_butt',    name: 'Archery Butt',         shortName: 'Archery',  icon: '\uD83C\uDFF9', w: 1, h: 2, cost: 40,  maxCount: 3,  tileKey: 'ARCHERY_BUTT',    funAura: 6,  funRadius: 4, allowTavernIndoor: false, desc: '1x2 range for Hunter & Watchman practice (+16 Fun) & onlookers.' },
-    { id: 'pillory',         name: 'Oak Pillory',          shortName: 'Pillory',  icon: '\uD83C\uDF45', w: 1, h: 1, cost: 60,  maxCount: 2,  tileKey: 'PILLORY',         funAura: 4,  funRadius: 4, allowTavernIndoor: false, desc: 'Public stocks for minor offenders; passersby throw rotten tomatoes (+14 Fun).' },
-    { id: 'arena',           name: 'Dueling Arena',        shortName: 'Arena',    icon: '\u2694\uFE0F', w: 5, h: 5, cost: 100, maxCount: 1,  tileKey: 'ARENA_SAND',      funAura: 8,  funRadius: 5, allowTavernIndoor: false, desc: '5x5 sanded ring for non-lethal bouts, spectators (+20 Fun) & +5 Marks.' }
+    { id: 'archery_butt',    name: 'Archery Butt',         shortName: 'Archery',  icon: '\uD83C\uDFF9', w: 1, h: 2, cost: 40,  maxCount: 3,  tileKey: 'ARCHERY_BUTT',    funAura: 6,  funRadius: 4, allowTavernIndoor: false, desc: '1x2 range for Hunter & Guard practice (+16 Fun) & onlookers.' },
+    { id: 'pillory',         name: 'Stocks',               shortName: 'Stocks',   icon: '\uD83C\uDF45', w: 1, h: 1, cost: 60,  maxCount: 2,  tileKey: 'PILLORY',         funAura: 4,  funRadius: 4, allowTavernIndoor: false, desc: 'Public wooden stocks for petty offenders (crowds toss tomatoes!).' },
+    { id: 'arena',           name: 'Dueling Arena',        shortName: 'Arena',    icon: '\u2694\uFE0F', w: 5, h: 5, cost: 100, maxCount: 1,  tileKey: 'ARENA_SAND',      funAura: 8,  funRadius: 5, allowTavernIndoor: false, desc: '5x5 sanded ring for non-lethal bouts, spectators (+20 Fun) & +5 Marks.' },
+    // v2.8.7: Town Decor Pack (strictly cosmetic, unlimited count, low Marks cost)
+    { id: 'decor_lantern',        category: 'decor', name: 'Iron Street Lantern',    shortName: 'St. Lantern', icon: '\uD83D\uDD6F\uFE0F', w: 1, h: 1, cost: 3, maxCount: 0, tileKey: 'DECOR_LANTERN',        funAura: 0, funRadius: 0, walkable: true,  allowTavernIndoor: false, desc: 'Walkable street lantern casting warm flickering light at dusk & night.' },
+    { id: 'decor_brazier',        category: 'decor', name: 'Stone Brazier',          shortName: 'Brazier',     icon: '\uD83D\uDD25',       w: 1, h: 1, cost: 5, maxCount: 0, tileKey: 'DECOR_BRAZIER',        funAura: 0, funRadius: 0, walkable: false, allowTavernIndoor: false, desc: 'Flickering firelight bowl ideal for flanking Town Hall or Mead Hall doors.' },
+    { id: 'decor_banner_post',    category: 'decor', name: 'Clan Banner Post',       shortName: 'Banner',      icon: '\uD83D\uDEA9',       w: 1, h: 1, cost: 4, maxCount: 0, tileKey: 'DECOR_BANNER_POST',    funAura: 0, funRadius: 0, walkable: true,  allowTavernIndoor: false, desc: 'Walkable tall post flying a pennant tinted with active clan banner colors.' },
+    { id: 'decor_flower_bed',     category: 'decor', name: 'Flower Bed',             shortName: 'Flower Bed',  icon: '\uD83C\uDF37',       w: 1, h: 1, cost: 2, maxCount: 0, tileKey: 'DECOR_FLOWER_BED',     funAura: 0, funRadius: 0, walkable: true,  allowTavernIndoor: false, desc: 'Seasonal blooms: bright in Spring/Summer, muted in Fall, snow-dusted in Winter.' },
+    { id: 'decor_hedge',          category: 'decor', name: 'Trimmed Hedge',          shortName: 'Hedge',       icon: '\uD83C\uDF3F',       w: 1, h: 1, cost: 2, maxCount: 0, tileKey: 'DECOR_HEDGE',          funAura: 0, funRadius: 0, walkable: true,  allowTavernIndoor: false, desc: 'Walkable manicured shrub tile for lining manor yards, paths & plazas.' },
+    { id: 'decor_fountain',       category: 'decor', name: 'Stone Fountain',         shortName: 'Fountain',    icon: '\u26F2',             w: 1, h: 1, cost: 8, maxCount: 0, tileKey: 'DECOR_FOUNTAIN',       funAura: 0, funRadius: 0, walkable: false, allowTavernIndoor: false, desc: 'Plaza centerpiece with subtle animated water shimmer & spout crest.' },
+    { id: 'decor_bench',          category: 'decor', name: 'Wooden Bench',           shortName: 'Bench',       icon: '\uD83E\uDE91',       w: 1, h: 1, cost: 3, maxCount: 0, tileKey: 'DECOR_BENCH',          funAura: 0, funRadius: 0, walkable: true,  allowTavernIndoor: false, desc: 'Cozy walkable roadside or plaza wooden bench.' },
+    { id: 'decor_fence',          category: 'decor', name: 'Timber Fence',           shortName: 'Fence',       icon: '\uD83E\uDEB5',       w: 1, h: 1, cost: 2, maxCount: 0, tileKey: 'DECOR_FENCE',          funAura: 0, funRadius: 0, walkable: true,  allowTavernIndoor: false, desc: 'Walkable rustic post-and-rail fence for framing gardens & cottages.' },
+    { id: 'decor_signpost',       category: 'decor', name: 'Wooden Signpost',        shortName: 'Signpost',    icon: '\uD83E\uDEA7',       w: 1, h: 1, cost: 3, maxCount: 0, tileKey: 'DECOR_SIGNPOST',       funAura: 0, funRadius: 0, walkable: true,  allowTavernIndoor: false, desc: 'Classic walkable crossroads directional signpost.' },
+    { id: 'decor_barrel_cluster', category: 'decor', name: 'Barrel & Crate Cluster', shortName: 'Barrels',     icon: '\uD83D\uDEE2\uFE0F', w: 1, h: 1, cost: 3, maxCount: 0, tileKey: 'DECOR_BARREL_CLUSTER', funAura: 0, funRadius: 0, walkable: true,  allowTavernIndoor: false, desc: 'Walkable lived-in barrels & crates for Craft yards, Granaries & alleys.' }
   ],
 
   SYNDICATE_NAMES: [
@@ -900,6 +921,34 @@ Sim.ZONE_META = Object.freeze({
   1: Object.freeze({ id: 1, key: 'plaza',     name: 'Revelry / Plaza',        shortName: 'Plaza',     color: '#f59e0b', fill: 'rgba(245, 158, 11, 0.24)',  border: '#fbbf24', desc: 'Mead Hall, market stalls, arena, archery, bard stage & festival decor; discourages private homes.' }),
   2: Object.freeze({ id: 2, key: 'estates',   name: 'Estates / Residential',  shortName: 'Estates',   color: '#38bdf8', fill: 'rgba(56, 189, 248, 0.22)',  border: '#7dd3fc', desc: 'Magnet for cottages, longhouses & manors; discourages noisy industry.' }),
   3: Object.freeze({ id: 3, key: 'craft',     name: 'Craft / Industry',       shortName: 'Craft',     color: '#ea580c', fill: 'rgba(234, 88, 12, 0.24)',   border: '#fb923c', desc: 'Magnet for drying racks, granaries, forges & outdoor storage.' }),
-  4: Object.freeze({ id: 4, key: 'commons',   name: 'Commons / Preserve',     shortName: 'Commons',   color: '#22c55e', fill: 'rgba(34, 197, 94, 0.22)',   border: '#4ade80', desc: 'No-build greenbelt preserving berry groves, riverbanks & footpaths.' }),
-  5: Object.freeze({ id: 5, key: 'municipal', name: 'Municipal / Civic',      shortName: 'Municipal', color: '#607d9c', fill: 'rgba(96, 125, 156, 0.28)',  border: '#94b8d8', desc: 'Government & justice quarter for Moot Hall, Stone Gaol & Oak Pillory.' })
+  4: Object.freeze({ id: 4, key: 'commons',   name: 'Commons / Preserve',     shortName: 'Commons',   color: '#22c55e', fill: 'rgba(34, 197, 94, 0.22)',   border: '#4ade80', desc: 'No-build greenbelt preserving berry groves, riverbanks, footpaths & preferred quiet site for the Civic Cemetery.' }),
+  5: Object.freeze({ id: 5, key: 'municipal', name: 'Municipal / Civic',      shortName: 'Municipal', color: '#607d9c', fill: 'rgba(96, 125, 156, 0.28)',  border: '#94b8d8', desc: 'Government & justice quarter for Town Hall, Town Jail & Stocks.' })
 });
+
+// v2.8.12: Living Town Maturity — 20-piece walkable cosmetic ambient prop registry (indexed 0..20)
+Sim.AMBIENT_CLUTTER_KEYS = Object.freeze([
+  '',
+  // 1..10: Residential Yard Pool
+  'amb_clothesline',
+  'amb_rain_barrel',
+  'amb_chopping_block',
+  'amb_stepping_stones',
+  'amb_clay_pots',
+  'amb_wash_tub',
+  'amb_kitchen_garden',
+  'amb_porch_stool',
+  'amb_birdhouse_post',
+  'amb_firewood_rack',
+  // 11..15: Work-Yard & Waterfront Pool
+  'amb_coiled_nets',
+  'amb_moored_rowboat',
+  'amb_coal_sacks',
+  'amb_quench_trough',
+  'amb_hay_bale',
+  // 16..20: Civic & Roadside Pool
+  'amb_ale_kegs',
+  'amb_hitching_post',
+  'amb_notice_post',
+  'amb_milestone',
+  'amb_wildflower_clump'
+]);

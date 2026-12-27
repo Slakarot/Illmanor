@@ -919,6 +919,17 @@ button.danger:hover {
   color: #6ee7b7;
   border: 1px solid #10b981;
 }
+.estate-derelict-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: #451a03;
+  color: #fdba74;
+  border: 1px solid #ea580c;
+}
 .npc-estate-jump-btn {
   background: none;
   border: none;
@@ -1345,35 +1356,45 @@ button.danger:hover {
 .tag-council-warden  { background: #172554; color: #93c5fd; border-color: #3b82f6; }
 .tag-council-steward { background: #064e3b; color: #6ee7b7; border-color: #10b981; }
 
-/* v1.2.2 — HUD Layout Lock: fixed bars & sidebar, ellipsized live text, stable scrollbar gutters (zero canvas/window jitter) */
+/* v1.2.2 + responsive topbar fix — legible stats, clean 2-row wrap below 1650px, zero canvas jitter */
 .topbar {
   flex-shrink: 0;
-  height: 48px;
-  min-height: 48px;
-  max-height: 48px;
-  overflow: hidden;
+  min-height: 44px;
+  height: auto;
+  padding: 6px 14px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  row-gap: 4px;
+  column-gap: 12px;
+  overflow: visible;
+}
+.brand {
+  flex-shrink: 0;
   white-space: nowrap;
 }
-.brand { flex-shrink: 0; }
 .telemetry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
+  gap: 4px 12px;
+  overflow: visible;
 }
 .telemetry .stat {
-  flex-shrink: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex-shrink: 0;
   white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+  font-variant-numeric: tabular-nums;
 }
-#ui-time { display: inline-block; width: 150px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
-#ui-temp { display: inline-block; width: 48px; vertical-align: bottom; }
-#ui-weather { display: inline-block; width: 52px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
-#ui-wind { display: inline-block; width: 74px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+#ui-time { display: inline-block; width: auto; min-width: 124px; vertical-align: bottom; }
+#ui-temp { display: inline-block; width: auto; min-width: 44px; vertical-align: bottom; }
+#ui-weather { display: inline-block; width: auto; min-width: 44px; vertical-align: bottom; }
+#ui-wind { display: inline-block; width: auto; min-width: 56px; vertical-align: bottom; }
 #ui-pop { display: inline-block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
-#ui-fps { display: inline-block; width: 28px; vertical-align: bottom; }
+#ui-fps { display: inline-block; width: auto; min-width: 24px; vertical-align: bottom; }
 .council-hud-pill {
   max-width: 190px;
   overflow: hidden;
@@ -1381,8 +1402,115 @@ button.danger:hover {
   white-space: nowrap;
   vertical-align: bottom;
 }
-.controls { flex-shrink: 0; white-space: nowrap; }
-.workspace { min-height: 0; }
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  flex: 0 1 auto;
+  margin-left: auto;
+  gap: 4px 6px;
+}
+.workspace {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+@media (max-width: 1960px) {
+  .topbar {
+    padding: 5px 10px;
+    column-gap: 8px;
+    row-gap: 4px;
+    min-height: 40px;
+  }
+  .brand { font-size: 13.5px; }
+  .brand span {
+    padding: 1px 5px;
+    font-size: 10.5px;
+    margin-left: 5px;
+  }
+  .telemetry {
+    gap: 3px 7px;
+    font-size: 11.5px;
+  }
+  .telemetry .stat .label {
+    font-size: 10px;
+    margin-right: 3px;
+  }
+  .season-badge {
+    font-size: 10px;
+    padding: 1px 5px;
+    margin-left: 3px;
+  }
+  #ui-time { min-width: 112px; }
+  #ui-temp { min-width: 38px; }
+  #ui-weather { min-width: 38px; }
+  #ui-wind { min-width: 44px; }
+  #ui-fps { min-width: 20px; }
+  .controls { gap: 3px; }
+  .topbar button:not(.help-btn):not(.zone-eye-btn):not(.audio-toggle-btn) {
+    padding: 2px 5px;
+    font-size: 11px;
+  }
+  .topbar button.danger {
+    padding: 2px 7px;
+    font-size: 11px;
+  }
+  .topbar .audio-control-group {
+    height: 24px;
+    gap: 4px;
+    padding: 1px 5px 1px 2px;
+  }
+  .topbar .audio-volume-slider { width: 38px; }
+  .topbar .map-archetype-select {
+    height: 24px;
+    padding: 2px 5px;
+    font-size: 11px;
+    max-width: 104px;
+  }
+  .topbar .cam-reset-btn { min-width: 52px; }
+}
+
+@media (max-width: 1650px) {
+  .topbar .controls {
+    flex-basis: 100%;
+    margin-left: 0;
+    justify-content: flex-start;
+    padding-top: 4px;
+    border-top: 1px solid rgba(42, 50, 65, 0.7);
+  }
+  .help-popover { top: 76px; }
+  .eureka-hud-toast,
+  .codex-toast { top: 82px; }
+}
+
+@media (max-width: 1600px) {
+  .topbar {
+    padding: 5px 10px;
+    row-gap: 4px;
+    column-gap: 8px;
+  }
+  .telemetry {
+    gap: 4px 8px;
+    font-size: 11px;
+  }
+  .controls { gap: 4px 6px; }
+  .topbar button:not(.help-btn):not(.zone-eye-btn):not(.audio-toggle-btn) {
+    padding: 2px 6px;
+    font-size: 11px;
+  }
+  .topbar button.danger {
+    padding: 2px 7px;
+    font-size: 11px;
+  }
+  .topbar .audio-control-group { height: 22px; }
+  .topbar .audio-volume-slider { width: 42px; }
+  .topbar .map-archetype-select {
+    height: 22px;
+    padding: 1px 5px;
+    font-size: 11px;
+    max-width: 108px;
+  }
+}
 .sidebar {
   flex: 0 0 356px;
   width: 356px;
@@ -2055,8 +2183,9 @@ button.danger:hover {
   bottom: 40px;
   z-index: 27;
   display: flex;
-  align-items: center;
-  gap: 6px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
   background: rgba(15, 23, 42, 0.95);
   border: 1px solid #475569;
   border-radius: 8px;
@@ -2066,7 +2195,46 @@ button.danger:hover {
   overflow-x: auto;
 }
 .civic-fun-bar.hidden { display: none; }
+.civic-fun-main-row { display: flex; align-items: center; gap: 6px; }
 .civic-fun-list { display: flex; align-items: center; gap: 4px; }
+.civic-decor-drawer {
+  border-bottom: 1px solid #334155;
+  padding-bottom: 5px;
+}
+.civic-decor-drawer.hidden { display: none; }
+.civic-decor-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.civic-place-btn.is-decor-toggle {
+  border-color: #166534;
+  background: #0f2419;
+  color: #bbf7d0;
+}
+.civic-place-btn.is-decor-toggle:hover {
+  border-color: #4ade80;
+  background: #143624;
+}
+.civic-place-btn.is-decor-toggle.active,
+.civic-place-btn.is-decor-toggle.has-active-tool {
+  border-color: #4ade80;
+  background: #14532d;
+  color: #dcfce7;
+}
+.civic-place-btn .cpb-caret {
+  font-size: 9px;
+  opacity: 0.8;
+  transition: transform 0.12s ease;
+}
+.civic-place-btn.is-decor-toggle.active .cpb-caret {
+  transform: rotate(180deg);
+}
+.civic-place-btn.is-decor-item {
+  padding: 3px 6px;
+  font-size: 10.5px;
+}
 .civic-place-btn {
   display: inline-flex;
   align-items: center;
@@ -2569,6 +2737,30 @@ body.in-main-menu #sim-canvas {
   background: #272013;
   border-color: #f59e0b;
   color: #fef3c7;
+}
+.zone-eye-btn {
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border-radius: 5px;
+  background: #1e293b;
+  color: #94a3b8;
+  border: 1px solid #334155;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.zone-eye-btn:hover {
+  background: #263449;
+  border-color: #64748b;
+  color: #e2e8f0;
+}
+.zone-eye-btn.active {
+  background: #1e3a5f;
+  border-color: #38bdf8;
+  color: #e0f2fe;
 }
 .tutorial-card {
   position: absolute;

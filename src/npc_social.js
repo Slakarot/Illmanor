@@ -9,6 +9,38 @@
     [-3, 3], [3, 3]
   ];
 
+  const SOCIAL_BARKS_WINTER_PREP = Object.freeze([
+    'Winter is coming—stock the pantry and woodpile!',
+    'Autumn breeze... time to hoard firewood.'
+  ]);
+  const SOCIAL_BARKS_TAVERN_DRINK = Object.freeze([
+    'To hearth, kin, and questionable life choices!',
+    "One more mug and I'm spilling everything.",
+    'Bartender, pour another before I remember my chores.',
+    'To hearth and kin—a fine pour!'
+  ]);
+  const SOCIAL_BARKS_TAVERN_DRY = Object.freeze([
+    'Kegs are dry? Truly the darkest timeline.',
+    'Kegs are dry, but the Mead Hall fire is still warm!'
+  ]);
+  const SOCIAL_BARKS_QUIET = Object.freeze([
+    'Quiet day—don\'t jinx it.',
+    'Living the dream. Well, a mildly damp dream.',
+    'Same mud, different day.'
+  ]);
+  const SOCIAL_BARKS_AWKWARD = Object.freeze([
+    'Easy... just passing through.',
+    'Pretend I didn\'t see that.'
+  ]);
+  const SOCIAL_BARKS_DROUGHT = Object.freeze([
+    'This is fine. Everything is definitely fine.',
+    'Dry heatwave... one stray spark could light the woods.'
+  ]);
+  const SOCIAL_BARKS_TOMATO_THROW = Object.freeze([
+    'Heads up!',
+    'Fresh from the garden, right to the forehead!',
+    'Special delivery!'
+  ]);
   Object.assign(Sim.NPC.prototype, {
   isMarriageEligible() {
     return this.getStage() === 'Adult' &&
@@ -704,8 +736,8 @@
       partner._affairTargetId = 0;
       partner._affairProgress = 0;
       partner._affairLastTick = 0;
-      this.addJournal(world, `Sworn Bond with partner ${partner.name}`);
-      partner.addJournal(world, `Sworn Bond with partner ${this.name}`);
+      this.addJournal(world, `Married partner ${partner.name}`);
+      partner.addJournal(world, `Married partner ${this.name}`);
     }
 
     this.syncHomeRoom(world);
@@ -936,7 +968,13 @@
       }
       if (chosenEstId > 0 && world.getEstateById) {
         const chosenEst = world.getEstateById(chosenEstId);
-        if (chosenEst) chosenEst.isVacant = false;
+        if (world.clearEstateVacancyState) {
+          world.clearEstateVacancyState(chosenEstId);
+        } else if (chosenEst) {
+          chosenEst.isVacant = false;
+          chosenEst.vacantSinceDay = 0;
+          chosenEst.derelictForSalvage = false;
+        }
         world._estateResCacheTick = -999;
       }
     } else {
@@ -1157,18 +1195,18 @@
         this.bondDevotion = Math.max(45, this.bondDevotion || 45);
         bestMatch.bondDevotion = Math.max(45, bestMatch.bondDevotion || 45);
         this.migrateCommonfolkPartnerToEstate(world, npcs, bestMatch, log, false);
-        this.say(`Let us pledge ourselves betrothed, ${bestMatch.name}!`, 'eureka', true, 'Pledged betrothal!');
-        bestMatch.say(`Yes, ${this.name}! Together we'll build a hearth.`, 'social', true);
+        this.say(`Let us get engaged, ${bestMatch.name}!`, 'eureka', true, 'Got engaged!');
+        bestMatch.say(`Yes, ${this.name}! Together we'll build a home.`, 'social', true);
         this.startConvoLink(bestMatch, 42, 'social');
-        if (log) log(`BETROTHED! ${this.name} & ${bestMatch.name} pledged their betrothal!`, 'life', { pos: [this.x, this.y], npcId: this.id });
+        if (log) log(`ENGAGED! ${this.name} & ${bestMatch.name} got engaged!`, 'life', { pos: [this.x, this.y], npcId: this.id });
       } else if (this.bondStage === 2 && this.bondPartnerId === bestMatch.id && bestMatch.bondStage === 2 &&
                  minTrust >= prof.swornTrust && stageAge >= prof.minBetrothTicks &&
                  this.hasHouseholdReadinessForBond(world, bestMatch) &&
                  world.tickCount >= (world._nextMarriageTick || 0)) {
         world._nextMarriageTick = world.tickCount + prof.ceremonySpacing;
         this.mergeHouseholds(world, npcs, bestMatch, log);
-        this.say(`Let's share a roof together, ${bestMatch.name}!`, 'eureka', true, 'Sworn Bond & moved in with partner!');
-        bestMatch.say(`Gladly, ${this.name}!`, 'social', true, 'Sworn Bond sealed!');
+        this.say(`Let's share a roof together, ${bestMatch.name}!`, 'eureka', true, 'Married & moved in with partner!');
+        bestMatch.say(`Gladly, ${this.name}!`, 'social', true, 'Married!');
         this.startConvoLink(bestMatch, 42, 'social');
         let mVigId = 0;
         if (Sim.DVR && Sim.DVR.recordVignette) {
@@ -1182,7 +1220,7 @@
           });
           if (mv) mVigId = mv.id;
         }
-        if (log) log(`SWORN BOND! ${this.name} & ${bestMatch.name} sealed their bond and merged households!`, 'life', { pos: [this.x, this.y], npcId: this.id, vignetteId: mVigId });
+        if (log) log(`MARRIED! ${this.name} & ${bestMatch.name} got married and moved in together!`, 'life', { pos: [this.x, this.y], npcId: this.id, vignetteId: mVigId });
       } else if (this.convoCooldown <= 0) {
         this.say(`I knew you were the one the second I laid eyes on you, ${bestMatch.name}.`, 'social', true, 'Courted a prospective partner.');
         bestMatch.say(`Hello my dear, ${this.name}.`, 'social', true, 'Enjoyed a courtship visit.');
@@ -2129,7 +2167,7 @@
       return true;
     }
     if (world.season === 'Autumn' && (this.dna.caution > 0.35 || this.memory.coldFear > 0.25) && Math.random() < 0.45) {
-      this.say('Winter is coming—stock the granary and woodpile!', 'thought', false);
+      this.say(Sim.pickBark(SOCIAL_BARKS_WINTER_PREP, this, world, 17), 'thought', false);
       return true;
     }
     if (world.season === 'Winter' && cur.isIndoors && sit.campFoodPerPerson >= 3) {
@@ -2147,7 +2185,7 @@
       return true;
     }
     if (world.weather === 'Drought' && this.memory.fireFear >= 0.35) {
-      this.say('Dry heatwave... one stray spark could light the woods.', 'thought', false);
+      this.say(Sim.pickBark(SOCIAL_BARKS_DROUGHT, this, world, 19), 'thought', false);
       return true;
     }
     if (sit.hasHome && sit.campFoodPerPerson >= 6.0 && this.hunger > 68) {
@@ -2222,7 +2260,7 @@
           this.shouldAllowTurfConflict && !this.shouldAllowTurfConflict(world, other, this, 0);
         if (!sameClanPeace) {
           this.say(`Keep your distance from our stores, ${other.name}.`, 'danger', true, 'Warned a distrusted rival.');
-          other.say('Easy... just passing through.', 'thought', true, 'Easy... just passing through.');
+          other.say(Sim.pickBark(SOCIAL_BARKS_AWKWARD, other, world, 23), 'thought', true, 'Easy... just passing through.');
           this.startConvoLink(other, 34, 'danger');
           return true;
         }
@@ -2258,7 +2296,7 @@
 
       // 5. Friendly neighbor check-in
       if (tr >= 0.15) {
-        this.say(`Quiet day, ${other.name}.`, 'social', true, 'Friendly check-in with neighbor.');
+        this.say(`${other.name}! ${Sim.pickBark(SOCIAL_BARKS_QUIET, this, world, 29)}`, 'social', true, 'Friendly check-in with neighbor.');
         other.say('Best kind of day.', 'social', true, 'Best kind of day.');
         this.adjustTrust(other.id, 0.04 * sway);
         other.adjustTrust(this.id, 0.04 * sway);
@@ -2616,8 +2654,8 @@
           if (pr.action === 'Leading hearth gathering' && (Math.abs(pr.x - this.x) + Math.abs(pr.y - this.y)) <= 18) {
             this._leisureSpotX = pr.x;
             this._leisureSpotY = pr.y;
-            this._leisureSpotLabel = 'Listening to Hearth Priest';
-            this._leisureSpotMoveLabel = 'Joining Hearth Priest gathering';
+            this._leisureSpotLabel = 'Listening to Chaplain';
+            this._leisureSpotMoveLabel = 'Joining Chaplain gathering';
             this._leisureDwellUntil = world.tickCount + 70;
             if (Math.abs(pr.x - this.x) + Math.abs(pr.y - this.y) <= 2) {
               this.action = this._leisureSpotLabel;
@@ -3361,7 +3399,7 @@
             domain: 'justice',
             subjectId: ac.id,
             direction: 1,
-            label: 'Tribunal Clemency'
+            label: 'Trial Clemency'
           };
         }
         if (isVictimKin || this.hasTrait('zealot') || this.hasTrait('inquisitor') ||
@@ -3478,7 +3516,7 @@
               domain: 'demolition',
               subjectId: dEst.id,
               direction: -1,
-              label: `Estate #${dEst.id} Property Rights`
+              label: `${world.getEstateDisplayName ? world.getEstateDisplayName(dEst.id, npcs) : `Estate #${dEst.id}`} Property Rights`
             };
           }
           const isImpacted = this.calling === 'Hunter' || this.calling === 'Grove Tender' ||
@@ -3490,7 +3528,7 @@
               domain: 'demolition',
               subjectId: dEst.id,
               direction: 1,
-              label: `Demolition Charter (Estate #${dEst.id})`
+              label: `Demolition Charter (${world.getEstateDisplayName ? world.getEstateDisplayName(dEst.id, npcs) : `Estate #${dEst.id}`})`
             };
           }
         }
@@ -3549,6 +3587,7 @@
 
     const official = plan.official;
     const title = (world.getCouncilTitle && world.getCouncilTitle(official.id)) || 'Councilor';
+    const titleDisp = Sim.getCouncilTitleDisplayName ? Sim.getCouncilTitleDisplayName(title) : title;
     const d = Math.abs(official.x - this.x) + Math.abs(official.y - this.y);
     const fanaticTag = isFanaticOverride && this.getTier3FanaticTag ? this.getTier3FanaticTag(world, npcs) : '';
 
@@ -3563,11 +3602,11 @@
       this._lobbyIssue = null;
       this.clearWorkErrand('council_lobby');
       this._didStationaryWork = true;
-      this.action = `Lobbying ${title} ${official.name} on ${plan.label}${fanaticTag ? ` [${fanaticTag}]` : ''}`;
+      this.action = `Lobbying ${titleDisp} ${official.name} on ${plan.label}${fanaticTag ? ` [${fanaticTag}]` : ''}`;
 
       if (this.thoughtCooldown <= 0) {
         const bribeLine = (res && res.bribed) ? ' Take this gift for your trouble.' : '';
-        this.say(`${title} ${official.name}, hear me on ${plan.label}!${bribeLine}`, 'social', true, 'Lobbied a Village Council official!');
+        this.say(`${titleDisp} ${official.name}, hear me on ${plan.label}!${bribeLine}`, 'social', true, 'Lobbied a Village Council official!');
         if (official.say && official.thoughtCooldown <= 0) {
           official.say((res && res.bribed) ? 'A generous token... I hear your plea.' : 'The Council hears your voice.', 'social', false);
         }
@@ -3594,7 +3633,7 @@
       label: plan.label
     };
     this.commitWorkErrand(world, 'council_lobby', 140, plan.domain, official.x, official.y);
-    this.action = `Lobbying ${title} ${official.name} on ${plan.label}${fanaticTag ? ` [${fanaticTag}]` : ''}`;
+    this.action = `Lobbying ${titleDisp} ${official.name} on ${plan.label}${fanaticTag ? ` [${fanaticTag}]` : ''}`;
     return true;
   },
 
@@ -3610,13 +3649,14 @@
     if (d > 2) return false;
 
     const title = (world.getCouncilTitle && world.getCouncilTitle(official.id)) || 'Councilor';
+    const titleDisp = Sim.getCouncilTitleDisplayName ? Sim.getCouncilTitleDisplayName(title) : title;
     if (world.applyCitizenLobbySway) {
       world.applyCitizenLobbySway(this, official, plan, npcs, world.log, true);
     }
     const lobbyCooldownTicks = 3 * ((Sim.CONFIG && Sim.CONFIG.TICKS_PER_DAY) || 840);
     this._lobbyCooldownUntil = Math.max(this._lobbyCooldownUntil || 0, world.tickCount + lobbyCooldownTicks);
     if (this.thoughtCooldown <= 0) {
-      this.say(`${title} ${official.name}—remember ${plan.label}!`, 'social', false, 'Lobbied a Council official in passing.');
+      this.say(`${titleDisp} ${official.name}—remember ${plan.label}!`, 'social', false, 'Lobbied a Council official in passing.');
       this.startConvoLink(official, 30, 'social');
     }
     return true;
@@ -3832,7 +3872,7 @@
       this.action = 'Drinking mead at the Tavern';
       this._didStationaryWork = true;
       if (this.thoughtCooldown <= 0 && Math.random() < 0.45) {
-        this.say('To hearth and kin—a fine pour!', 'social', false);
+        this.say(Sim.pickBark(SOCIAL_BARKS_TAVERN_DRINK, this, world, 31), 'social', false);
       }
       this.moveCooldown = 6;
       return true;
@@ -3854,7 +3894,7 @@
       this.action = 'Warming up by Tavern hearth';
       this._didStationaryWork = true;
       if (this.thoughtCooldown <= 0 && Math.random() < 0.35) {
-        this.say('Kegs are dry, but the Mead Hall fire is still warm!', 'social', false);
+        this.say(Sim.pickBark(SOCIAL_BARKS_TAVERN_DRY, this, world, 37), 'social', false);
       }
       this.moveCooldown = 6;
       return true;
@@ -4188,13 +4228,13 @@
         if (!pr || pr === this || pr.isOffMapOrOut(world) || pr.calling !== 'Hearth Priest') continue;
         if (pr.action === 'Leading hearth gathering' && (Math.abs(pr.x - this.x) + Math.abs(pr.y - this.y)) <= 8) {
           if (Math.abs(pr.x - this.x) + Math.abs(pr.y - this.y) <= 2) {
-            this.action = 'Listening to Hearth Priest';
+            this.action = 'Listening to Chaplain';
             this._didStationaryWork = true;
             this.moveCooldown = 6;
             return true;
           }
           if (this.moveToward(world, pr.x, pr.y)) {
-            this.action = 'Joining Hearth Priest gathering';
+            this.action = 'Joining Chaplain gathering';
             return true;
           }
         }
@@ -4449,7 +4489,7 @@
         this.facingX = 0;
         this.facingY = -1;
         tryMootLobbying();
-        this.action = 'Waiting outside Moot Hall for Council';
+        this.action = 'Waiting outside Town Hall for Council';
         this._didStationaryWork = true;
         this.moveCooldown = 3;
         return true;
@@ -4489,10 +4529,10 @@
           this.facingX = 0;
           this.facingY = -1;
           tryMootLobbying();
-          this.action = 'Waiting outside Moot Hall for Council';
+          this.action = 'Waiting outside Town Hall for Council';
         } else {
           const distWait = Math.max(Math.abs(this.x - doorX), Math.abs(this.y - (doorY + 2)));
-          this.action = distWait <= 4 ? 'Waiting outside Moot Hall for Council' : 'Gathering outside Moot Hall';
+          this.action = distWait <= 4 ? 'Waiting outside Town Hall for Council' : 'Gathering outside Town Hall';
         }
         return true;
       }
@@ -4500,7 +4540,7 @@
         this.facingX = 0;
         this.facingY = -1;
         tryMootLobbying();
-        this.action = 'Waiting outside Moot Hall for Council';
+        this.action = 'Waiting outside Town Hall for Council';
         this._didStationaryWork = true;
         this.moveCooldown = 3;
         return true;
@@ -4531,12 +4571,12 @@
 
       const moved = urnDist <= 2 ? this.moveAdjacentTo(world, ux, uy) : this.moveToward(world, ux, uy);
       if (moved) {
-        this.action = sess.isMootHall ? 'Heading to Moot Hall for Council vote' : 'Heading to Town Moot for Council vote';
+        this.action = sess.isMootHall ? 'Heading to Town Hall for Council vote' : 'Heading to Town Square for Council vote';
         return true;
       }
       // Fallback: stand near dais if urn tile briefly crowded
       if (this.moveToward(world, dx, dy)) {
-        this.action = sess.isMootHall ? 'Heading to Moot Hall for Council vote' : 'Heading to Town Moot for Council vote';
+        this.action = sess.isMootHall ? 'Heading to Town Hall for Council vote' : 'Heading to Town Square for Council vote';
         return true;
       }
       return false;
@@ -4615,7 +4655,7 @@
           this.facingY = -1;
           this.action = 'Attending Council session';
         } else {
-          this.action = 'Taking a Moot Hall pew';
+          this.action = 'Taking a Town Hall pew';
         }
         return true;
       }
@@ -4668,7 +4708,7 @@
         this.facingX = 0;
         this.facingY = 1;
         this.isPresidingOnDais = true;
-        this.action = daisSlot.role === 'Reeve' ? 'Presiding over Tribunal' : 'Sitting on Council dais';
+        this.action = daisSlot.role === 'Reeve' ? 'Presiding over Trial' : 'Sitting on Council dais';
         this._didStationaryWork = true;
         this.moveCooldown = 3;
         return true;
@@ -4679,7 +4719,7 @@
           this.facingX = 0;
           this.facingY = 1;
           this.isPresidingOnDais = true;
-          this.action = daisSlot.role === 'Reeve' ? 'Presiding over Tribunal' : 'Sitting on Council dais';
+          this.action = daisSlot.role === 'Reeve' ? 'Presiding over Trial' : 'Sitting on Council dais';
         } else {
           this.action = daisSlot.role === 'Reeve' ? 'Taking the Council Dais' : 'Taking seat on Council dais';
         }
@@ -4712,7 +4752,7 @@
               this.facingX = 0;
               this.facingY = -1;
             }
-            this.action = 'Taking a seat for Tribunal';
+            this.action = 'Taking a seat for Trial';
             return true;
           }
         }
@@ -4721,13 +4761,13 @@
     if (dist <= 2) {
       this.facingX = 0;
       this.facingY = -1;
-      this.action = 'Convening Tribunal at Moot Hall';
+      this.action = 'Convening Trial at Town Hall';
       this._didStationaryWork = true;
       this.moveCooldown = 3;
       return true;
     }
     if (this.moveToward(world, dx, dy)) {
-      this.action = 'Summoned to Moot Hall Tribunal';
+      this.action = 'Summoned to Town Hall Trial';
       return true;
     }
     return false;
@@ -4835,7 +4875,7 @@
       this.setCd(Sim.CD.TOMATO, world.tickCount + 75);
       this.action = `Throwing rotten tomatoes at ${bestPrisoner.name}!`;
       if (this.thoughtCooldown <= 0 && !this.isCommonfolk && Math.random() < 0.75) {
-        this.say(`Take that, ${bestPrisoner.name}!`, 'social', false);
+        this.say(`${Sim.pickBark(SOCIAL_BARKS_TOMATO_THROW, this, world, 41)} ${bestPrisoner.name}!`, 'social', false);
       }
       this._didStationaryWork = true;
       this.moveCooldown = 4;
@@ -4866,7 +4906,7 @@
                   this.moveAdjacentTo(world, bestPrisoner.x, bestPrisoner.y);
     if (moved) {
       if (this.setActivityLock) this.setActivityLock('pillory_jeer', world.tickCount + 55, bestPrisoner.x, bestPrisoner.y, 'pillory_jeer');
-      this.action = `Heading to jeer ${bestPrisoner.name} at Pillory`;
+      this.action = `Heading to jeer ${bestPrisoner.name} at Stocks`;
       return true;
     }
     if (this.clearActivityLock) this.clearActivityLock('pillory_jeer');

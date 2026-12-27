@@ -326,7 +326,7 @@ window.Sim = window.Sim || {};
 
     if (announce && this.log) {
       this.log(
-        `ARSON CASE OPENED! Watchmen & villagers are investigating who set the blaze striking ${c.victimName} at (${tx},${ty})!`,
+        `ARSON CASE OPENED! Guards & villagers are investigating who set the blaze striking ${c.victimName} at (${tx},${ty})!`,
         'crime',
         { pos: [tx, ty] }
       );
@@ -637,7 +637,7 @@ window.Sim = window.Sim || {};
       if (!this.gaol || !this.hasOpenGaolCell(roster)) {
         const emitLog = typeof log === 'function' ? log : this.log;
         if (emitLog) {
-          emitLog(`${culprit.name} was cited for morning Oak Pillory stocks (${culprit.pendingPilloryReason}).`, 'crime', { pos: [culprit.x, culprit.y], npcId: culprit.id });
+          emitLog(`${culprit.name} was cited for morning Stocks (${culprit.pendingPilloryReason}).`, 'crime', { pos: [culprit.x, culprit.y], npcId: culprit.id });
         }
         return true;
       }
@@ -714,9 +714,9 @@ window.Sim = window.Sim || {};
       culprit.journeyLock = null;
       if (culprit.dropCarriedCorpse) culprit.dropCarriedCorpse(this);
       if (culprit.clearWorkErrand) culprit.clearWorkErrand();
-      officer.action = `Escorting ${culprit.name} to Stone Gaol`;
-      culprit.action = `Marched to Stone Gaol by ${officer.name}`;
-      officer.say(`Stop right there, ${culprit.name}—march to the gaol!`, 'danger', true, `Detained ${culprit.name} for Gaol escort`);
+      officer.action = `Escorting ${culprit.name} to Town Jail`;
+      culprit.action = `Marched to Town Jail by ${officer.name}`;
+      officer.say(`Hold it, ${culprit.name}—off to the Town Jail!`, 'danger', true, `Detained ${culprit.name} for Jail escort`);
       let appVigId = 0;
       if (Sim.DVR && Sim.DVR.recordVignette) {
         const av = Sim.DVR.recordVignette(this, {
@@ -732,7 +732,7 @@ window.Sim = window.Sim || {};
         if (av) appVigId = av.id;
       }
       if (emitLog) {
-        emitLog(`ARREST! ${officer.name} detained ${culprit.name} (${culprit._pendingJailReason}) and began escorting them to Stone Gaol.`, 'crime', { pos: [culprit.x, culprit.y], npcId: culprit.id, vignetteId: appVigId });
+        emitLog(`ARREST! ${officer.name} detained ${culprit.name} (${culprit._pendingJailReason}) and began escorting them to Town Jail.`, 'crime', { pos: [culprit.x, culprit.y], npcId: culprit.id, vignetteId: appVigId });
       }
     } else {
       officer.action = `Pursuing suspect ${culprit.name}!`;
@@ -854,7 +854,7 @@ window.Sim = window.Sim || {};
       convict._callingRetentionUntil = 0;
       if (convict.addJournal) convict.addJournal(this, `Stripped of ${strippedRole} office upon imprisonment`);
       if (Sim.Logger) {
-        Sim.Logger.record('CALLING', `${convict.name} stripped of ${strippedRole} office upon Stone Gaol confinement (${convict.jailReason})`, {
+        Sim.Logger.record('CALLING', `${convict.name} stripped of ${Sim.getCallingDisplayName ? Sim.getCallingDisplayName(strippedRole) : strippedRole} office upon Town Jail confinement (${convict.jailReason})`, {
           subtype: 'civic_calling_stripped',
           npc: convict.name,
           npcId: convict.id,
@@ -908,13 +908,13 @@ window.Sim = window.Sim || {};
     convict.rx = destX;
     convict.ry = destY;
     if (remandCaseId > 0) {
-      convict.action = 'Remanded in Stone Gaol (pending autopsy)';
-      convict.say('Held in the gaol until the coroner speaks...', 'danger', true, 'Remanded pending Coroner\'s Report!');
-      convict.addJournal(this, `Remanded in the Stone Gaol pending autopsy (${convict.jailReason})`);
+      convict.action = 'Remanded in Town Jail (pending autopsy)';
+      convict.say('Waiting in jail until the coroner finishes...', 'danger', true, 'Remanded pending Coroner\'s Report!');
+      convict.addJournal(this, `Remanded in the Town Jail pending autopsy (${convict.jailReason})`);
     } else {
-      convict.action = `Locked in Stone Gaol (${clampedDays}d sentence)`;
-      convict.say('Locked behind iron bars...', 'danger', true, 'Locked inside the Stone Gaol!');
-      convict.addJournal(this, `Imprisoned in the Stone Gaol for ${clampedDays} days (${convict.jailReason})`);
+      convict.action = `Locked in Town Jail (${clampedDays}d sentence)`;
+      convict.say('Okay, maybe I went too far...', 'danger', true, 'Locked inside the Town Jail!');
+      convict.addJournal(this, `Imprisoned in the Town Jail for ${clampedDays} days (${convict.jailReason})`);
       if (convict.societyId > 0 && this.dismantleSociety) {
         const cSoc = this.getSocietyById(convict.societyId);
         if (cSoc && !cSoc.dismantled && (convict.societyRank === 'leader' || cSoc.leaderId === convict.id)) {
@@ -950,14 +950,14 @@ window.Sim = window.Sim || {};
           break;
         }
       }
-      escort.action = remandCaseId > 0 ? `Remanded ${convict.name} pending autopsy` : `Escorted ${convict.name} to Stone Gaol`;
+      escort.action = remandCaseId > 0 ? `Remanded ${convict.name} pending autopsy` : `Escorted ${convict.name} to Town Jail`;
       escort.say(
         remandCaseId > 0
           ? `Held in custody, ${convict.name}, until the coroner's report is filed!`
           : `Into the cell, ${convict.name}! ${clampedDays} days behind bars!`,
         'warn',
         true,
-        remandCaseId > 0 ? 'Remanded suspect pending autopsy!' : 'Locked a convict in the Stone Gaol!'
+        remandCaseId > 0 ? 'Remanded suspect pending autopsy!' : 'Locked a convict in the Town Jail!'
       );
     }
 
@@ -968,7 +968,7 @@ window.Sim = window.Sim || {};
 
     if (Sim.Logger) {
       if (remandCaseId > 0) {
-        Sim.Logger.record('GAOL', `${convict.name} remanded in Stone Gaol pending autopsy (${convict.jailReason})`, {
+        Sim.Logger.record('GAOL', `${convict.name} remanded in Town Jail pending autopsy (${convict.jailReason})`, {
           subtype: 'remanded_pending_autopsy',
           caseId: remandCaseId,
           convict: convict.name,
@@ -984,7 +984,7 @@ window.Sim = window.Sim || {};
         const shortSubtype = (opts && opts.arrestSubtype)
           ? opts.arrestSubtype
           : (/poach/i.test(convict.jailReason) ? 'poaching_arrest' : (/theft|pilfer|steal|market/i.test(convict.jailReason) ? 'theft_arrest' : 'drunk_disorderly_arrest'));
-        Sim.Logger.record(isShortDetention ? 'GAOL' : 'IMPRISONED', `${convict.name} locked in Stone Gaol for ${clampedDays}d (${convict.jailReason})`, {
+        Sim.Logger.record(isShortDetention ? 'GAOL' : 'IMPRISONED', `${convict.name} locked in Town Jail for ${clampedDays}d (${convict.jailReason})`, {
           subtype: isShortDetention ? shortSubtype : 'imprisoned',
           convict: convict.name,
           convictId: convict.id,
@@ -1005,7 +1005,7 @@ window.Sim = window.Sim || {};
         category: 'imprisoned',
         subtype: remandCaseId > 0 ? 'gaol_remand' : 'gaol_lockup',
         subMode: remandCaseId > 0 ? 'remand' : 'gaol',
-        badgeText: remandCaseId > 0 ? 'REMAND' : 'STONE GAOL',
+        badgeText: remandCaseId > 0 ? 'REMAND' : 'TOWN JAIL',
         targetProp: 'cell_bars',
         headline: remandCaseId > 0 ? `Remanded: ${convict.name}` : `Imprisoned: ${convict.name}`,
         x: destX,
@@ -1014,23 +1014,23 @@ window.Sim = window.Sim || {};
         actor: escort || convict,
         target: convict,
         targetFlags: { inIrons: true },
-        verdict: remandCaseId > 0 ? 'REMANDED FOR AUTOPSY' : `STONE GAOL \u2022 ${clampedDays} DAY${clampedDays === 1 ? '' : 'S'}`
+        verdict: remandCaseId > 0 ? 'REMANDED FOR AUTOPSY' : `TOWN JAIL \u2022 ${clampedDays} DAY${clampedDays === 1 ? '' : 'S'}`
       });
       if (iv) impVigId = iv.id;
     }
 
     const emitLog = log || this.log;
     if (emitLog) {
-      const escortName = escort ? escort.name : 'The Watch';
+      const escortName = escort ? escort.name : 'The Guards';
       if (remandCaseId > 0) {
         emitLog(
-          `REMANDED! ${escortName} detained ${convict.name} in the Stone Gaol pending the Coroner's Report (${convict.jailReason})!`,
+          `REMANDED! ${escortName} detained ${convict.name} in the Town Jail pending the Coroner's Report (${convict.jailReason})!`,
           'crime',
           { pos: [destX, destY], npcId: convict.id, vignetteId: impVigId }
         );
       } else {
         emitLog(
-          `IMPRISONED! ${escortName} locked ${convict.name} in the Stone Gaol for ${clampedDays} days (${convict.jailReason})!`,
+          `IMPRISONED! ${escortName} locked ${convict.name} in the Town Jail for ${clampedDays} days (${convict.jailReason})!`,
           'crime',
           { pos: [destX, destY], npcId: convict.id, vignetteId: impVigId }
         );
@@ -1063,7 +1063,7 @@ window.Sim = window.Sim || {};
     this._estateResCacheTick = -1;
     const emitLog = log || this.log;
     if (emitLog) {
-      emitLog(`RELEASED: ${s.name} was released from Stone Gaol remand on Case #${oldRemandId}.`, 'life', { pos: [s.x, s.y], npcId: s.id });
+      emitLog(`RELEASED: ${s.name} was released from Town Jail remand on Case #${oldRemandId}.`, 'life', { pos: [s.x, s.y], npcId: s.id });
     }
     return true;
   },
@@ -2025,7 +2025,7 @@ window.Sim = window.Sim || {};
             };
             if (this.scrubMootHallBloodstains) this.scrubMootHallBloodstains();
             if (log) {
-              log(`TRIBUNAL CONVENED: ${bestSuspect.name} summoned before the Civic Moot Hall for ${c.victimName}'s case!`, 'crime', { pos: [dX, dY], npcId: bestSuspect.id });
+              log(`TRIAL CONVENED: ${bestSuspect.name} summoned before the Town Hall for ${c.victimName}'s case!`, 'crime', { pos: [dX, dY], npcId: bestSuspect.id });
             }
             continue;
           }
@@ -2159,7 +2159,7 @@ window.Sim = window.Sim || {};
               this.stats.corruptRulings = (this.stats.corruptRulings || 0) + 1;
               const offTitle = this.getCouncilTitle(off.id) || 'Councilor';
               if (Sim.Logger) {
-                Sim.Logger.record('COUNCIL', `${corr.label} ${offTitle} ${off.name} bent the tribunal of ${bestSuspect.name} (${effect})`, {
+                Sim.Logger.record('COUNCIL', `${corr.label} ${Sim.getCouncilTitleDisplayName ? Sim.getCouncilTitleDisplayName(offTitle) : offTitle} ${off.name} bent the trial of ${bestSuspect.name} (${effect})`, {
                   subtype: 'corrupt_interference',
                   vector,
                   official: off.name,
@@ -2174,7 +2174,7 @@ window.Sim = window.Sim || {};
               }
               if (log && (vector === 'self_dealing_kin_shield' || vector === 'self_dealing_railroad')) {
                 log(
-                  `CORRUPT SENTENCING! ${offTitle} ${off.name} ${vector === 'self_dealing_kin_shield' ? `shielded kin ${bestSuspect.name}` : `railroaded hated rival ${bestSuspect.name}`} at the tribunal!`,
+                  `CORRUPT SENTENCING! ${Sim.getCouncilTitleDisplayName ? Sim.getCouncilTitleDisplayName(offTitle) : offTitle} ${off.name} ${vector === 'self_dealing_kin_shield' ? `shielded kin ${bestSuspect.name}` : `railroaded hated rival ${bestSuspect.name}`} at the trial!`,
                   'crime',
                   { pos: [off.x, off.y], npcId: off.id }
                 );
@@ -2225,7 +2225,7 @@ window.Sim = window.Sim || {};
             const tyrantCrimeLabel = c.crimeType === 'racketeering'
               ? 'racketeering'
               : (c.crimeType === 'dark_cult' ? 'dark conspiracy' : (isArsonCase ? 'arson' : 'murder'));
-            Sim.Logger.record('COUNCIL', `TYRANT OVERTHROWN! Seated Reeve ${bestSuspect.name} deposed by hard forensic tribunal for ${tyrantCrimeLabel}!`, {
+            Sim.Logger.record('COUNCIL', `TYRANT OVERTHROWN! Seated Mayor ${bestSuspect.name} deposed by hard forensic trial for ${tyrantCrimeLabel}!`, {
               subtype: 'tyrant_overthrow',
               deposedReeve: bestSuspect.name,
               deposedReeveId: bestSuspect.id,
@@ -2239,7 +2239,7 @@ window.Sim = window.Sim || {};
           }
           if (log) {
             log(
-              `TYRANT OVERTHROWN! Hard forensic proof exposed Reeve ${bestSuspect.name}—the clan deposed their corrupt leader!`,
+              `TYRANT OVERTHROWN! Hard forensic proof exposed Mayor ${bestSuspect.name}—the clan deposed their corrupt leader!`,
               'crime',
               { pos: [bestSuspect.x, bestSuspect.y], npcId: bestSuspect.id }
             );
@@ -2251,7 +2251,7 @@ window.Sim = window.Sim || {};
 
         if (corruptCommutation) {
           if (Sim.Logger) {
-            Sim.Logger.record('COUNCIL', `Corrupt Self-Serving Reeve ${reeveObj.name} commuted repeat killer ${bestSuspect.name} to Stone Gaol`, {
+            Sim.Logger.record('COUNCIL', `Corrupt Self-Serving Mayor ${reeveObj.name} commuted repeat killer ${bestSuspect.name} to Town Jail`, {
               subtype: 'corrupt_commutation',
               reeve: reeveObj.name,
               reeveId: reeveObj.id,
@@ -2262,7 +2262,7 @@ window.Sim = window.Sim || {};
           }
           if (log) {
             log(
-              `CORRUPT COMMUTATION! Self-Serving Reeve ${reeveObj.name} shielded repeat killer ${bestSuspect.name} from death/exile with a light Gaol stint!`,
+              `CORRUPT COMMUTATION! Self-Serving Mayor ${reeveObj.name} shielded repeat killer ${bestSuspect.name} from death/exile with a light Jail stint!`,
               'crime',
               { pos: [bestSuspect.x, bestSuspect.y], npcId: reeveObj.id }
             );
@@ -2312,7 +2312,7 @@ window.Sim = window.Sim || {};
           const tribOfficial = (reeveObj && (!tribActor || reeveObj.id !== tribActor.id) && reeveObj.id !== bestSuspect.id) ? reeveObj : null;
           const tv = Sim.DVR.recordVignette(this, {
             category: 'tribunal',
-            headline: `Tribunal Verdict: ${bestSuspect.name} (${verdictLabel})`,
+            headline: `Trial Verdict: ${bestSuspect.name} (${verdictLabel})`,
             x: tribPos[0],
             y: tribPos[1],
             stageBackdrop: (this.mootEstateId > 0 && this.mootHall) ? 'moot_hall' : 'town_plaza',
@@ -2329,7 +2329,7 @@ window.Sim = window.Sim || {};
           if (tv) tribVigId = tv.id;
         }
         if (Sim.Logger) {
-          Sim.Logger.record('TRIBUNAL', `Tribunal convicted ${bestSuspect.name} (${verdictLabel}, guilty=${wasGuilty}) for ${crimeDesc}`, {
+          Sim.Logger.record('TRIBUNAL', `Trial convicted ${bestSuspect.name} (${verdictLabel}, guilty=${wasGuilty}) for ${crimeDesc}`, {
             subtype: 'tribunal_verdict',
             caseId: c.id,
             crimeType: c.crimeType || 'murder',
@@ -2358,14 +2358,14 @@ window.Sim = window.Sim || {};
         }
 
         if (log) {
-          const suspectRole = bestSuspect.isExiled ? 'Outcast' : (bestSuspect.calling || 'Villager');
+          const suspectRole = bestSuspect.isExiled ? 'Outcast' : (Sim.getCallingDisplayName ? Sim.getCallingDisplayName(bestSuspect.calling || 'Villager') : (bestSuspect.calling || 'Villager'));
           const tribBanner = c.crimeType === 'racketeering'
-            ? `TRIBUNAL (RACKETEERING)! The village accuses ${bestSuspect.name} (${suspectRole}) of extortion conspiracy for ${c.victimName} (${bestAccuserCount}/${quorum} accusers)!`
+            ? `TRIAL (RACKETEERING)! The village accuses ${bestSuspect.name} (${suspectRole}) of extortion conspiracy for ${c.victimName} (${bestAccuserCount}/${quorum} accusers)!`
             : (c.crimeType === 'dark_cult'
-              ? `TRIBUNAL (HERESY)! The village accuses ${bestSuspect.name} (${suspectRole}) of dark conspiracy for ${c.victimName} (${bestAccuserCount}/${quorum} accusers)!`
+              ? `TRIAL (HERESY)! The village accuses ${bestSuspect.name} (${suspectRole}) of dark conspiracy for ${c.victimName} (${bestAccuserCount}/${quorum} accusers)!`
               : (isArsonCase
-                ? `TRIBUNAL (ARSON)! The village accuses ${bestSuspect.name} (${suspectRole}) of torching ${c.victimName} (${bestAccuserCount}/${quorum} accusers)!`
-                : `TRIBUNAL! The village accuses ${bestSuspect.name} (${suspectRole}) of murdering ${c.victimName} (${bestAccuserCount}/${quorum} accusers)!`));
+                ? `TRIAL (ARSON)! The village accuses ${bestSuspect.name} (${suspectRole}) of torching ${c.victimName} (${bestAccuserCount}/${quorum} accusers)!`
+                : `TRIAL! The village accuses ${bestSuspect.name} (${suspectRole}) of murdering ${c.victimName} (${bestAccuserCount}/${quorum} accusers)!`));
           log(
             tribBanner,
             'crime',
@@ -2426,7 +2426,7 @@ window.Sim = window.Sim || {};
               ? `${c.victimName}'s dark conspiracy`
               : (isArsonCase ? `torching ${c.victimName}` : `${c.victimName}'s murder`));
           bestSuspect.addJournal(this, wasGuilty
-            ? `Condemned to death by tribunal for ${condVerb}`
+            ? `Condemned to death by trial for ${condVerb}`
             : `Falsely condemned to death for ${condNoun}!`);
 
           // Rally ALL living Watchmen, lead accuser, and high-suspicion accusers to pursue & carry out the execution!
@@ -2452,7 +2452,7 @@ window.Sim = window.Sim || {};
           }
 
           if (leadAccuser) {
-            leadAccuser.say(`Tribunal verdict: DEATH to ${bestSuspect.name} for ${c.victimName}!!`, 'danger', true, 'Tribunal sentenced suspect to death!');
+            leadAccuser.say(`Trial verdict: DEATH to ${bestSuspect.name} for ${c.victimName}!!`, 'danger', true, 'Trial sentenced suspect to death!');
           }
           const denyVerb = c.crimeType === 'racketeering'
             ? `extort for ${c.victimName}`
@@ -2468,7 +2468,7 @@ window.Sim = window.Sim || {};
               : `NO!! I am innocent—I did not ${denyVerb}!!`,
             'danger',
             true,
-            wasGuilty ? `Defied a ${tribKindLabel} tribunal!` : 'Pleaded innocence at a Salem tribunal!'
+            wasGuilty ? `Defied a ${tribKindLabel} trial!` : 'Pleaded innocence at a town trial!'
           );
           bestSuspect.startExileRetreat(this, leadAccuser);
         } else if (isImprisonment) {
@@ -2560,7 +2560,7 @@ window.Sim = window.Sim || {};
           if (bestSuspect.clearActivityLock) bestSuspect.clearActivityLock();
           this.cleanupDeadOrExiledNpcRefs(bestSuspect.id, npcs, true, 0);
           if (Sim.Logger) {
-            Sim.Logger.record('EXILE', `${bestSuspect.name} banished into exile by tribunal (guilty=${wasGuilty})`, {
+            Sim.Logger.record('EXILE', `${bestSuspect.name} banished into exile by trial (guilty=${wasGuilty})`, {
               npc: bestSuspect.name,
               npcId: bestSuspect.id,
               victim: c.victimName,
@@ -2573,7 +2573,7 @@ window.Sim = window.Sim || {};
             const sp = npcs[bestSuspect.partnerId - 1];
             if (sp && sp.alive) {
               sp.partnerId = 0;
-              sp.addJournal(this, `Partner ${bestSuspect.name} was banished by tribunal`);
+              sp.addJournal(this, `Partner ${bestSuspect.name} was banished by trial`);
             }
             bestSuspect.partnerId = 0;
           }
@@ -2587,7 +2587,7 @@ window.Sim = window.Sim || {};
           }
 
           if (leadAccuser) {
-            leadAccuser.say(`Begone, ${bestSuspect.name}! You are banished across the river!`, 'danger', true, 'Tribunal banished suspect into exile!');
+            leadAccuser.say(`Begone, ${bestSuspect.name}! You are banished across the river!`, 'danger', true, 'Trial banished suspect into exile!');
           }
           bestSuspect.say(
             wasGuilty ? 'Curse this village... I will survive alone!' : 'You banish an innocent soul into the cold...',
@@ -2631,7 +2631,7 @@ window.Sim = window.Sim || {};
                 : (isArsonCase ? `arsonist behind ${c.victimName}` : `killer of ${c.victimName}`));
             if (wasGuilty) {
               log(
-                `JUSTICE BY EXILE: The hearth tribunal spared ${bestSuspect.name}'s life and banished the true ${exileCulprit}!`,
+                `JUSTICE BY EXILE: The town trial spared ${bestSuspect.name}'s life and banished the true ${exileCulprit}!`,
                 'crime',
                 { pos: [bestSuspect.x, bestSuspect.y], npcId: bestSuspect.id }
               );
@@ -2699,7 +2699,7 @@ window.Sim = window.Sim || {};
       if (this.hasOpenGaolCell(npcs)) {
         const gaolDays = 3 + Math.floor(Math.random() * 3); // 3-5 days
         if (Sim.Logger) {
-          Sim.Logger.record('TRIBUNAL', `Theft Tribunal sentenced repeat thief ${thief.name} to ${gaolDays}d in Stone Gaol (${theftCount} witnessed thefts)`, {
+          Sim.Logger.record('TRIBUNAL', `Theft Trial sentenced repeat thief ${thief.name} to ${gaolDays}d in Town Jail (${theftCount} witnessed thefts)`, {
             subtype: 'repeat_theft_imprisonment',
             accused: thief.name,
             accusedId: thief.id,
@@ -2754,7 +2754,7 @@ window.Sim = window.Sim || {};
       }
 
       if (Sim.Logger) {
-        Sim.Logger.record('TRIBUNAL', `Theft Banishment Tribunal exiled repeat thief ${thief.name} (${theftCount} witnessed thefts)`, {
+        Sim.Logger.record('TRIBUNAL', `Theft Banishment Trial exiled repeat thief ${thief.name} (${theftCount} witnessed thefts)`, {
           subtype: 'repeat_theft_exile',
           accused: thief.name,
           accusedId: thief.id,
@@ -2779,7 +2779,7 @@ window.Sim = window.Sim || {};
       }
 
       if (leadAuthority) {
-        leadAuthority.say(`Enough thievery, ${thief.name}! You are banished from our hearths!`, 'danger', true, 'Tribunal banished a repeat thief!');
+        leadAuthority.say(`Enough thievery, ${thief.name}! Pack your bags—you're banished!`, 'danger', true, 'Trial banished a repeat thief!');
       }
       thief.say('Fine—keep your hoarded scraps! I will live in the wilds!', 'danger', true);
       thief.addJournal(this, `Banished into exile after ${theftCount} witnessed thefts`);
@@ -2794,7 +2794,7 @@ window.Sim = window.Sim || {};
 
       if (log) {
         log(
-          `TRIBUNAL (THEFT)! ${leadLabel} & the clan banished repeat thief ${thief.name} into exile after ${theftCount} witnessed thefts!`,
+          `TRIAL (THEFT)! ${leadLabel} & the clan banished repeat thief ${thief.name} into exile after ${theftCount} witnessed thefts!`,
           'crime',
           { pos: [thief.x, thief.y], npcId: thief.id }
         );
@@ -2944,7 +2944,7 @@ window.Sim = window.Sim || {};
           if (this.log) {
             this.archiveClosedCase(c, 'Cold Case', null, null);
             const kindStr = c.crimeType === 'arson' ? 'arson investigation' : 'murder investigation';
-            this.log(`COLD CASE: The ${kindStr} of ${c.victimName} went cold without a tribunal verdict.`, 'crime', { pos: [c.x, c.y] });
+            this.log(`COLD CASE: The ${kindStr} of ${c.victimName} went cold without a trial verdict.`, 'crime', { pos: [c.x, c.y] });
           }
         }
         this.activeCases.splice(i, 1);
@@ -3803,7 +3803,7 @@ window.Sim = window.Sim || {};
     culprit.y = pil.y;
     culprit.rx = pil.x;
     culprit.ry = pil.y;
-    culprit.action = `In Oak Pillory (${culprit.pilloryReason})`;
+    culprit.action = `In Stocks (${culprit.pilloryReason})`;
     if (this.stats) this.stats.pillorySentences = (this.stats.pillorySentences || 0) + 1;
     const pilProp = this.getPlayerPropAt ? this.getPlayerPropAt(pil.x, pil.y) : null;
     if (pilProp) {
@@ -3812,7 +3812,7 @@ window.Sim = window.Sim || {};
     }
     const emitLog = typeof log === 'function' ? log : this.log;
     if (Sim.Logger) {
-      Sim.Logger.record('CRIME', `${culprit.name} locked in Oak Pillory for "${culprit.pilloryReason}" (${term}t)`, {
+      Sim.Logger.record('CRIME', `${culprit.name} locked in Stocks for "${culprit.pilloryReason}" (${term}t)`, {
         subtype: 'pillory_sentence', culpritId: culprit.id, officerId: officer ? officer.id : 0, pos: [pil.x, pil.y]
       }, this);
     }
@@ -3826,7 +3826,7 @@ window.Sim = window.Sim || {};
         subMode: 'pillory',
         badgeText: 'STOCKS',
         targetProp: 'pillory',
-        headline: `Oak Pillory: ${culprit.name}`,
+        headline: `Stocks: ${culprit.name}`,
         x: pil.x,
         y: pil.y,
         stageBackdrop: pilBd,
@@ -3838,7 +3838,7 @@ window.Sim = window.Sim || {};
       if (pv) pilVigId = pv.id;
     }
     if (emitLog) {
-      emitLog(`PILLORY! ${officer ? `${officer.name} locked ` : ''}${culprit.name} in the Oak Pillory (${culprit.pilloryReason})! Townsfolk may pelt them with rotten tomatoes.`, 'crime', { pos: [pil.x, pil.y], npcId: culprit.id, vignetteId: pilVigId });
+      emitLog(`STOCKS! ${officer ? `${officer.name} locked ` : ''}${culprit.name} in the Stocks (${culprit.pilloryReason})! Townsfolk may pelt them with rotten tomatoes.`, 'crime', { pos: [pil.x, pil.y], npcId: culprit.id, vignetteId: pilVigId });
     }
     return true;
   },
@@ -3874,14 +3874,14 @@ window.Sim = window.Sim || {};
         }
       }
     }
-    culprit.action = reason === 'weather_mercy' ? 'Released early from Pillory (blizzard)' : 'Released from Oak Pillory';
+    culprit.action = reason === 'weather_mercy' ? 'Released early from Stocks (blizzard)' : 'Released from Stocks';
     if (this.stats && hits > 0) this.stats.rehabilitated = (this.stats.rehabilitated || 0) + 1;
     const emitLog = typeof log === 'function' ? log : this.log;
     if (emitLog) {
       emitLog(
         reason === 'weather_mercy'
-          ? `${culprit.name} was released early from the Oak Pillory to avoid hypothermia.`
-          : `${culprit.name} was released from the Oak Pillory (${hits} tomatoes endured).`,
+          ? `${culprit.name} was released early from the Stocks to avoid hypothermia.`
+          : `${culprit.name} was released from the Stocks (${hits} tomatoes endured).`,
         'drama',
         { pos: [culprit.x, culprit.y], npcId: culprit.id }
       );
@@ -3908,7 +3908,7 @@ window.Sim = window.Sim || {};
     if (culprit.pilloryTomatoesHit === 1 && Sim.DVR && Sim.DVR.recordVignette) {
       const ppv = Sim.DVR.recordVignette(this, {
         category: 'pillory_pelting',
-        headline: `Pillory Pelting: ${culprit.name} in the Stocks`,
+        headline: `Stocks Pelting: ${culprit.name} in the Stocks`,
         x: culprit.x,
         y: culprit.y,
         originX: thrower.x,
@@ -3919,7 +3919,7 @@ window.Sim = window.Sim || {};
         weaponUsed: 'rotten_tomato'
       });
       if (ppv && ppv.id > 0 && this.log) {
-        this.log(`PILLORY PELTING! ${thrower.name} hurled a rotten tomato at ${culprit.name} in the stocks!`, 'drama', { pos: [culprit.x, culprit.y], npcId: culprit.id, vignetteId: ppv.id });
+        this.log(`STOCKS PELTING! ${thrower.name} hurled a rotten tomato at ${culprit.name} in the stocks!`, 'drama', { pos: [culprit.x, culprit.y], npcId: culprit.id, vignetteId: ppv.id });
       }
     }
     const pilProp = this.getPlayerPropAt ? this.getPlayerPropAt(culprit.x, culprit.y) : null;
@@ -3952,10 +3952,10 @@ window.Sim = window.Sim || {};
         arrestSubtype: 'zoning_violation'
       });
       if (emitLog) {
-        emitLog(`ZONING VIOLATION! Repeat encroacher ${offender.name} cited for building in ${zoneName} (+${fine} Marks fine) — Watchmen dispatched for Oak Pillory stocks!`, 'crime', { pos: [x, y], npcId: offender.id });
+        emitLog(`ZONING VIOLATION! Repeat encroacher ${offender.name} cited for building in ${zoneName} (+${fine} Marks fine) — Guards dispatched for Stocks!`, 'crime', { pos: [x, y], npcId: offender.id });
       }
     } else if (emitLog) {
-      emitLog(`ZONING VIOLATION! Watchmen halted ${offender.name}'s encroachment in ${zoneName} and levied a ${fine}-Mark fine.`, 'crime', { pos: [x, y], npcId: offender.id });
+      emitLog(`ZONING VIOLATION! Guards halted ${offender.name}'s encroachment in ${zoneName} and levied a ${fine}-Mark fine.`, 'crime', { pos: [x, y], npcId: offender.id });
     }
     if (Sim.Logger) {
       Sim.Logger.record('CRIME', `Zoning violation: ${offender.name} encroached on ${zoneName} (offense #${offender._zoningOffenses})`, {

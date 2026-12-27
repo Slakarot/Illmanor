@@ -1896,7 +1896,7 @@ window.Sim = window.Sim || {};
     }
 
     const isTwoWayClash = (
-      cat === 'boundary_brawl' || cat === 'tavern_brawl' || cat === 'exile_alert' ||
+      cat === 'boundary_brawl' || cat === 'tavern_brawl' ||
       (cat === 'affair_exposed' && sm === 'jealous_brawl') ||
       (cat === 'apprehension' && vig.resistedArrest && vig.isMutual)
     );
@@ -2448,7 +2448,7 @@ window.Sim = window.Sim || {};
         drawStageFigure(sc, 214, BASE_FOOT_Y, 1, tSnap, 'idle_guard', { facing: turned ? -1 : 1 });
         if (turned) drawShockBang(sc, 214, BASE_FOOT_Y - 46);
       }
-      if (f >= 106) drawStageRimBanner(sc, isTrap ? 'TRAP RAIDED' : (sm === 'spotted' ? 'CAUGHT STEALING' : 'LARDER PILFERED'), 'rgba(15,23,42,0.95)', '#f59e0b', '#fde68a');
+      if (f >= 106) drawStageRimBanner(sc, isTrap ? 'TRAP RAIDED' : (sm === 'spotted' ? 'CAUGHT STEALING' : 'PANTRY PILFERED'), 'rgba(15,23,42,0.95)', '#f59e0b', '#fde68a');
       if (tel) { tel.actorX = ax; tel.actorDir = aDir; tel.actorStepIdx = aStep; tel.actorPose = aPose; }
     } else if (cat === 'affair_exposed') {
       // Betrayal: caught_indoors / doorstep_eviction (155 frames — sprint confront -> broken heart -> 4-frame walk-out!)
@@ -2663,7 +2663,7 @@ window.Sim = window.Sim || {};
         }
       }
       sc.restore();
-      if (f >= 96) drawStageRimBanner(sc, vig.verdict || `REEVE ${String(aSnap.name || '').toUpperCase()}`, 'rgba(15,23,42,0.95)', '#fbbf24', '#fde68a');
+      if (f >= 96) drawStageRimBanner(sc, vig.verdict || `MAYOR ${String(aSnap.name || '').toUpperCase()}`, 'rgba(15,23,42,0.95)', '#fbbf24', '#fde68a');
       if (tel) {
         tel.actorX = ax; tel.actorStepIdx = aStep; tel.actorPose = aPose; tel.cameraShake = shakeY;
       }
@@ -3060,7 +3060,7 @@ window.Sim = window.Sim || {};
         px(sc, txP - 1, tyP - 3, 2, 1, '#16a34a');
       }
       sc.restore();
-      if (f >= 104) drawStageRimBanner(sc, 'PILLORY PELTING', 'rgba(69,10,10,0.95)', '#ef4444', '#fecdd3');
+      if (f >= 104) drawStageRimBanner(sc, 'STOCKS PELTING', 'rgba(69,10,10,0.95)', '#ef4444', '#fecdd3');
       if (tel) { tel.hitstopActive = isSplat && f <= 78; tel.cameraShake = Math.abs(shakeX); }
     } else if (st === 'blighted_ration') {
       // Blighted Ration (150 frames — creep -> toxic ration handoff -> green recoil -> slip back!)
@@ -3486,6 +3486,74 @@ window.Sim = window.Sim || {};
         tel.cameraShake = Math.abs(shakeY);
         tel.bannerText = 'CONTRABAND';
       }
+    } else if (cat === 'exile_alert') {
+      // v2.8.12a: Dedicated 150-frame Border Sighting storyboard (no clash, no HP bars, no PREVAILS banner)
+      const f = Math.round(t * 150);
+      drawStageBackdrop(sc, STAGE_W, STAGE_H, vig, t, tel);
+      let ax = 24, aDir = 1, aPose = 'stalk_creep', aStep = 0;
+      let tx = 222, tDir = -1, tPose = 'walk', tStep = 0;
+      let alarmRippleActive = false;
+
+      if (f <= 55) {
+        // Beat 1: The Incursion — hooded exile creeps in from left; witness walks in with lantern
+        ax = Math.round(lerp(24, 108, f / 55));
+        aDir = 1; aPose = 'stalk_creep'; aStep = computeStepIdx(ax, 24, 4);
+        tx = Math.round(lerp(222, 174, f / 55));
+        tDir = -1; tPose = 'walk'; tStep = computeStepIdx(tx, 222, 4);
+      } else if (f <= 95) {
+        // Beat 2: Spotted! — witness freezes with '!' burst & expanding alarm ripple; exile flinches
+        ax = 108; aDir = 1; aPose = f <= 72 ? 'hit_recoil' : 'idle_guard';
+        tx = 174; tDir = -1; tPose = 'idle_guard';
+        alarmRippleActive = true;
+      } else {
+        // Beat 3: Sound the Alarm — exile sprints back into shadows; witness backs up & raises alarm
+        ax = Math.round(lerp(108, 12, (f - 96) / 54));
+        aDir = -1; aPose = 'sprint'; aStep = computeStepIdx(ax, 108, 5);
+        if ((f % 5) < 2) px(sc, ax + 8, BASE_FOOT_Y - 2, 2, 2, '#6b472a');
+        if (f <= 122) {
+          tx = Math.round(lerp(174, 202, segU(f, 96, 122)));
+          tDir = -1; tPose = 'walk'; tStep = computeStepIdx(tx, 174, 4);
+        } else {
+          tx = 202; tDir = -1; tPose = 'raise_banner';
+        }
+      }
+
+      if (alarmRippleActive) {
+        const ru = segU(f, 56, 95);
+        const rx = tSnap ? tx : 184;
+        const ry = BASE_FOOT_Y - 26;
+        sc.save();
+        sc.globalAlpha = Math.max(0.18, (1 - ru) * 0.85);
+        sc.lineWidth = 1.5;
+        sc.strokeStyle = '#ef4444';
+        sc.beginPath();
+        sc.arc(rx, ry, Math.round(8 + ru * 34), 0, Math.PI * 2);
+        sc.stroke();
+        sc.strokeStyle = '#f59e0b';
+        sc.beginPath();
+        sc.arc(rx, ry, Math.round(4 + ru * 20), 0, Math.PI * 2);
+        sc.stroke();
+        sc.restore();
+      }
+
+      drawStageFigure(sc, ax, BASE_FOOT_Y, 1, aSnap, { pose: aPose, stepIdx: aStep, heldProp: 'none' }, { facing: aDir });
+      if (tSnap) {
+        drawStageFigure(sc, tx, BASE_FOOT_Y, 1, tSnap, { pose: tPose, stepIdx: tStep, heldProp: 'lantern' }, { facing: tDir });
+        pxDitherGlow(sc, tx - 10, BASE_FOOT_Y - 22, 22, '#fbbf24', 0.24);
+      }
+      if (f >= 56 && f <= 130) {
+        drawShockBang(sc, tSnap ? tx : 184, BASE_FOOT_Y - 46);
+      }
+      if (f >= 98) {
+        drawStageRimBanner(sc, 'EXILE SPOTTED!', 'rgba(69,10,10,0.95)', '#f59e0b', '#fde68a');
+      }
+      if (tel) {
+        tel.actorX = ax; tel.actorDir = aDir; tel.actorStepIdx = aStep; tel.actorPose = aPose;
+        tel.targetX = tx; tel.targetDir = tDir; tel.targetStepIdx = tStep; tel.targetPose = tPose;
+        tel.bannerText = 'EXILE SPOTTED!';
+        tel.useTwoWayHUD = false;
+        tel.alarmRippleActive = alarmRippleActive;
+      }
     } else if (cat === 'underworld') {
       // Underworld fallback (150 frames — 4-frame creep -> threat -> slip away!)
       const f = Math.round(t * 150);
@@ -3529,6 +3597,13 @@ window.Sim = window.Sim || {};
     if (useTwoWayHUD) {
       drawStageNameplate(ctx, 10, 8, 228, aSnap, aDispHp, aTrailHp, { ...npBase, side: 'left', propId: aPropHUD });
       if (tSnap) drawStageNameplate(ctx, 274, 8, 228, tSnap, dispHp, trailHp, { ...npBase, side: 'right', propId: tPropHUD });
+    } else if (cat === 'exile_alert') {
+      if (!tSnap) {
+        drawStageNameplate(ctx, 142, 8, 228, aSnap, aSnap.hpAfter, aSnap.hpAfter, { ...npBase, side: 'left', statusLabel: '\u26A0 Banished Outlaw', statusColor: '#b91c1c' });
+      } else {
+        drawStageNameplate(ctx, 10, 8, 228, aSnap, aSnap.hpAfter, aSnap.hpAfter, { ...npBase, side: 'left', statusLabel: '\u26A0 Banished Outlaw', statusColor: '#b91c1c' });
+        drawStageNameplate(ctx, 274, 8, 228, tSnap, tSnap.hpAfter, tSnap.hpAfter, { ...npBase, side: 'right', statusLabel: '\uD83D\uDC41 Spotted Intruder', statusColor: '#b45309' });
+      }
     } else if (cat === 'tribunal') {
       const qRatio = clamp01(vig.quorumRatio || 0.8);
       drawStageNameplate(ctx, 10, 8, 228, aSnap, aSnap.hpAfter, aSnap.hpAfter, { ...npBase, side: 'left', statusLabel: '\u2696 Civic Accusers', statusColor: '#1d4ed8' });

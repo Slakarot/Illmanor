@@ -569,7 +569,9 @@ window.Sim = window.Sim || {};
           tierLabel: 'Timber Hut (1 Rm)',
           founderId: 0,
           founderName: '',
-          houseName: ''
+          houseName: '',
+          customName: '',
+          builtDay: this.day || 1
         };
         this.estates.push(estObj);
         this._estateById[stableId] = estObj;
@@ -670,7 +672,7 @@ window.Sim = window.Sim || {};
 
       if (est.isGaol) {
         est.tierRank = 2;
-        est.tierLabel = 'Civic Stone Gaol';
+        est.tierLabel = 'Town Jail';
         if (this.gaolEstateId === 0) {
           const gRm = this.rooms[est.roomIds[0] - 1];
           let cellX = gRm ? gRm.cx : est.exitDoorX;
@@ -778,7 +780,7 @@ window.Sim = window.Sim || {};
         }
       } else if (est.isMootHall) {
         est.tierRank = 2;
-        est.tierLabel = 'Grand Civic Moot Hall';
+        est.tierLabel = 'Grand Town Hall';
         if (this.mootEstateId === 0) {
           const mRm = this.rooms[est.roomIds[0] - 1];
           let daisX = mRm ? mRm.cx : est.exitDoorX;
@@ -963,6 +965,8 @@ window.Sim = window.Sim || {};
       est.founderId = (prevHist && prevHist.founderId) || 0;
       est.founderName = (prevHist && prevHist.founderName) || '';
       est.houseName = (prevHist && prevHist.houseName) || '';
+      est.customName = (prevHist && typeof prevHist.customName === 'string') ? prevHist.customName : '';
+      est.builtDay = (prevHist && prevHist.builtDay > 0) ? (prevHist.builtDay | 0) : (this.day || 1);
       if (est.isMootHall && this.mootHall && this.mootHall.estateId === est.id) {
         this.mootHall.x0 = est.minX;
         this.mootHall.y0 = est.minY;
@@ -1002,6 +1006,8 @@ window.Sim = window.Sim || {};
       est.ownerId = (!isCivicEst && est.owners.length > 0) ? est.owners[0] : 0;
       est.pendingHeirId = isCivicEst ? 0 : ((prevHist && prevHist.pendingHeirId) || 0);
       est.isVacant = Boolean(!isCivicEst && prevHist && prevHist.isVacant);
+      est.vacantSinceDay = (!isCivicEst && est.isVacant && prevHist && prevHist.vacantSinceDay > 0) ? (prevHist.vacantSinceDay | 0) : 0;
+      est.derelictForSalvage = (!isCivicEst && prevHist) ? Boolean(prevHist.derelictForSalvage) : false;
       est.encroachedResource = Boolean(!isCivicEst && prevHist && prevHist.encroachedResource);
       est.encroachmentGrievance = isCivicEst ? 0 : ((prevHist && prevHist.encroachmentGrievance) || 0);
       est.condemnedForDemolition = isCivicEst ? false : Boolean(prevHist && prevHist.condemnedForDemolition);
@@ -1028,6 +1034,8 @@ window.Sim = window.Sim || {};
         ownerId: isCivicEst ? 0 : est.ownerId,
         pendingHeirId: isCivicEst ? 0 : est.pendingHeirId,
         isVacant: isCivicEst ? false : Boolean(est.isVacant),
+        vacantSinceDay: isCivicEst ? 0 : (est.vacantSinceDay || 0),
+        derelictForSalvage: isCivicEst ? false : Boolean(est.derelictForSalvage),
         encroachedResource: isCivicEst ? false : Boolean(est.encroachedResource),
         encroachmentGrievance: isCivicEst ? 0 : est.encroachmentGrievance,
         condemnedForDemolition: isCivicEst ? false : Boolean(est.condemnedForDemolition),
@@ -1036,7 +1044,9 @@ window.Sim = window.Sim || {};
         vacatedDay: (prevHist && prevHist.vacatedDay !== undefined) ? prevHist.vacatedDay : -1,
         founderId: isCivicEst ? 0 : est.founderId,
         founderName: isCivicEst ? '' : est.founderName,
-        houseName: isCivicEst ? '' : est.houseName
+        houseName: isCivicEst ? '' : est.houseName,
+        customName: est.customName || '',
+        builtDay: est.builtDay || (this.day || 1)
       };
     }
 
@@ -1386,9 +1396,9 @@ window.Sim = window.Sim || {};
         const rve = (this.council && this.council.formed && this.getCouncilOfficial) ? this.getCouncilOfficial('reeve', roster) : null;
         const vs = this.activeVoteSession && !this.activeVoteSession.tallied ? this.activeVoteSession : null;
         b.residentsSummary = vs
-          ? `Civic Assembly Hall • Public Seat of Council • Vote: ${vs.title} (${vs.ballotCount || 0}/${(vs.eligibleIds && vs.eligibleIds.length) || 0})`
+          ? `Town Assembly Hall • Public Seat of Council • Vote: ${vs.title} (${vs.ballotCount || 0}/${(vs.eligibleIds && vs.eligibleIds.length) || 0})`
           : (rve
-            ? `Civic Assembly Hall • Public Seat of Council • Reeve: ${rve.name}`
+            ? `Town Assembly Hall • Public Seat of Council • Mayor: ${rve.name}`
             : 'Civic Assembly Hall • Public Seat of Council');
         continue;
       }
@@ -1412,7 +1422,7 @@ window.Sim = window.Sim || {};
           }
         }
         b.residentsSummary = tkName
-          ? `Neutral Civic Ground • Tavernkeep: ${tkName} • Ale: ${this.tavernAle || 0}/${this.tavernAleCap || 60}`
+          ? `Neutral Civic Ground • Bartender: ${tkName} • Ale: ${this.tavernAle || 0}/${this.tavernAleCap || 60}`
           : `Neutral Civic Ground • Ale: ${this.tavernAle || 0}/${this.tavernAleCap || 60}`;
         continue;
       }
@@ -1423,8 +1433,11 @@ window.Sim = window.Sim || {};
         b.squatters.length = 0; // Legally occupied estates are not abandoned squatter dens!
         b.isDamagedOccupied = b.adults.length === 0 && b.damagedOwners.length > 0;
         const ownerIds = (activeAdults.length > 0 ? activeAdults : b.youths).map((n) => n.id);
+        const wasDerelict = Boolean((estObj && estObj.derelictForSalvage) || (hist && hist.derelictForSalvage));
         if (estObj) {
           estObj.isVacant = false;
+          estObj.vacantSinceDay = 0;
+          estObj.derelictForSalvage = false;
           estObj.owners = ownerIds.slice();
           estObj.ownerId = ownerIds[0] || 0;
           if (estObj.pendingHeirId > 0 && ownerIds.indexOf(estObj.pendingHeirId) !== -1) {
@@ -1455,6 +1468,9 @@ window.Sim = window.Sim || {};
           hist.lastOwnerIds = ownerIds.slice();
           hist.owners = ownerIds.slice();
           hist.isVacant = false;
+          hist.vacantSinceDay = 0;
+          hist.derelictForSalvage = false;
+          if (wasDerelict) this.refreshDerelictEstateCount();
           if ((estObj && (estObj.roomCount >= 2 || estObj.isStoneManor)) || (hist.roomCount >= 2 || hist.isStoneManor)) {
             if (!hist.houseName) {
               const founder = activeAdults.length > 0
@@ -1487,10 +1503,16 @@ window.Sim = window.Sim || {};
           estObj.isVacant = true;
           estObj.owners = [];
           estObj.ownerId = 0;
+          if (!((estObj.pendingHeirId || 0) > 0) && !estObj.condemnedForDemolition && !(estObj.vacantSinceDay > 0)) {
+            estObj.vacantSinceDay = (hist && hist.vacantSinceDay > 0) ? (hist.vacantSinceDay | 0) : (this.day || 1);
+          }
           if (hist) {
             hist.isVacant = true;
             hist.owners = [];
             hist.ownerId = 0;
+            if (!((estObj.pendingHeirId || 0) > 0) && !estObj.condemnedForDemolition) {
+              hist.vacantSinceDay = estObj.vacantSinceDay || (hist.vacantSinceDay > 0 ? hist.vacantSinceDay : (this.day || 1));
+            }
           }
           if ((estObj.pendingHeirId || 0) > 0) {
             const pHeir = roster[estObj.pendingHeirId - 1];
@@ -1608,6 +1630,559 @@ window.Sim = window.Sim || {};
     return null;
   },
 
+  // v2.8.11: O(1) specialist-station flavor detector for dynamic estate naming (zero allocations)
+  getEstateSpecialistKind(estId) {
+    if (!estId || estId <= 0) return '';
+    const W = this.w;
+    const sg = this.structureEstateGrid;
+    const lg = this.lotEstateGrid;
+    const rg = this.roomGrid;
+    const re = this._roomEstateId;
+    const regBelongsTo = (arr, fieldKey) => {
+      if (!arr || !arr.length) return false;
+      for (let i = 0; i < arr.length; i++) {
+        const entry = arr[i];
+        if (!entry) continue;
+        const x = entry.x | 0;
+        const y = entry.y | 0;
+        const idx = y * W + x;
+        if (sg && sg[idx] === estId) return true;
+        if (rg && re && rg[idx] > 0 && re[rg[idx]] === estId) return true;
+        if (lg && lg[idx] === estId) return true;
+        if (fieldKey && this.grid) {
+          const t = this.grid[y] && this.grid[y][x];
+          if (t && t[fieldKey] === estId) return true;
+        }
+      }
+      return false;
+    };
+    if (regBelongsTo(this._bloomeries, 'forgeEstateId') ||
+        regBelongsTo(this._anvils, 'forgeEstateId') ||
+        regBelongsTo(this._forgeLedgers, 'forgeEstateId') ||
+        regBelongsTo(this._armoryRacks, 'forgeEstateId')) {
+      return 'smithy';
+    }
+    if (regBelongsTo(this._alembics, 'alchemyEstateId') ||
+        regBelongsTo(this._apothecaryShelves, 'alchemyEstateId') ||
+        regBelongsTo(this._alchemyLedgers, 'alchemyEstateId')) {
+      return 'apothecary';
+    }
+    if (regBelongsTo(this._seedLedgers, 'ledgerEstateId')) {
+      return 'farmstead';
+    }
+    if (this.estateHasCultivatorInfra && this.estateHasCultivatorInfra(estId)) {
+      return 'farmstead';
+    }
+    if (this.paddocks && this.paddocks.length) {
+      for (let i = 0; i < this.paddocks.length; i++) {
+        if (this.paddocks[i] && this.paddocks[i].estateId === estId) return 'farmstead';
+      }
+    }
+    if (regBelongsTo(this._morgueSlabs, '') ||
+        regBelongsTo(this._caseLedgers, 'ledgerEstateId')) {
+      return 'workshop';
+    }
+    return '';
+  },
+
+  // v2.8.11: Deterministic plain-English display-name resolver for any estate (zero Math.random())
+  getEstateDisplayName(estId, npcs = null) {
+    const eid = estId | 0;
+    if (eid <= 0) return 'Homestead';
+    const est = (this._estateById && this._estateById[eid]) || null;
+    const hist = (this.estateHistory && this.estateHistory[eid]) || null;
+
+    // Priority 1: Player custom name
+    const custom = (est && est.customName) || (hist && hist.customName) || '';
+    if (custom) return custom;
+
+    // Priority 2: Civic buildings
+    if ((est && est.isMootHall) || (this.mootEstateId > 0 && eid === this.mootEstateId)) return 'Town Hall';
+    if ((est && est.isTavern) || (this.tavernEstateId > 0 && eid === this.tavernEstateId)) return 'Tavern';
+    if ((est && est.isGaol) || (this.gaolEstateId > 0 && eid === this.gaolEstateId)) return 'Town Jail';
+    if ((est && est.isBoardingHall) || (hist && hist.tierLabel === "Commoners' Boarding Hall")) return 'Boarding Hall';
+
+    const roster = npcs || this._npcsRef || null;
+    const isDerelict = Boolean((est && est.derelictForSalvage) || (hist && hist.derelictForSalvage));
+    const isExplicitVacant = Boolean((est && est.isVacant) || (!est && hist && hist.isVacant));
+    const resInfo = (this.getEstateResidentsInfo && roster) ? this.getEstateResidentsInfo(eid, roster) : null;
+
+    let ownerA = '';
+    let ownerB = '';
+    let leadNpc = null;
+    if (resInfo && !resInfo.isAbandoned) {
+      const primList = (resInfo.adults && resInfo.adults.length > 0)
+        ? resInfo.adults
+        : ((resInfo.damagedOwners && resInfo.damagedOwners.length > 0) ? resInfo.damagedOwners : resInfo.youths);
+      if (primList && primList.length > 0) {
+        leadNpc = primList[0] || null;
+        ownerA = (leadNpc && leadNpc.name) ? leadNpc.name : '';
+        if (primList.length >= 2 && primList[1] && primList[1].name && primList[1].name !== ownerA) {
+          ownerB = primList[1].name;
+        }
+      }
+      if (!ownerA && resInfo.leadOwnerName) ownerA = resInfo.leadOwnerName;
+    }
+    if (!ownerA && !isDerelict && !isExplicitVacant && roster) {
+      const ids = (est && Array.isArray(est.owners) && est.owners.length > 0)
+        ? est.owners
+        : ((hist && Array.isArray(hist.owners)) ? hist.owners : null);
+      if (ids && ids.length > 0) {
+        for (let i = 0; i < ids.length; i++) {
+          const o = roster[ids[i] - 1];
+          if (!o || !o.alive || o.isOffMap) continue;
+          if (!ownerA) { ownerA = o.name || ''; leadNpc = o; }
+          else if (!ownerB && o.name && o.name !== ownerA) { ownerB = o.name; break; }
+        }
+      }
+    }
+
+    const extractFirstOwner = (raw) => {
+      if (!raw || typeof raw !== 'string') return '';
+      const clean = raw.split(/[,&]/)[0].trim();
+      return (clean && clean !== 'Unclaimed' && clean !== 'Abandoned' && clean !== 'Vacant') ? clean : '';
+    };
+    let lastOwner = extractFirstOwner(hist && hist.lastOwnerNames);
+    if (!lastOwner) lastOwner = (est && est.founderName) || (hist && hist.founderName) || '';
+    if (!lastOwner && hist && Array.isArray(hist.lastOwnerIds) && hist.lastOwnerIds.length > 0 && roster) {
+      const lo = roster[hist.lastOwnerIds[0] - 1];
+      if (lo && lo.name) lastOwner = lo.name;
+    }
+
+    const isOccupied = !isDerelict && !isExplicitVacant && Boolean(ownerA);
+
+    // Priority 3: Occupied residential estates
+    if (isOccupied) {
+      const specKind = this.getEstateSpecialistKind(eid);
+      if (specKind === 'smithy') return `${ownerA}'s Smithy`;
+      if (specKind === 'apothecary') return `${ownerA}'s Apothecary`;
+      if (specKind === 'farmstead') return `${ownerA}'s Farmstead`;
+      if (specKind === 'workshop') return `${ownerA}'s Workshop`;
+
+      const tier = est ? (est.tier || 1) : ((hist && hist.tier) || 1);
+      const roomCount = est ? (est.roomCount || 1) : ((hist && hist.roomCount) || 1);
+      const isStoneManor = Boolean((est && est.isStoneManor) || (hist && hist.isStoneManor));
+      const familyName = (est && est.founderName) || (hist && hist.founderName) || ownerA;
+
+      if (tier >= 4 || roomCount >= 3 || isStoneManor) {
+        if (leadNpc && leadNpc.clanId > 0 && this._clanById && this._clanById[leadNpc.clanId]) {
+          return `${this._clanById[leadNpc.clanId].name} Manor`;
+        }
+        return `${familyName} Manor`;
+      }
+      if (roomCount === 2 || tier === 3) {
+        return `The ${familyName} Homestead`;
+      }
+      if (ownerB) return `${ownerA} & ${ownerB}'s Place`;
+      return tier >= 2 ? `${ownerA}'s Cottage` : `${ownerA}'s Cabin`;
+    }
+
+    // Priority 4: Vacant, derelict & deterministic coordinate-based landmark fallbacks
+    if (isDerelict) {
+      return lastOwner ? `Derelict ${lastOwner} Cabin` : 'Derelict Cabin';
+    }
+    if (lastOwner) {
+      return `Old ${lastOwner} Place`;
+    }
+
+    const b = est || hist;
+    if (b && this.grid && this.w > 0 && this.h > 0) {
+      const cx = Math.max(0, Math.min(this.w - 1, ((b.minX + b.maxX) >> 1) | 0));
+      const cy = Math.max(0, Math.min(this.h - 1, ((b.minY + b.maxY) >> 1) | 0));
+      const T = Sim.CONFIG && Sim.CONFIG.TILES;
+      const zg = this.zoneGrid;
+      const x0 = Math.max(0, cx - 5);
+      const x1 = Math.min(this.w - 1, cx + 5);
+      const y0 = Math.max(0, cy - 5);
+      const y1 = Math.min(this.h - 1, cy + 5);
+      let nearWater = false;
+      let nearPlaza = false;
+      let nearCliff = false;
+      for (let y = y0; y <= y1; y++) {
+        const row = this.grid[y];
+        const zOff = y * this.w;
+        for (let x = x0; x <= x1; x++) {
+          const tp = row && row[x] && row[x].type;
+          if (T && tp === T.WATER) { nearWater = true; break; }
+          if (zg && zg[zOff + x] === 1) nearPlaza = true;
+          if (T && tp === T.CLIFF) nearCliff = true;
+        }
+        if (nearWater) break;
+      }
+      if (nearWater) return 'Riverside Cottage';
+      if (nearPlaza) return 'Square-Side House';
+      if (nearCliff) return 'Hillside Cabin';
+    }
+    return 'Pinewood Hut';
+  },
+
+  // v2.8.11: Inline custom house rename (empty string reverts to auto-generated name)
+  renameEstate(estId, rawNewName) {
+    const eid = estId | 0;
+    if (eid <= 0) return false;
+    const est = (this._estateById && this._estateById[eid]) || null;
+    const hist = (this.estateHistory && this.estateHistory[eid]) || null;
+    if (!est && !hist) return false;
+    const cleaned = String(rawNewName || '').replace(/\s+/g, ' ').trim().slice(0, 24);
+    const prevCustom = (est && typeof est.customName === 'string')
+      ? est.customName
+      : ((hist && typeof hist.customName === 'string') ? hist.customName : '');
+    if (cleaned === prevCustom) return false;
+
+    const oldDisp = this.getEstateDisplayName(eid);
+    if (est) est.customName = cleaned;
+    if (hist) hist.customName = cleaned;
+    this._estateNameRev = (this._estateNameRev || 0) + 1;
+    const newDisp = this.getEstateDisplayName(eid);
+
+      if (Sim.Logger) {
+      Sim.Logger.record('RENAME', `Estate #${eid} renamed from "${oldDisp}" to "${newDisp}"${cleaned === '' ? ' (reverted to auto-name)' : ''}`, {
+        estateId: eid,
+        oldName: oldDisp,
+        newName: newDisp,
+        customName: cleaned
+      }, this);
+    }
+    return true;
+  },
+
+  // v2.8.12: Living Town Maturity — deterministic zero-RNG integer hash & midnight ambient clutter pass
+  _clutterHash(a, b, c, d) {
+    let h = ((a | 0) * 374761393) ^ ((b | 0) * 668265263) ^ ((c | 0) * 2147483647) ^ ((d | 0) * 1274126177);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return (h ^ (h >>> 16)) >>> 0;
+  },
+
+  clearEstateAmbientClutter(estId) {
+    const eid = estId | 0;
+    const ag = this.ambientClutterGrid;
+    if (!ag || eid <= 0) return 0;
+    const est = (this._estateById && this._estateById[eid]) || null;
+    const hist = (this.estateHistory && this.estateHistory[eid]) || null;
+    const b = est || hist;
+    if (!b) return 0;
+    const W = this.w;
+    const H = this.h;
+    const x0 = Math.max(0, (b.lotMinX !== undefined ? b.lotMinX : b.minX - 2) | 0);
+    const y0 = Math.max(0, (b.lotMinY !== undefined ? b.lotMinY : b.minY - 2) | 0);
+    const x1 = Math.min(W - 1, (b.lotMaxX !== undefined ? b.lotMaxX : b.maxX + 2) | 0);
+    const y1 = Math.min(H - 1, (b.lotMaxY !== undefined ? b.lotMaxY : b.maxY + 2) | 0);
+    let cleared = 0;
+    for (let y = y0; y <= y1; y++) {
+      const off = y * W;
+      for (let x = x0; x <= x1; x++) {
+        const v = ag[off + x];
+        if (v >= 1 && v <= 10) {
+          ag[off + x] = 0;
+          cleared++;
+        }
+      }
+    }
+    if (cleared > 0) this.terrainDirtySoft = true;
+    return cleared;
+  },
+
+  canPlaceAmbientClutter(x, y, roster = null) {
+    const W = this.w;
+    const H = this.h;
+    if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1) return false;
+    const T = Sim.CONFIG && Sim.CONFIG.TILES;
+    const g = this.grid;
+    if (!T || !g || !g[y]) return false;
+    const tile = g[y][x];
+    if (!tile || tile.isIndoors || tile.onFire) return false;
+    if (tile.type !== T.GRASS && tile.type !== T.DIRT) return false;
+    if (tile.playerPropId) return false;
+    const idx = y * W + x;
+    if (this.ambientClutterGrid && this.ambientClutterGrid[idx] !== 0) return false;
+    if (this.roadGrid && this.roadGrid[idx] !== 0) return false;
+    if (this.cemeteryGrid && this.cemeteryGrid[idx] !== 0) return false;
+    if (this.structureEstateGrid && this.structureEstateGrid[idx] > 0) return false;
+    if (this.ruinEstateGrid && this.ruinEstateGrid[idx] > 0) return false;
+    if (this.seasonalDecorGrid && this.seasonalDecorGrid[idx] > 0) return false;
+
+    // Keep all doors and door stoops (1 tile orthogonally in front of any door) clear
+    const isDoor = (tp) => tp === T.WOOD_DOOR || tp === T.IRON_DOOR || tp === T.CELL_DOOR;
+    if (isDoor(g[y - 1][x].type) || isDoor(g[y + 1][x].type) ||
+        isDoor(g[y][x - 1].type) || isDoor(g[y][x + 1].type)) {
+      return false;
+    }
+
+    // Avoid active civic/abandoned footprints
+    const inBox = (b) => b && x >= b.x0 && x < b.x0 + b.w && y >= b.y0 && y < b.y0 + b.h;
+    if (inBox(this.gaolProject) || inBox(this.mootHallProject) ||
+        inBox(this.tavernProject) || inBox(this.boardingHallProject)) {
+      return false;
+    }
+    if (this.abandonedSites && this.abandonedSites.length > 0) {
+      for (let i = 0; i < this.abandonedSites.length; i++) {
+        if (inBox(this.abandonedSites[i])) return false;
+      }
+    }
+    // Avoid active villager homeProjects
+    const npcs = roster || this._npcsRef;
+    if (npcs && npcs.length > 0) {
+      for (let i = 0; i < npcs.length; i++) {
+        const o = npcs[i];
+        if (!o || !o.alive || !o.homeProject) continue;
+        if (inBox(o.homeProject)) return false;
+      }
+    }
+    return true;
+  },
+
+  stepDailyAmbientMaturity(npcs = null) {
+    const ag = this.ambientClutterGrid;
+    const T = Sim.CONFIG && Sim.CONFIG.TILES;
+    if (!ag || !T || !this.grid) return 0;
+    const W = this.w;
+    const H = this.h;
+    const day = this.day || 1;
+    const roster = npcs || this._npcsRef || null;
+    let changed = 0;
+
+    // 1. Natural Decay: clear residential clutter on vanished, vacant, or derelict estates
+    if (this.estateHistory) {
+      for (const hidStr in this.estateHistory) {
+        const eid = Number(hidStr);
+        if (!eid || eid <= 0) continue;
+        const est = this._estateById && this._estateById[eid];
+        const hist = this.estateHistory[hidStr];
+        if (!est || est.isVacant || est.derelictForSalvage ||
+            (hist && (hist.isVacant || hist.derelictForSalvage))) {
+          changed += this.clearEstateAmbientClutter(eid);
+        }
+      }
+    }
+
+    const hasClutterInRange = (cx, cy, r, minId, maxId) => {
+      const x0 = Math.max(0, cx - r);
+      const y0 = Math.max(0, cy - r);
+      const x1 = Math.min(W - 1, cx + r);
+      const y1 = Math.min(H - 1, cy + r);
+      for (let y = y0; y <= y1; y++) {
+        const off = y * W;
+        for (let x = x0; x <= x1; x++) {
+          const v = ag[off + x];
+          if (v >= minId && v <= maxId) return true;
+        }
+      }
+      return false;
+    };
+
+    const pickOpenNear = (cx, cy, r, salt) => {
+      let bestX = -1;
+      let bestY = -1;
+      let bestScore = -1;
+      const x0 = Math.max(1, cx - r);
+      const y0 = Math.max(1, cy - r);
+      const x1 = Math.min(W - 2, cx + r);
+      const y1 = Math.min(H - 2, cy + r);
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          if (x === cx && y === cy) continue;
+          if (!this.canPlaceAmbientClutter(x, y, roster)) continue;
+          const sc = this._clutterHash(x, y, salt, day);
+          if (sc > bestScore) { bestScore = sc; bestX = x; bestY = y; }
+        }
+      }
+      return bestX >= 0 ? (bestY * W + bestX) : -1;
+    };
+
+    // 2. Residential Yard Growth (IDs 1..10): 1 after D3, 2 after D10, 3 after D20
+    const isWallAdj = (x, y) => {
+      const g = this.grid;
+      return this.isWallTile(g[y - 1][x].type) || this.isWallTile(g[y + 1][x].type) ||
+             this.isWallTile(g[y][x - 1].type) || this.isWallTile(g[y][x + 1].type);
+    };
+    const estates = this.estates || [];
+    for (let ei = 0; ei < estates.length; ei++) {
+      const est = estates[ei];
+      if (!est || est.isGaol || est.isMootHall || est.isTavern || est.isBoardingHall) continue;
+      if (est.isVacant || est.derelictForSalvage) continue;
+      const resInfo = (this.getEstateResidentsInfo && roster) ? this.getEstateResidentsInfo(est.id, roster) : null;
+      if (resInfo && resInfo.isAbandoned) continue;
+
+      const bDay = (est.builtDay && est.builtDay > 0) ? est.builtDay : 1;
+      const effAge = bDay <= 1 ? day : Math.max(0, day - bDay);
+      const targetCount = effAge >= 20 ? 3 : (effAge >= 10 ? 2 : (effAge >= 3 ? 1 : 0));
+      if (targetCount <= 0) continue;
+
+      const lx0 = Math.max(1, (est.lotMinX !== undefined ? est.lotMinX : est.minX - 2) | 0);
+      const ly0 = Math.max(1, (est.lotMinY !== undefined ? est.lotMinY : est.minY - 2) | 0);
+      const lx1 = Math.min(W - 2, (est.lotMaxX !== undefined ? est.lotMaxX : est.maxX + 2) | 0);
+      const ly1 = Math.min(H - 2, (est.lotMaxY !== undefined ? est.lotMaxY : est.maxY + 2) | 0);
+      let existing = 0;
+      let usedMask = 0;
+      for (let y = ly0; y <= ly1; y++) {
+        const off = y * W;
+        for (let x = lx0; x <= lx1; x++) {
+          const v = ag[off + x];
+          if (v >= 1 && v <= 10) {
+            existing++;
+            usedMask |= (1 << v);
+          }
+        }
+      }
+      while (existing < targetCount) {
+        let bestX = -1;
+        let bestY = -1;
+        let bestPri = -1;
+        let bestHash = 0;
+        for (let y = ly0; y <= ly1; y++) {
+          const off = y * W;
+          for (let x = lx0; x <= lx1; x++) {
+            const idx = off + x;
+            if (this.lotEstateGrid && this.lotEstateGrid[idx] !== est.id) continue;
+            if (!this.canPlaceAmbientClutter(x, y, roster)) continue;
+            const pri = isWallAdj(x, y) ? 2 : 1;
+            const h = this._clutterHash(est.id, x, y, existing + 1);
+            if (pri > bestPri || (pri === bestPri && h > bestHash)) {
+              bestPri = pri; bestHash = h; bestX = x; bestY = y;
+            }
+          }
+        }
+        if (bestX < 0) break;
+        let propId = (this._clutterHash(est.id * 17 + existing * 53, bestX, bestY, 101) % 10) + 1;
+        let guard = 0;
+        while ((usedMask & (1 << propId)) !== 0 && guard < 10) {
+          propId = (propId % 10) + 1;
+          guard++;
+        }
+        ag[bestY * W + bestX] = propId;
+        usedMask |= (1 << propId);
+        existing++;
+        changed++;
+      }
+    }
+
+    // 3. Waterfront / Piers (IDs 11..12): after dock exists 5+ days
+    if (this._fishingDocks && this._fishingDocks.length > 0) {
+      for (let i = 0; i < this._fishingDocks.length; i++) {
+        const d = this._fishingDocks[i];
+        if (!d) continue;
+        const dt = this.grid[d.y] && this.grid[d.y][d.x];
+        const dockDay = (dt && dt.builtDay > 0) ? dt.builtDay : 1;
+        if ((day - dockDay) < 5) continue;
+        if (hasClutterInRange(d.x, d.y, 2, 11, 12)) continue;
+        const slot = pickOpenNear(d.x, d.y, 2, 11);
+        if (slot >= 0) {
+          const sx = slot % W;
+          const sy = (slot / W) | 0;
+          ag[slot] = (this._clutterHash(sx, sy, 11, 12) & 1) === 0 ? 11 : 12;
+          changed++;
+        }
+      }
+    }
+
+    // 4. Craft / Forges (IDs 13..14): coal_sacks & quench_trough
+    if (day >= 4) {
+      const checkForgeArr = (arr, propId) => {
+        if (!arr || arr.length === 0) return;
+        for (let i = 0; i < arr.length; i++) {
+          const e = arr[i];
+          if (!e) continue;
+          if (hasClutterInRange(e.x, e.y, 2, propId, propId)) continue;
+          const slot = pickOpenNear(e.x, e.y, 2, propId);
+          if (slot >= 0) { ag[slot] = propId; changed++; }
+        }
+      };
+      checkForgeArr(this._bloomeries, 13);
+      checkForgeArr(this._anvils, 14);
+    }
+
+    // 5. Farms / Paddocks (ID 15): hay_bale
+    if (day >= 4) {
+      if (this._cropPlots && this._cropPlots.length > 0) {
+        for (let i = 0; i < this._cropPlots.length; i++) {
+          const c = this._cropPlots[i];
+          if (!c) continue;
+          const t = this.grid[c.y] && this.grid[c.y][c.x];
+          if (!t) continue;
+          if (t.plotMinX && (c.x !== t.plotMinX || c.y !== t.plotMinY)) continue;
+          if (hasClutterInRange(c.x, c.y, 4, 15, 15)) continue;
+          const slot = pickOpenNear(c.x, c.y, 3, 15);
+          if (slot >= 0) { ag[slot] = 15; changed++; }
+        }
+      }
+      if (this.paddocks && this.paddocks.length > 0) {
+        for (let i = 0; i < this.paddocks.length; i++) {
+          const pd = this.paddocks[i];
+          if (!pd) continue;
+          const px = (pd.x0 !== undefined ? pd.x0 : (pd.cx || 0)) | 0;
+          const py = (pd.y0 !== undefined ? pd.y0 : (pd.cy || 0)) | 0;
+          if (hasClutterInRange(px, py, 4, 15, 15)) continue;
+          const slot = pickOpenNear(px, py, 3, 150);
+          if (slot >= 0) { ag[slot] = 15; changed++; }
+        }
+      }
+    }
+
+    // 6. Civic Perimeters: Tavern (16, 17) & Town Hall (18, 17)
+    if (day >= 4) {
+      const stampCivicPair = (box, propA, propB, saltBase) => {
+        if (!box) return;
+        const bx0 = Math.max(1, (box.x0 - 2) | 0);
+        const by0 = Math.max(1, (box.y0 - 2) | 0);
+        const bx1 = Math.min(W - 2, (box.x0 + box.w + 1) | 0);
+        const by1 = Math.min(H - 2, (box.y0 + box.h + 1) | 0);
+        const ids = [propA, propB];
+        for (let k = 0; k < 2; k++) {
+          const pid = ids[k];
+          let exists = false;
+          for (let y = by0; y <= by1 && !exists; y++) {
+            const off = y * W;
+            for (let x = bx0; x <= bx1; x++) {
+              if (ag[off + x] === pid) { exists = true; break; }
+            }
+          }
+          if (exists) continue;
+          let bestIdx = -1;
+          let bestSc = -1;
+          for (let y = by0; y <= by1; y++) {
+            for (let x = bx0; x <= bx1; x++) {
+              if (x >= box.x0 && x < box.x0 + box.w && y >= box.y0 && y < box.y0 + box.h) continue;
+              if (!this.canPlaceAmbientClutter(x, y, roster)) continue;
+              const sc = this._clutterHash(x, y, saltBase + k, pid);
+              if (sc > bestSc) { bestSc = sc; bestIdx = y * W + x; }
+            }
+          }
+          if (bestIdx >= 0) { ag[bestIdx] = pid; changed++; }
+        }
+      };
+      stampCivicPair(this.tavern, 16, 17, 160);
+      stampCivicPair(this.mootHall, 18, 17, 180);
+    }
+
+    // 7. Cobble Road Intersections & Corners (IDs 19..20): sparse milestone & wildflower_clump
+    if (day >= 5 && this.roadGrid) {
+      const rg = this.roadGrid;
+      for (let y = 1; y < H - 1; y++) {
+        const off = y * W;
+        for (let x = 1; x < W - 1; x++) {
+          if (rg[off + x] !== 2) continue;
+          const hasN = rg[(y - 1) * W + x] === 2;
+          const hasS = rg[(y + 1) * W + x] === 2;
+          const hasE = rg[off + x + 1] === 2;
+          const hasW = rg[off + x - 1] === 2;
+          if (!((hasN || hasS) && (hasE || hasW))) continue;
+          if ((this._clutterHash(x, y, 7, 19) % 5) !== 0) continue;
+          if (hasClutterInRange(x, y, 5, 19, 20)) continue;
+          const slot = pickOpenNear(x, y, 1, 19);
+          if (slot >= 0) {
+            const sx = slot % W;
+            const sy = (slot / W) | 0;
+            ag[slot] = (this._clutterHash(sx, sy, 19, 20) & 1) === 0 ? 19 : 20;
+            changed++;
+          }
+        }
+      }
+    }
+
+    if (changed > 0) this.terrainDirtySoft = true;
+    return changed;
+  },
+
   getSquatterEstateAt(x, y) {
     if (!this.inBounds(x, y)) return 0;
     const idx = y * this.w + x;
@@ -1706,11 +2281,12 @@ window.Sim = window.Sim || {};
         { kind: 'info', text: `Yield: ${wYield} (smokes into Smoked Meat, tans into Cured Leather)` }
       ];
       if (isPrivTurf) {
-        wTags.push({ kind: 'feud', text: `Private Estate #${estateId || lotEstateId} Turf — Hunting here is Poaching!` });
+        const estTurfName = this.getEstateDisplayName(estateId || lotEstateId, roster);
+        wTags.push({ kind: 'feud', text: `Private ${estTurfName} Turf — Hunting here is Poaching!` });
       }
       return {
         structureLabel: `${wName} (${wState} • HP ${Math.ceil(wildHere.hp)}/${wildHere.maxHp})`,
-        estateLabel: isPrivTurf ? `Grazing on Estate #${estateId || lotEstateId} Yard` : 'Wild Valley Game Herd',
+        estateLabel: isPrivTurf ? `Grazing on ${this.getEstateDisplayName(estateId || lotEstateId, roster)} Yard` : 'Wild Valley Game Herd',
         ownersLabel: 'Click animal to inspect live herd & hunter status',
         isAbandoned: false,
         isResourceNode: true,
@@ -1734,14 +2310,14 @@ window.Sim = window.Sim || {};
     let structureLabel = tp.name;
 
     if (tp === T.STONE_WALL) {
-      const wallName = (est && est.isGaol) ? 'Stone Gaol Wall' : ((est && est.isStoneManor) ? 'Stone Manor Wall' : 'Stone Wall');
+      const wallName = (est && est.isGaol) ? 'Town Jail Wall' : ((est && est.isStoneManor) ? 'Stone Manor Wall' : 'Stone Wall');
       structureLabel = `${wallName} (${integPct}% Integrity)`;
     } else if (tp === T.ASHLAR_WALL) {
       structureLabel = `Ashlar Masonry Wall (${integPct}% Integrity)`;
     } else if (tp === T.HARDWOOD_WALL) {
       structureLabel = `Hardwood Wall (${integPct}% Integrity)`;
     } else if (tp === T.IRON_BAR_WALL) {
-      structureLabel = `Iron-Barred Gaol Window (${integPct}% Integrity \u2022 Clear Line-of-Sight)`;
+      structureLabel = `Iron-Barred Jail Window (${integPct}% Integrity \u2022 Clear Line-of-Sight)`;
     } else if (tp === T.CELL_DOOR) {
       structureLabel = `Locked Iron Cell Door (${integPct}% Integrity)`;
     } else if (tp === T.IRON_DOOR) {
@@ -1934,7 +2510,7 @@ window.Sim = window.Sim || {};
       structureLabel = `${tp.name} (Civic Fun Prop \u2022 +${auraHere} Aura)`;
     } else if (tp === T.PILLORY) {
       const occ = this.getPilloryOccupant ? this.getPilloryOccupant(gx, gy, this._npcsRef) : null;
-      structureLabel = occ ? `Oak Pillory (Holding ${occ.name})` : 'Oak Pillory (Empty Stocks)';
+      structureLabel = occ ? `Stocks (Holding ${occ.name})` : 'Stocks (Empty)';
     } else if (tp === T.ARENA_POST || tp === T.ARENA_SAND) {
       const bout = this.activeArenaBout;
       structureLabel = (bout && bout.arenaId === tile.arenaId)
@@ -1953,12 +2529,12 @@ window.Sim = window.Sim || {};
         structureLabel = `${dec.name} \u2022 ${tLabel} Holiday Decor (+${effAura} Aura${dec.placedByName ? ` \u2022 By ${dec.placedByName}` : ''})`;
       }
     } else if (tp === T.MOOT_BENCH) {
-      structureLabel = 'Moot Hall Oak Pew';
+      structureLabel = 'Town Hall Oak Pew';
     } else if (tp === T.HALL_CARPET) {
-      structureLabel = 'Moot Hall Crimson Runner';
+      structureLabel = 'Town Hall Crimson Runner';
     } else if (tile.isIndoors || tp.isFloor) {
       structureLabel = (est && est.isMootHall)
-        ? 'Moot Hall Chamber Floor'
+        ? 'Town Hall Chamber Floor'
         : (tp === T.STONE_FLOOR
           ? 'Manor Flagstone Floor'
           : (tp === T.WOOD_FLOOR ? `Timber Cabin Floor (${integPct}% Integrity)` : 'Enclosed Cabin Floor'));
@@ -1981,17 +2557,17 @@ window.Sim = window.Sim || {};
             : (rRole === 'boarding_hall'
               ? 'Boarding Hall & Loft Stairs'
               : (rRole === 'bedchamber'
-              ? 'Bedchamber Wing'
+              ? 'Bedroom Wing'
               : (rRole === 'morgue'
                 ? 'Stone Morgue Wing'
                 : (rRole === 'workshop'
                   ? 'Workshop Wing'
-                  : (rRole === 'larder' ? 'Larder Annex' : 'Main Hearth Hall')))))));
+                  : (rRole === 'larder' ? 'Pantry Annex' : 'Main Hearth Hall')))))));
     } else if (isInteriorDoor) {
       const rmA = this.rooms[tile.doorRoomId - 1];
       const rmB = this.rooms[tile.doorRoomIdB - 1];
       const pickRole = (rmB && rmB.role !== 'hearth') ? rmB.role : (rmA ? rmA.role : 'hearth');
-      roomRoleLabel = pickRole === 'bedchamber' ? 'Bedchamber Wing Threshold' : 'Larder Annex Threshold';
+      roomRoleLabel = pickRole === 'bedchamber' ? 'Bedroom Wing Threshold' : 'Pantry Annex Threshold';
     }
 
     let estateLabel = '';
@@ -1999,14 +2575,12 @@ window.Sim = window.Sim || {};
     let isAbandoned = false;
 
     if (estateId > 0) {
-      const hTag = ((est && est.houseName) || (hist && hist.houseName))
-        ? ` • ${(est && est.houseName) || hist.houseName}`
-        : '';
+      const estDisp = this.getEstateDisplayName(estateId, roster);
       if (est) {
-        estateLabel = `Estate #${estateId}${hTag} • ${est.tierLabel}${roomRoleLabel ? ` — ${roomRoleLabel}` : ''}`;
+        estateLabel = `${estDisp} • ${est.tierLabel}${roomRoleLabel ? ` — ${roomRoleLabel}` : ''}`;
       } else {
         const formerTier = hist ? hist.tierLabel : 'Homestead';
-        estateLabel = `Estate #${estateId}${hTag} • Damaged ${formerTier} Ruin`;
+        estateLabel = `${estDisp} • Damaged ${formerTier} Ruin`;
       }
       if (resInfo) {
         isAbandoned = resInfo.isAbandoned;
@@ -2016,8 +2590,9 @@ window.Sim = window.Sim || {};
       }
     } else if (((isClaimedYard || isResourceNode) && lotEstateId > 0) || lampEstId > 0) {
       const yardEid = lampEstId > 0 ? lampEstId : lotEstateId;
+      const yardDisp = this.getEstateDisplayName(yardEid, roster);
       const tierStr = est ? est.tierLabel : (hist ? `Damaged ${hist.tierLabel} Ruin` : 'Homestead');
-      estateLabel = `Estate #${yardEid} • ${tierStr}${est ? ' Lot' : ''}`;
+      estateLabel = `${yardDisp} • ${tierStr}${est ? ' Lot' : ''}`;
       if (resInfo && !resInfo.isAbandoned && resInfo.leadOwnerName) {
         ownersLabel = `Homestead Yard — ${resInfo.leadOwnerName}'s Turf (${resInfo.residentsSummary})`;
       } else if (resInfo) {
@@ -2053,8 +2628,8 @@ window.Sim = window.Sim || {};
       let csText = '';
       const stageTagMap = {
         reported: 'Reported — Watch Summoned',
-        scene_secured: 'Scene Secured — Awaiting Gravetender',
-        awaiting_pickup: 'Awaiting Gravetender Pickup',
+        scene_secured: 'Scene Secured — Awaiting Undertaker',
+        awaiting_pickup: 'Awaiting Undertaker Pickup',
         in_transit: 'In Transit to Morgue',
         autopsying: 'Autopsying at Morgue',
         released_for_burial: 'Released for Burial'
@@ -2122,7 +2697,7 @@ window.Sim = window.Sim || {};
       } else if (lampInfo.status === 'Doused by Rain') {
         tags.push({
           kind: 'cairn',
-          text: '\uD83C\uDF27\uFE0F Doused by heavy rain — Watchmen/Priests re-light on dusk rounds'
+          text: '\uD83C\uDF27\uFE0F Doused by heavy rain — Guards/Chaplains re-light on dusk rounds'
         });
       }
     }
@@ -2166,7 +2741,7 @@ window.Sim = window.Sim || {};
         const fWho = (fRes && !fRes.isAbandoned && fRes.leadOwnerName) ? ` (${fRes.leadOwnerName})` : '';
         tags.push({
           kind: 'feud',
-          text: `\u2694\uFE0F Turf Feud with Estate #${fid}${fWho}`
+          text: `\u2694\uFE0F Turf Feud with ${this.getEstateDisplayName(fid, roster)}`
         });
       }
     } else if (isContestedLot) {
@@ -2747,6 +3322,137 @@ window.Sim = window.Sim || {};
         }
       }
     }
+    if (this.refreshDerelictEstateCount) this.refreshDerelictEstateCount();
+    return flagged;
+  },
+
+  refreshDerelictEstateCount() {
+    let cnt = 0;
+    const histMap = this.estateHistory;
+    if (histMap) {
+      for (const eidStr in histMap) {
+        const h = histMap[eidStr];
+        if (h && h.derelictForSalvage) cnt++;
+      }
+    }
+    this._derelictEstateCount = cnt;
+    return cnt;
+  },
+
+  clearEstateVacancyState(estateId) {
+    if (!estateId || estateId <= 0) return false;
+    const est = this.getEstateById ? this.getEstateById(estateId) : null;
+    const hist = this.estateHistory && this.estateHistory[estateId];
+    const wasDerelict = Boolean((est && est.derelictForSalvage) || (hist && hist.derelictForSalvage));
+    if (est) {
+      est.isVacant = false;
+      est.vacantSinceDay = 0;
+      est.derelictForSalvage = false;
+    }
+    if (hist) {
+      hist.isVacant = false;
+      hist.vacantSinceDay = 0;
+      hist.derelictForSalvage = false;
+    }
+    if (wasDerelict) this.refreshDerelictEstateCount();
+    return true;
+  },
+
+  evaluateVacantEstateWatchdog(npcs = null, log = null) {
+    if (!this.estates || this.estates.length === 0) return 0;
+    const roster = npcs || this._npcsRef || [];
+    const emitLog = (typeof log === 'function') ? log : (this.addLog ? this.addLog.bind(this) : null);
+    const dayNow = this.day || 1;
+    let flagged = 0;
+
+    for (let ei = 0; ei < this.estates.length; ei++) {
+      const est = this.estates[ei];
+      if (!est || !est.isVacant) continue;
+      // 1. Strict civic / cemetery exclusion
+      if (!this.isResidentialEstate(est) || est.isGaol || est.isMootHall || est.isTavern || est.isBoardingHall) continue;
+      const cx = (est.minX + est.maxX) >> 1;
+      const cy = (est.minY + est.maxY) >> 1;
+      if (this.isTileInCemeteryZone && this.isTileInCemeteryZone(cx, cy, false)) continue;
+      // 2. Condemned estates are already handled by demolition sites
+      if (est.condemnedForDemolition) continue;
+
+      const hist = this.estateHistory && this.estateHistory[est.id];
+      // 3. Living resident safety check (never mark occupied homes derelict)
+      let hasLivingResident = false;
+      for (let i = 0; i < roster.length; i++) {
+        const n = roster[i];
+        if (!n || !n.alive || n.isOffMap || n.isExiled) continue;
+        if (n.homeRoomId > 0 && this.getEstateIdForRoom && this.getEstateIdForRoom(n.homeRoomId) === est.id) {
+          hasLivingResident = true;
+          break;
+        }
+      }
+      if (hasLivingResident) {
+        this.clearEstateVacancyState(est.id);
+        continue;
+      }
+
+      // 4. Held-in-trust Youth heir exclusion
+      if ((est.pendingHeirId || 0) > 0) {
+        const pHeir = roster[est.pendingHeirId - 1];
+        if (pHeir && pHeir.alive && !pHeir.isOffMap && !pHeir.isExiled) continue;
+        est.pendingHeirId = 0;
+        if (hist) hist.pendingHeirId = 0;
+      }
+
+      // 5. Unburied corpse or active crime scene exclusion
+      if (this.estateHasUnburiedCorpse && this.estateHasUnburiedCorpse(est.id)) continue;
+      let hasCrimeHere = false;
+      if (this.crimeScenes && this.crimeScenes.length > 0) {
+        for (let ci = 0; ci < this.crimeScenes.length; ci++) {
+          const cs = this.crimeScenes[ci];
+          if (!cs || cs.buried || cs.isBuried) continue;
+          const inBounds = cs.x >= est.minX && cs.x <= est.maxX && cs.y >= est.minY && cs.y <= est.maxY;
+          const inRoom = Boolean(cs.roomId > 0 && est.roomIds && est.roomIds.indexOf(cs.roomId) !== -1);
+          if (inBounds || inRoom) {
+            hasCrimeHere = true;
+            break;
+          }
+        }
+      }
+      if (hasCrimeHere) continue;
+
+      // Stamp vacantSinceDay if unset (preserving existing vacancy clock)
+      if (!(est.vacantSinceDay > 0)) {
+        const prevStart = (hist && hist.vacantSinceDay > 0) ? (hist.vacantSinceDay | 0) : dayNow;
+        est.vacantSinceDay = prevStart;
+        if (hist) hist.vacantSinceDay = prevStart;
+      } else if (hist && !(hist.vacantSinceDay > 0)) {
+        hist.vacantSinceDay = est.vacantSinceDay | 0;
+      }
+
+      if (!est.derelictForSalvage && (dayNow - est.vacantSinceDay) >= 15) {
+        est.derelictForSalvage = true;
+        if (hist) {
+          hist.derelictForSalvage = true;
+          hist.vacantSinceDay = est.vacantSinceDay;
+        }
+        // Evacuate all stored items from the derelict estate to nearest village storage
+        const y0 = Math.max(0, (est.minY | 0));
+        const y1 = Math.min(this.h - 1, (est.maxY | 0));
+        const x0 = Math.max(0, (est.minX | 0));
+        const x1 = Math.min(this.w - 1, (est.maxX | 0));
+        for (let y = y0; y <= y1; y++) {
+          const row = this.grid[y];
+          for (let x = x0; x <= x1; x++) {
+            const t = row[x];
+            if (t && t.storage && this.transferStorageContentsToNearest) {
+              this.transferStorageContentsToNearest(x, y, 0);
+            }
+          }
+        }
+        this.refreshDerelictEstateCount();
+        flagged++;
+        if (emitLog) {
+          emitLog(`${this.getEstateDisplayName(est.id, roster)} has stood vacant for 15 days and is now marked for [Salvager] reclamation.`, 'build', { pos: [cx, cy], vignetteId: null });
+        }
+      }
+    }
     return flagged;
   },
 
@@ -2771,13 +3477,18 @@ window.Sim = window.Sim || {};
 
     est.condemnedForDemolition = true;
     est.isVacant = false;
+    est.vacantSinceDay = 0;
+    est.derelictForSalvage = false;
     est.owners = [];
     const hist = this.estateHistory && this.estateHistory[est.id];
     if (hist) {
       hist.condemnedForDemolition = true;
       hist.isVacant = false;
+      hist.vacantSinceDay = 0;
+      hist.derelictForSalvage = false;
       hist.owners = [];
     }
+    this.refreshDerelictEstateCount();
 
     // Evict all residents so they seek a new plot (match roomId OR house coords in case room IDs shifted)
     for (let i = 0; i < roster.length; i++) {
@@ -2835,9 +3546,9 @@ window.Sim = window.Sim || {};
       const cx = (est.minX + est.maxX) >> 1;
       const cy = (est.minY + est.maxY) >> 1;
       if (mode === 'razing') {
-        emitLog(`VILLAGE RAZING! Aggrieved citizens snapped and marched to tear down ${leadOwnerName}'s encroaching Estate #${est.id}!`, 'drama', { pos: [cx, cy], vignetteId: null });
+        emitLog(`VILLAGE RAZING! Aggrieved citizens snapped and marched to tear down ${this.getEstateDisplayName(est.id, roster)}!`, 'drama', { pos: [cx, cy], vignetteId: null });
       } else {
-        emitLog(`DEMOLITION CHARTER PASSED! Illmanor Council condemned Estate #${est.id} for demolition to restore the commons.`, 'drama', { pos: [cx, cy], vignetteId: null });
+        emitLog(`DEMOLITION CHARTER PASSED! Illmanor Council condemned ${this.getEstateDisplayName(est.id, roster)} for demolition to restore the commons.`, 'drama', { pos: [cx, cy], vignetteId: null });
       }
     }
     return true;
@@ -3058,6 +3769,9 @@ window.Sim = window.Sim || {};
       est.owners = [];
       est.ownerId = 0;
       est.isVacant = true;
+      const startDay = (est.vacantSinceDay > 0) ? est.vacantSinceDay : ((hist && hist.vacantSinceDay > 0) ? hist.vacantSinceDay : (this.day || 1));
+      est.vacantSinceDay = startDay;
+      if (est.derelictForSalvage === undefined) est.derelictForSalvage = Boolean(hist && hist.derelictForSalvage);
       if (est.roomIds && this.getRoomById) {
         for (let ri = 0; ri < est.roomIds.length; ri++) {
           const rm = this.getRoomById(est.roomIds[ri]);
@@ -3093,7 +3807,10 @@ window.Sim = window.Sim || {};
       hist.ownerId = 0;
       hist.isVacant = true;
       hist.vacatedDay = this.day;
+      if (!(hist.vacantSinceDay > 0)) hist.vacantSinceDay = (est && est.vacantSinceDay > 0) ? est.vacantSinceDay : (this.day || 1);
+      if (hist.derelictForSalvage === undefined) hist.derelictForSalvage = false;
     }
+    if (this.clearEstateAmbientClutter) this.clearEstateAmbientClutter(estateId);
     this.lightDirty = true;
     this._estateResCacheTick = -999;
 
@@ -3102,7 +3819,7 @@ window.Sim = window.Sim || {};
       if (emitLog) {
         const cx = est ? ((est.minX + est.maxX) >> 1) : (hist ? ((hist.minX + hist.maxX) >> 1) : (this.w >> 1));
         const cy = est ? ((est.minY + est.maxY) >> 1) : (hist ? ((hist.minY + hist.maxY) >> 1) : (this.h >> 1));
-        emitLog(`Estate #${estateId} fell vacant.`, 'life', { pos: [cx, cy], vignetteId: null });
+        emitLog(`${this.getEstateDisplayName(estateId, npcs || this._npcsRef || null)} fell vacant.`, 'life', { pos: [cx, cy], vignetteId: null });
       }
     }
     return true;
@@ -3218,7 +3935,7 @@ window.Sim = window.Sim || {};
       }
     }
 
-    est.isVacant = false;
+    this.clearEstateVacancyState(est.id);
     if (!Array.isArray(est.owners)) est.owners = [];
     if (est.owners.indexOf(npc.id) === -1) est.owners.push(npc.id);
     est.ownerId = npc.id;
@@ -3226,6 +3943,8 @@ window.Sim = window.Sim || {};
     const hist = this.estateHistory && this.estateHistory[est.id];
     if (hist) {
       hist.isVacant = false;
+      hist.vacantSinceDay = 0;
+      hist.derelictForSalvage = false;
       hist.owners = est.owners.slice();
       hist.ownerId = est.ownerId;
       hist.pendingHeirId = est.pendingHeirId || 0;
@@ -3307,6 +4026,7 @@ window.Sim = window.Sim || {};
       if (!spot) continue;
       const prevEid = (npc.homeRoomId > 0 && this.getEstateIdForRoom) ? this.getEstateIdForRoom(npc.homeRoomId) : 0;
       this.assignNpcToEstate(npc, est, spot.room, spot.fx, spot.fy, roster);
+      this.clearEstateVacancyState(est.id);
       est.pendingHeirId = 0;
       est.ownerId = npc.id;
       const hist = this.estateHistory && this.estateHistory[est.id];
@@ -3314,6 +4034,8 @@ window.Sim = window.Sim || {};
         hist.pendingHeirId = 0;
         hist.ownerId = npc.id;
         hist.isVacant = false;
+        hist.vacantSinceDay = 0;
+        hist.derelictForSalvage = false;
       }
       if (prevEid > 0 && prevEid !== est.id && this.releaseVacatedEstateIfEmpty) {
         this.releaseVacatedEstateIfEmpty(prevEid, roster, emitLog);
@@ -3322,7 +4044,7 @@ window.Sim = window.Sim || {};
       if (emitLog) {
         const cx = (est.minX + est.maxX) >> 1;
         const cy = (est.minY + est.maxY) >> 1;
-        emitLog(`${npc.name} came of age and claimed their inherited ${tierDesc} (Estate #${est.id}).`, 'life', {
+        emitLog(`${npc.name} came of age and claimed their inherited ${tierDesc} (${this.getEstateDisplayName(est.id, roster)}).`, 'life', {
           pos: [cx, cy],
           npcId: npc.id,
           vignetteId: null
@@ -3420,7 +4142,7 @@ window.Sim = window.Sim || {};
         n._graduatedFromLoft = true;
         graduated++;
         if (emitLog) {
-          emitLog(`${n.name} graduated from the Boarding Loft into vacant Estate #${vac.est.id}.`, 'life', {
+          emitLog(`${n.name} graduated from the Boarding Loft into vacant ${this.getEstateDisplayName(vac.est.id, roster)}.`, 'life', {
             pos: [vac.room.cx, vac.room.cy],
             npcId: n.id,
             vignetteId: null
@@ -3548,6 +4270,10 @@ window.Sim = window.Sim || {};
       const idx = cy * this.w + cx;
       const dt = this.grid[cy][cx];
       if (!dt || !dt.storage || dt.onFire) continue;
+      const dstEstId = (this.structureEstateGrid && this.structureEstateGrid[idx]) || 0;
+      if (dstEstId > 0 && this.estateHistory && this.estateHistory[dstEstId] && this.estateHistory[dstEstId].derelictForSalvage) {
+        continue;
+      }
       const isEnclosed = dt.isIndoors && this.roomGrid && this.roomGrid[idx] > 0;
       const isCommunal = !dt.storage.isEstateLarder && (!this.ruinEstateGrid || this.ruinEstateGrid[idx] === 0);
       if (!isEnclosed && !isCommunal) continue;
@@ -5027,87 +5753,141 @@ window.Sim = window.Sim || {};
       hubX = Math.round(sx / this._clanCenterCount);
       hubY = Math.round(sy / this._clanCenterCount);
     }
-    const sizes = [[6, 6], [5, 5]];
+    const sizeGroups = [[[8, 6], [7, 7]], [[6, 6]], [[5, 5]]];
+    const hasZones = Boolean(this._zonedTileCount > 0 && this.zoneGrid && this.scoreFootprintForZone);
     let bestSite = null;
     let bestScore = -99999;
+    let candTreeCost = 0;
+    let candYardOverlap = 0;
+    let candDirtRoad = 0;
 
-    for (let pass = 0; pass < 2 && !bestSite; pass++) {
-      for (let si = 0; si < sizes.length && !bestSite; si++) {
-        const cw = sizes[si][0];
-        const ch = sizes[si][1];
+    const validateSite = (x0, y0, cw, ch, allowYardOverlap, allowDirtRoad) => {
+      candTreeCost = 0;
+      candYardOverlap = 0;
+      candDirtRoad = 0;
+      // Check footprint + 1-tile consecrated border
+      for (let y = y0 - 1; y <= y0 + ch; y++) {
+        const rOff = y * this.w;
+        for (let x = x0 - 1; x <= x0 + cw; x++) {
+          const t = this.grid[y][x];
+          const tp = t.type;
+          if (t.isIndoors || t.onFire) return false;
+          if (t.playerPropId > 0 || t.arenaId > 0 || (tp && (tp.isPlayerPlaceable || tp.isArenaFloor))) {
+            return false;
+          }
+          if (tp === T.WATER || tp === T.CLIFF || tp === T.WOOD_BRIDGE || tp === T.STONE_BRIDGE ||
+              this.isEnclosureBarrier(tp) || tp === T.COBBLE_ROAD ||
+              tp === T.CAMPFIRE || tp === T.HEARTH || tp === T.BLOOMERY || tp.isStorage ||
+              this.isHardNaturalObstacle(tp) ||
+              tp === T.MEMORIAL || tp.isLamp ||
+              tp === T.CROP_PLOT || tp === T.LIVESTOCK_PADDOCK) {
+            return false;
+          }
+          if (x >= x0 && x < x0 + cw && y >= y0 && y < y0 + ch && this.isTileInCultivatorPlotZone(x, y, 1)) {
+            return false;
+          }
+          if (this.structureEstateGrid && this.structureEstateGrid[rOff + x] > 0) {
+            return false;
+          }
+          if (this.roomGrid && this.roomGrid[rOff + x] > 0) {
+            return false;
+          }
+          if (this.isTileInAnyCivicZone(x, y, 'cemetery', 1, 1, 1, 2, 2, true)) {
+            return false;
+          }
+          const lotEid = this.lotEstateGrid ? this.lotEstateGrid[rOff + x] : 0;
+          if (lotEid > 0) {
+            if (!allowYardOverlap) return false;
+            candYardOverlap++;
+          }
+          if (this.roadGrid && this.roadGrid[rOff + x] === 1) {
+            if (!allowDirtRoad) return false;
+            candDirtRoad++;
+          }
+          if (x >= x0 && x < x0 + cw && y >= y0 && y < y0 + ch && (tp === T.TREE || tp === T.BERRY_BUSH)) {
+            candTreeCost++;
+          }
+        }
+      }
+      // Reject overlap with any active planned project (residential or civic)
+      return !this.overlapsAnyPlannedProject(x0, y0, cw, ch, 1, null, roster);
+    };
 
-        for (let y0 = 3; y0 <= this.h - ch - 4; y0 += 1) {
-          for (let x0 = 3; x0 <= this.w - cw - 4; x0 += 1) {
-            const midX = x0 + (cw >> 1);
-            const midY = y0 + (ch >> 1);
-            if (pass === 0 && this.isSameRiverBank && !this.isSameRiverBank(hubX, hubY, midX, midY)) {
-              continue;
-            }
-            const distHub = Math.abs(midX - hubX) + Math.abs(midY - hubY);
-            if (pass === 0 && (distHub < 7 || distHub > 24)) continue;
-            if (pass === 1 && (distHub < 5 || distHub > 34)) continue;
+    if (!hasZones) {
+      // Unzoned baseline parity path: 2-pass outskirts scan around village hub
+      for (let pass = 0; pass < 2 && !bestSite; pass++) {
+        for (let gi = 0; gi < sizeGroups.length && !bestSite; gi++) {
+          const group = sizeGroups[gi];
+          for (let si = 0; si < group.length; si++) {
+            const cw = group[si][0];
+            const ch = group[si][1];
+            const sizeBonus = (cw * ch >= 48 ? 14 : (cw === 6 ? 8 : 0));
 
-            let valid = true;
-            let treeClearCost = 0;
-            let yardOverlap = 0;
+            for (let y0 = 3; y0 <= this.h - ch - 4; y0 += 1) {
+              for (let x0 = 3; x0 <= this.w - cw - 4; x0 += 1) {
+                const midX = x0 + (cw >> 1);
+                const midY = y0 + (ch >> 1);
+                if (pass === 0 && this.isSameRiverBank && !this.isSameRiverBank(hubX, hubY, midX, midY)) {
+                  continue;
+                }
+                const distHub = Math.abs(midX - hubX) + Math.abs(midY - hubY);
+                if (pass === 0 && (distHub < 7 || distHub > 24)) continue;
+                if (pass === 1 && (distHub < 5 || distHub > 34)) continue;
 
-            // Check footprint + 1-tile consecrated border
-            for (let y = y0 - 1; y <= y0 + ch && valid; y++) {
-              const rOff = y * this.w;
-              for (let x = x0 - 1; x <= x0 + cw; x++) {
-                const t = this.grid[y][x];
-                const tp = t.type;
-                if (t.isIndoors || t.onFire) { valid = false; break; }
-                if (tp === T.WATER || tp === T.CLIFF || tp === T.WOOD_BRIDGE || tp === T.STONE_BRIDGE ||
-                    this.isEnclosureBarrier(tp) || tp === T.COBBLE_ROAD ||
-                    tp === T.CAMPFIRE || tp === T.HEARTH || tp === T.BLOOMERY || tp.isStorage ||
-                    this.isHardNaturalObstacle(tp) ||
-                    tp === T.MEMORIAL || tp.isLamp ||
-                    tp === T.CROP_PLOT || tp === T.LIVESTOCK_PADDOCK) {
-                  valid = false;
-                  break;
-                }
-                if (x >= x0 && x < x0 + cw && y >= y0 && y < y0 + ch && this.isTileInCultivatorPlotZone(x, y, 1)) {
-                  valid = false;
-                  break;
-                }
-                if (this.structureEstateGrid && this.structureEstateGrid[rOff + x] > 0) {
-                  valid = false;
-                  break;
-                }
-                if (this.roomGrid && this.roomGrid[rOff + x] > 0) {
-                  valid = false;
-                  break;
-                }
-                if (this.isTileInAnyCivicZone(x, y, 'cemetery', 1, 1, 1, 2, 2, true)) {
-                  valid = false;
-                  break;
-                }
-                const lotEid = this.lotEstateGrid ? this.lotEstateGrid[rOff + x] : 0;
-                if (lotEid > 0) {
-                  if (pass === 0) { valid = false; break; }
-                  yardOverlap++;
-                }
-                if (pass === 0 && this.roadGrid && this.roadGrid[rOff + x] === 1) {
-                  valid = false;
-                  break;
-                }
-                if (x >= x0 && x < x0 + cw && y >= y0 && y < y0 + ch && (tp === T.TREE || tp === T.BERRY_BUSH)) {
-                  treeClearCost++;
+                if (!validateSite(x0, y0, cw, ch, pass !== 0, pass !== 0)) continue;
+
+                // Ideal quiet outskirts distance ~11-15 tiles from hub
+                const idealDistPen = Math.abs(distHub - 12) * 1.8;
+                const sc = 100 - idealDistPen - candTreeCost * 1.6 - candYardOverlap * 6 + sizeBonus;
+                if (sc > bestScore) {
+                  bestScore = sc;
+                  bestSite = { x0, y0, w: cw, h: ch };
                 }
               }
             }
-            if (!valid) continue;
+          }
+        }
+      }
+    } else {
+      // v2.8.12b: Full-map 3-tier zoned scan (Commons -> Unzoned outskirts -> Fallback)
+      for (let tier = 0; tier < 3 && !bestSite; tier++) {
+        for (let gi = 0; gi < sizeGroups.length && !bestSite; gi++) {
+          const group = sizeGroups[gi];
+          for (let si = 0; si < group.length; si++) {
+            const cw = group[si][0];
+            const ch = group[si][1];
+            const sizeBonus = (cw * ch >= 48 ? 16 : (cw >= 6 ? 8 : 0));
 
-            // Reject overlap with any active planned project (residential or civic)
-            if (this.overlapsAnyPlannedProject(x0, y0, cw, ch, 1, null, roster)) continue;
+            for (let y0 = 3; y0 <= this.h - ch - 4; y0 += 1) {
+              for (let x0 = 3; x0 <= this.w - cw - 4; x0 += 1) {
+                const midX = x0 + (cw >> 1);
+                const midY = y0 + (ch >> 1);
+                if (tier < 2 && this.isSameRiverBank && !this.isSameRiverBank(hubX, hubY, midX, midY)) {
+                  continue;
+                }
 
-            // Ideal quiet outskirts distance ~11-15 tiles from hub
-            const idealDistPen = Math.abs(distHub - 12) * 1.8;
-            const sc = 100 - idealDistPen - treeClearCost * 1.6 - yardOverlap * 6 + (cw === 6 ? 8 : 0);
-            if (sc > bestScore) {
-              bestScore = sc;
-              bestSite = { x0, y0, w: cw, h: ch };
+                const zFoot = this.scoreFootprintForZone(x0, y0, cw, ch, 'cemetery');
+                if (tier === 0 && (zFoot.restricted || zFoot.commons <= 0)) continue;
+                if (tier === 1 && zFoot.restricted) continue;
+
+                if (!validateSite(x0, y0, cw, ch, tier === 2, true)) continue;
+
+                const resCluster = this.scorePlotResourceCluster ? this.scorePlotResourceCluster(x0, y0, cw, ch) : null;
+                const resPenalty = resCluster ? resCluster.score * 6 : 0;
+                const distHub = Math.abs(midX - hubX) + Math.abs(midY - hubY);
+                let sc;
+                if (tier === 0) {
+                  sc = 200 + zFoot.bonus - resPenalty - candTreeCost * 1.6 - candDirtRoad * 3 - distHub * 0.25 + sizeBonus;
+                } else if (tier === 1) {
+                  sc = 100 - Math.abs(distHub - 16) * 1.2 - resPenalty - candTreeCost * 1.6 - candDirtRoad * 3 + sizeBonus;
+                } else {
+                  sc = zFoot.bonus - resPenalty - candTreeCost * 1.6 - candDirtRoad * 3 - candYardOverlap * 12 - distHub * 0.5 + sizeBonus;
+                }
+                if (sc > bestScore) {
+                  bestScore = sc;
+                  bestSite = { x0, y0, w: cw, h: ch };
+                }
+              }
             }
           }
         }
@@ -5807,7 +6587,7 @@ window.Sim = window.Sim || {};
       return 'Blocked (near map edge)';
     }
     const T = Sim.CONFIG.TILES;
-    const isNearWallDecor = (kind === 'flower_trough' || kind === 'carved_lantern' || kind === 'founders_statue');
+    const isNearWallDecor = (kind === 'flower_trough' || kind === 'carved_lantern' || kind === 'founders_statue' || def.category === 'decor');
     if (isNearWallDecor) {
       const idx = y0 * this.w + x0;
       const t = this.grid[y0][x0];
@@ -5932,7 +6712,7 @@ window.Sim = window.Sim || {};
     if (!prop) return 'Only player-placed civic props can be moved';
     const roster = npcs || this._npcsRef || [];
     if (prop.kind === 'pillory' && this.getPilloryOccupant && this.getPilloryOccupant(prop.x0, prop.y0, roster)) {
-      return 'Wait until current Pillory sentence finishes';
+      return 'Wait until current Stocks sentence finishes';
     }
     if (prop.kind === 'arena' && this.activeArenaBout && this.activeArenaBout.arenaId === prop.id) {
       return 'Wait until current Arena bout concludes';
@@ -6089,7 +6869,7 @@ window.Sim = window.Sim || {};
       const jlOld = n.journeyLock && n.journeyLock.tx >= oldX0 && n.journeyLock.tx <= oldX1 && n.journeyLock.ty >= oldY0 && n.journeyLock.ty <= oldY1;
       const isJeerOld = n._actLockDomain === 'pillory_jeer' && n._actLockTx >= oldX0 && n._actLockTx <= oldX1 && n._actLockTy >= oldY0 && n._actLockTy <= oldY1;
       const nearOldAct = Math.max(Math.abs(n.x - oldX0), Math.abs(n.y - oldY0)) <= Math.max(w, h) + 2 &&
-        /dice|lute|Bard Stage|Archery|Pillory|Arena/i.test(n.action || '');
+        /dice|lute|Bard Stage|Archery|Pillory|Stocks|Arena/i.test(n.action || '');
       if (inOld || jlOld || isJeerOld || nearOldAct) {
         if (inOld) { n._targetX = -1; n._targetY = -1; }
         if (jlOld) n.journeyLock = null;
@@ -7963,6 +8743,12 @@ window.Sim = window.Sim || {};
       buf.bonus = fPlaza * 120 - (buf.craft > 0 ? 30 : 0) - (buf.commons > 0 ? 200 : 0) - (buf.municipal > 0 ? 120 : 0);
       buf.restricted = (buf.commons > 0 || buf.municipal > 0);
       buf.encroachedZone = buf.commons > 0 ? 4 : (buf.municipal > 0 ? 5 : 0);
+    } else if (category === 'cemetery') {
+      buf.bonus = fCom * 260 + (buf.commons === buf.total ? 80 : 0)
+        - (buf.plaza > 0 ? 320 : 0) - (buf.estates > 0 ? 320 : 0)
+        - (buf.craft > 0 ? 300 : 0) - (buf.municipal > 0 ? 320 : 0);
+      buf.restricted = (buf.plaza > 0 || buf.estates > 0 || buf.craft > 0 || buf.municipal > 0);
+      buf.encroachedZone = buf.municipal > 0 ? 5 : (buf.plaza > 0 ? 1 : (buf.estates > 0 ? 2 : (buf.craft > 0 ? 3 : 0)));
     }
     return buf;
   },

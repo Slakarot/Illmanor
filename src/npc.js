@@ -1,5 +1,29 @@
 window.Sim = window.Sim || {};
-Sim.BUILD_VERSION = 'v2.8.5';
+Sim.BUILD_VERSION = 'v2.8.12b';
+
+// v2.8.10: Module-level frozen bark pools (zero hot-loop allocations, zero Math.random())
+const NPC_BARKS_COLD = Object.freeze([
+  "Can't feel my toes. Love it here.",
+  'My eyelashes just froze together.',
+  'Freezing... need fire before I turn into a lawn ornament.',
+  'Is this what character building feels like?'
+]);
+const NPC_BARKS_HUNGRY = Object.freeze([
+  "I'd fight a bear for a sandwich right now.",
+  'My stomach just echoed off the hills.',
+  'Starving... even dried berries sound gourmet.',
+  'Not to be dramatic, but I am literally wasting away.'
+]);
+const NPC_BARKS_BORED = Object.freeze([
+  'Need some excitement around here...',
+  'Someone start a rumor or drop a bucket, please.',
+  'Quiet enough to hear the moss grow.'
+]);
+const NPC_BARKS_WINTER_PREP = Object.freeze([
+  'Winter is coming—and my cloak is NOT ready.',
+  'Stock the pantry and woodpile before it gets ugly.',
+  'Autumn breeze... time to hoard firewood.'
+]);
 
 // v2.5.3: Frozen inventory key list for zero-allocation clamping & safe consumption
 Sim.INVENTORY_KEYS = Object.freeze([
@@ -892,9 +916,9 @@ Sim.NPC = class NPC {
       this.addJournal(world, `Chose the calling of ${next}`);
       if (Sim.Meta && Sim.Meta.discoverCalling && next) Sim.Meta.discoverCalling(next, { world });
       if (next === 'Watchman' && world && world.stats && (world.stats.murders || 0) > (world.stats.tribunals || 0)) {
-        this.say('Too much blood has spilled unpunished—I will stand watch!', 'eureka', true, 'Took up the fallen Watchman\'s mantle!');
+        this.say('Too much blood has spilled unpunished—I will stand guard!', 'eureka', true, 'Took up the fallen Guard\'s mantle!');
         if (typeof world.log === 'function') {
-          world.log(`${this.name} came of age and took up the fallen Watchman's mantle amid unsolved murders!`, 'life', { pos: [this.x, this.y], npcId: this.id });
+          world.log(`${this.name} came of age and took up the fallen Guard's mantle amid unsolved murders!`, 'life', { pos: [this.x, this.y], npcId: this.id });
         }
       }
     }
@@ -925,7 +949,7 @@ Sim.NPC = class NPC {
     if (this.isExiled) return 'Outcast';
     if (this.geniusRole) return `\u2726 ${this.geniusRole}`;
     if (this.getStage() === 'Child') return 'Youth';
-    return this.calling || 'Villager';
+    return (Sim.getCallingDisplayName ? Sim.getCallingDisplayName(this.calling || 'Villager') : (this.calling || 'Villager'));
   }
 
   isLawKeeper(world = null) {
@@ -2005,9 +2029,9 @@ Sim.NPC = class NPC {
         if (this.id === c.killerId) world.stats.tribunalGuilty++;
         else world.stats.tribunalInnocent++;
       }
-      this.addJournal(world, 'Escaped a tribunal execution mob into permanent exile');
+      this.addJournal(world, 'Escaped a trial execution mob into permanent exile');
       if (Sim.Logger) {
-        Sim.Logger.record('EXILE', `${this.name} escaped tribunal execution hunt and became an Outcast`, {
+        Sim.Logger.record('EXILE', `${this.name} escaped trial execution hunt and became an Outcast`, {
           npc: this.name,
           npcId: this.id,
           caseId: c ? c.id : 0,
@@ -2955,7 +2979,7 @@ Sim.NPC = class NPC {
         if ((this.psyche ?? 80) < 92 && this.adjustPsyche) this.adjustPsyche(0.015);
         if (this._didStationaryWork && this.moveCooldown > 1 && Math.random() < 0.25) this.moveCooldown--;
       } else if (this.fun < 25 && this.thoughtCooldown <= 0 && !this.isCommonfolk && Math.random() < 0.012) {
-        this.say('Need some excitement around here...', 'thought', false);
+        this.say(Sim.pickBark(NPC_BARKS_BORED, this, world, 1), 'thought', false);
       }
     }
     if (world._npcsRef !== npcs) world._npcsRef = npcs;
@@ -3186,9 +3210,10 @@ Sim.NPC = class NPC {
             }, world);
           }
         } else {
-          this.addJournal(world, `Came of age as a ${this.calling}`);
-          this.say(`All grown up—ready to serve as a ${this.calling}!`, 'eureka', true, 'Came of age & chose a Calling!');
-          log(`${this.name} (Gen ${this.gen}) came of age and took up the calling of ${this.calling}!`, 'life', { pos: [this.x, this.y], npcId: this.id });
+          const comingCallingDisp = Sim.getCallingDisplayName ? Sim.getCallingDisplayName(this.calling) : this.calling;
+          this.addJournal(world, `Came of age as a ${comingCallingDisp}`);
+          this.say(`All grown up—ready to serve as a ${comingCallingDisp}!`, 'eureka', true, 'Came of age & chose a Calling!');
+          log(`${this.name} (Gen ${this.gen}) came of age and took up the calling of ${comingCallingDisp}!`, 'life', { pos: [this.x, this.y], npcId: this.id });
         }
       } else if (stage === 'Elder') {
         if (!this.callingLocked || this.calling === 'Youth') {
@@ -3409,9 +3434,9 @@ Sim.NPC = class NPC {
     }
 
     if (this.warmth < 22 && Math.random() < 0.08) {
-      this.say('Freezing... need fire!', 'danger', !this.bubble);
+      this.say(Sim.pickBark(NPC_BARKS_COLD, this, world, 3), 'danger', !this.bubble);
     } else if (this.hunger < 18 && Math.random() < 0.08) {
-      this.say('Starving...', 'danger', !this.bubble);
+      this.say(Sim.pickBark(NPC_BARKS_HUNGRY, this, world, 7), 'danger', !this.bubble);
     }
 
     if (this.hp <= 0) {
@@ -3511,14 +3536,14 @@ Sim.NPC = class NPC {
     let selReason = 'active choice';
 
     if (this.isImprisoned) {
-      selDomain = 'custody'; selScore = 100; selReason = 'locked in gaol';
+      selDomain = 'custody'; selScore = 100; selReason = 'locked in jail';
     } else if (this.inPillory) {
       selDomain = 'custody'; selScore = 100; selReason = 'public stocks';
     } else if (this.combatTargetId > 0 || this.fleeTarget) {
       selDomain = 'combat'; selScore = 98; selReason = this.fleeTarget ? 'fleeing threat' : 'active fight';
     } else if (this._warmingUp || /warm|hearth|fire|campfire|bonfire/.test(actLow) && this.warmth < 72) {
       selDomain = 'warmth'; selScore = Math.max(70, Math.round(100 - this.warmth)); selReason = `warmth ${Math.round(this.warmth)}`;
-    } else if (/forag|eat|meal|berry|ration|larder|granary|hunger/.test(actLow)) {
+    } else if (/forag|eat|meal|berry|ration|larder|pantry|granary|hunger/.test(actLow)) {
       selDomain = 'food'; selScore = Math.max(66, Math.round(100 - this.hunger)); selReason = `hunger ${Math.round(this.hunger)}`;
     } else if (/sleep|bunk|boarding loft|resting quiet|morning sleep/.test(actLow)) {
       selDomain = 'home'; selScore = 76; selReason = 'sleep hour';
@@ -3702,7 +3727,7 @@ Sim.NPC = class NPC {
       this.isSleeping = false;
       this._targetX = -1;
       this._targetY = -1;
-      this.action = this.pilloryReason ? `In Oak Pillory (${this.pilloryReason})` : 'Locked in Oak Pillory';
+      this.action = this.pilloryReason ? `In Stocks (${this.pilloryReason})` : 'Locked in Stocks';
       this.fun = Math.max(0, (this.fun ?? 65) - 0.035);
       this._didStationaryWork = true;
       this.moveCooldown = 4;
@@ -3939,7 +3964,7 @@ Sim.NPC = class NPC {
         this.investigatingTimer = 0;
         if (this._errandDomain === 'dusk_lamps') this.clearWorkErrand('dusk_lamps');
         this.addJournal(world, 'Took Duty Burnout Leave to decompress by home hearth');
-        this.say('Heavy nights on watch... stepping off duty to decompress by the hearth.', 'thought', true, 'Watchman took Duty Burnout Leave!');
+        this.say('Heavy nights on watch... stepping off duty to decompress by the hearth.', 'thought', true, 'Guard took Duty Burnout Leave!');
       }
       const restSpot = (this.homeRoomId > 0 && this.findHomeTile)
         ? (this.findHomeTile(world, 'hearth') || this.findHomeTile(world, 'shelter'))
@@ -4926,7 +4951,7 @@ Sim.NPC = class NPC {
          (wantsWinterWood && this.inventory.wood < 3 && this.freeCarrySpace() >= 2))) {
       if (world.season === 'Autumn' && this.lastAutumnWarnYear !== world.year && Math.random() < 0.25) {
         this.lastAutumnWarnYear = world.year;
-        this.say('Winter is coming—stock the granary and woodpile!', 'eureka', false, 'Winter is coming—stock the granary and woodpile!');
+        this.say(Sim.pickBark(NPC_BARKS_WINTER_PREP, this, world, 11), 'eureka', false, 'Winter is coming—stock the granary and woodpile!');
       }
       if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'wood', 2, 22)) return;
       const woodLbl = world.season === 'Autumn' ? 'Chopping winter woodpile' : 'Gathering firewood';
@@ -5083,9 +5108,10 @@ Sim.NPC = class NPC {
           this.stepClearMarkedTile(world, npcs, log)) {
         return;
       }
-      if (dailyPhase === 'day' && world.abandonedSites && world.abandonedSites.length > 0 &&
+      if (dailyPhase === 'day' &&
           this.stepSalvagerDuty &&
-          (this.hasTrait('salvager') || world.abandonedSites.some((s) => s && s.isDemolition)) &&
+          ((world.abandonedSites && world.abandonedSites.length > 0 && (this.hasTrait('salvager') || world.abandonedSites.some((s) => s && s.isDemolition))) ||
+           (this.hasTrait('salvager') && (world._derelictEstateCount || 0) > 0)) &&
           this.stepSalvagerDuty(world, npcs, log)) {
         return;
       }
@@ -5191,7 +5217,7 @@ Sim.NPC = class NPC {
             this.action = `Counseling ${troubled.name}`;
             this._didStationaryWork = true;
             if (this.thoughtCooldown <= 0) {
-              this.say(`Take heart, ${troubled.name}—the hearth light endures.`, 'social', true, 'Hearth Priest comforted a troubled villager.');
+              this.say(`Take heart, ${troubled.name}—the hearth light endures.`, 'social', true, 'Chaplain comforted a troubled villager.');
               troubled.say('Your words bring peace.', 'social', true);
               this.startConvoLink(troubled, 40, 'social');
             }
@@ -5341,8 +5367,8 @@ Sim.NPC = class NPC {
                 world.imprisonConvict(dispTarget, 2, 'Theft Apprehension', this, npcs, log);
               }
               this.action = dispTarget.detainedById === this.id
-                ? `Escorting ${dispTarget.name} to Stone Gaol`
-                : `Booked ${dispTarget.name} into Stone Gaol`;
+                ? `Escorting ${dispTarget.name} to Town Jail`
+                : `Booked ${dispTarget.name} into Town Jail`;
               this.patrolTarget = null;
               world.watchDispatchUntil = 0;
               return true;
@@ -5397,7 +5423,7 @@ Sim.NPC = class NPC {
       if (!this.patrolTarget && world.hour >= 6.0 && world.hour < 17.5 && world.tickCount >= (this._watchPatrolUntil || 0)) {
         const posts = [];
         if (world.gaol && world.gaol.doorX >= 0 && world.inBounds(world.gaol.doorX, world.gaol.doorY + 1)) {
-          posts.push({ x: world.gaol.doorX, y: world.gaol.doorY + 1, label: 'Standing watch at Stone Gaol' });
+          posts.push({ x: world.gaol.doorX, y: world.gaol.doorY + 1, label: 'Standing watch at Town Jail' });
         }
         if (world.tavern && world.tavern.stoopX >= 0 && world.inBounds(world.tavern.stoopX, world.tavern.stoopY)) {
           posts.push({ x: world.tavern.stoopX, y: world.tavern.stoopY, label: 'Posting watch outside Mead Hall' });

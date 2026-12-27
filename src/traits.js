@@ -9,7 +9,7 @@ window.Sim = window.Sim || {};
 
 Sim.TRAIT_CATEGORIES = {
   dark:   { id: 'dark',   label: 'Dark Catalyst', pillClass: 'trait-dark' },
-  law:    { id: 'law',    label: 'Law & Tribunal', pillClass: 'trait-law' },
+  law:    { id: 'law',    label: 'Law & Trials', pillClass: 'trait-law' },
   social: { id: 'social', label: 'Social & Psyche', pillClass: 'trait-social' },
   bio:    { id: 'bio',    label: 'Biology & Clock', pillClass: 'trait-bio' },
   craft:  { id: 'craft',  label: 'Craft & Labor',   pillClass: 'trait-craft' },
@@ -90,7 +90,7 @@ Sim.TRAIT_LIST = [
     category: 'law',
     weight: 0.82,
     excl: ['peacemaker'],
-    desc: 'Spreads 2.5x hearth suspicion onto drifters, hermits, and outcasts and demands Execution at tribunals.'
+    desc: 'Spreads 2.5x hearth suspicion onto drifters, hermits, and outcasts and demands Execution at trials.'
   },
   {
     id: 'silver_tongued',
@@ -114,7 +114,7 @@ Sim.TRAIT_LIST = [
     category: 'law',
     weight: 0.86,
     excl: ['zealot', 'brawler'],
-    desc: 'Breaks up nearby non-lethal brawls and pleads for Banishment over death at Hearth Tribunals.'
+    desc: 'Breaks up nearby non-lethal brawls and pleads for Banishment over death at Town Trials.'
   },
   {
     id: 'scapegoat',
@@ -355,10 +355,11 @@ for (let i = 0; i < Sim.TRAIT_LIST.length; i++) {
 Sim.CALLINGS = {
   'Hearth Priest': {
     id: 'Hearth Priest',
-    shortPlural: 'Priests',
+    displayName: 'Chaplain',
+    shortPlural: 'Chaplains',
     color: '#fde68a',
     rumorSuspMod: 0.65,   // -35% rumor-based suspicion (strong alibi cover!)
-    tribunalWeight: 1.80, // 1.8x voice at Hearth Tribunals
+    tribunalWeight: 1.80, // 1.8x voice at Town Trials
     capRatio: 0.10,
     minCap: 1,
     maxCap: 2,
@@ -366,17 +367,19 @@ Sim.CALLINGS = {
   },
   'Watchman': {
     id: 'Watchman',
-    shortPlural: 'Watchmen',
+    displayName: 'Guard',
+    shortPlural: 'Guards',
     color: '#93c5fd',
     rumorSuspMod: 0.85,
     tribunalWeight: 1.25,
     capRatio: 0.15,
     minCap: 1,
     maxCap: 3,
-    desc: 'Arms early, patrols streets & bridges (at night if Night Owl), and investigates crimes.'
+    desc: 'Patrols streets, responds to emergencies, and keeps the peace (night patrol if Night Owl).'
   },
   'Healer': {
     id: 'Healer',
+    displayName: 'Healer',
     shortPlural: 'Healers',
     color: '#6ee7b7',
     rumorSuspMod: 0.70,   // -30% rumor-based suspicion (beloved caregiver cover!)
@@ -388,17 +391,19 @@ Sim.CALLINGS = {
   },
   'Gravetender': {
     id: 'Gravetender',
-    shortPlural: 'Gravetenders',
+    displayName: 'Undertaker',
+    shortPlural: 'Undertakers',
     color: '#a78bfa',
     rumorSuspMod: 0.85,
     tribunalWeight: 1.20,
     capRatio: 0.08,
     minCap: 1,
     maxCap: 2,
-    desc: 'Examines fallen bodies, tends cemeteries & cairns, and sublimates dark urges (100% corpse-trauma immunity).'
+    desc: 'Examines fallen bodies, tends cemeteries & cairns, and channels dark urges safely (100% corpse-trauma immunity).'
   },
   'Mason': {
     id: 'Mason',
+    displayName: 'Mason',
     shortPlural: 'Masons',
     color: '#cbd5e1',
     rumorSuspMod: 1.0,
@@ -410,6 +415,7 @@ Sim.CALLINGS = {
   },
   'Provisioner': {
     id: 'Provisioner',
+    displayName: 'Provisioner',
     shortPlural: 'Provisioners',
     color: '#fdba74',
     rumorSuspMod: 1.0,
@@ -421,6 +427,7 @@ Sim.CALLINGS = {
   },
   'Grove Tender': {
     id: 'Grove Tender',
+    displayName: 'Grove Tender',
     shortPlural: 'Grove Tenders',
     color: '#86efac',
     rumorSuspMod: 1.0,
@@ -432,6 +439,7 @@ Sim.CALLINGS = {
   },
   'Hunter': {
     id: 'Hunter',
+    displayName: 'Hunter',
     shortPlural: 'Hunters',
     color: '#ea580c',
     rumorSuspMod: 1.05,
@@ -443,17 +451,19 @@ Sim.CALLINGS = {
   },
   'Tavernkeep': {
     id: 'Tavernkeep',
-    shortPlural: 'Tavernkeeps',
+    displayName: 'Bartender',
+    shortPlural: 'Bartenders',
     color: '#f59e0b',
     rumorSuspMod: 0.90,
     tribunalWeight: 1.05,
     capRatio: 0.05,
     minCap: 0,
     maxCap: 1,
-    desc: 'Brews mead/ale from safe raw surplus, tends the Civic Mead Hall bar, and calms rowdy patrons.'
+    desc: 'Brews mead/ale from safe raw surplus, tends the Mead Hall bar, and calms rowdy patrons.'
   },
   'Drifter': {
     id: 'Drifter',
+    displayName: 'Drifter',
     shortPlural: 'Drifters',
     color: '#fda4af',
     rumorSuspMod: 1.30,   // +30% Salem rumor suspicion!
@@ -461,10 +471,11 @@ Sim.CALLINGS = {
     capRatio: 0.16,
     minCap: 1,
     maxCap: 4,
-    desc: 'Shuns hard labor, wanders wild fringes, and attracts +30% Salem rumor suspicion.'
+    desc: 'Shuns hard labor, wanders wild fringes, and attracts +30% rumor suspicion.'
   },
   'Villager': {
     id: 'Villager',
+    displayName: 'Villager',
     shortPlural: 'Villagers',
     color: '#94a3b8',
     rumorSuspMod: 1.0,
@@ -476,6 +487,7 @@ Sim.CALLINGS = {
   },
   'Youth': {
     id: 'Youth',
+    displayName: 'Youth',
     shortPlural: 'Youth',
     color: '#a7f3d0',
     rumorSuspMod: 0.0,
@@ -487,6 +499,7 @@ Sim.CALLINGS = {
   },
   'Sleuth': {
     id: 'Sleuth',
+    displayName: 'Sleuth',
     shortPlural: 'Sleuths',
     color: '#38bdf8',
     rumorSuspMod: 0.75,
@@ -499,6 +512,7 @@ Sim.CALLINGS = {
   },
   'Cultivator': {
     id: 'Cultivator',
+    displayName: 'Cultivator',
     shortPlural: 'Cultivators',
     color: '#10b981',
     rumorSuspMod: 0.90,
@@ -511,6 +525,7 @@ Sim.CALLINGS = {
   },
   'Blacksmith': {
     id: 'Blacksmith',
+    displayName: 'Blacksmith',
     shortPlural: 'Blacksmiths',
     color: '#f59e0b',
     rumorSuspMod: 0.90,
@@ -523,6 +538,7 @@ Sim.CALLINGS = {
   },
   'Alchemist': {
     id: 'Alchemist',
+    displayName: 'Alchemist',
     shortPlural: 'Alchemists',
     color: '#14b8a6',
     rumorSuspMod: 0.90,
@@ -533,6 +549,44 @@ Sim.CALLINGS = {
     maxCap: 1,
     desc: 'Exclusive ✦ Eureka apothecary: distills healing poultices, frostward tonics & calming draughts.'
   }
+};
+
+// v2.8.10: Plain-English display-layer helpers (internal keys remain unchanged for save & logic safety)
+Sim.getCallingDisplayName = function getCallingDisplayName(callingKey) {
+  if (!callingKey) return 'Villager';
+  const def = Sim.CALLINGS && Sim.CALLINGS[callingKey];
+  return (def && def.displayName) ? def.displayName : String(callingKey);
+};
+
+Sim.COUNCIL_TITLE_DISPLAY = Object.freeze({
+  Reeve: 'Mayor',
+  Warden: 'Sheriff',
+  Steward: 'Treasurer',
+  reeve: 'Mayor',
+  warden: 'Sheriff',
+  steward: 'Treasurer'
+});
+
+Sim.getCouncilTitleDisplayName = function getCouncilTitleDisplayName(titleKey) {
+  if (!titleKey) return '';
+  const k = String(titleKey);
+  if (Object.prototype.hasOwnProperty.call(Sim.COUNCIL_TITLE_DISPLAY, k)) {
+    return Sim.COUNCIL_TITLE_DISPLAY[k];
+  }
+  const low = k.toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(Sim.COUNCIL_TITLE_DISPLAY, low)) {
+    return Sim.COUNCIL_TITLE_DISPLAY[low];
+  }
+  return k;
+};
+
+// Zero-GC deterministic bark selector (never calls Math.random())
+Sim.pickBark = function pickBark(arr, npc, world, salt) {
+  if (!arr || !arr.length) return '';
+  const nid = (npc && npc.id) ? (npc.id | 0) : 0;
+  const tick = (world && world.tickCount) ? (world.tickCount | 0) : 0;
+  const idx = (((nid * 31) + tick + (salt | 0)) >>> 0) % arr.length;
+  return arr[idx];
 };
 
 Sim.CALLING_ORDER = [

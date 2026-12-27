@@ -2,6 +2,26 @@
 (() => {
   const { DIRS_4, DIRS_8 } = Sim.NPCHelpers;
 
+  const CRIME_BARKS_JAIL_HUNGRY = Object.freeze([
+    'Guard! Any rations, or are we doing intermittent fasting?',
+    'The food in here is a crime against humanity.',
+    'Guard! Any rations for the cell?!'
+  ]);
+  const CRIME_BARKS_JAIL_WAIT = Object.freeze([
+    'I demand a recount.',
+    'Counting bricks... yep, still 47.',
+    'Note to self: next time, run faster.',
+    'Counting the hours behind iron bars...'
+  ]);
+  const CRIME_BARKS_THIEF_ENVY = Object.freeze([
+    "Look, nobody was watching it.",
+    'Just borrowing this indefinitely.',
+    "Three rooms and a full pantry... they won't miss a bit."
+  ]);
+  const CRIME_BARKS_GUARD_ALERT = Object.freeze([
+    'Guard!! Thief!!',
+    'Not on my shift! Thief!!'
+  ]);
   Object.assign(Sim.NPC.prototype, {
   getSuspicion(caseId, suspectId) {
     const table = this.suspicion[caseId];
@@ -20,7 +40,7 @@
       if (existingHard.length === 0) {
         this.suspicion[caseId][suspectId] = Math.min(0.42, Math.max(0, val));
         if (this.thoughtCooldown <= 0) {
-          this.say('If I accuse the Reeve, I am dead... keep quiet!', 'warn', false, 'Coward intimidated by Iron Law Reeve!');
+          this.say('If I accuse the Mayor, I am dead... keep quiet!', 'warn', false, 'Coward intimidated by Iron Law Mayor!');
         }
         return;
       }
@@ -61,7 +81,7 @@
         const curS = this.suspicion[caseId][suspectId] || 0;
         if (!isHardReason) {
           if (this.thoughtCooldown <= 0 && Math.random() < 0.25 && suspect) {
-            this.say(`Too afraid of Reeve ${suspect.name} to repeat such whispers...`, 'warn', false);
+            this.say(`Too afraid of Mayor ${suspect.name} to repeat such whispers...`, 'warn', false);
           }
           return;
         }
@@ -481,7 +501,7 @@
               watchDispatched = true;
             }
             if (w.thoughtCooldown <= 0) {
-              w.say('Watchman!! Thief!!', 'danger', true, 'Summoned Watchman on a thief!');
+              w.say(Sim.pickBark(CRIME_BARKS_GUARD_ALERT, w, world, 3), 'danger', true, 'Summoned Guard on a thief!');
             }
           } else {
             w.combatTargetId = this.id;
@@ -854,7 +874,7 @@
         if (d > 1) {
           if (this.moveAdjacentTo(world, larderPos.x, larderPos.y)) {
             this._activeIntentTag = 'sneak_pilfer';
-            this.action = `Sneaking to raid ${rival.name}'s larder`;
+            this.action = `Sneaking to raid ${rival.name}'s pantry`;
             return true;
           }
         } else {
@@ -878,11 +898,11 @@
               world.recordSevereFeudEscalation(myEstL, rivalEstId);
             }
             this._specialCd = 340;
-            this.action = `Raided ${rival.name}'s larder!`;
+            this.action = `Raided ${rival.name}'s pantry!`;
             this._didStationaryWork = true;
-            this.addJournal(world, `Raided feuding neighbor ${rival.name}'s larder at night`);
+            this.addJournal(world, `Raided feuding neighbor ${rival.name}'s pantry at night`);
             if (Sim.Logger) {
-              Sim.Logger.record('TERRITORY_DISPUTE', `${this.name} raided ${looted} items from feuding rival ${rival.name}'s larder at (${larderPos.x},${larderPos.y})`, {
+              Sim.Logger.record('TERRITORY_DISPUTE', `${this.name} raided ${looted} items from feuding rival ${rival.name}'s pantry at (${larderPos.x},${larderPos.y})`, {
                 subtype: 'feud_larder_raid',
                 actor: this.name,
                 actorId: this.id,
@@ -911,7 +931,7 @@
               if (rv) raidVigId = rv.id;
             }
             if (typeof log === 'function') {
-              log(`TURF WAR RAID! ${this.name} snuck into feuding neighbor ${rival.name}'s larder at night and stole ${looted} goods!`, 'crime', { pos: [larderPos.x, larderPos.y], npcId: this.id, vignetteId: raidVigId });
+              log(`TURF WAR RAID! ${this.name} snuck into feuding neighbor ${rival.name}'s pantry at night and stole ${looted} goods!`, 'crime', { pos: [larderPos.x, larderPos.y], npcId: this.id, vignetteId: raidVigId });
             }
             this.alertWitnessesAndDefenders(world, npcs, rival.id, larderPos.x, larderPos.y, true, log, raidVigId);
             this.moveCooldown = 3;
@@ -1146,8 +1166,8 @@
           if ((world.tickCount - (this._lastWatchReportTick || -999)) >= 60) {
             this._lastWatchReportTick = world.tickCount;
             const repMsg = caughtExileSquatter
-              ? `Watchman! Squatter in Estate #${squatEstId}!`
-              : (other.isExiled ? `Watchman! Exile ${other.name} spotted!` : `Watchman! Trespasser on our lot!`);
+              ? `Guard! Squatter in ${world.getEstateDisplayName ? world.getEstateDisplayName(squatEstId, npcs) : `Estate #${squatEstId}`}!`
+              : (other.isExiled ? `Guard! Exile ${other.name} spotted!` : `Guard! Trespasser on our lot!`);
             this.say(repMsg, 'danger', true, repMsg);
           }
           if (other.isExiled && this.homeRoomId > 0) {
@@ -1159,9 +1179,10 @@
           other.squatEstateId = 0;
           this._evictingSquatterUntil = world.tickCount + 36;
           this.adjustTrust(other.id, -0.55);
-          this.say(`Out of Estate #${squatEstId}, squatter ${other.name}!!`, 'danger', true, 'Evicted an exile squatter!');
+          const sqDisp = world.getEstateDisplayName ? world.getEstateDisplayName(squatEstId, npcs) : `Estate #${squatEstId}`;
+          this.say(`Out of ${sqDisp}, squatter ${other.name}!!`, 'danger', true, 'Evicted an exile squatter!');
           if (typeof log === 'function') {
-            log(`SQUATTER EVICTION! ${this.name} (${this.getRoleLabel()}) caught Outcast ${other.name} squatting inside Estate #${squatEstId} and clashed to evict them!`, 'drama', { pos: [other.x, other.y], npcId: this.id });
+            log(`SQUATTER EVICTION! ${this.name} (${this.getRoleLabel()}) caught Outcast ${other.name} squatting inside ${sqDisp} and clashed to evict them!`, 'drama', { pos: [other.x, other.y], npcId: this.id });
           }
         } else if (inPrivateBedchamber) {
           const mySpouse = this.getLivingPartner(npcs);
@@ -1173,16 +1194,16 @@
           if (spouseInBedroom) {
             this.adjustTrust(other.id, -0.80);
             this.adjustTrust(mySpouse.id, -0.45);
-            this.addJournal(world, `Caught ${other.name} inside our private bedchamber with ${mySpouse.name}!`);
-            this.say(`What are you doing in our bedchamber with ${mySpouse.name}, ${other.name}?!`, 'danger', true, 'Caught an intruder in the bedchamber!');
+            this.addJournal(world, `Caught ${other.name} inside our private bedroom with ${mySpouse.name}!`);
+            this.say(`What are you doing in our bedroom with ${mySpouse.name}, ${other.name}?!`, 'danger', true, 'Caught an intruder in the bedroom!');
             if (typeof log === 'function') {
-              log(`BEDCHAMBER SCANDAL! ${this.name} caught ${other.name} inside their private bedchamber wing with spouse ${mySpouse.name}!`, 'drama', { pos: [other.x, other.y], npcId: this.id });
+              log(`BEDROOM SCANDAL! ${this.name} caught ${other.name} inside their private bedroom wing with spouse ${mySpouse.name}!`, 'drama', { pos: [other.x, other.y], npcId: this.id });
             }
           } else {
             this.adjustTrust(other.id, -0.55);
-            this.say(`Out of our private bedchamber, ${other.name}!!`, 'danger', true, 'Drove intruder out of bedchamber!');
+            this.say(`Out of our private bedroom, ${other.name}!!`, 'danger', true, 'Drove intruder out of bedroom!');
             if (typeof log === 'function') {
-              log(`${this.name} caught ${other.name} trespassing inside their private bedchamber wing!`, 'drama', { pos: [other.x, other.y], npcId: this.id });
+              log(`${this.name} caught ${other.name} trespassing inside their private bedroom wing!`, 'drama', { pos: [other.x, other.y], npcId: this.id });
             }
           }
         } else if (isTurfEnemyOnYard && !this.onCd(Sim.CD.BRAWL_PACIFIED, world.tickCount) && !other.onCd(Sim.CD.BRAWL_PACIFIED, world.tickCount)) {
@@ -1463,7 +1484,7 @@
       victim.condemnedCase = null;
       victim.wasCondemned = true;
 
-      this.addJournal(world, `Carried out the tribunal execution of ${victim.name}`);
+      this.addJournal(world, `Carried out the trial execution of ${victim.name}`);
       this.action = `Executed condemned ${victim.name}`;
 
       const execRole = this.getRoleLabel ? this.getRoleLabel() : (this.calling || 'Villager');
@@ -1640,7 +1661,7 @@
 
     const roleTag = this.isExiled
       ? ' (Outcast)'
-      : ((this.calling && this.calling !== 'Villager') ? ` (${this.calling})` : '');
+      : ((this.calling && this.calling !== 'Villager') ? ` (${Sim.getCallingDisplayName ? Sim.getCallingDisplayName(this.calling) : this.calling})` : '');
     victim.dieMurdered(world);
     if (victim.notifySwornPartnerOfAttack) victim.notifySwornPartnerOfAttack(world, npcs, this, 'murder');
     if (typeof log === 'function') {
@@ -1764,9 +1785,9 @@
         prisoner.journeyLock = null;
         if (prisoner.dropCarriedCorpse) prisoner.dropCarriedCorpse(world);
         if (prisoner.clearWorkErrand) prisoner.clearWorkErrand();
-        this.action = `Escorting ${prisoner.name} to Stone Gaol`;
-        prisoner.action = `Marched to Stone Gaol by ${this.name}`;
-        this.say(resisted ? `Subdued you, ${prisoner.name}! Resisting adds a day in irons!` : `Got you, ${prisoner.name}! To the gaol!`, 'danger', true, `Apprehended ${prisoner.name}`);
+        this.action = `Escorting ${prisoner.name} to Town Jail`;
+        prisoner.action = `Marched to Town Jail by ${this.name}`;
+        this.say(resisted ? `Subdued you, ${prisoner.name}! Resisting adds a day in irons!` : `Got you, ${prisoner.name}! To the Town Jail!`, 'danger', true, `Apprehended ${prisoner.name}`);
         let appVigId = 0;
         if (Sim.DVR && Sim.DVR.recordVignette) {
           const av = Sim.DVR.recordVignette(world, {
@@ -1796,8 +1817,8 @@
         if (emitLog) {
           emitLog(
             resisted
-              ? `APPREHENDED! ${prisoner.name} resisted arrest, but ${this.name} subdued them and began marching them to Stone Gaol (+1 day).`
-              : `APPREHENDED! ${this.name} caught ${prisoner.name} and began marching them to Stone Gaol.`,
+              ? `APPREHENDED! ${prisoner.name} resisted arrest, but ${this.name} subdued them and began marching them to Town Jail (+1 day).`
+              : `APPREHENDED! ${this.name} caught ${prisoner.name} and began marching them to Town Jail.`,
             'crime',
             { pos: [prisoner.x, prisoner.y], npcId: prisoner.id, vignetteId: appVigId }
           );
@@ -1837,7 +1858,7 @@
         shortDetention: isShort,
         remandCaseId: remandId
       });
-      this.action = `Locked ${prisoner.name} in Stone Gaol`;
+      this.action = `Locked ${prisoner.name} in Town Jail`;
       return true;
     }
 
@@ -1846,20 +1867,20 @@
     if (pairDist > 3) {
       this.moveToward(world, prisoner.x, prisoner.y);
       this.moveCooldown = 1;
-      this.action = `Escorting ${prisoner.name} to Stone Gaol`;
+      this.action = `Escorting ${prisoner.name} to Town Jail`;
       return true;
     }
     if (pairDist > 2) {
       this.moveCooldown = 1;
       this._didStationaryWork = true;
-      this.action = `Escorting ${prisoner.name} to Stone Gaol`;
+      this.action = `Escorting ${prisoner.name} to Town Jail`;
       return true;
     }
     if (!this.moveToward(world, doorX, doorY)) {
       this.moveAdjacentTo(world, doorX, doorY);
     }
     this.moveCooldown = 2;
-    this.action = `Escorting ${prisoner.name} to Stone Gaol`;
+    this.action = `Escorting ${prisoner.name} to Town Jail`;
     return true;
   },
 
@@ -1888,7 +1909,7 @@
         this.moveCooldown = 1;
         this._didStationaryWork = true;
       }
-      this.action = `Marched to Stone Gaol by ${escort.name}`;
+      this.action = `Marched to Town Jail by ${escort.name}`;
       return true;
     }
 
@@ -2817,7 +2838,7 @@
     }
     this.action = 'Slipping away from ambush';
     const jMsg = motive === 'dark urge'
-      ? `Slaked a secret bloodthirsty urge on ${target.name} while living as a ${this.calling}`
+      ? `Slaked a secret bloodthirsty urge on ${target.name} while living as a ${Sim.getCallingDisplayName ? Sim.getCallingDisplayName(this.calling) : this.calling}`
       : (motive === 'vengeance'
         ? `Took blood vengeance on ${target.name}`
         : `Killed & robbed ${target.name} in secret`);
@@ -2895,7 +2916,7 @@
     if (log) {
       const roleTag = this.isExiled
         ? ' (Outcast)'
-        : ((this.calling && this.calling !== 'Villager') ? ` (${this.calling})` : '');
+        : ((this.calling && this.calling !== 'Villager') ? ` (${Sim.getCallingDisplayName ? Sim.getCallingDisplayName(this.calling) : this.calling})` : '');
       log(`MURDER IN THE SHADOWS! ${this.name}${roleTag} ambushed ${target.name} (${motive}, ${woundType} wound) at (${mx},${my})!`, 'crime', { pos: [mx, my], npcId: this.id, vignetteId: murderVigId });
     }
 
@@ -3246,8 +3267,8 @@
         this.action = `Found ${cs.victimName}'s body!`;
         this.say(
           isPoisonScene
-            ? `A body! ${cs.victimName} collapsed with no wounds—call the Gravetender!`
-            : `Watchman! A body! ${cs.victimName} was murdered!!`,
+            ? `A body! ${cs.victimName} collapsed with no wounds—call the Undertaker!`
+            : `Guard! A body! ${cs.victimName} was murdered!!`,
           'danger',
           true,
           isPoisonScene ? 'Discovered a suspicious sudden death!' : 'Discovered a murder scene!!'
@@ -3306,7 +3327,7 @@
           const skeletalNote = (!isPoisonScene && (cs.isSkeletal || (cs.bloodLevel || 0) <= 0.04));
           log(
             isPoisonScene
-              ? `UNWOUNDED DEATH FOUND! ${this.name} discovered ${cs.victimName} collapsed with no visible wounds at (${cs.x},${cs.y})—awaiting Gravetender toxicology!`
+              ? `UNWOUNDED DEATH FOUND! ${this.name} discovered ${cs.victimName} collapsed with no visible wounds at (${cs.x},${cs.y})—awaiting Undertaker toxicology!`
               : (skeletalNote
                 ? `CRIME SCENE FOUND! ${this.name} discovered the weathered remains of ${cs.victimName} at (${cs.x},${cs.y})—the village opens an investigation!`
                 : `CRIME SCENE FOUND! ${this.name} discovered ${cs.victimName} murdered at (${cs.x},${cs.y})—the village opens an investigation!`),
@@ -3355,7 +3376,7 @@
           if (world.recordCaseAnchor) world.recordCaseAnchor(aud.caseId, aud.scrubbedBy, 'falsified_autopsy');
         }
       }
-      const cName = corruptGt ? corruptGt.name : 'the Gravetender';
+      const cName = corruptGt ? corruptGt.name : 'the Undertaker';
       this.action = 'Exposed falsified autopsy!';
       this.say(`The coroner's report on ${aud.victimName} was falsified by ${cName}!`, 'eureka', true, 'Overruled a falsified autopsy!');
       if (Sim.Logger) {
@@ -3392,7 +3413,7 @@
         if (cv) coVigId = cv.id;
       }
       if (typeof log === 'function') {
-        log(`CORONER OVERRULED! ${this.name} cross-inspected the morgue slab and exposed Gravetender ${cName}'s falsified autopsy on ${aud.victimName}!`, 'crime', { pos: [sl.x, sl.y], npcId: aud.scrubbedBy || this.id, vignetteId: coVigId });
+        log(`CORONER OVERRULED! ${this.name} cross-inspected the morgue slab and exposed Undertaker ${cName}'s falsified autopsy on ${aud.victimName}!`, 'crime', { pos: [sl.x, sl.y], npcId: aud.scrubbedBy || this.id, vignetteId: coVigId });
       }
       this._didStationaryWork = true;
       this.moveCooldown = 5;
@@ -3483,9 +3504,9 @@
       if (this.patrolTarget && this.patrolTarget.dispatchKind === 'crime_scene') {
         this.patrolTarget = null;
       }
-      this.say('Scene logged—Gravetender, collect the body!', 'thought', true, 'Secured crime scene & logged tracks.');
+      this.say('Scene logged—Undertaker, collect the body!', 'thought', true, 'Secured crime scene & logged tracks.');
       if (typeof log === 'function') {
-        log(`SCENE SECURED: ${this.name} (${this.getRoleLabel()}) finished logging tracks at ${targetCase.victimName}'s scene (${targetCase.x},${targetCase.y}) — awaiting Gravetender pickup.`, 'crime', { pos: [targetCase.x, targetCase.y], npcId: this.id });
+        log(`SCENE SECURED: ${this.name} (${this.getRoleLabel()}) finished logging tracks at ${targetCase.victimName}'s scene (${targetCase.x},${targetCase.y}) — awaiting Undertaker pickup.`, 'crime', { pos: [targetCase.x, targetCase.y], npcId: this.id });
       }
     }
 
@@ -3527,7 +3548,7 @@
         }
         this.say('Cleaning the body before the Watch arrives...', 'thought', false);
         if (Sim.Logger) {
-          Sim.Logger.record('FORENSICS', `Corrupt Gravetender ${this.name} scrubbed forensic evidence on ${targetCase.victimName}'s case (#${targetCase.id})`, {
+          Sim.Logger.record('FORENSICS', `Corrupt Undertaker ${this.name} scrubbed forensic evidence on ${targetCase.victimName}'s case (#${targetCase.id})`, {
             subtype: 'evidence_scrubbed',
             caseId: targetCase.id,
             gravetender: this.name,
@@ -3569,7 +3590,7 @@
         }
       }
       if (Sim.Logger) {
-        Sim.Logger.record('FORENSICS', `Gravetender ${this.name} examined ${isPoisonCase ? 'toxin signs' : 'wounds'} on ${targetCase.victimName} (${weaponClass}, ${matchedSuspects} suspects matched)`, {
+        Sim.Logger.record('FORENSICS', `Undertaker ${this.name} examined ${isPoisonCase ? 'toxin signs' : 'wounds'} on ${targetCase.victimName} (${weaponClass}, ${matchedSuspects} suspects matched)`, {
           subtype: 'autopsy_clue',
           caseId: targetCase.id,
           gravetender: this.name,
@@ -3697,7 +3718,7 @@
     if (isPoisonCase) {
       const hasCoroner = Boolean(targetCase.coronerVerdict && !targetCase.coronerVerdict.corrupt);
       if (!hasCoroner) {
-        this.say(`No blood or wounds on ${targetCase.victimName}... awaiting the Gravetender's autopsy!`, 'thought', false, 'Noted unwounded sudden death.');
+        this.say(`No blood or wounds on ${targetCase.victimName}... awaiting the Undertaker's autopsy!`, 'thought', false, 'Noted unwounded sudden death.');
         this.moveCooldown = 5;
         return true;
       }
@@ -3816,9 +3837,9 @@
     if (d > 1) {
       if (!this.moveAdjacentTo(world, targetStore.x, targetStore.y)) return false;
       this._activeIntentTag = 'sneak_pilfer';
-      this.action = enviedManor ? 'Eyeing wealthy manor larder...' : 'Walking past neighbor stores...';
+      this.action = enviedManor ? 'Eyeing wealthy manor pantry...' : 'Walking past neighbor stores...';
       if (enviedManor && this.thoughtCooldown <= 0 && Math.random() < 0.25) {
-        this.say('Three rooms and a full larder... they won\'t miss a bit.', 'thought', false, 'Envied a wealthy multi-room manor!');
+        this.say(Sim.pickBark(CRIME_BARKS_THIEF_ENVY, this, world, 5), 'thought', false, 'Envied a wealthy multi-room manor!');
       }
       return true;
     }
@@ -3928,9 +3949,9 @@
       this.pyroUrge = Math.max(0.42, (this.pyroUrge || 0.85) - 0.25);
       this._arsonTarget = null;
       this._specialCd = 180;
-      this.action = 'Hiding flint from Watchman patrol';
+      this.action = 'Hiding flint from Guard patrol';
       if (this.thoughtCooldown <= 0) {
-        this.say('Watchman on patrol... hiding the flint for later.', 'thought', false);
+        this.say('Guard on patrol... hiding the flint for later.', 'thought', false);
       }
       return false;
     }
@@ -4231,7 +4252,7 @@
 
     const gaol = world.gaol;
     if (!gaol) {
-      this.action = 'Pacing in Stone Gaol';
+      this.action = 'Pacing in Town Jail';
       this._didStationaryWork = true;
       this.moveCooldown = 4;
       return true;
@@ -4254,18 +4275,18 @@
           (this.x === gaol.bedX && this.y === gaol.bedY || !this.isTileOccupiedByOther(npcs, gaol.bedX, gaol.bedY, false))) {
         if (this.x !== gaol.bedX || this.y !== gaol.bedY) {
           if (this.moveToward(world, gaol.bedX, gaol.bedY)) {
-            this.action = 'Retiring to gaol bunk';
+            this.action = 'Retiring to jail bunk';
             return true;
           }
         }
         this.isSleeping = true;
-        this.action = 'Sleeping in gaol cell';
+        this.action = 'Sleeping in jail cell';
         this._didStationaryWork = true;
         this.moveCooldown = 7;
         return true;
       }
       this.isSleeping = true;
-      this.action = 'Sleeping in gaol cell';
+      this.action = 'Sleeping in jail cell';
       this._didStationaryWork = true;
       this.moveCooldown = 7;
       return true;
@@ -4277,22 +4298,22 @@
     if (world.inBounds(gaol.barX, gaol.barY) && Math.random() < 0.48) {
       const bd = Math.abs(this.x - gaol.barX) + Math.abs(this.y - gaol.barY);
       if (bd === 1) {
-        this.action = 'Peering through gaol bars';
+        this.action = 'Peering through jail bars';
         this._didStationaryWork = true;
         if (this.thoughtCooldown <= 0 && Math.random() < 0.14) {
           if ((this.jailRehabBonus || 0) >= 0.14) {
-            this.say('Watching village life through the bars... time to mend my ways.', 'thought', false);
+            this.say('Okay, maybe I went too far. Time to mend my ways.', 'thought', false);
           } else if (this.hunger < 30) {
-            this.say('Guard! Any rations for the cell?!', 'danger', false);
+            this.say(Sim.pickBark(CRIME_BARKS_JAIL_HUNGRY, this, world, 7), 'danger', false);
           } else {
-            this.say('Counting the hours behind iron bars...', 'thought', false);
+            this.say(Sim.pickBark(CRIME_BARKS_JAIL_WAIT, this, world, 11), 'thought', false);
           }
         }
         this.moveCooldown = 5;
         return true;
       }
       if (this.moveAdjacentTo(world, gaol.barX, gaol.barY)) {
-        this.action = 'Pacing in Stone Gaol';
+        this.action = 'Pacing in Town Jail';
         this.moveCooldown = 4;
         return true;
       }
@@ -4310,11 +4331,11 @@
       if (!this.canStepBetween(world, this.x, this.y, nx, ny)) continue;
       if (this.isTileOccupiedByOther(npcs, nx, ny, false)) continue;
       this.commitFootstep(world, nx, ny, 4);
-      this.action = 'Pacing in Stone Gaol';
+      this.action = 'Pacing in Town Jail';
       return true;
     }
 
-    this.action = 'Pacing in Stone Gaol';
+    this.action = 'Pacing in Town Jail';
     this._didStationaryWork = true;
     this.moveCooldown = 5;
     return true;
@@ -4504,7 +4525,7 @@
       this.clearWorkErrand('gaol_counsel');
       this.action = 'Counseling prisoner';
       this._didStationaryWork = true;
-      this.say(`Reflect and mend your spirit, ${targetInmate.name}—the hearth forgives those who change.`, 'social', true, 'Counseled a prisoner at the gaol bars.');
+      this.say(`Reflect and mend your spirit, ${targetInmate.name}—the hearth forgives those who change.`, 'social', true, 'Counseled a prisoner at the jail bars.');
       targetInmate.say('Your counsel steadies my mind...', 'social', true);
       this.startConvoLink(targetInmate, 42, 'social');
       this.moveCooldown = 5;
@@ -4588,16 +4609,16 @@
       let awakened = null;
       if (Math.random() < 0.70) {
         const pick = Math.random() < 0.5 ? 'stoic' : 'paranoid';
-        if (this.awakenTraumaTrait(pick, world, 'Left starving behind iron gaol bars', { cause: 'gaol_starvation_neglect' })) {
+        if (this.awakenTraumaTrait(pick, world, 'Left starving behind iron jail bars', { cause: 'gaol_starvation_neglect' })) {
           awakened = pick;
         }
       }
       this.confiscatedTool = 'none';
-      this.action = 'Released from Stone Gaol';
-      this.addJournal(world, 'Released from the Stone Gaol gaunt after being neglected behind bars');
+      this.action = 'Released from Town Jail';
+      this.addJournal(world, 'Released from the Town Jail gaunt after being neglected behind bars');
       this.say('Left to starve behind iron bars... I forget nothing.', 'danger', true);
       if (Sim.Logger) {
-        Sim.Logger.record('REHAB', `${this.name} released from Stone Gaol WITHOUT rehab due to starvation neglect${awakened ? ` (awakened ${awakened})` : ''}`, {
+        Sim.Logger.record('REHAB', `${this.name} released from Town Jail WITHOUT rehab due to starvation neglect${awakened ? ` (awakened ${awakened})` : ''}`, {
           npc: this.name,
           npcId: this.id,
           reformed: false,
@@ -4608,7 +4629,7 @@
         }, world);
       }
       if (emitLog) {
-        emitLog(`${this.name} completed their gaol sentence gaunt and unrepentant after going hungry behind bars.`, 'life', { pos: [this.x, this.y], npcId: this.id });
+        emitLog(`${this.name} completed their jail sentence gaunt and unrepentant after going hungry behind bars.`, 'life', { pos: [this.x, this.y], npcId: this.id });
       }
       return true;
     }
@@ -4649,17 +4670,17 @@
       this.confiscatedTool = 'none';
     }
 
-    this.action = 'Released from Stone Gaol';
+    this.action = 'Released from Town Jail';
 
     if (reformed) {
       if (Sim.Meta) {
         Sim.Meta.discover('milestone_reformed_soul', { world });
         Sim.Meta.incrementStat('reformsCompleted', 1);
       }
-      this.addJournal(world, `Completed gaol sentence and reformed (lost [${lostName}])`);
-      this.say(`Free at last—I am leaving my [${lostName}] ways behind!`, 'eureka', true, 'Reformed after serving a gaol sentence!');
+      this.addJournal(world, `Completed jail sentence and reformed (lost [${lostName}])`);
+      this.say(`Free at last—I am leaving my [${lostName}] ways behind!`, 'eureka', true, 'Reformed after serving a jail sentence!');
       if (Sim.Logger) {
-        Sim.Logger.record('REHAB', `${this.name} completed their gaol sentence and reformed (lost [${lostName}])!`, {
+        Sim.Logger.record('REHAB', `${this.name} completed their jail sentence and reformed (lost [${lostName}])!`, {
           npc: this.name,
           npcId: this.id,
           reformed: true,
@@ -4672,16 +4693,16 @@
       }
       if (emitLog) {
         emitLog(
-          `${this.name} completed their gaol sentence and reformed (lost [${lostName}])!`,
+          `${this.name} completed their jail sentence and reformed (lost [${lostName}])!`,
           'life',
           { pos: [this.x, this.y], npcId: this.id }
         );
       }
     } else {
-      this.addJournal(world, 'Completed gaol sentence and returned to the clan');
+      this.addJournal(world, 'Completed jail sentence and returned to the clan');
       this.say('Out from behind iron bars at last.', 'thought', false);
       if (Sim.Logger) {
-        Sim.Logger.record('REHAB', `${this.name} completed their gaol sentence (reformed=false, chance=${rehabChance.toFixed(2)})`, {
+        Sim.Logger.record('REHAB', `${this.name} completed their jail sentence (reformed=false, chance=${rehabChance.toFixed(2)})`, {
           npc: this.name,
           npcId: this.id,
           reformed: false,
@@ -4692,7 +4713,7 @@
       }
       if (emitLog) {
         emitLog(
-          `${this.name} completed their sentence in the Stone Gaol and returned to the village.`,
+          `${this.name} completed their sentence in the Town Jail and returned to the village.`,
           'life',
           { pos: [this.x, this.y], npcId: this.id }
         );
@@ -5052,7 +5073,7 @@
       if (this.moveAdjacentTo(world, m.targetX, m.targetY) ||
           (inRaidGrace && this.stepInwardTowardRaidTarget(world, m.targetX, m.targetY))) {
         this._activeIntentTag = 'sneak_pilfer';
-        this.action = 'Sneaking toward unlit larder';
+        this.action = 'Sneaking toward unlit pantry';
         return true;
       }
       m.completed = true;
@@ -5145,7 +5166,7 @@
             if (this.moveAdjacentTo(world, bestSx, bestSy) ||
                 (inRaidGrace && this.stepInwardTowardRaidTarget(world, bestSx, bestSy))) {
               this._activeIntentTag = 'sneak_pilfer';
-              this.action = 'Sneaking toward unlit larder';
+              this.action = 'Sneaking toward unlit pantry';
               return true;
             }
             return true;
@@ -5814,7 +5835,7 @@
           else if ((st.berries || 0) > 0) { st.berries--; this.inventory.berries = (this.inventory.berries || 0) + 1; }
           hasGiftBait = (this.inventory.grain || 0) >= 1 || (this.inventory.rations || 0) >= 1 || (this.inventory.berries || 0) >= 1;
         } else if (this.moveAdjacentTo(world, baitStore.x, baitStore.y)) {
-          this.action = 'Fetching blighted grain from larder';
+          this.action = 'Fetching blighted grain from pantry';
           return true;
         } else {
           return false;
@@ -6334,7 +6355,7 @@
         }
         const emitLog = typeof log === 'function' ? log : world.log;
         if (emitLog) {
-          emitLog(`PROFILED! \u2726 Sleuth ${this.name} exposed ${target.name}'s hidden [${tDef.name}] nature—Watchmen alerted & alibi shield stripped!`, 'crime', { pos: [target.x, target.y], npcId: target.id });
+          emitLog(`PROFILED! \u2726 Sleuth ${this.name} exposed ${target.name}'s hidden [${tDef.name}] nature—Guards alerted & alibi shield stripped!`, 'crime', { pos: [target.x, target.y], npcId: target.id });
         }
       }
     }
@@ -6530,11 +6551,11 @@
     suspect.combatTimer = 0;
     world.initiateGaolArrest(suspect, 1, 'Drunk & Disorderly', this, npcs, log, { shortDetention: true });
     this.action = suspect.detainedById === this.id
-      ? `Escorting ${suspect.name} to Stone Gaol`
+      ? `Escorting ${suspect.name} to Town Jail`
       : `Detained ${suspect.name} (Drunk & Disorderly)`;
     const emitLog = typeof log === 'function' ? log : world.log;
     if (emitLog) {
-      emitLog(`SLEEP IT OFF! Watchman ${this.name} apprehended disorderly brawler ${suspect.name} for the Stone Gaol (1 day).`, 'crime', { pos: [suspect.x, suspect.y], npcId: suspect.id });
+      emitLog(`SLEEP IT OFF! Guard ${this.name} apprehended disorderly brawler ${suspect.name} for the Town Jail (1 day).`, 'crime', { pos: [suspect.x, suspect.y], npcId: suspect.id });
     }
     return true;
   }
@@ -6796,7 +6817,7 @@
           }
           if (world.broadcastMurderDiscovery) world.broadcastMurderDiscovery(anyCs, npcs, this);
           if (log) {
-            log(`UNWOUNDED DEATH FOUND! ${this.name} found ${anyCs.victimName} lifeless indoors at (${anyCs.x},${anyCs.y}) with no blood—awaiting Gravetender toxicology!`, 'crime', { pos: [anyCs.x, anyCs.y], npcId: this.id });
+            log(`UNWOUNDED DEATH FOUND! ${this.name} found ${anyCs.victimName} lifeless indoors at (${anyCs.x},${anyCs.y}) with no blood—awaiting Undertaker toxicology!`, 'crime', { pos: [anyCs.x, anyCs.y], npcId: this.id });
           }
         }
       }
@@ -7076,7 +7097,7 @@
     if (this.societyRank === 'leader' && (soc.stash || 0) >= 5 &&
         world.trySyndicateTribunalTampering && world.trySyndicateTribunalTampering(soc, this, npcs, log)) {
       this.setCd(Sim.CD.SOCIETY, world.tickCount + 300);
-      this.action = `Bribing tribunal witness (${soc.name})`;
+      this.action = `Bribing trial witness (${soc.name})`;
       return true;
     }
 
@@ -7272,7 +7293,7 @@
               debtor.syndicateDebt = Math.max(0, debtor.syndicateDebt - seized);
               this.setCd(Sim.CD.SOCIETY, world.tickCount + 260);
               if (Sim.Logger) {
-                Sim.Logger.record('SOCIETY', `${this.name} seized ${seized} items from ${debtor.name}'s larder for owed debt ("${soc.name}")`, {
+                Sim.Logger.record('SOCIETY', `${this.name} seized ${seized} items from ${debtor.name}'s pantry for owed debt ("${soc.name}")`, {
                   subtype: 'debt_collected',
                   mode: 'larder_seizure',
                   societyId: soc.id,
@@ -7284,11 +7305,11 @@
                   stash: soc.stash || 0
                 }, world);
               }
-              this.action = `Seizing ${debtor.name}'s larder debt (${soc.name})`;
+              this.action = `Seizing ${debtor.name}'s pantry debt (${soc.name})`;
               return true;
             }
           } else if (sd <= 14 && this.moveToward(world, debtStoreX, debtStoreY)) {
-            this.action = `Collecting debt at ${debtor.name}'s larder`;
+            this.action = `Collecting debt at ${debtor.name}'s pantry`;
             return true;
           }
         } else {
@@ -7669,7 +7690,7 @@
         const k = `tamper:${soc.tamperingCount}`;
         if (soc.auditedClueKeys.indexOf(k) < 0) {
           clueKey = k;
-          clueDetail = 'Traced Syndicate tribunal tampering payoff';
+          clueDetail = 'Traced Syndicate trial tampering payoff';
           isTamperClue = true;
         }
       }

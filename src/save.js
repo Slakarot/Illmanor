@@ -96,6 +96,7 @@ window.Sim = window.Sim || {};
     ['lotContestedGrid', Uint8Array],
     ['zoneGrid', Uint8Array],
     ['clearGrid', Uint8Array],
+    ['ambientClutterGrid', Uint8Array],
     ['fireSmolderGrid', Uint16Array],
     ['fireDampGrid', Uint16Array]
   ];
@@ -207,6 +208,7 @@ window.Sim = window.Sim || {};
     if (t.alchemyStats) put('alchemyStats', cloneJsonSafe(t.alchemyStats));
     if (t.fishTrap) put('fishTrap', cloneJsonSafe(t.fishTrap));
     if (t.pierCatches) put('pierCatches', t.pierCatches);
+    if (t.builtDay) put('builtDay', t.builtDay);
     if (t.playerPropId) put('playerPropId', t.playerPropId);
     if (t.playerPropKind) put('playerPropKind', t.playerPropKind);
     if (t.isArcheryLane) put('isArcheryLane', true);
@@ -350,6 +352,10 @@ window.Sim = window.Sim || {};
       const hObj = world.estateHistory[hidStr];
       if (!hObj) continue;
       hObj.isVacant = Boolean(hObj.isVacant);
+      hObj.derelictForSalvage = Boolean(hObj.derelictForSalvage);
+      hObj.vacantSinceDay = (typeof hObj.vacantSinceDay === 'number' && hObj.vacantSinceDay > 0)
+        ? (hObj.vacantSinceDay | 0)
+        : (hObj.isVacant ? (world.day || 1) : 0);
       hObj.encroachedResource = Boolean(hObj.encroachedResource);
       hObj.encroachmentGrievance = hObj.encroachmentGrievance ?? 0;
       hObj.condemnedForDemolition = Boolean(hObj.condemnedForDemolition);
@@ -358,6 +364,8 @@ window.Sim = window.Sim || {};
       hObj.ownerId = hObj.ownerId ?? (hObj.owners.length > 0 ? hObj.owners[0] : 0);
       hObj.pendingHeirId = hObj.pendingHeirId ?? 0;
       hObj.vacatedDay = hObj.vacatedDay ?? -1;
+      hObj.customName = (typeof hObj.customName === 'string') ? hObj.customName : '';
+      hObj.builtDay = (typeof hObj.builtDay === 'number' && hObj.builtDay > 0) ? (hObj.builtDay | 0) : 1;
     }
     world.mapArchetype = wData.mapArchetype ?? 'classic_valley';
     world.worldSeed = (typeof wData.worldSeed === 'string') ? wData.worldSeed : '';
@@ -777,6 +785,7 @@ window.Sim = window.Sim || {};
     world.recalculateLightGrid();
     world.refreshEcoCounts();
     world.refreshEstateResidentCache(npcs);
+    if (world.refreshDerelictEstateCount) world.refreshDerelictEstateCount();
     if (world.rebuildSeasonalDecorGrid) world.rebuildSeasonalDecorGrid();
     if (world.pruneOrphanedPlayerProps) world.pruneOrphanedPlayerProps(npcs);
     world.funAuraDirty = true;

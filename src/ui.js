@@ -25,8 +25,11 @@ window.Sim = window.Sim || {};
   const civicFunPillMarksEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('civic-fun-pill-marks') : null;
   const civicFunBarEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('civic-fun-bar') : null;
   const civicFunListEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('civic-fun-list') : null;
+  const decorDrawerEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('civic-decor-drawer') : null;
+  const decorListEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('civic-decor-list') : null;
   if (App.placementTool === undefined) App.placementTool = '';
   if (App.movingPropId === undefined) App.movingPropId = 0;
+  if (App.decorDrawerOpen === undefined) App.decorDrawerOpen = false;
   const rosterClanBarEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('roster-clan-bar') : null;
   const rosterCommonfolkDrawerEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('roster-commonfolk-drawer') : null;
   const rosterCommonfolkToggleEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('roster-commonfolk-toggle') : null;
@@ -591,7 +594,8 @@ window.Sim = window.Sim || {};
     const info = w.getTileOwnershipInfo(x, y, App.npcs);
     const eid = info && info.effectiveEstateId ? info.effectiveEstateId : 0;
     if (eid <= 0) return '';
-    return `<button type="button" class="prop-estate-link" data-jump-estate="${eid}">\uD83C\uDFE0 Inspect Room / Estate #${eid}</button>`;
+    const estDisp = w.getEstateDisplayName ? w.getEstateDisplayName(eid, App.npcs) : `Estate #${eid}`;
+    return `<button type="button" class="prop-estate-link" data-jump-estate="${eid}">\uD83C\uDFE0 Inspect ${escapeLogHtml(estDisp)}</button>`;
   }
 
   function formatWoundLabel(woundType) {
@@ -756,8 +760,8 @@ window.Sim = window.Sim || {};
           const cv = c.coronerVerdict;
           const cvText = cv
             ? (cv.corrupt
-              ? `<span style="color:#fca5a5">Coroner: ${escapeLogHtml(cv.by || 'Gravetender')} — Inconclusive / Murky</span>`
-              : `<span style="color:#a7f3d0">${c.woundType === 'poison' ? 'Toxicology' : 'Coroner'}: ${escapeLogHtml(cv.by || 'Gravetender')} — ${escapeLogHtml(formatWoundLabel(cv.weapon))}${cv.primeSuspectName ? ` (Match: ${escapeLogHtml(cv.primeSuspectName)})` : ''}</span>`)
+              ? `<span style="color:#fca5a5">Coroner: ${escapeLogHtml(cv.by || 'Undertaker')} — Inconclusive / Murky</span>`
+              : `<span style="color:#a7f3d0">${c.woundType === 'poison' ? 'Toxicology' : 'Coroner'}: ${escapeLogHtml(cv.by || 'Undertaker')} — ${escapeLogHtml(formatWoundLabel(cv.weapon))}${cv.primeSuspectName ? ` (Match: ${escapeLogHtml(cv.primeSuspectName)})` : ''}</span>`)
             : '<span style="color:#94a3b8">Coroner: Pending autopsy</span>';
           const auditLine = c.poisonAuditedBySleuth
             ? `<div style="font-size:10px; color:#5eead4; margin-bottom:4px;">\u2697 Formulary Audit: ${c.poisonSupplierName ? `Traced supplier ${escapeLogHtml(c.poisonSupplierName)} via Alchemy Ledger` : 'Matched missing nightshade tinctures on Alchemy Ledger'}</div>`
@@ -770,14 +774,14 @@ window.Sim = window.Sim || {};
                 const watchTag = sr.isCondemned
                   ? '<span class="anchor-badge anchor-watch">Condemned</span>'
                   : (sr.isImprisoned
-                    ? '<span class="anchor-badge anchor-watch">In Gaol</span>'
+                    ? '<span class="anchor-badge anchor-watch">In Jail</span>'
                     : (sr.watchDispatched ? '<span class="anchor-badge anchor-watch">Watch Dispatched</span>' : ''));
                 const sObj = App.npcs[sr.id - 1];
                 const barCol = sr.hasAnchor ? '#ef4444' : '#f59e0b';
                 return `
                   <div class="suspect-row">
                     <div class="suspect-row-top">
-                      <span>${sObj ? formatNpcLink(sObj, ` (${sr.calling})`, sr.hasAnchor) : escapeLogHtml(sr.name)}</span>
+                      <span>${sObj ? formatNpcLink(sObj, ` (${Sim.getCallingDisplayName ? Sim.getCallingDisplayName(sr.calling) : sr.calling})`, sr.hasAnchor) : escapeLogHtml(sr.name)}</span>
                       <span style="color:#cbd5e1; font-weight:700;">${pct}%</span>
                     </div>
                     <div class="suspect-bar-track"><div class="suspect-bar-fill" style="width:${Math.max(4, pct)}%; background:${barCol}"></div></div>
@@ -1109,13 +1113,13 @@ window.Sim = window.Sim || {};
 
     setPanelHtml(inspectorEl, `${forecastBanner}
       <div class="npc-card-header">
-        <span class="npc-name" style="color:#60a5fa">\u26D3 Stone Gaol Cell</span>
+        <span class="npc-name" style="color:#60a5fa">\u26D3 Town Jail Cell</span>
         <span class="stage-badge adult">(${x}, ${y})</span>
       </div>
       ${buildEstateShortcutBtn(x, y)}
       <div class="meta-grid" style="margin-top:6px;">
         <div class="meta-box">Occupancy: <b>${inmates.length} / 2 Inmates</b></div>
-        <div class="meta-box">Warden: ${warden ? formatNpcLink(warden) : '<span class="npc-dead-ref">Vacant</span>'}</div>
+        <div class="meta-box">Sheriff: ${warden ? formatNpcLink(warden) : '<span class="npc-dead-ref">Vacant</span>'}</div>
       </div>
       <div style="margin: 8px 0 4px; font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase;">Detained Prisoners</div>
       ${inmatesHtml}
@@ -1225,7 +1229,7 @@ window.Sim = window.Sim || {};
       return;
     }
     const tk = findVillageStationOwner((n) => n.calling === 'Tavernkeep');
-    const tkStatus = tk ? (tk.action || 'Tending the bar') : 'Seeking Tavernkeep';
+    const tkStatus = tk ? (tk.action || 'Tending the bar') : 'Seeking Bartender';
     const aleNow = w.tavernAle || 0;
     const aleCap = w.tavernAleCap || 60;
     const alePct = Math.max(0, Math.min(100, Math.round((aleNow / Math.max(1, aleCap)) * 100)));
@@ -1245,7 +1249,7 @@ window.Sim = window.Sim || {};
       ${buildEstateShortcutBtn(x, y)}
       ${renderBarHtml(live, 'bv-ale', `Ale Casks (${aleNow}/${aleCap})`, alePct, alePct < 20 ? '#ef4444' : '#f59e0b')}
       <div class="meta-grid" style="margin-top:6px;">
-        <div class="meta-box" style="grid-column: span 2;">Tavernkeep: ${tk ? formatNpcLink(tk) : '<span class="npc-dead-ref">Seeking Tavernkeep</span>'}</div>
+        <div class="meta-box" style="grid-column: span 2;">Tavernkeep: ${tk ? formatNpcLink(tk) : '<span class="npc-dead-ref">Seeking Bartender</span>'}</div>
         <div class="meta-box" style="grid-column: span 2;">Status: <span data-stat="bv-tk-status">${escapeLogHtml(tkStatus)}</span></div>
         <div class="meta-box">Patrons Inside: <b data-stat="bv-patrons">${patrons}</b></div>
         <div class="meta-box">Lifetime Pours: <b data-stat="bv-pours">${s.tavernMugsServed || 0}</b></div>
@@ -1267,7 +1271,7 @@ window.Sim = window.Sim || {};
     const isBar = tile.type === T.BAR_COUNTER;
     const title = isBar ? '\uD83C\uDF7B Mead Hall Bar Counter' : '\uD83C\uDF7B Mead Hall Feast Table';
     const tk = findVillageStationOwner((n) => n.calling === 'Tavernkeep');
-    const tkStatus = tk ? (tk.action || 'Pouring mead') : 'Seeking Tavernkeep';
+    const tkStatus = tk ? (tk.action || 'Pouring mead') : 'Seeking Bartender';
     const aleNow = w.tavernAle || 0;
     const aleCap = w.tavernAleCap || 60;
     const s = w.stats || {};
@@ -1295,7 +1299,7 @@ window.Sim = window.Sim || {};
       </div>
       ${buildEstateShortcutBtn(x, y)}
       <div class="meta-grid" style="margin-top:6px;">
-        <div class="meta-box" style="grid-column: span 2;">Tavernkeep: ${tk ? formatNpcLink(tk) : '<span class="npc-dead-ref">Seeking Tavernkeep</span>'}</div>
+        <div class="meta-box" style="grid-column: span 2;">Tavernkeep: ${tk ? formatNpcLink(tk) : '<span class="npc-dead-ref">Seeking Bartender</span>'}</div>
         <div class="meta-box" style="grid-column: span 2;">Status: <span data-stat="tt-tk-status">${escapeLogHtml(tkStatus)}</span></div>
         <div class="meta-box">Ale Stock: <b data-stat="tt-ale">${aleNow} / ${aleCap} Casks</b></div>
         <div class="meta-box">Pours / Brawls: <b data-stat="tt-pours">${s.tavernMugsServed || 0}</b> / <b data-stat="tt-brawls" style="color:#fb923c">${s.tavernBrawls || 0}</b></div>
@@ -1395,7 +1399,7 @@ window.Sim = window.Sim || {};
       ? 'Denied Hallowed Ground (Wild Fringe)'
       : (isHallowedCairn
         ? (mem.reinterredBy ? `Consecrated Cemetery (Re-interred by ${escapeLogHtml(mem.reinterredBy)})` : 'Consecrated Civic Cemetery')
-        : (isHomesteadCairn ? `Private Homestead Yard${tile.homesteadEstateId ? ` (Estate #${tile.homesteadEstateId})` : ''}` : 'Unconsecrated Wayside Ground'));
+        : (isHomesteadCairn ? `Private Homestead Yard${tile.homesteadEstateId ? ` (${escapeLogHtml(App.world.getEstateDisplayName ? App.world.getEstateDisplayName(tile.homesteadEstateId, App.npcs) : `Estate #${tile.homesteadEstateId}`)})` : ''}` : 'Unconsecrated Wayside Ground'));
 
     const causeLabels = {
       oldAge: 'Passed peacefully of old age',
@@ -1403,7 +1407,7 @@ window.Sim = window.Sim || {};
       cold: 'Claimed by the bitter cold',
       fire: 'Lost to a wildfire',
       combat: 'Fell in a village skirmish',
-      execution: 'Executed by tribunal verdict — cast outside hallowed ground',
+      execution: 'Executed by trial verdict — cast outside hallowed ground',
       murder: 'Murdered in the dark—honored by the village'
     };
     const causeStr = causeLabels[mem.cause] || (isPariahCairn ? 'Cast out from the clan in life and death' : 'Remembered by the settlement');
@@ -1444,7 +1448,7 @@ window.Sim = window.Sim || {};
       ${buildEstateShortcutBtn(x, y)}
       <div style="font-size:12px; color:#e2e8f0; margin-top:4px; margin-bottom:6px;">
         ${isPariahCairn ? 'Marks' : 'In Memory of'} <b style="color:${isPariahCairn ? '#fca5a5' : '#fde68a'}">${escapeLogHtml(honoredName)}</b>
-        ${mem.gen ? `<span style="color:#94a3b8"> • Gen ${mem.gen} (${mem.ageDays || '?'}d)${decCalling ? ` • ${escapeLogHtml(decCalling)}` : ''}</span>` : ''}
+        ${mem.gen ? `<span style="color:#94a3b8"> • Gen ${mem.gen} (${mem.ageDays || '?'}d)${decCalling ? ` • ${escapeLogHtml(Sim.getCallingDisplayName ? Sim.getCallingDisplayName(decCalling) : decCalling)}` : ''}</span>` : ''}
       </div>
       <div class="npc-action">"${causeStr}"</div>
       <div class="meta-grid">
@@ -1685,7 +1689,7 @@ window.Sim = window.Sim || {};
           ? ` &bull; <span style="color:#fde68a">Vote: ${escapeLogHtml(vs.title)} (Council Taking Dais &mdash; Doors Opening)</span>`
           : ` &bull; <span style="color:#fde68a">Vote: ${escapeLogHtml(vs.title)} (${vs.ballotCount || 0}/${(vs.eligibleIds && vs.eligibleIds.length) || 0})</span>`)
         : ' &bull; <span style="color:#94a3b8">Hall in Recess</span>';
-      residentsHtml = `<span style="color:#fde68a">Civic Assembly Hall &bull; Public Seat of Council</span> &bull; Reeve: ${rve ? formatNpcLink(rve) : '<span class="npc-dead-ref">Unseated</span>'}${vsHtml}`;
+      residentsHtml = `<span style="color:#fde68a">Town Assembly Hall &bull; Public Seat of Council</span> &bull; Mayor: ${rve ? formatNpcLink(rve) : '<span class="npc-dead-ref">Unseated</span>'}${vsHtml}`;
       resSig = `moot:${rve ? rve.id : 0}:${vs ? `${vs.id}:${vs.doorsOpen === false ? 0 : 1}:${vs.ballotCount}` : 'idle'}`;
     } else if (est && est.isTavern) {
       let tkNpc = null;
@@ -1696,7 +1700,7 @@ window.Sim = window.Sim || {};
       const patrons = App.world.countTavernPatrons ? App.world.countTavernPatrons(App.npcs) : 0;
       const aleNow = App.world.tavernAle || 0;
       const aleCap = App.world.tavernAleCap || 60;
-      const tkHtml = tkNpc ? formatNpcLink(tkNpc) : '<span class="npc-dead-ref">Seeking Tavernkeep</span>';
+      const tkHtml = tkNpc ? formatNpcLink(tkNpc) : '<span class="npc-dead-ref">Seeking Bartender</span>';
       residentsHtml = `<span style="color:#fde68a">Neutral Civic Mead Hall</span> &bull; Keep: ${tkHtml} &bull; Ale: <b>${aleNow}/${aleCap}</b> &bull; Patrons: <b>${patrons}</b>`;
       resSig = `tavern:${tkNpc ? tkNpc.id : 0}:${aleNow}:${patrons}`;
     } else if (resInfo) {
@@ -1718,8 +1722,16 @@ window.Sim = window.Sim || {};
         resSig = livingList.map((o) => `${o.id}:${o.name}:${o.getStage()}:${ownerSet.indexOf(o.id) !== -1 ? 1 : 0}`).join(',');
       } else if (est && (est.isVacant || resInfo.isVacant)) {
         const formerName = (hist && hist.lastOwnerNames) ? ` <span style="color:#64748b;font-size:10.5px;">(formerly ${escapeLogHtml(hist.lastOwnerNames)})</span>` : '';
-        residentsHtml = `<span class="estate-vacant-pill">Vacant (Claimable)</span>${formerName}`;
-        resSig = `vacant:${(hist && hist.lastOwnerNames) || ''}`;
+        const isDerelict = Boolean(est.derelictForSalvage || (hist && hist.derelictForSalvage));
+        const vsd = (est.vacantSinceDay > 0) ? est.vacantSinceDay : ((hist && hist.vacantSinceDay > 0) ? hist.vacantSinceDay : 0);
+        const daysVac = vsd > 0 ? Math.max(0, Math.min(15, (App.world.day || 1) - vsd)) : 0;
+        if (isDerelict) {
+          residentsHtml = `<span class="estate-derelict-pill">Derelict &bull; Marked for Salvage</span>${formerName}`;
+          resSig = `derelict:${(hist && hist.lastOwnerNames) || ''}`;
+        } else {
+          residentsHtml = `<span class="estate-vacant-pill">Vacant (${daysVac}/15d)</span>${formerName}`;
+          resSig = `vacant:${daysVac}:${(hist && hist.lastOwnerNames) || ''}`;
+        }
         if (resInfo.squatters && resInfo.squatters.length > 0) {
           const sqLinks = resInfo.squatters
             .map((sq) => formatNpcLink(sq, sq.isExiled ? ' (Exile)' : ' (Drifter)', Boolean(sq.isExiled)))
@@ -1755,8 +1767,8 @@ window.Sim = window.Sim || {};
         else if (rmRole === 'boarding_hall') { roleTitle = 'Boarding Hall'; roleBonus = 'Commonfolk lofts'; wingColor = '#d6b88d'; }
         else if (rmRole === 'morgue') { roleTitle = 'Stone Morgue Wing'; roleBonus = 'Autopsy & custody'; wingColor = '#94a3b8'; }
         else if (rmRole === 'hearth') { roleTitle = 'Hearth'; roleBonus = 'Estate heat anchor'; wingColor = '#f59e0b'; }
-        else if (rmRole === 'bedchamber') { roleTitle = 'Bedchamber'; roleBonus = '+25% sleep/HP recovery'; wingColor = '#c084fc'; }
-        else if (rmRole === 'larder') { roleTitle = 'Larder'; roleBonus = '-40% rot • +35% cap'; wingColor = '#38bdf8'; }
+        else if (rmRole === 'bedchamber') { roleTitle = 'Bedroom'; roleBonus = '+25% sleep/HP recovery'; wingColor = '#c084fc'; }
+        else if (rmRole === 'larder') { roleTitle = 'Pantry'; roleBonus = '-40% rot • +35% cap'; wingColor = '#38bdf8'; }
         else if (rmRole === 'workshop') { roleTitle = 'Workshop'; roleBonus = '+15% work speed'; wingColor = '#14b8a6'; }
         return `
           <div class="deed-wing-row" style="border-left-color:${wingColor}">
@@ -1780,16 +1792,16 @@ window.Sim = window.Sim || {};
         return `${fid}:${fOwner}`;
       }).join(',');
       feudHtml = resInfo.feudEstateIds.map((fid) => {
-        const fRes = App.world.getEstateResidentsInfo(fid, App.npcs);
-        const fOwner = (fRes && !fRes.isAbandoned && fRes.leadOwnerName) ? ` (${escapeLogHtml(fRes.leadOwnerName)})` : '';
-        return `<button type="button" class="deed-feud-btn" data-jump-estate="${fid}">\u2694\uFE0F Estate #${fid}${fOwner}</button>`;
+        const fDisp = App.world.getEstateDisplayName ? App.world.getEstateDisplayName(fid, App.npcs) : `Estate #${fid}`;
+        return `<button type="button" class="deed-feud-btn" data-jump-estate="${fid}">\u2694\uFE0F ${escapeLogHtml(fDisp)}</button>`;
       }).join(' ');
     }
 
     const coordTag = sx >= 0 ? `(${sx}, ${sy})` : `(${minX}, ${minY})`;
 
     const houseTitle = ((est && est.houseName) || (hist && hist.houseName)) || '';
-    const headerTitleText = houseTitle ? `Estate #${eid} • ${escapeLogHtml(houseTitle)}` : `Estate #${eid} Deed`;
+    const estDisplayName = App.world.getEstateDisplayName ? App.world.getEstateDisplayName(eid, App.npcs) : (houseTitle || `Estate #${eid}`);
+    const headerTitleText = escapeLogHtml(estDisplayName);
     const deedActionStr = est
       ? (hearthLit ? 'Warm Lit Stone Hearth • Enclosed Roof' : (hasHearth ? 'Enclosed Roof • Hearth Unlit' : 'Enclosed Roof • No Indoor Hearth Yet'))
       : 'Open-Air Breached Ruin (Perimeter Damaged)';
@@ -1832,11 +1844,14 @@ window.Sim = window.Sim || {};
     live.classes['deed-heat-pill'] = heatPillClass;
     live.texts['deed-comfort-val'] = est ? `Comfort ${est.comfort || 0}/100` : 'Comfort 0/100';
 
-    const structKey = `${entityKey}|${fcSec.structSig}|${visTab}|${coordTag}|${Boolean(est)}|${houseTitle}|${tierLabel}|${estTier}|${isHeated ? 1 : 0}|${resSig}|${feudSig}|${wingsHtml.length}|${yardLamps > 0 ? 1 : 0}`;
+    const structKey = `${entityKey}|${fcSec.structSig}|${visTab}|${coordTag}|${Boolean(est)}|${estDisplayName}|${houseTitle}|${tierLabel}|${estTier}|${isHeated ? 1 : 0}|${resSig}|${feudSig}|${wingsHtml.length}|${yardLamps > 0 ? 1 : 0}`;
     setPanelHtml(inspectorEl, `${forecastBanner}
       <div class="npc-card-header">
-        <span class="npc-name" style="color:${headerColor}">${headerTitleText}</span>
-        <span class="stage-badge adult">${coordTag}</span>
+        <span data-estate-rename-wrap="${eid}" style="display:inline-flex; align-items:center; min-width:0; gap:4px;">
+          <span class="npc-name" data-action="rename-estate-title" data-estate-id="${eid}" style="color:${headerColor}" title="Double-click or click ✎ to rename">${headerTitleText}</span>
+          <button type="button" class="rename-inline-btn" data-action="start-estate-rename" data-estate-id="${eid}" title="Rename property">&#9998;</button>
+        </span>
+        <span class="stage-badge adult" title="Estate #${eid}">#${eid} &bull; ${coordTag}</span>
       </div>
       <div class="estate-status-strip">
         <span class="estate-tier-badge tier-${estTier}">${escapeLogHtml(tierBadgeText)}</span>
@@ -1852,7 +1867,7 @@ window.Sim = window.Sim || {};
       </div>
       <div style="margin: 8px 0 3px; font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase;">Rooms &amp; Architectural Wings (${est ? est.roomCount : 0})</div>
       <div class="deed-wing-list">${wingsHtml}</div>
-      <div style="margin: 6px 0 3px; font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase;">Walls, Furnishings &amp; Homestead Larder</div>
+      <div style="margin: 6px 0 3px; font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase;">Walls, Furnishings &amp; Home Pantry</div>
       <div class="meta-grid">
         <div class="meta-box">Walls: <b data-stat="deed-walls">${stoneWalls} Stone, ${woodWalls} Wood</b></div>
         <div class="meta-box">Doors / Beds: <b data-stat="deed-doors-beds">${doors}D • ${beds} Bed${beds === 1 ? '' : 's'}</b></div>
@@ -2067,12 +2082,12 @@ window.Sim = window.Sim || {};
     const entityKey = `moot_hall:${x},${y}`;
     if (!tile || (!isDais && !isUrn && !isBench)) {
       App.clearSelection();
-      setPanelHtml(inspectorEl, 'The Civic Moot Hall prop is no longer here.', `empty-state${visTab ? '' : ' hidden'}`, { entityKey, structKey: `${entityKey}:gone:${visTab}`, live });
+      setPanelHtml(inspectorEl, 'The Town Hall prop is no longer here.', `empty-state${visTab ? '' : ' hidden'}`, { entityKey, structKey: `${entityKey}:gone:${visTab}`, live });
       return;
     }
     const mh = w.mootHall;
-    const propTitle = isDais ? 'Council Dais' : (isUrn ? 'Ballot Urn' : 'Moot Hall Pew');
-    const hallSub = mh ? `Grand Moot Hall (${mh.w}x${mh.h} • ${(mh.benches && mh.benches.length) || 0} pews)` : 'Civic Moot Hall';
+    const propTitle = isDais ? 'Council Dais' : (isUrn ? 'Ballot Urn' : 'Town Hall Pew');
+    const hallSub = mh ? `Grand Town Hall (${mh.w}x${mh.h} • ${(mh.benches && mh.benches.length) || 0} pews)` : 'Town Hall';
     const c = w.council;
     const rve = c && c.formed ? w.getCouncilOfficial('reeve', App.npcs) : null;
     const wdn = c && c.formed ? w.getCouncilOfficial('warden', App.npcs) : null;
@@ -2118,9 +2133,9 @@ window.Sim = window.Sim || {};
           <span class="badge" style="color:#fde68a;border-color:#f59e0b">Term ${c ? c.termNumber : 0}</span>
         </div>
         <div style="margin-top:6px;">
-          ${seatRow('Reeve', rve)}
-          ${seatRow('Warden', wdn)}
-          ${seatRow('Steward', stw)}
+          ${seatRow('Mayor', rve)}
+          ${seatRow('Sheriff', wdn)}
+          ${seatRow('Treasurer', stw)}
         </div>
         ${sessionHtml}
       </div>`;
@@ -2195,7 +2210,7 @@ window.Sim = window.Sim || {};
       forge:        { kind: 'forge',        tileTypes: [T.FORGE_LEDGER, T.BLOOMERY, T.ANVIL, T.ARMORY_RACK],    highlightColor: '#f59e0b', quickLabel: '\u2692 Inspect Forge Station',      render: renderForgePropInspector },
       alchemy:      { kind: 'alchemy',      tileTypes: [T.ALEMBIC, T.APOTHECARY_SHELF, T.ALCHEMY_LEDGER],       highlightColor: '#14b8a6', quickLabel: '\u2697 Inspect Apothecary',         render: renderAlchemyPropInspector },
       boarding_hall:{ kind: 'boarding_hall',tileTypes: [T.LOFT_STAIRS],                                         highlightColor: '#d6b88d', quickLabel: '\uD83D\uDECF Inspect Boarding Hall', render: renderBoardingHallInspector },
-      moot_hall:    { kind: 'moot_hall',    tileTypes: [T.COUNCIL_DAIS, T.BALLOT_URN, T.MOOT_BENCH],            highlightColor: '#f59e0b', quickLabel: '\u2696 Inspect Moot Hall',          render: renderMootHallInspector },
+      moot_hall:    { kind: 'moot_hall',    tileTypes: [T.COUNCIL_DAIS, T.BALLOT_URN, T.MOOT_BENCH],            highlightColor: '#f59e0b', quickLabel: '\u2696 Inspect Town Hall',          render: renderMootHallInspector },
       fishing_dock: { kind: 'fishing_dock', tileTypes: [T.FISHING_DOCK],                                        highlightColor: '#38bdf8', quickLabel: '\uD83C\uDFA3 Inspect Pier',         render: renderFishingPropInspector },
       fish_trap:    { kind: 'fish_trap',    tileTypes: [T.FISH_TRAP],                                           highlightColor: '#7dd3fc', quickLabel: '\uD83E\uDDF1 Inspect Fish Trap',    render: renderFishingPropInspector },
       dead_drop:    { kind: 'dead_drop',    tileTypes: [T.DEAD_DROP],                                           highlightColor: '#d97706', quickLabel: '\uD83D\uDCE6 Inspect Dead Drop',    render: renderDeadDropInspector },
@@ -2209,6 +2224,7 @@ window.Sim = window.Sim || {};
       brewing_vat:  { kind: 'brewing_vat',  tileTypes: [T.BREWING_VAT],                                         highlightColor: '#f59e0b', render: renderBrewingVatInspector },
       tavern_table: { kind: 'tavern_table', tileTypes: [T.TAVERN_TABLE, T.BAR_COUNTER],                         highlightColor: '#d97706', render: renderTavernTableInspector },
       fun_prop:     { kind: 'fun_prop',     tileTypes: [T.FLOWER_TROUGH, T.CARVED_LANTERN, T.FOUNDERS_STATUE, T.DICE_TABLE, T.BARD_STAGE, T.ARCHERY_BUTT], highlightColor: '#f472b6', render: renderCivicFunPropInspector },
+      decor_prop:   { kind: 'decor_prop',   tileTypes: [T.DECOR_LANTERN, T.DECOR_BRAZIER, T.DECOR_BANNER_POST, T.DECOR_FLOWER_BED, T.DECOR_HEDGE, T.DECOR_FOUNTAIN, T.DECOR_BENCH, T.DECOR_FENCE, T.DECOR_SIGNPOST, T.DECOR_BARREL_CLUSTER], highlightColor: '#4ade80', render: renderCivicFunPropInspector },
       pillory:      { kind: 'pillory',      tileTypes: [T.PILLORY],                                             highlightColor: '#ef4444', render: renderCivicFunPropInspector },
       arena:        { kind: 'arena',        tileTypes: [T.ARENA_POST, T.ARENA_SAND],                            highlightColor: '#f59e0b', render: renderCivicFunPropInspector },
       market_stall: { kind: 'market_stall', tileTypes: [],                                                     highlightColor: '#f59e0b', render: renderMarketStallInspector },
@@ -2289,11 +2305,12 @@ window.Sim = window.Sim || {};
       return;
     }
     const def = w.getPlaceableDef ? w.getPlaceableDef(prop.kind) : null;
+    const isDecor = Boolean(def && def.category === 'decor');
     const refund = Math.floor((prop.cost || 0) * 0.5);
     const auraPct = Math.round((prop.auraMult !== undefined ? prop.auraMult : 1) * 100);
     let extraHtml = '';
     let extraSig = '';
-    if (prop.kind === 'pillory') {
+    if (!isDecor && prop.kind === 'pillory') {
       const occ = w.getPilloryOccupant ? w.getPilloryOccupant(prop.x0, prop.y0, App.npcs) : null;
       extraSig = occ ? `occ:${occ.id}:${occ.pilloryTomatoesHit}` : 'empty';
       extraHtml = occ
@@ -2321,6 +2338,17 @@ window.Sim = window.Sim || {};
       : '';
     const entityKey = `prop:fun:${prop.id}`;
     const structKey = `${entityKey}:${auraPct}:${uses}:${prop.tomatoCount || 0}:${prop.spectatorCount || 0}:${isLiveNow ? 1 : 0}:${extraSig}:${visTab}`;
+    const metaRows = isDecor
+      ? `<div class="meta-box">Cost: <b style="color:#fbbf24">${prop.cost} Marks</b></div>
+        <div class="meta-box">Type: <b style="color:#86efac">Cosmetic Decor</b></div>
+        <div class="meta-box">Walkable: <b>${def.walkable ? 'Yes' : 'No'}</b></div>
+        <div class="meta-box">Tile: <b>(${prop.x0}, ${prop.y0})</b></div>`
+      : `<div class="meta-box">Cost: <b style="color:#fbbf24">${prop.cost} Marks</b></div>
+        <div class="meta-box">Aura: <b style="color:#34d399">+${Math.round((prop.funAura || 0) * (prop.auraMult ?? 1))} Fun</b> (${auraPct}%)</div>
+        <div class="meta-box" style="grid-column: span 2;">${usageLabel}: <b style="color:#7dd3fc">${usageVal}</b></div>
+        <div class="meta-box" style="grid-column: span 2;">Tile: <b>(${prop.x0}, ${prop.y0})</b> • Radius: <b>${prop.funRadius || 0}</b></div>
+        ${liveBadge}
+        ${extraHtml}`;
     setPanelHtml(inspectorEl, `
       <div class="npc-card-header">
         <span class="npc-name" style="color:#fde68a">${def ? def.icon : '\uD83C\uDFAD'} ${escapeLogHtml(prop.name)}</span>
@@ -2328,12 +2356,7 @@ window.Sim = window.Sim || {};
       </div>
       <div class="npc-action">${escapeLogHtml((def && def.desc) || 'Player-placed civic structure.')}</div>
       <div class="meta-grid" style="margin-top:6px;">
-        <div class="meta-box">Cost: <b style="color:#fbbf24">${prop.cost} Marks</b></div>
-        <div class="meta-box">Aura: <b style="color:#34d399">+${Math.round((prop.funAura || 0) * (prop.auraMult ?? 1))} Fun</b> (${auraPct}%)</div>
-        <div class="meta-box" style="grid-column: span 2;">${usageLabel}: <b style="color:#7dd3fc">${usageVal}</b></div>
-        <div class="meta-box" style="grid-column: span 2;">Tile: <b>(${prop.x0}, ${prop.y0})</b> • Radius: <b>${prop.funRadius || 0}</b></div>
-        ${liveBadge}
-        ${extraHtml}
+        ${metaRows}
       </div>
       <div style="display:flex;gap:6px;margin-top:8px;">
         <button type="button" class="deed-feud-btn" data-move-prop="${prop.id}" style="flex:1; background:#0c4a6e; border-color:#38bdf8; color:#e0f2fe; padding:5px 8px;">&#9995; Move (Free)</button>
@@ -2372,7 +2395,7 @@ window.Sim = window.Sim || {};
       ? 'Public easement: passersby may walk freely without triggering homestead trespass brawls.'
       : (isPublic
         ? 'Mason-graded lane \u2014 counts as Public Right-of-Way.'
-        : 'Private approach (within 1 tile of a door, larder, or drying rack) \u2014 trespass rules apply.');
+        : 'Private approach (within 1 tile of a door, pantry, or drying rack) \u2014 trespass rules apply.');
     const snow = w.snowGrid ? w.snowGrid[idx] : 0;
     const lightLvl = w.getLightLevelAt ? w.getLightLevelAt(x, y) : 0;
 
@@ -2382,7 +2405,8 @@ window.Sim = window.Sim || {};
     if (lotEid > 0) {
       const res = w.getEstateResidentsInfo ? w.getEstateResidentsInfo(lotEid, App.npcs) : null;
       lotSummary = res ? (res.residentsSummary || '') : '';
-      lotHtml = `<button type="button" class="deed-feud-btn" data-jump-estate="${lotEid}" style="background:#1e293b;border-color:#f59e0b;color:#fde68a;">Estate #${lotEid} Yard</button> <span data-stat="road-lot-sum" style="color:#94a3b8">${escapeLogHtml(lotSummary)}</span>`;
+      const lotDisp = w.getEstateDisplayName ? w.getEstateDisplayName(lotEid, App.npcs) : `Estate #${lotEid}`;
+      lotHtml = `<button type="button" class="deed-feud-btn" data-jump-estate="${lotEid}" style="background:#1e293b;border-color:#f59e0b;color:#fde68a;">${escapeLogHtml(lotDisp)} Yard</button> <span data-stat="road-lot-sum" style="color:#94a3b8">${escapeLogHtml(lotSummary)}</span>`;
     }
 
     const events = w.getStoryEventsAt ? w.getStoryEventsAt(x, y) : [];
@@ -2479,7 +2503,7 @@ window.Sim = window.Sim || {};
     const est = (eid > 0 && w.getEstateById) ? w.getEstateById(eid) : null;
     const isPrivYard = Boolean(eid > 0 && (!est || (!est.isGaol && !est.isMootHall && !est.isTavern && !est.isBoardingHall)));
     const turfHtml = isPrivYard
-      ? `<span style="color:#fca5a5">Estate #${eid} Private Yard (Poaching Risk!)</span>`
+      ? `<span style="color:#fca5a5">${escapeLogHtml(w.getEstateDisplayName ? w.getEstateDisplayName(eid, App.npcs) : `Estate #${eid}`)} Private Yard (Poaching Risk!)</span>`
       : '<span style="color:#86efac">Wild Valley Commons (Legal Game)</span>';
     const yieldTxt = isBoar ? '2 Raw Meat + 1 Raw Hide' : '1\u20132 Raw Venison + 1 Raw Hide';
     const hpPct = Math.max(0, Math.min(100, (an.hp / Math.max(1, an.maxHp)) * 100));
@@ -2569,7 +2593,12 @@ window.Sim = window.Sim || {};
     else if (info.isResourceNode) cls += ' is-resource';
     el.className = cls;
 
-    let html = `<div class="tht-head"><span>${escapeLogHtml(info.structureLabel)}</span><span class="tht-coords">(${gx},${gy})</span></div>`;
+    const hasRug = Boolean(App.isBedchamberRugTile && App.isBedchamberRugTile(App.world, gx, gy));
+    const hasDining = !hasRug && Boolean(App.isDiningTableTile && App.isDiningTableTile(App.world, gx, gy));
+    const headLabel = hasRug
+      ? `${info.structureLabel} \u2022 Woven Rug`
+      : (hasDining ? `${info.structureLabel} \u2022 Dining Table` : info.structureLabel);
+    let html = `<div class="tht-head"><span>${escapeLogHtml(headLabel)}</span><span class="tht-coords">(${gx},${gy})</span></div>`;
     if (info.estateLabel) {
       html += `<div class="tht-estate">${escapeLogHtml(info.estateLabel)}</div>`;
     }
@@ -2673,7 +2702,7 @@ window.Sim = window.Sim || {};
   function isReplayableEntry(entry) {
     if (!entry) return false;
     if (entry.category === 'crime' || entry.category === 'drama') return true;
-    return /\b(MURDER|ARSON|THEFT|PILFER|STOLE|EXTORT|SHAKEDOWN|INTIMIDAT|BRAWL|SKIRMISH|TRIBUNAL|VERDICT|CONVICT|EXECUTED|EXECUTION|UNMASKED|WARRANT|SLEUTH|BREAKTHROUGH|AUTOPSY|CORONER|COLLAPSE|TYRANT|RITUAL|POISON|EXILE|WILDFIRE|SYNDICATE|CULT|EUREKA|ELECTION|CHARTER|REFERENDUM|MOOT HALL|MOOT SUMMONS)\b/i.test(entry.text || '');
+    return /\b(MURDER|ARSON|THEFT|PILFER|STOLE|EXTORT|SHAKEDOWN|INTIMIDAT|BRAWL|SKIRMISH|TRIBUNAL|TRIAL|VERDICT|CONVICT|EXECUTED|EXECUTION|UNMASKED|WARRANT|SLEUTH|BREAKTHROUGH|AUTOPSY|CORONER|COLLAPSE|TYRANT|RITUAL|POISON|EXILE|WILDFIRE|SYNDICATE|CULT|EUREKA|ELECTION|CHARTER|REFERENDUM|MOOT HALL|MOOT SUMMONS|TOWN HALL|TOWN SUMMONS|TOWN JAIL|STOCKS|MAYOR|SHERIFF|TREASURER|BEDROOM|PANTRY)\b/i.test(entry.text || '');
   }
 
   function formatChronicleInnerHtml(entry) {
@@ -2829,7 +2858,7 @@ window.Sim = window.Sim || {};
         if (uiCouncilEl.textContent !== nextText) uiCouncilEl.textContent = nextText;
         const cCls = `council-hud-pill is-seated ${regClass}`;
         if (uiCouncilEl.className !== cCls) uiCouncilEl.className = cCls;
-        const cTitle = `Reeve: ${reeve.name} • Warden: ${warden ? warden.name : 'Vacant'} • Steward: ${steward ? steward.name : 'Vacant'}\nDecree: ${c.decree} (Next Election: D${c.nextElectionDay})`;
+        const cTitle = `Mayor: ${reeve.name} • Sheriff: ${warden ? warden.name : 'Vacant'} • Treasurer: ${steward ? steward.name : 'Vacant'}\nDecree: ${c.decree} (Next Election: D${c.nextElectionDay})`;
         if (uiCouncilEl.title !== cTitle) uiCouncilEl.title = cTitle;
       } else {
         if (uiCouncilEl.textContent !== 'Unseated') uiCouncilEl.textContent = 'Unseated';
@@ -3269,11 +3298,11 @@ window.Sim = window.Sim || {};
           const gTip = gTipMap[gRole] || gRole;
           parts.push(`<span class="r-badge r-badge-genius" title="${escapeLogHtml(`\u2726 ${gRole}: ${gTip}`)}">\u2726 ${escapeLogHtml(gRole)}</span>`);
         }
-        if (councilTitle === 'Reeve') parts.push('<span class="r-badge r-badge-reeve">[REEVE]</span>');
-        else if (councilTitle === 'Warden') parts.push('<span class="r-badge r-badge-warden">[WARDEN]</span>');
-        else if (councilTitle === 'Steward') parts.push('<span class="r-badge r-badge-steward">[STEWARD]</span>');
+        if (councilTitle === 'Reeve') parts.push('<span class="r-badge r-badge-reeve">[MAYOR]</span>');
+        else if (councilTitle === 'Warden') parts.push('<span class="r-badge r-badge-warden">[SHERIFF]</span>');
+        else if (councilTitle === 'Steward') parts.push('<span class="r-badge r-badge-steward">[TREASURER]</span>');
         if (n.bloodiedTimer > 0) parts.push('<span class="r-badge r-badge-blood">Bloodied!</span>');
-        if (n.isImprisoned) parts.push('<span class="r-badge r-badge-suspect">Gaol</span>');
+        if (n.isImprisoned) parts.push('<span class="r-badge r-badge-suspect">Jail</span>');
         else if (n.isCondemned) parts.push('<span class="r-badge r-badge-condemned">Condemned</span>');
         else if (isPrimeSuspect) parts.push('<span class="r-badge r-badge-suspect">Suspect</span>');
         if (theftMarks > 0 && !n.isExiled && !n.isImprisoned) parts.push(`<span class="r-badge r-badge-suspect">Thief ${theftMarks}/3</span>`);
@@ -3283,7 +3312,8 @@ window.Sim = window.Sim || {};
       }
 
       const cDef = (Sim.CALLINGS && Sim.CALLINGS[role]) || { color: '#94a3b8' };
-      const roleDisp = (cDef.isGeniusCalling || (n.geniusRole && role === n.geniusRole)) ? `\u2726 ${role}` : role;
+      const roleLabel = (Sim.getCallingDisplayName && Sim.CALLINGS && Sim.CALLINGS[role]) ? Sim.getCallingDisplayName(role) : role;
+      const roleDisp = (cDef.isGeniusCalling || (n.geniusRole && role === n.geniusRole)) ? `\u2726 ${roleLabel}` : roleLabel;
       if (rec.callingBadge.textContent !== roleDisp) {
         rec.callingBadge.textContent = roleDisp;
         rec.callingBadge.style.color = cDef.color;
@@ -3480,9 +3510,9 @@ window.Sim = window.Sim || {};
         <div class="stats-title">Illmanor Council (Term ${cn.termNumber} • Next Election: D${cn.nextElectionDay})</div>
         <div class="meta-grid" style="margin-top:4px;">
           <div class="meta-box decree-text" style="grid-column: span 2; border-left: 2px solid ${regColor};" title="${escapeLogHtml(cn.decree)}">Regime Decree: <b style="color:${regColor}">${escapeLogHtml(cn.decree)}</b></div>
-          <div class="meta-box">[REEVE]: ${rNpc ? formatNpcLink(rNpc) : '<span class="npc-dead-ref">Vacant</span>'}</div>
-          <div class="meta-box">[WARDEN]: ${wNpc ? formatNpcLink(wNpc) : '<span class="npc-dead-ref">Vacant</span>'}</div>
-          <div class="meta-box">[STEWARD]: ${stNpc ? formatNpcLink(stNpc) : '<span class="npc-dead-ref">Vacant</span>'}</div>
+          <div class="meta-box">[MAYOR]: ${rNpc ? formatNpcLink(rNpc) : '<span class="npc-dead-ref">Vacant</span>'}</div>
+          <div class="meta-box">[SHERIFF]: ${wNpc ? formatNpcLink(wNpc) : '<span class="npc-dead-ref">Vacant</span>'}</div>
+          <div class="meta-box">[TREASURER]: ${stNpc ? formatNpcLink(stNpc) : '<span class="npc-dead-ref">Vacant</span>'}</div>
           <div class="meta-box">Lobbying / Bribes: <b>${s.councilLobbyActs || 0}</b> / <b style="color:#fbbf24">${s.councilBribes || 0}</b></div>
           ${(s.councilPardons || s.councilTithes || s.tyrantOverthrows) ? `<div class="meta-box" style="grid-column: span 2;">Pardons: <b style="color:#fbbf24">${s.councilPardons || 0}</b> • Tithes: <b>${s.councilTithes || 0}</b> • Overthrows: <b style="color:#f87171">${s.tyrantOverthrows || 0}</b></div>` : ''}
         </div>
@@ -3520,15 +3550,15 @@ window.Sim = window.Sim || {};
       : '<div style="font-size:11px; color:#64748b;">Waiting for thoughts & dialogue...</div>';
 
     const callingsParts = [];
-    if (callingCounts['Hearth Priest'] > 0) callingsParts.push(`<b style="color:#fde68a">${callingCounts['Hearth Priest']}</b> Priest${callingCounts['Hearth Priest'] > 1 ? 's' : ''}`);
-    if (callingCounts['Watchman'] > 0) callingsParts.push(`<b style="color:#93c5fd">${callingCounts['Watchman']}</b> Watchm${callingCounts['Watchman'] > 1 ? 'en' : 'an'}`);
+    if (callingCounts['Hearth Priest'] > 0) callingsParts.push(`<b style="color:#fde68a">${callingCounts['Hearth Priest']}</b> Chaplain${callingCounts['Hearth Priest'] > 1 ? 's' : ''}`);
+    if (callingCounts['Watchman'] > 0) callingsParts.push(`<b style="color:#93c5fd">${callingCounts['Watchman']}</b> Guard${callingCounts['Watchman'] > 1 ? 's' : ''}`);
     if (callingCounts['Healer'] > 0) callingsParts.push(`<b style="color:#6ee7b7">${callingCounts['Healer']}</b> Healer${callingCounts['Healer'] > 1 ? 's' : ''}`);
     if (callingCounts['Mason'] > 0) callingsParts.push(`<b style="color:#cbd5e1">${callingCounts['Mason']}</b> Mason${callingCounts['Mason'] > 1 ? 's' : ''}`);
     if (callingCounts['Provisioner'] > 0) callingsParts.push(`<b style="color:#fdba74">${callingCounts['Provisioner']}</b> Provisioner${callingCounts['Provisioner'] > 1 ? 's' : ''}`);
     if (callingCounts['Grove Tender'] > 0) callingsParts.push(`<b style="color:#86efac">${callingCounts['Grove Tender']}</b> Grove`);
     if (callingCounts['Hunter'] > 0) callingsParts.push(`<b style="color:#ea580c">${callingCounts['Hunter']}</b> Hunter${callingCounts['Hunter'] > 1 ? 's' : ''}`);
-    if (callingCounts['Gravetender'] > 0) callingsParts.push(`<b style="color:#a78bfa">${callingCounts['Gravetender']}</b> Gravetender${callingCounts['Gravetender'] > 1 ? 's' : ''}`);
-    if (callingCounts['Tavernkeep'] > 0) callingsParts.push(`<b style="color:#f59e0b">${callingCounts['Tavernkeep']}</b> Tavernkeep`);
+    if (callingCounts['Gravetender'] > 0) callingsParts.push(`<b style="color:#a78bfa">${callingCounts['Gravetender']}</b> Undertaker${callingCounts['Gravetender'] > 1 ? 's' : ''}`);
+    if (callingCounts['Tavernkeep'] > 0) callingsParts.push(`<b style="color:#f59e0b">${callingCounts['Tavernkeep']}</b> Bartender${callingCounts['Tavernkeep'] > 1 ? 's' : ''}`);
     if (callingCounts['Sleuth'] > 0) callingsParts.push(`<b style="color:#38bdf8">${callingCounts['Sleuth']}</b> \u2726 Sleuth`);
     if (callingCounts['Cultivator'] > 0) callingsParts.push(`<b style="color:#10b981">${callingCounts['Cultivator']}</b> \u2726 Cultivator${callingCounts['Cultivator'] > 1 ? 's' : ''}`);
     if (callingCounts['Blacksmith'] > 0) callingsParts.push(`<b style="color:#f59e0b">${callingCounts['Blacksmith']}</b> \u2726 Blacksmith`);
@@ -3564,7 +3594,7 @@ window.Sim = window.Sim || {};
           <div class="meta-box">Crowded: <b style="color:#c084fc">${moodCounts.Crowded}</b> • Anxious: <b style="color:#fb923c">${moodCounts.Anxious}</b></div>
           <div class="meta-box">Desperate: <b style="color:#f87171">${moodCounts.Desperate}</b></div>
           <div class="meta-box" style="grid-column: span 2; border-left: 2px solid #f472b6;">Avg Fun: <b style="color:#f9a8d4">${alivePop > 0 ? Math.round(sumFun / alivePop) : 65}/100</b> • Marks: <b style="color:#fbbf24">${App.world.civicMarks || 0}</b> • Civic Props: <b>${(App.world.playerProps && App.world.playerProps.length) || 0}</b></div>
-          <div class="meta-box" style="grid-column: span 2;">Pillory Terms: <b>${s.pillorySentences || 0}</b> • Tomatoes: <b style="color:#f87171">${s.tomatoThrows || 0}</b> • Arena Bouts: <b style="color:#fbbf24">${s.arenaBouts || 0}</b></div>
+          <div class="meta-box" style="grid-column: span 2;">Stocks Terms: <b>${s.pillorySentences || 0}</b> • Tomatoes: <b style="color:#f87171">${s.tomatoThrows || 0}</b> • Arena Bouts: <b style="color:#fbbf24">${s.arenaBouts || 0}</b></div>
           <div class="meta-box" style="grid-column: span 2;">Market Days: <b style="color:#fde68a">${s.marketVisits || 0}</b> • Trades: <b style="color:#4ade80">${s.marketTrades || 0}</b> • Exports: <b style="color:#38bdf8">${s.marketExports || 0}</b>${App.world.marketDay && App.world.marketDay.active ? ' <span style="color:#fbbf24">(Open Now!)</span>' : ''}</div>
           <div class="meta-box" style="grid-column: span 2;">Valley Gate: <b style="color:#fde68a">${s.crossroadsEvents || 0}</b> Waves • Admitted: <b style="color:#4ade80">${s.crossroadsAdmitted || 0}</b> • Barred: <b style="color:#94a3b8">${s.crossroadsBarred || 0}</b>${App.world.crossroads && App.world.crossroads.active ? ' <span style="color:#fbbf24">(Waiting!)</span>' : ''}</div>
           <div class="meta-box" style="grid-column: span 2;">${(() => { const zc = App.world.getZoneCounts ? App.world.getZoneCounts() : { plaza: 0, estates: 0, craft: 0, commons: 0, municipal: 0, clear: 0 }; const law = App.world.zoningOrdinanceActive; return `Zoning: <b style="color:${law ? '#4ade80' : '#94a3b8'}">${law ? 'Law Active' : 'Advisory'}</b> • P:${zc.plaza} E:${zc.estates} C:${zc.craft} G:${zc.commons} M:${zc.municipal || 0}${zc.clear > 0 ? ` • Clear: <b style="color:#fca5a5">${zc.clear}</b>` : ''}${s.zoningViolations > 0 ? ` • Viol: <b style="color:#f87171">${s.zoningViolations}</b>` : ''}`; })()}</div>
@@ -3607,11 +3637,11 @@ window.Sim = window.Sim || {};
       </div>
 
       <div class="stats-section">
-        <div class="stats-title">Crime, Stone Gaol &amp; Outlands Exiles</div>
+        <div class="stats-title">Crime, Town Jail &amp; Outlands Exiles</div>
         <div class="meta-grid" style="margin-top:4px;">
           <div class="meta-box">Murders: <b style="color:#ef4444">${s.murders || 0}</b> • Exiles: <b style="color:#fda4af">${s.exiles || 0}</b></div>
-          <div class="meta-box">Tribunals: <b>${s.tribunals || 0}</b> <span style="color:#94a3b8">(G:<b style="color:#4ade80">${s.tribunalGuilty || 0}</b> / Inn:<b style="color:#f87171">${s.tribunalInnocent || 0}</b>)</span></div>
-          <div class="meta-box" style="grid-column: span 2;">Stone Gaol: <b style="color:${App.world.gaolEstateId > 0 ? '#38bdf8' : '#64748b'}">${App.world.gaolEstateId > 0 ? `Built (${App.world.getActiveInmates ? App.world.getActiveInmates(App.npcs).length : 0}/2 Inmates)` : 'Unbuilt'}</b> • Sentenced: <b>${s.imprisonments || 0}</b> • Reformed: <b style="color:#4ade80">${s.rehabilitated || 0}</b></div>
+          <div class="meta-box">Trials: <b>${s.tribunals || 0}</b> <span style="color:#94a3b8">(G:<b style="color:#4ade80">${s.tribunalGuilty || 0}</b> / Inn:<b style="color:#f87171">${s.tribunalInnocent || 0}</b>)</span></div>
+          <div class="meta-box" style="grid-column: span 2;">Town Jail: <b style="color:${App.world.gaolEstateId > 0 ? '#38bdf8' : '#64748b'}">${App.world.gaolEstateId > 0 ? `Built (${App.world.getActiveInmates ? App.world.getActiveInmates(App.npcs).length : 0}/2 Inmates)` : 'Unbuilt'}</b> • Sentenced: <b>${s.imprisonments || 0}</b> • Reformed: <b style="color:#4ade80">${s.rehabilitated || 0}</b></div>
           <div class="meta-box" style="grid-column: span 2;">Civic Tavern: <b style="color:${App.world.tavernEstateId > 0 ? '#f59e0b' : (App.world.tavernCharterPassed ? '#38bdf8' : '#64748b')}">${App.world.tavernEstateId > 0 ? `Open (Ale: ${App.world.tavernAle || 0}/${App.world.tavernAleCap || 60})` : (App.world.tavernCharterPassed ? 'Charter Passed (Building)' : (App.world.lastTavernVote && !App.world.lastTavernVote.approved ? 'Charter Voted Down' : 'Unbuilt'))}</b> • Brawls: <b style="color:#fb923c">${s.tavernBrawls || 0}</b> • Pours: <b>${s.tavernMugsServed || 0}</b></div>
           <div class="meta-box" style="grid-column: span 2;">Outlands Exiles: <b style="color:#fb923c">${App.world.outlands ? App.world.outlands.length : 0}</b> • Sneak-In Raids: <b>${s.exileIncursions || 0}</b> • Town Alerts: <b style="color:#f87171">${s.exileAlerts || 0}</b></div>
           <div class="meta-box" style="grid-column: span 2;">Burial Custom: <b style="color:${App.world.cemetery ? '#86efac' : (App.world.lastCemeteryVote && !App.world.lastCemeteryVote.approved ? '#fbbf24' : '#94a3b8')}">${App.world.cemetery ? `Consecrated Cemetery (${s.consecratedCairns || 0} Hallowed, ${s.reinterredCairns || 0} Re-interred)` : (App.world.lastCemeteryVote && !App.world.lastCemeteryVote.approved ? 'Scattered / Homestead (Cemetery Voted Down)' : 'Wayside &amp; Homestead Cairns')}</b>${(s.homesteadCairns || s.pariahCairns) ? ` • Home: <b>${s.homesteadCairns || 0}</b> • Pariah: <b style="color:#f87171">${s.pariahCairns || 0}</b>` : ''}</div>
@@ -3741,6 +3771,86 @@ window.Sim = window.Sim || {};
     });
   }
 
+  function startInlineEstateRename(estId) {
+    if (!inspectorEl || !App.world || estId <= 0) return;
+    const est = App.world.getEstateById ? App.world.getEstateById(estId) : null;
+    const hist = App.world.estateHistory && App.world.estateHistory[estId];
+    if (!est && !hist) return;
+    const titleWrap = inspectorEl.querySelector(`[data-estate-rename-wrap="${estId}"]`);
+    if (!titleWrap || titleWrap.querySelector('.npc-rename-input')) return;
+
+    const curCustom = (est && typeof est.customName === 'string' && est.customName)
+      ? est.customName
+      : ((hist && typeof hist.customName === 'string') ? hist.customName : '');
+    const curDisp = App.world.getEstateDisplayName ? App.world.getEstateDisplayName(estId, App.npcs) : `Estate #${estId}`;
+    const titleEl = titleWrap.querySelector('.npc-name');
+    const origColor = (titleEl && titleEl.style && titleEl.style.color) || '#fde68a';
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.maxLength = 24;
+    input.className = 'npc-rename-input';
+    input.value = curCustom || curDisp;
+    input.placeholder = 'Clear for auto-name';
+    input.dataset.renameEstateId = String(estId);
+    titleWrap.innerHTML = '';
+    titleWrap.appendChild(input);
+    input.focus();
+    input.select();
+
+    let finished = false;
+    const restoreHeader = () => {
+      const disp = App.world.getEstateDisplayName ? App.world.getEstateDisplayName(estId, App.npcs) : `Estate #${estId}`;
+      titleWrap.innerHTML = `<span class="npc-name" data-action="rename-estate-title" data-estate-id="${estId}" style="color:${origColor}" title="Double-click or click ✎ to rename">${escapeLogHtml(disp)}</span><button type="button" class="rename-inline-btn" data-action="start-estate-rename" data-estate-id="${estId}" title="Rename property">&#9998;</button>`;
+    };
+    const commit = () => {
+      if (finished) return;
+      finished = true;
+      const val = String(input.value || '').trim();
+      if (input.blur) input.blur();
+      // If no custom name was set and the user didn't change the auto name, don't lock it as custom
+      if (!curCustom && val === curDisp) {
+        restoreHeader();
+        inspectorEl._lastHtml = inspectorEl.innerHTML;
+        cachePanelLiveNodes(inspectorEl);
+        return;
+      }
+      const changed = App.world.renameEstate ? App.world.renameEstate(estId, val) : false;
+      if (changed) {
+        inspectorEl._lastHtml = '';
+        inspectorEl._structKey = '';
+        inspectorEl._forceRebuild = true;
+        renderInspector();
+      } else {
+        restoreHeader();
+        inspectorEl._lastHtml = inspectorEl.innerHTML;
+        cachePanelLiveNodes(inspectorEl);
+      }
+    };
+    const cancel = () => {
+      if (finished) return;
+      finished = true;
+      if (input.blur) input.blur();
+      restoreHeader();
+      inspectorEl._lastHtml = inspectorEl.innerHTML;
+      cachePanelLiveNodes(inspectorEl);
+    };
+
+    input.addEventListener('keydown', (ke) => {
+      ke.stopPropagation();
+      if (ke.key === 'Enter') {
+        ke.preventDefault();
+        commit();
+      } else if (ke.key === 'Escape') {
+        ke.preventDefault();
+        cancel();
+      }
+    });
+    input.addEventListener('blur', () => {
+      commit();
+    });
+  }
+
   function handleDelegatedPanelClick(e) {
     if (!e.target || !e.target.closest) return;
     const target = e.target.closest('[data-action], [data-toggle-pin], [data-toggle-follow], [data-open-prop], [data-npc-id], [data-jump-npc], [data-estate-id], [data-jump-estate], [data-pos], button');
@@ -3750,6 +3860,14 @@ window.Sim = window.Sim || {};
     if (act === 'start-rename') {
       const nid = Number(target.dataset.npcId || (App.selectedNpc ? App.selectedNpc.id : 0));
       if (nid > 0) startInlineNpcRename(nid);
+      return;
+    }
+    if (act === 'start-estate-rename') {
+      const eid = Number(target.dataset.estateId || (App.selectedEstate ? App.selectedEstate.estateId : 0));
+      if (eid > 0) startInlineEstateRename(eid);
+      return;
+    }
+    if (act === 'rename-estate-title') {
       return;
     }
     if (target.dataset && target.dataset.moveProp && App.world && App.world.getPlayerPropById) {
@@ -3867,6 +3985,12 @@ window.Sim = window.Sim || {};
       if (titleNode) {
         const nid = Number(titleNode.dataset.npcId || (App.selectedNpc ? App.selectedNpc.id : 0));
         if (nid > 0) startInlineNpcRename(nid);
+        return;
+      }
+      const estTitleNode = e.target.closest('[data-action="rename-estate-title"]');
+      if (estTitleNode) {
+        const eid = Number(estTitleNode.dataset.estateId || (App.selectedEstate ? App.selectedEstate.estateId : 0));
+        if (eid > 0) startInlineEstateRename(eid);
       }
     });
   }
@@ -4058,7 +4182,7 @@ window.Sim = window.Sim || {};
     const bStage = n.bondStage || (n.partnerId > 0 ? 3 : 0);
     if (bPid > 0 && App.npcs[bPid - 1]) {
       const pt = App.npcs[bPid - 1];
-      const stLbl = bStage === 1 ? 'Courting' : (bStage === 2 ? 'Betrothed' : 'Sworn Bond');
+      const stLbl = bStage === 1 ? 'Courting' : (bStage === 2 ? 'Engaged' : 'Married');
       const devTxt = bStage >= 2 ? ` <span style="color:#94a3b8;font-size:10px;">(${Math.round(n.bondDevotion || 0)}% dev${(n.bondStrain || 0) >= 20 ? ` / ${Math.round(n.bondStrain)} strain` : ''})</span>` : '';
       partnerHtml = `${formatNpcLink(pt)} <span style="color:#cbd5e1;font-size:10px;">[${stLbl}]</span>${devTxt}`;
       partnerSig = `${pt.id}:${pt.name}:${pt.alive}:${bStage}:${Math.round((n.bondDevotion || 0) / 5)}:${Math.round((n.bondStrain || 0) / 5)}`;
@@ -4140,7 +4264,7 @@ window.Sim = window.Sim || {};
         id: 'Prisoner',
         color: '#fb923c',
         rumorSuspMod: 1.0,
-        desc: `Locked inside the Civic Stone Gaol (${daysLeft}d remaining for ${n.jailReason || 'village crimes'} • Rehab Odds: ~${rehabEst}%).`
+        desc: `Locked inside the Town Jail (${daysLeft}d remaining for ${n.jailReason || 'village crimes'} • Rehab Odds: ~${rehabEst}%).`
       };
     } else if (n.isCondemned) {
       callingDef = {
@@ -4148,8 +4272,8 @@ window.Sim = window.Sim || {};
         color: '#dc2626',
         rumorSuspMod: 1.0,
         desc: n.formerCalling && n.formerCalling !== 'Drifter'
-          ? `Sentenced to execution by Salem Tribunal (stripped of ${n.formerCalling} rank).`
-          : 'Sentenced to execution by Salem Tribunal — hunted by Watchmen & accusers.'
+          ? `Sentenced to execution by Town Trial (stripped of ${Sim.getCallingDisplayName ? Sim.getCallingDisplayName(n.formerCalling) : n.formerCalling} rank).`
+          : 'Sentenced to execution by Town Trial — hunted by Guards & accusers.'
       };
     } else if (n.isExiled) {
       callingDef = {
@@ -4157,9 +4281,9 @@ window.Sim = window.Sim || {};
         color: '#f97316',
         rumorSuspMod: 1.30,
         desc: n.isOffMap
-          ? `Banished from Illmanor into the harsh Outlands${n.formerCalling && n.formerCalling !== 'Drifter' ? ` (former ${n.formerCalling})` : ''}; may sneak back on dark nights.`
+          ? `Banished from Illmanor into the harsh Outlands${n.formerCalling && n.formerCalling !== 'Drifter' ? ` (former ${Sim.getCallingDisplayName ? Sim.getCallingDisplayName(n.formerCalling) : n.formerCalling})` : ''}; may sneak back on dark nights.`
           : (n.formerCalling && n.formerCalling !== 'Drifter'
-            ? `Banished beyond the village perimeter (former ${n.formerCalling}).`
+            ? `Banished beyond the village perimeter (former ${Sim.getCallingDisplayName ? Sim.getCallingDisplayName(n.formerCalling) : n.formerCalling}).`
             : 'Banished beyond the village perimeter to survive on the fringe.')
       };
     }
@@ -4202,19 +4326,20 @@ window.Sim = window.Sim || {};
       const tCls = npcCouncilTitle === 'Reeve'
         ? 'tag-council-reeve'
         : (npcCouncilTitle === 'Warden' ? 'tag-council-warden' : 'tag-council-steward');
-      tags.push(`<span class="status-tag ${tCls}">[${npcCouncilTitle.toUpperCase()}]</span>`);
+      const councilDisp = Sim.getCouncilTitleDisplayName ? Sim.getCouncilTitleDisplayName(npcCouncilTitle) : npcCouncilTitle;
+      tags.push(`<span class="status-tag ${tCls}">[${councilDisp.toUpperCase()}]</span>`);
       tagSigs.push(npcCouncilTitle);
       const seatDesc = npcCouncilTitle === 'Reeve'
         ? `Active Decree: ${escapeLogHtml(cn.decree)} (Term ${cn.termNumber}, Next Election D${cn.nextElectionDay})`
         : (npcCouncilTitle === 'Warden'
-          ? `Presides over Watch & Tribunal Sentencing under ${escapeLogHtml(cn.regime)} (Next Election D${cn.nextElectionDay})`
+          ? `Presides over Guards & Trial Sentencing under ${escapeLogHtml(cn.regime)} (Next Election D${cn.nextElectionDay})`
           : `Presides over Civic Works, Roads & Cemetery Votes under ${escapeLogHtml(cn.regime)} (Next Election D${cn.nextElectionDay})`);
       const borderCol = npcCouncilTitle === 'Reeve' ? '#f59e0b' : (npcCouncilTitle === 'Warden' ? '#3b82f6' : '#10b981');
       councilSig = `${npcCouncilTitle}:${cn.regime}:${cn.decree}:${cn.termNumber}:${cn.nextElectionDay}`;
       councilBannerHtml = `
         <div class="calling-banner" style="border-left-color:${borderCol}; margin-top:4px;">
           <div class="calling-top">
-            <span>Council Seat: <b style="color:${borderCol}">[${npcCouncilTitle.toUpperCase()}]</b></span>
+            <span>Council Seat: <b style="color:${borderCol}">[${councilDisp.toUpperCase()}]</b></span>
             <span class="calling-cover">${escapeLogHtml(cn.regime)}</span>
           </div>
           <div class="calling-desc">${seatDesc}</div>
@@ -4525,7 +4650,13 @@ window.Sim = window.Sim || {};
     live.texts['npc-stage-age'] = `Gen ${n.gen} • ${stage} (${n.ageDays.toFixed(1)}d)`;
     live.texts['npc-faction'] = faction.name;
     live.colors['npc-faction'] = faction.color;
-    live.texts['npc-housing'] = housing.label;
+    const npcHomeEid = (n.homeRoomId > 0 && App.world.getEstateIdForRoom)
+      ? App.world.getEstateIdForRoom(n.homeRoomId)
+      : (n.lodgingEstateId > 0 ? n.lodgingEstateId : 0);
+    const npcHomeDisp = (npcHomeEid > 0 && App.world.getEstateDisplayName)
+      ? App.world.getEstateDisplayName(npcHomeEid, App.npcs)
+      : housing.label;
+    live.texts['npc-housing'] = npcHomeDisp;
     live.colors['npc-housing'] = housingColor;
     live.texts['npc-calling-cover'] = coverNote;
     live.texts['npc-calling-desc'] = callingDef.desc;
@@ -4603,10 +4734,6 @@ window.Sim = window.Sim || {};
       societyBannerHtml = `<div class="society-banner ${cls}"><span><b>${isSynd ? 'Syndicate' : 'Cult'}:</b> ${escapeLogHtml(npcSoc.name)} (${rankText} • ${visText})</span><button type="button" class="prop-quick-btn" data-open-prop="${npcSoc.hqX},${npcSoc.hqY}">Jump to HQ</button></div>`;
     }
 
-    const npcHomeEid = (n.homeRoomId > 0 && App.world.getEstateIdForRoom)
-      ? App.world.getEstateIdForRoom(n.homeRoomId)
-      : (n.lodgingEstateId > 0 ? n.lodgingEstateId : 0);
-
     const structKey = [
       entityKey,
       fcSec.structSig,
@@ -4661,7 +4788,7 @@ window.Sim = window.Sim || {};
           <div style="display:flex; justify-content:space-between; font-size:10.5px; color:#94a3b8; gap:6px; flex-wrap:wrap;">
             <span>Clan: <b data-stat="npc-faction" style="color:${faction.color}">${escapeLogHtml((faction && faction.name) || 'Unaligned')}</b></span>
             <span>${npcHomeEid > 0
-              ? `<button type="button" class="npc-estate-jump-btn" data-jump-estate="${npcHomeEid}" title="Inspect Estate #${npcHomeEid}"><b data-stat="npc-housing" style="color:${housingColor}">${housing.label}</b></button>`
+              ? `<button type="button" class="npc-estate-jump-btn" data-jump-estate="${npcHomeEid}" title="Inspect ${escapeLogHtml(npcHomeDisp)}"><b data-stat="npc-housing" style="color:${housingColor}">${escapeLogHtml(npcHomeDisp)}</b></button>`
               : `<b data-stat="npc-housing" style="color:${housingColor}">${housing.label}</b>`}</span>
           </div>
         </div>
@@ -4670,7 +4797,7 @@ window.Sim = window.Sim || {};
       ${propShortcutsHtml}
       <div class="calling-banner" style="border-left-color:${callingDef.color}">
         <div class="calling-top">
-          <span>Calling: <b style="color:${callingDef.color}">${(callingDef.isGeniusCalling || (n.geniusRole && callingDef.id === n.geniusRole)) ? `\u2726 ${callingDef.id}` : (stage === 'Elder' ? `Elder ${callingDef.id}` : callingDef.id)}</b></span>
+          <span>Calling: <b style="color:${callingDef.color}">${(() => { const disp = (Sim.getCallingDisplayName && Sim.CALLINGS && Sim.CALLINGS[callingDef.id]) ? Sim.getCallingDisplayName(callingDef.id) : callingDef.id; return (callingDef.isGeniusCalling || (n.geniusRole && callingDef.id === n.geniusRole)) ? `\u2726 ${disp}` : (stage === 'Elder' ? `Elder ${disp}` : disp); })()}</b></span>
           <span data-stat="npc-calling-cover" style="font-size:10px; color:#94a3b8;">${coverNote}</span>
         </div>
         <div class="calling-desc" data-stat="npc-calling-desc">${callingDef.desc}</div>
@@ -4742,16 +4869,42 @@ window.Sim = window.Sim || {};
   }
   App.showCivicFunStatus = showCivicFunStatus;
 
+  let decorDrawerBtnEl = null;
   if (civicFunListEl && cfg.PLACEABLES) {
-    civicFunListEl.innerHTML = cfg.PLACEABLES.map((p) => (
+    const corePlaceables = cfg.PLACEABLES.filter((p) => p.category !== 'decor');
+    const decorPlaceables = cfg.PLACEABLES.filter((p) => p.category === 'decor');
+    civicFunListEl.innerHTML = corePlaceables.map((p) => (
       `<button type="button" class="civic-place-btn" data-place-kind="${p.id}" title="${escapeLogHtml(p.name)} — ${p.cost} Civic Marks&#10;${escapeLogHtml(p.desc)} (${p.w}x${p.h})">` +
       `<span class="cpb-icon">${p.icon}</span><span class="cpb-name">${escapeLogHtml(p.shortName)}</span>` +
       `<span class="cpb-count">0/${p.maxCount || '\u221e'}</span><span class="cpb-cost">&#129689;${p.cost}</span>` +
       `</button>`
     )).join('') +
+    `<button type="button" id="btn-decor-drawer" class="civic-place-btn is-decor-toggle" aria-expanded="false" title="Town Decorations Drawer&#10;Toggle ${decorPlaceables.length} cosmetic props (2–8 Civic Marks each).">` +
+    `<span class="cpb-icon">&#127807;</span><span class="cpb-name">Decor</span><span class="cpb-caret">&#9652;</span>` +
+    `</button>` +
     `<button type="button" class="civic-place-btn is-move" data-place-kind="move" title="Move Prop — Free (0 Civic Marks)&#10;Relocate any player-placed civic or fun prop with zero cost."><span class="cpb-icon">&#9995;</span><span class="cpb-name">Move</span><span class="cpb-cost">Free</span></button>` +
     `<button type="button" class="civic-place-btn is-demolish" data-place-kind="demolish" title="Refund / Demolish — +50% Civic Marks&#10;Remove a player-placed civic or fun prop and recover half its cost."><span class="cpb-icon">&#128296;</span><span class="cpb-name">Refund</span><span class="cpb-cost">50%</span></button>`;
+    if (decorListEl) {
+      decorListEl.innerHTML = decorPlaceables.map((p) => (
+        `<button type="button" class="civic-place-btn is-decor-item" data-place-kind="${p.id}" title="${escapeLogHtml(p.name)} — ${p.cost} Civic Marks&#10;${escapeLogHtml(p.desc)}">` +
+        `<span class="cpb-icon">${p.icon}</span><span class="cpb-name">${escapeLogHtml(p.shortName)}</span>` +
+        `<span class="cpb-count">0</span><span class="cpb-cost">&#129689;${p.cost}</span>` +
+        `</button>`
+      )).join('');
+    }
+    decorDrawerBtnEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('btn-decor-drawer') : null;
   }
+
+  function toggleDecorDrawer(force) {
+    const next = (typeof force === 'boolean') ? force : !App.decorDrawerOpen;
+    App.decorDrawerOpen = next;
+    if (decorDrawerEl && decorDrawerEl.classList) {
+      decorDrawerEl.classList.toggle('hidden', !next);
+    }
+    syncPlacementToolbarUi();
+    return next;
+  }
+  App.toggleDecorDrawer = toggleDecorDrawer;
 
   function syncPlacementToolbarUi() {
     if (!civicFunListEl) return;
@@ -4771,12 +4924,16 @@ window.Sim = window.Sim || {};
         App.placementTool = '';
       }
     }
-    civicFunListEl.querySelectorAll('[data-place-kind]').forEach((btn) => {
+    const queryRoot = civicFunBarEl || civicFunListEl;
+    let decorToolActive = false;
+    queryRoot.querySelectorAll('[data-place-kind]').forEach((btn) => {
       const k = btn.dataset.placeKind;
-      btn.classList.toggle('active', k === curTool);
+      const isActive = k === curTool;
+      btn.classList.toggle('active', isActive);
       if (k !== 'demolish' && k !== 'move' && App.world && App.world.getPlaceableDef) {
         const def = App.world.getPlaceableDef(k);
         if (!def) return;
+        if (isActive && def.category === 'decor') decorToolActive = true;
         const cur = App.world.countPlayerPropsByKind ? App.world.countPlayerPropsByKind(k) : 0;
         const max = def.maxCount || 0;
         const effCost = App.world.getEffectivePlaceableCost ? App.world.getEffectivePlaceableCost(k) : def.cost;
@@ -4788,11 +4945,15 @@ window.Sim = window.Sim || {};
         if (cntEl) cntEl.textContent = max > 0 ? `${cur}/${max}` : `${cur}`;
         const costEl = btn.querySelector('.cpb-cost');
         if (costEl) costEl.textContent = effCost === 0 ? 'FREE' : `\uD83E\uDE99${effCost}`;
-        const auraNote = def.funAura > 0 ? ' • 35%/0% aura within 6 tiles of same type' : '';
-        const statusNote = atCap
-          ? ' [LIMIT REACHED — Refund one to relocate]'
-          : (unaff ? ` [Need ${effCost - marks} more Marks]` : (effCost === 0 ? ' [FREE — Frontier Grounds perk!]' : ''));
-        const nextTitle = `${def.name} — ${effCost === 0 ? 'FREE' : `${effCost} Civic Marks`}\n${def.desc} (${def.w}\u00d7${def.h} • Placed: ${max > 0 ? `${cur}/${max}` : cur}${auraNote})${statusNote}`;
+        const nextTitle = def.category === 'decor'
+          ? `${def.name} — ${effCost} Civic Marks\n${def.desc} (${def.walkable ? 'Walkable' : 'Solid'} • Placed: ${cur})${unaff ? ` [Need ${effCost - marks} more Marks]` : ''}`
+          : (() => {
+            const auraNote = def.funAura > 0 ? ' • 35%/0% aura within 6 tiles of same type' : '';
+            const statusNote = atCap
+              ? ' [LIMIT REACHED — Refund one to relocate]'
+              : (unaff ? ` [Need ${effCost - marks} more Marks]` : (effCost === 0 ? ' [FREE — Frontier Grounds perk!]' : ''));
+            return `${def.name} — ${effCost === 0 ? 'FREE' : `${effCost} Civic Marks`}\n${def.desc} (${def.w}\u00d7${def.h} • Placed: ${max > 0 ? `${cur}/${max}` : cur}${auraNote})${statusNote}`;
+          })();
         if (btn.dataset && btn.dataset._nativeTitle !== undefined) {
           btn.dataset._nativeTitle = nextTitle;
         } else {
@@ -4800,6 +4961,17 @@ window.Sim = window.Sim || {};
         }
       }
     });
+    if (!decorDrawerBtnEl && civicFunListEl.querySelector) {
+      decorDrawerBtnEl = civicFunListEl.querySelector('#btn-decor-drawer');
+    }
+    if (decorDrawerBtnEl) {
+      const open = Boolean(App.decorDrawerOpen);
+      decorDrawerBtnEl.classList.toggle('active', open);
+      decorDrawerBtnEl.classList.toggle('has-active-tool', decorToolActive);
+      if (decorDrawerBtnEl.setAttribute) {
+        decorDrawerBtnEl.setAttribute('aria-expanded', open ? 'true' : 'false');
+      }
+    }
   }
   App.syncPlacementToolbarUi = syncPlacementToolbarUi;
 
@@ -4821,33 +4993,50 @@ window.Sim = window.Sim || {};
   const zoningBarEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('zoning-bar') : null;
   const zoneOrdPillEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('zone-ordinance-pill') : null;
   const zoneOverlayBtnEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('btn-zone-overlay') : null;
+  const hudZoneOverlayBtnEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('btn-zone-overlay-hud') : null;
   const surveyBannerEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('survey-banner') : null;
   const summonSettlersBtnEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('btn-summon-settlers') : null;
   const nwSurveyEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('nw-survey-checkbox') : null;
 
   function syncZoningToolbarUi() {
     const tool = App.zoningTool || '';
+    const barOpen = zoningBarEl ? !zoningBarEl.classList.contains('hidden') : Boolean(App.zoningBarOpen);
+    App.zoningBarOpen = barOpen;
     if (zoningPillEl) {
-      zoningPillEl.classList.toggle('active', Boolean(tool) || Boolean(zoningBarEl && !zoningBarEl.classList.contains('hidden')));
+      zoningPillEl.classList.toggle('active', Boolean(tool) || barOpen);
     }
     if (zoningBarEl) {
       zoningBarEl.querySelectorAll('[data-zone-tool]').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.zoneTool === String(tool));
       });
     }
+    const overlayOn = Boolean(App.showZoneOverlay);
     if (zoneOverlayBtnEl) {
-      zoneOverlayBtnEl.classList.toggle('active', Boolean(App.showZoneOverlay));
+      zoneOverlayBtnEl.classList.toggle('active', overlayOn);
+    }
+    if (hudZoneOverlayBtnEl) {
+      hudZoneOverlayBtnEl.classList.toggle('active', overlayOn);
+      if (hudZoneOverlayBtnEl.setAttribute) {
+        hudZoneOverlayBtnEl.setAttribute('aria-pressed', overlayOn ? 'true' : 'false');
+      }
     }
     if (zoneOrdPillEl) {
       const isLaw = Boolean(App.world && App.world.zoningOrdinanceActive);
       zoneOrdPillEl.textContent = isLaw ? 'Ordinance Law' : 'Advisory';
       zoneOrdPillEl.classList.toggle('is-law', isLaw);
       zoneOrdPillEl.title = isLaw
-        ? 'Moot Hall Zoning Ordinance ACTIVE — District encroachments are enforced by Watchmen.'
-        : 'Advisory preference magnets — Moot Hall can vote to enact a binding Zoning Ordinance.';
+        ? 'Town Hall Zoning Ordinance ACTIVE — District encroachments are enforced by Guards.'
+        : 'Advisory preference magnets — Town Hall can vote to enact a binding Zoning Ordinance.';
     }
   }
   App.syncZoningToolbarUi = syncZoningToolbarUi;
+
+  function toggleZoneOverlay(force) {
+    App.showZoneOverlay = (typeof force === 'boolean') ? force : !App.showZoneOverlay;
+    syncZoningToolbarUi();
+    return Boolean(App.showZoneOverlay);
+  }
+  App.toggleZoneOverlay = toggleZoneOverlay;
 
   function syncSurveyBannerUi() {
     if (!surveyBannerEl) return;
@@ -4855,7 +5044,7 @@ window.Sim = window.Sim || {};
     surveyBannerEl.classList.toggle('hidden', !isSurvey);
     if (isSurvey && zoningBarEl) {
       zoningBarEl.classList.remove('hidden');
-      App.showZoneOverlay = true;
+      App.zoningBarOpen = true;
       syncZoningToolbarUi();
     }
   }
@@ -4870,11 +5059,17 @@ window.Sim = window.Sim || {};
         App.placementTool = '';
         App.movingPropId = 0;
         syncPlacementToolbarUi();
-        App.showZoneOverlay = true;
+        App.zoningBarOpen = true;
       } else {
+        App.zoningBarOpen = false;
         App.zoningTool = '';
       }
       syncZoningToolbarUi();
+    });
+  }
+  if (hudZoneOverlayBtnEl && hudZoneOverlayBtnEl.addEventListener) {
+    hudZoneOverlayBtnEl.addEventListener('click', () => {
+      toggleZoneOverlay();
     });
   }
   if (zoningBarEl) {
@@ -4882,13 +5077,13 @@ window.Sim = window.Sim || {};
       if (e.target.closest && e.target.closest('#btn-zoning-hide')) {
         if (App.cancelZoneDrag) App.cancelZoneDrag();
         zoningBarEl.classList.add('hidden');
+        App.zoningBarOpen = false;
         App.zoningTool = '';
         syncZoningToolbarUi();
         return;
       }
       if (e.target.closest && e.target.closest('#btn-zone-overlay')) {
-        App.showZoneOverlay = !App.showZoneOverlay;
-        syncZoningToolbarUi();
+        toggleZoneOverlay();
         return;
       }
       const toolBtn = e.target.closest ? e.target.closest('[data-zone-tool]') : null;
@@ -4899,7 +5094,6 @@ window.Sim = window.Sim || {};
         App.movingPropId = 0;
         syncPlacementToolbarUi();
         App.zoningTool = (String(App.zoningTool) === nextTool) ? '' : nextTool;
-        if (App.zoningTool) App.showZoneOverlay = true;
         syncZoningToolbarUi();
       }
     });
@@ -4916,7 +5110,12 @@ window.Sim = window.Sim || {};
         civicFunBarEl.classList.add('hidden');
         App.placementTool = '';
         App.movingPropId = 0;
-        syncPlacementToolbarUi();
+        toggleDecorDrawer(false);
+        return;
+      }
+      const decorBtn = e.target.closest ? e.target.closest('#btn-decor-drawer') : null;
+      if (decorBtn) {
+        toggleDecorDrawer();
         return;
       }
       const btn = e.target.closest ? e.target.closest('[data-place-kind]') : null;
@@ -5608,7 +5807,7 @@ window.Sim = window.Sim || {};
         `<span>Worlds: <b>${s.worldsStarted || 0}</b></span>` +
         `<span>Days: <b>${s.daysSurvived || 0}</b></span>` +
         `<span>Manors: <b>${s.manorsBuilt || 0}</b></span>` +
-        `<span>Tribunals: <b>${s.tribunalsHeld || 0}</b></span>` +
+        `<span>Trials: <b>${s.tribunalsHeld || 0}</b></span>` +
         `<span>Syndicates: <b>${s.syndicatesDismantled || 0}</b></span>` +
         `<span>Reforms: <b>${s.reformsCompleted || 0}</b></span>`;
     }
@@ -5876,7 +6075,7 @@ window.Sim = window.Sim || {};
         const cid = `cr-portrait-${bi}-${ti}`;
         portraitsToDraw.push({ cid, tr });
         const roleTxt = tr.aspiringGenius
-          ? `${tr.preferredCalling} (\u2726 Asp. ${tr.aspiringGenius})`
+          ? `${Sim.getCallingDisplayName ? Sim.getCallingDisplayName(tr.preferredCalling) : tr.preferredCalling} (\u2726 Asp. ${tr.aspiringGenius})`
           : (tr.isCommonfolk ? 'Commonfolk' : (tr.preferredCalling || 'Villager'));
         const sexTxt = tr.isFemale ? 'F' : 'M';
         const traitPills = [];
@@ -5888,7 +6087,7 @@ window.Sim = window.Sim || {};
           const isDark = Boolean(tDef && tDef.category === 'dark') || tid === 'cold_blooded';
           const isMaskedSlot = (tr.maskedTraitIndex === xi);
           if (isMaskedSlot && !scout.pierced) {
-            traitPills.push(`<span class="cr-trait cr-trait-masked" title="An active Watchman or Sleuth reveals hidden traveler pasts">[??? Suspicious Past]</span>`);
+            traitPills.push(`<span class="cr-trait cr-trait-masked" title="An active Guard or Sleuth reveals hidden traveler pasts">[??? Suspicious Past]</span>`);
           } else if (isMaskedSlot && scout.pierced) {
             const scoutTag = scout.by === 'sleuth' ? 'Unmasked' : 'Scouted';
             traitPills.push(`<span class="cr-trait cr-trait-unmasked" title="${scoutTag} by ${escapeLogHtml(scout.scoutName)}">${escapeLogHtml(tName)} (${scoutTag})</span>`);
@@ -6281,6 +6480,8 @@ window.Sim = window.Sim || {};
   Sim.UI = {
       PROP_INSPECTORS,
       Tutorial,
+      toggleDecorDrawer,
+      toggleZoneOverlay,
       openHelpPopover,
       closeHelpPopover,
       toggleHelpPopover,
@@ -6342,6 +6543,17 @@ window.Sim = window.Sim || {};
       stepCrossroadsUi
     };
     Object.assign(App, Sim.UI);
+    if (typeof App.showZoneOverlay !== 'boolean') App.showZoneOverlay = false;
+    Object.defineProperty(Sim.UI, 'showZoneOverlay', {
+      enumerable: true,
+      configurable: true,
+      get() { return Boolean(App.showZoneOverlay); },
+      set(v) {
+        App.showZoneOverlay = Boolean(v);
+        syncZoningToolbarUi();
+      }
+    });
+    syncZoningToolbarUi();
     return Sim.UI;
   };
 })();

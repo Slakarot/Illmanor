@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Illmanor — v2.8.5</title>
-  <link rel="stylesheet" href="style.css?v=289" />
+  <title>Illmanor — v2.8.12b</title>
+  <link rel="stylesheet" href="style.css?v=301" />
   <style>
     .rename-inline-btn { background:transparent; border:1px solid #334155; color:#94a3b8; border-radius:4px; font-size:10px; padding:1px 5px; cursor:pointer; line-height:1.2; margin-left:4px; }
     .rename-inline-btn:hover { color:#fde68a; border-color:#f59e0b; background:#1e293b; }
@@ -62,9 +62,10 @@
       <div class="btn-group">
         <button data-view="normal" class="active" title="Normal world view">Normal</button>
         <button data-view="danger" title="Danger Forecast: feud friction zones, snap risks, armed threat vectors &amp; dark ambush corridors">Danger</button>
-        <button data-view="turf" title="Turf story view: estate lots &amp; owners, feuds, Stone Gaol, Cemetery, uneasy cairns &amp; public right-of-way roads">Turf</button>
+        <button data-view="turf" title="Turf story view: estate lots &amp; owners, feuds, Town Jail, Cemetery, uneasy cairns &amp; public right-of-way roads">Turf</button>
       </div>
       <button id="btn-bubbles" class="active" title="Toggle overhead thought bubbles">Bubbles</button>
+      <button type="button" id="btn-zone-overlay-hud" class="zone-eye-btn" title="Toggle District Overlay (Z)" aria-label="Toggle District Overlay (Z)" aria-pressed="false"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>
       <button type="button" id="btn-custom-names" title="Configure persistent custom villager names (Priority Founders or Mixed Deck)">Names</button>
       <button type="button" id="btn-save-load" title="IndexedDB Save Slots &amp; Portable .json Town Export/Import">Save / Load</button>
       <button type="button" id="btn-codex" class="codex-btn" title="Archetypal Codex &amp; Meta Milestones">Codex<span id="codex-dot" class="codex-dot hidden" aria-hidden="true"></span></button>
@@ -106,9 +107,14 @@
         &#127917; Civic &amp; Fun &bull; &#129689; <span id="civic-fun-pill-marks">45</span>
       </button>
       <div id="civic-fun-bar" class="civic-fun-bar hidden" aria-label="Civic and Fun Placeables Toolbar">
-        <div id="civic-fun-list" class="civic-fun-list"></div>
-        <span id="civic-fun-status" class="civic-fun-status hidden" role="status" aria-live="polite"></span>
-        <button type="button" id="btn-civic-fun-hide" class="dvr-btn" title="Close placement toolbar (Esc)">&times;</button>
+        <div id="civic-decor-drawer" class="civic-decor-drawer hidden" aria-label="Town Decorations Drawer">
+          <div id="civic-decor-list" class="civic-decor-list"></div>
+        </div>
+        <div class="civic-fun-main-row">
+          <div id="civic-fun-list" class="civic-fun-list"></div>
+          <span id="civic-fun-status" class="civic-fun-status hidden" role="status" aria-live="polite"></span>
+          <button type="button" id="btn-civic-fun-hide" class="dvr-btn" title="Close placement toolbar (Esc)">&times;</button>
+        </div>
       </div>
       <button type="button" id="zoning-pill" class="zoning-pill" title="Open District Zoning Town-Planning Brush">
         &#128506; Zoning
@@ -117,13 +123,13 @@
         <button type="button" class="zone-btn" data-zone-tool="1" title="Revelry / Plaza (1): Mead Hall, Market Stalls, Arena, Bard Stage, Archery Butt, Festival Decor.&#10;Left-drag: Paint &bull; Right-drag: Erase active layer &bull; Esc: Cancel"><span class="zone-dot" style="background:#f59e0b"></span>Plaza</button>
         <button type="button" class="zone-btn" data-zone-tool="2" title="Estates (2): Private cottages and multi-room stone manors.&#10;Left-drag: Paint &bull; Right-drag: Erase active layer &bull; Esc: Cancel"><span class="zone-dot" style="background:#38bdf8"></span>Estates</button>
         <button type="button" class="zone-btn" data-zone-tool="3" title="Craft / Industry (3): Drying Racks, Curing Fires, Forges, Bloomeries, Granaries.&#10;Left-drag: Paint &bull; Right-drag: Erase active layer &bull; Esc: Cancel"><span class="zone-dot" style="background:#ea580c"></span>Craft</button>
-        <button type="button" class="zone-btn" data-zone-tool="4" title="Commons (4): Protected open green space (no buildings).&#10;Left-drag: Paint &bull; Right-drag: Erase active layer &bull; Esc: Cancel"><span class="zone-dot" style="background:#22c55e"></span>Commons</button>
-        <button type="button" class="zone-btn" data-zone-tool="5" title="Municipal (5): Moot Hall, Stone Gaol, Oak Pillory.&#10;Left-drag: Paint &bull; Right-drag: Erase active layer &bull; Esc: Cancel"><span class="zone-dot" style="background:#607d9c"></span>Municipal</button>
+        <button type="button" class="zone-btn" data-zone-tool="4" title="Commons (4): Protected open green space (no buildings) and preferred quiet greenbelt for the Civic Cemetery.&#10;Left-drag: Paint &bull; Right-drag: Erase active layer &bull; Esc: Cancel"><span class="zone-dot" style="background:#22c55e"></span>Commons</button>
+        <button type="button" class="zone-btn" data-zone-tool="5" title="Municipal (5): Town Hall, Town Jail, Stocks.&#10;Left-drag: Paint &bull; Right-drag: Erase active layer &bull; Esc: Cancel"><span class="zone-dot" style="background:#607d9c"></span>Municipal</button>
         <button type="button" class="zone-btn is-clear" data-zone-tool="clear" title="Clear / Salvage: Marks ruins, rubble, stray torches/props, and unwanted roads for villagers to clear.&#10;Left-drag: Paint &bull; Right-drag: Erase active layer &bull; Esc: Cancel">&#9935; Clear</button>
         <button type="button" class="zone-btn is-erase" data-zone-tool="erase" title="Erase / Unzone: Clears districts and salvage marks back to open ground.&#10;Left-drag: Paint &bull; Right-drag: Erase active layer &bull; Esc: Cancel">&#9003; Erase</button>
         <span class="zone-sep" aria-hidden="true"></span>
-        <button type="button" id="btn-zone-overlay" class="zone-size-btn" title="Toggle district zoning overlay visibility">Overlay</button>
-        <span id="zone-ordinance-pill" class="zone-ordinance-pill" title="Moot Hall Zoning Ordinance charter status">Advisory</span>
+        <button type="button" id="btn-zone-overlay" class="zone-size-btn" title="Toggle District Overlay (Z)">Overlay</button>
+        <span id="zone-ordinance-pill" class="zone-ordinance-pill" title="Town Hall Zoning Ordinance charter status">Advisory</span>
         <button type="button" id="btn-zoning-hide" class="dvr-btn" title="Close Zoning tools (Esc)">&times;</button>
       </div>
       <div id="survey-banner" class="survey-banner hidden" role="status" aria-live="polite">
@@ -213,7 +219,7 @@
           <button type="button" id="btn-chronicle-all" class="filter-chip cat-all" title="All Events: Show 100% of Chronicle entries with zero category filtering">
             <span>All</span>
           </button>
-          <label class="filter-chip cat-crime" title="Crime &amp; Justice: Murders, tribunals, exiles, thefts &amp; arson">
+          <label class="filter-chip cat-crime" title="Crime &amp; Justice: Murders, trials, exiles, thefts &amp; arson">
             <input type="checkbox" data-chronicle-cat="crime" checked />
             <span class="cat-dot"></span><span>Crime</span>
           </label>
@@ -466,6 +472,7 @@
     </div>
     <div class="help-pop-section">
       <div class="help-pop-label">Town Planning &amp; Zoning</div>
+      <div class="help-pop-row"><span class="help-keys"><kbd>Z</kbd></span><span>Toggle District Overlay</span></div>
       <div class="help-pop-row"><span class="help-keys"><kbd>Left-drag</kbd></span><span>Paint selected zone box</span></div>
       <div class="help-pop-row"><span class="help-keys"><kbd>Right-drag</kbd></span><span>Erase active layer only</span></div>
       <div class="help-pop-row"><span class="help-keys"><kbd>Esc</kbd></span><span>Cancel drag or close tool</span></div>
@@ -475,29 +482,29 @@
     </div>
   </div>
 
-  <script src="src/config.js?v=289"></script>
-  <script src="src/meta.js?v=289"></script>
-  <script src="src/logger.js?v=289"></script>
-  <script src="src/audio.js?v=289"></script>
-  <script src="src/traits.js?v=289"></script>
-  <script src="src/appearances.js?v=289"></script>
-  <script src="src/stage_renderer.js?v=289"></script>
-  <script src="src/world.js?v=289"></script>
-  <script src="src/world_path.js?v=289"></script>
-  <script src="src/world_env.js?v=289"></script>
-  <script src="src/world_estates.js?v=289"></script>
-  <script src="src/world_politics.js?v=289"></script>
-  <script src="src/world_crime.js?v=289"></script>
-  <script src="src/npc.js?v=289"></script>
-  <script src="src/npc_movement.js?v=289"></script>
-  <script src="src/npc_survival.js?v=289"></script>
-  <script src="src/npc_estates.js?v=289"></script>
-  <script src="src/npc_social.js?v=289"></script>
-  <script src="src/npc_crime.js?v=289"></script>
-  <script src="src/save.js?v=289"></script>
-  <script src="src/dvr.js?v=289"></script>
-  <script src="src/renderer.js?v=289"></script>
-  <script src="src/ui.js?v=289"></script>
-  <script src="src/main.js?v=289"></script>
+  <script src="src/config.js?v=301"></script>
+  <script src="src/meta.js?v=301"></script>
+  <script src="src/logger.js?v=301"></script>
+  <script src="src/audio.js?v=301"></script>
+  <script src="src/traits.js?v=301"></script>
+  <script src="src/appearances.js?v=301"></script>
+  <script src="src/stage_renderer.js?v=301"></script>
+  <script src="src/world.js?v=301"></script>
+  <script src="src/world_path.js?v=301"></script>
+  <script src="src/world_env.js?v=301"></script>
+  <script src="src/world_estates.js?v=301"></script>
+  <script src="src/world_politics.js?v=301"></script>
+  <script src="src/world_crime.js?v=301"></script>
+  <script src="src/npc.js?v=301"></script>
+  <script src="src/npc_movement.js?v=301"></script>
+  <script src="src/npc_survival.js?v=301"></script>
+  <script src="src/npc_estates.js?v=301"></script>
+  <script src="src/npc_social.js?v=301"></script>
+  <script src="src/npc_crime.js?v=301"></script>
+  <script src="src/save.js?v=301"></script>
+  <script src="src/dvr.js?v=301"></script>
+  <script src="src/renderer.js?v=301"></script>
+  <script src="src/ui.js?v=301"></script>
+  <script src="src/main.js?v=301"></script>
 </body>
 </html>

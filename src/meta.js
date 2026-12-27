@@ -19,10 +19,10 @@ window.Sim = window.Sim || {};
     // 1. Callings & Breakthroughs (10)
     Object.freeze({ id: 'calling_cultivator',    tab: 'callings',   title: 'Cultivator',    badge: 'CALLING',      accent: '#22c55e', flavor: 'Turns wild meadow into enduring furrowed harvests.', hint: 'Witness a Cultivator calling or breakthrough.' }),
     Object.freeze({ id: 'calling_blacksmith',    tab: 'callings',   title: 'Blacksmith',    badge: 'CALLING',      accent: '#f97316', flavor: 'Shapes bog iron into tools, blades, and village defense.', hint: 'Witness a Blacksmith calling or breakthrough.' }),
-    Object.freeze({ id: 'calling_hearth_priest', tab: 'callings',   title: 'Hearth Priest', badge: 'CALLING',      accent: '#fbbf24', flavor: 'Tends grief, council oaths, and the morale of prisoners.', hint: 'Witness a Hearth Priest take office.' }),
-    Object.freeze({ id: 'calling_watchman',      tab: 'callings',   title: 'Watchman',      badge: 'CALLING',      accent: '#38bdf8', flavor: 'Walks dark corridors with lantern and baton.', hint: 'Witness a Watchman calling.' }),
-    Object.freeze({ id: 'calling_gravetender',   tab: 'callings',   title: 'Gravetender',   badge: 'CALLING',      accent: '#94a3b8', flavor: 'Bears the fallen to rest and reads silent wounds.', hint: 'Witness a Gravetender calling.' }),
-    Object.freeze({ id: 'calling_tavernkeep',    tab: 'callings',   title: 'Tavernkeep',    badge: 'CALLING',      accent: '#d97706', flavor: 'Pours warm ale and calms rowdy evening benches.', hint: "Witness a villager become the Mead Hall's Tavernkeep." }),
+    Object.freeze({ id: 'calling_hearth_priest', tab: 'callings',   title: 'Chaplain',      badge: 'CALLING',      accent: '#fbbf24', flavor: 'Tends grief, council oaths, and the morale of prisoners.', hint: 'Witness a Chaplain take office.' }),
+    Object.freeze({ id: 'calling_watchman',      tab: 'callings',   title: 'Guard',         badge: 'CALLING',      accent: '#38bdf8', flavor: 'Walks dark corridors with lantern and baton.', hint: 'Witness a Guard calling.' }),
+    Object.freeze({ id: 'calling_gravetender',   tab: 'callings',   title: 'Undertaker',    badge: 'CALLING',      accent: '#94a3b8', flavor: 'Bears the fallen to rest and reads silent wounds.', hint: 'Witness an Undertaker calling.' }),
+    Object.freeze({ id: 'calling_tavernkeep',    tab: 'callings',   title: 'Bartender',     badge: 'CALLING',      accent: '#d97706', flavor: 'Pours warm ale and calms rowdy evening benches.', hint: "Witness a villager become the Mead Hall's Bartender." }),
     Object.freeze({ id: 'calling_provisioner',   tab: 'callings',   title: 'Provisioner',   badge: 'CALLING',      accent: '#84cc16', flavor: 'Cures berries, meat, and fish before winter bites.', hint: 'Witness a Provisioner calling.' }),
     Object.freeze({ id: 'calling_mason',         tab: 'callings',   title: 'Mason',         badge: 'CALLING',      accent: '#cbd5e1', flavor: 'Quarries highland stone into fireproof civic halls.', hint: 'Witness a Mason calling.' }),
     Object.freeze({ id: 'calling_hunter',        tab: 'callings',   title: 'Hunter',        badge: 'CALLING',      accent: '#65a30d', flavor: 'Tracks forest game and tends timber fishing piers.', hint: 'Witness a Hunter calling.' }),
@@ -30,7 +30,7 @@ window.Sim = window.Sim || {};
 
     // 2. Traits & Catalysts (12)
     Object.freeze({ id: 'trait_pyromaniac',   tab: 'traits', title: 'Pyromaniac',   badge: 'CATALYST', accent: '#f97316', flavor: 'Drawn to hungry embers under cover of night.', hint: 'Witness a villager with [Pyromaniac].' }),
-    Object.freeze({ id: 'trait_covetous',     tab: 'traits', title: 'Covetous',     badge: 'CATALYST', accent: '#eab308', flavor: 'Measures every neighbor larder against their own.', hint: 'Witness a villager with [Covetous].' }),
+    Object.freeze({ id: 'trait_covetous',     tab: 'traits', title: 'Covetous',     badge: 'CATALYST', accent: '#eab308', flavor: 'Measures every neighbor pantry against their own.', hint: 'Witness a villager with [Covetous].' }),
     Object.freeze({ id: 'trait_festive',      tab: 'traits', title: 'Festive',      badge: 'TRAIT',    accent: '#f472b6', flavor: 'Hangs banners and lanterns to lift the valley mood.', hint: 'Witness a villager with [Festive].' }),
     Object.freeze({ id: 'trait_master_mason', tab: 'traits', title: 'Master Mason', badge: 'TRAIT',    accent: '#94a3b8', flavor: 'Lays dressed stone faster and dreams in arches.', hint: 'Witness a villager with [Master Mason].' }),
     Object.freeze({ id: 'trait_smokemaster',  tab: 'traits', title: 'Smokemaster',  badge: 'TRAIT',    accent: '#a8a29e', flavor: 'Turns fleeting harvests into deep-winter stores.', hint: 'Witness a villager with [Smokemaster].' }),
@@ -43,19 +43,19 @@ window.Sim = window.Sim || {};
     Object.freeze({ id: 'trait_salvager',     tab: 'traits', title: 'Salvager',     badge: 'TRAIT',    accent: '#38bdf8', flavor: 'Reclaims stalled foundations and returns stray timber and stone to village depots.', hint: 'Witness a villager with [Salvager].' }),
 
     // 3. Civic & Crime Milestones (8)
-    Object.freeze({ id: 'milestone_reformed_soul',        tab: 'milestones', title: 'Reformed Soul',        badge: 'REHAB',    accent: '#4ade80', flavor: 'An inmate served time in Stone Gaol and shed a dark trait.', hint: 'Have a jailed villager reform upon release.' }),
+    Object.freeze({ id: 'milestone_reformed_soul',        tab: 'milestones', title: 'Reformed Soul',        badge: 'REHAB',    accent: '#4ade80', flavor: 'An inmate served time in Town Jail and shed a dark trait.', hint: 'Have a jailed villager reform upon release.' }),
     Object.freeze({ id: 'milestone_syndicate_dismantled', tab: 'milestones', title: 'Syndicate Dismantled', badge: 'LAW',      accent: '#38bdf8', flavor: 'The Shadow Syndicate collapsed and its stash was seized.', hint: 'Dismantle an active Syndicate.' }),
     Object.freeze({ id: 'milestone_cult_purged',          tab: 'milestones', title: 'Cult Purged',          badge: 'LAW',      accent: '#c084fc', flavor: 'A secret nocturnal shrine was uprooted and cleared.', hint: 'Dismantle an active Cult.' }),
     Object.freeze({ id: 'milestone_devoted_rebuff',       tab: 'milestones', title: 'Devoted Rebuff',       badge: 'BOND',     accent: '#f472b6', flavor: 'A loyal spouse sharply turned away a homewrecker.', hint: 'Witness a devoted spouse rebuff advances.' }),
     Object.freeze({ id: 'milestone_arena_yield',          tab: 'milestones', title: 'Arena Yield',          badge: 'SPORT',    accent: '#fbbf24', flavor: 'Two rivals settled pride inside the Dueling Arena.', hint: 'Conclude a non-lethal Dueling Arena bout.' }),
-    Object.freeze({ id: 'milestone_justice_served',       tab: 'milestones', title: 'Justice Served',       badge: 'TRIBUNAL', accent: '#ef4444', flavor: 'The valley convicted the true perpetrator at Tribunal.', hint: 'Reach a guilty Tribunal verdict against the real culprit.' }),
+    Object.freeze({ id: 'milestone_justice_served',       tab: 'milestones', title: 'Justice Served',       badge: 'TRIAL',    accent: '#ef4444', flavor: 'The valley convicted the true perpetrator at Trial.', hint: 'Reach a guilty Trial verdict against the real culprit.' }),
     Object.freeze({ id: 'milestone_peacemaker_truce',     tab: 'milestones', title: 'Peacemaker Truce',     badge: 'PEACE',    accent: '#2dd4bf', flavor: 'Raised hands ended a brawl or settled a turf feud.', hint: 'Break up a brawl or mediate a feud truce.' }),
     Object.freeze({ id: 'milestone_council_bribed',       tab: 'milestones', title: 'Council Bribed',       badge: 'SHADOW',   accent: '#a855f7', flavor: 'A coin pouch slid beneath the council gavel.', hint: 'Witness a Council bribe.' }),
 
     // 4. World Wonders (6)
-    Object.freeze({ id: 'wonder_moot_hall',    tab: 'wonders', title: 'Grand Civic Moot Hall', badge: 'WONDER', accent: '#fbbf24', flavor: 'The dressed-stone heart of votes, charters, and justice.', hint: 'Complete construction of the Grand Civic Moot Hall.' }),
+    Object.freeze({ id: 'wonder_moot_hall',    tab: 'wonders', title: 'Grand Town Hall',     badge: 'WONDER', accent: '#fbbf24', flavor: 'The dressed-stone heart of votes, charters, and justice.', hint: 'Complete construction of the Grand Town Hall.' }),
     Object.freeze({ id: 'wonder_mead_hall',    tab: 'wonders', title: 'Civic Mead Hall',       badge: 'WONDER', accent: '#d97706', flavor: 'A warm neutral hall where rivalries cool over ale.', hint: 'Complete construction of the Civic Mead Hall.' }),
-    Object.freeze({ id: 'wonder_stone_gaol',   tab: 'wonders', title: 'Stone Gaol',            badge: 'WONDER', accent: '#64748b', flavor: 'Iron-barred cells built for remand and reform.', hint: 'Complete construction of the Civic Stone Gaol.' }),
+    Object.freeze({ id: 'wonder_stone_gaol',   tab: 'wonders', title: 'Town Jail',           badge: 'WONDER', accent: '#64748b', flavor: 'Iron-barred cells built for remand and reform.', hint: 'Complete construction of the Town Jail.' }),
     Object.freeze({ id: 'wonder_cemetery',     tab: 'wonders', title: 'Consecrated Cemetery',  badge: 'WONDER', accent: '#86efac', flavor: 'Hallowed outskirts where cairns rest in peace.', hint: 'Consecrate a Civic Cemetery.' }),
     Object.freeze({ id: 'wonder_stone_manor',  tab: 'wonders', title: 'Stone Manor',           badge: 'WONDER', accent: '#fde68a', flavor: 'A multi-room stone estate immune to wildfire.', hint: 'Complete a multi-room Stone Manor.' }),
     Object.freeze({ id: 'wonder_year1_winter', tab: 'wonders', title: 'Survived Year 1 Winter',badge: 'WONDER', accent: '#7dd3fc', flavor: 'The village endured its first deep freeze into Spring.', hint: 'Transition from Winter back into Spring.' })
@@ -68,7 +68,7 @@ window.Sim = window.Sim || {};
 
   const PERKS = Object.freeze([
     Object.freeze({ id: 'civic_treasury',    title: 'Civic Treasury',    threshold: 6,  desc: 'Start the new world with +25 bonus Civic Marks.' }),
-    Object.freeze({ id: 'frontier_grounds',  title: 'Frontier Grounds',  threshold: 12, desc: 'Place 1 Arena or Oak Pillory for free (0 Marks) on Day 1.' }),
+    Object.freeze({ id: 'frontier_grounds',  title: 'Frontier Grounds',  threshold: 12, desc: 'Place 1 Arena or Stocks for free (0 Marks) on Day 1.' }),
     Object.freeze({ id: 'seasoned_founders', title: 'Seasoned Founders', threshold: 18, desc: 'Guarantee an extra high-aptitude artisan candidate at start.' }),
     Object.freeze({ id: 'high_drama_seed',   title: 'High-Drama Seed',   threshold: 24, desc: 'Guarantee +1 additional dark catalyst trait at world generation.' })
   ]);

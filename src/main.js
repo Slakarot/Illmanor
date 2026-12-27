@@ -408,6 +408,7 @@ window.Sim = window.Sim || {};
   App._lastNonZeroSpeed = 1;
   App._tutCamNotified = false;
   App.zoningTool = '';
+  App.zoningBarOpen = false;
   App.showZoneOverlay = false;
   App._surveyPendingOpts = null;
   App.beginZoneDrag = function beginZoneDrag(tx, ty, mode, isRightErase = false) {
@@ -434,8 +435,15 @@ window.Sim = window.Sim || {};
   App.commitZoneDrag = function commitZoneDrag() {
     const zd = App.zoneDrag;
     if (!zd.active || !App.world) return 0;
+    const sx = zd.startX;
+    const sy = zd.startY;
+    const cx = zd.curX;
+    const cy = zd.curY;
+    const mode = zd.mode;
+    const isRightErase = Boolean(zd.eraseActive || (typeof mode === 'string' && mode.indexOf('erase_only:') === 0));
+    const isErase = isRightErase || mode === 'erase';
     const changed = App.world.paintZoneRect
-      ? App.world.paintZoneRect(zd.startX, zd.startY, zd.curX, zd.curY, zd.mode)
+      ? App.world.paintZoneRect(sx, sy, cx, cy, mode)
       : 0;
     zd.active = false;
     zd.mode = '';
@@ -445,7 +453,29 @@ window.Sim = window.Sim || {};
     zd.curY = -1;
     zd.button = 0;
     zd.eraseActive = false;
+    if (App.spawnZoneFlash) {
+      App.spawnZoneFlash(sx, sy, cx, cy, mode, isErase);
+    }
+    if (Sim.Audio && Sim.Audio.playUiSfx) {
+      Sim.Audio.playUiSfx(isErase ? 'zone_erase' : 'zone_commit');
+    }
     return changed;
+  };
+  App.triggerPropPlacementFeedback = function triggerPropPlacementFeedback(placed, spent) {
+    if (!placed) return false;
+    const w = placed.w || 1;
+    const h = placed.h || 1;
+    if (App.spawnPlacementBurst) {
+      App.spawnPlacementBurst(placed.x0, placed.y0, w, h);
+    }
+    if (App.spawnFloatingLabel) {
+      const label = spent > 0 ? `-${spent} Marks` : 'Free (0 Marks)';
+      App.spawnFloatingLabel(placed.x0 + w * 0.5, placed.y0 + 0.15, label, '#fde68a', 1100);
+    }
+    if (Sim.Audio && Sim.Audio.playUiSfx) {
+      Sim.Audio.playUiSfx('prop_place');
+    }
+    return true;
   };
   App.cancelZoneDrag = function cancelZoneDrag() {
     const zd = App.zoneDrag;
@@ -638,7 +668,7 @@ window.Sim = window.Sim || {};
 
   App.ensureSeasonalAtlas = ensureSeasonalAtlas;
   const {
-    clearParticles, clearTomatoFx, clearPings, clearDeathMarkers, clearEurekaRings, draw
+    clearParticles, clearFloatingLabels, clearZoneFlashes, clearTomatoFx, clearPings, clearDeathMarkers, clearEurekaRings, draw
   } = Sim.initRenderer(App);
   const {
     loadChronicleFilters, setSidebarTab, syncRosterSelectionHighlight,
@@ -1541,6 +1571,8 @@ window.Sim = window.Sim || {};
       const cfListReset = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('roster-commonfolk-list') : null;
       if (cfListReset) cfListReset.innerHTML = '';
       clearParticles();
+      if (clearFloatingLabels) clearFloatingLabels();
+      if (clearZoneFlashes) clearZoneFlashes();
       if (clearTomatoFx) clearTomatoFx();
       clearPings();
       clearDeathMarkers();
@@ -1558,7 +1590,7 @@ window.Sim = window.Sim || {};
         clampCamera();
         syncCameraUi();
         App.simSpeed = 0;
-        App.showZoneOverlay = true;
+        App.zoningBarOpen = true;
         return { spawned: 0, mainLen: 0 };
       }
       App._surveyPendingOpts = null;
@@ -2080,8 +2112,13 @@ window.Sim = window.Sim || {};
           App.world.demolishPlayerPropAt(tx, ty, App.npcs, App.addLog);
         }
       } else if (App.world.placePlayerProp) {
+        const marksBefore = App.world.civicMarks || 0;
         const placed = App.world.placePlayerProp(App.placementTool, tx, ty, App.npcs, App.addLog);
         if (placed) {
+          const spent = Math.max(0, marksBefore - (App.world.civicMarks || 0));
+          if (App.triggerPropPlacementFeedback) {
+            App.triggerPropPlacementFeedback(placed, spent);
+          }
           if (!App.inMainMenu && Sim.Tutorial && Sim.Tutorial.onAction) {
             Sim.Tutorial.onAction('place_prop', { kind: App.placementTool });
           }
@@ -2228,9 +2265,14 @@ window.Sim = window.Sim || {};
   }
 
   function isEditableTarget(tgt) {
-    if (!tgt) return false;
-    const tag = tgt.tagName;
-    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(tgt.isContentEditable);
+    const check = (el) => {
+      if (!el) return false;
+      const tag = el.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el.isContentEditable);
+    };
+    if (check(tgt)) return true;
+    const active = (typeof document !== 'undefined' && document) ? document.activeElement : null;
+    return check(active);
   }
 
   if (window.addEventListener) {
@@ -2322,6 +2364,11 @@ window.Sim = window.Sim || {};
       if (k === '?') {
         e.preventDefault();
         if (App.toggleHelpPopover) App.toggleHelpPopover();
+        return;
+      }
+      if (k === 'z' || k === 'Z') {
+        e.preventDefault();
+        if (App.toggleZoneOverlay) App.toggleZoneOverlay();
         return;
       }
       if (k === 'w' || k === 'W' || k === 'ArrowUp') { panKeys.up = true; e.preventDefault(); return; }

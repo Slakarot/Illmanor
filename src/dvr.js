@@ -105,7 +105,7 @@ window.Sim = window.Sim || {};
       case 'cult_pyre': return 'CULT PYRE';
       case 'pillory_stocks': return 'STOCKS';
       case 'gaol_remand': return 'REMAND';
-      case 'gaol_lockup': return 'STONE GAOL';
+      case 'gaol_lockup': return 'TOWN JAIL';
       case 'coroner_autopsy': return 'AUTOPSY';
       case 'coroner_overruled':
       case 'crime_scene_clue': return 'FORENSICS';
@@ -117,7 +117,8 @@ window.Sim = window.Sim || {};
       case 'council_bribe': return 'BRIBE';
       case 'extortion': return 'EXTORTION';
       case 'black_market_poison': return 'BLACK MARKET';
-      case 'pillory_pelting': return 'PILLORY';
+      case 'pillory_pelting': return 'STOCKS';
+      case 'tribunal': return 'TRIAL';
       case 'boundary_brawl': return 'BOUNDARY BRAWL';
       case 'tavern_brawl': return 'TAVERN BRAWL';
       case 'arena_bout': return 'ARENA BOUT';
@@ -172,7 +173,7 @@ window.Sim = window.Sim || {};
     const cat = String(category || '');
     const sm = (spec && spec.subMode) ? String(spec.subMode) : '';
     const w = (spec && spec.weaponUsed) ? String(spec.weaponUsed) : ((actor && actor.tool) || 'none');
-    if (cat === 'murder' || cat === 'execution' || cat === 'arena_bout' || cat === 'tavern_brawl' || cat === 'boundary_brawl' || cat === 'exile_alert') {
+    if (cat === 'murder' || cat === 'execution' || cat === 'arena_bout' || cat === 'tavern_brawl' || cat === 'boundary_brawl') {
       if (hasTrait(actor, 'cold_blooded') || w === 'iron_blade' || w === 'pry_dagger') return 1;
       if (hasTrait(actor, 'brawler') || w === 'wood_club' || w === 'none') return 2;
       return 0;
@@ -196,53 +197,59 @@ window.Sim = window.Sim || {};
     const aName = (actor && actor.name) ? actor.name : 'Someone';
     const sm = (spec && spec.subMode) ? String(spec.subMode) : '';
     const st = (spec && spec.subtype) ? String(spec.subtype) : resolveSubtype(category, sm, spec && spec.targetKind);
+    const barkSeed = ((actor && actor.id ? actor.id * 31 : 0) + (target && target.id ? target.id * 17 : 0) + (spec && spec.tick ? (spec.tick | 0) : _nextId)) >>> 0;
+    const pick = (arr) => arr[barkSeed % arr.length];
 
     // Subtype-first dispatch so distinct actions never collide on dialogue barks
     if (st === 'turf_sabotage') {
       const isCrate = Boolean(spec && (spec.targetKind === 'wood_crate' || spec.targetProp === 'smashed_crate'));
       if (isCrate) {
         if (hasTrait(actor, 'vengeful')) return `"Every crate you hoard pays for this grudge, ${tName}!"`;
-        return `"Let's see how you like your stores smashed to splinters, ${tName}!"`;
+        return `"Hope you didn't need those crates, ${tName}!"`;
       }
       if (hasTrait(actor, 'vengeful')) return `"Every timber you laid on our line comes down tonight!"`;
-      return `"Keep your encroaching walls off our boundary, ${tName}!"`;
+      return `"Keep your fence off our lawn, ${tName}!"`;
     }
     if (st === 'affair_exposed') {
       if (hasTrait(actor, 'stoic') || hasTrait(actor, 'cold_blooded')) return `"Pack your things. I have nothing left to say to you."`;
-      if (sm === 'caught_indoors') return `"Right under our own roof, ${tName}?! We are finished!"`;
-      return `"Take your pack and get off this threshold, ${tName}!"`;
+      if (sm === 'caught_indoors') return `"Right under our own roof, ${tName}?! We are done."`;
+      return `"Take your pack and get off this doorstep, ${tName}!"`;
     }
     if (st === 'clan_founded') {
       const cName = (spec && spec.clanName) ? spec.clanName : 'our clan';
       const rName = (spec && spec.rivalClanName) ? spec.rivalClanName : 'their clan';
-      if (sm === 'counter_pact') return `"${rName} will not rule this valley unchallenged—raise ${cName}!"`;
-      return `"Raise the ${cName} banner—our hearths stand as one!"`;
+      if (sm === 'counter_pact') return `"${rName} isn't running this town unchallenged—raise ${cName}!"`;
+      return `"Raise the ${cName} banner—our hearths stand together!"`;
     }
     if (category === 'eureka' || st.indexOf('eureka') === 0) {
       const disc = (spec && spec.discipline) ? String(spec.discipline) : ((actor && actor.geniusRole) || '');
       if (disc === 'Cultivator') return `"Seed, furrow, and sun—the valley will never starve again!"`;
-      if (disc === 'Blacksmith') return `"Heat the billet, fold the steel—true ironwork is born!"`;
-      if (disc === 'Mason') return `"One clean strike splits stone into lasting shelter!"`;
+      if (disc === 'Blacksmith') return `"Heat the billet, fold the steel—now we're cooking!"`;
+      if (disc === 'Mason') return `"One clean strike splits stone into lasting shelter."`;
       if (disc === 'Alchemist' || disc === 'Healer') return `"Measure the essence—body and mind can both be mended!"`;
-      if (disc === 'Hunter') return `"Read the tracks, draw smooth, breathe out—strike true!"`;
+      if (disc === 'Hunter') return `"Read the tracks, draw smooth, breathe out—strike true."`;
       if (disc === 'Sleuth') return `"Every thread connects. Nothing stays buried in this valley!"`;
-      if (disc === 'Hearth Priest') return `"By ember and oath, let the hearthlight never fail!"`;
+      if (disc === 'Hearth Priest') return `"By ember and oath, let the hearthlight never fail."`;
       if (disc === 'Gravetender') return `"Steady lantern, quiet ledger—the fallen keep their voice."`;
       if (hasTrait(actor, 'stoic')) return `"I see the pattern now. It works."`;
-      return `"A flash of insight reshapes the valley's craft!"`;
+      return `"Oh! Wait—that actually works!"`;
     }
     if (st === 'blighted_ration') {
       return `"Try this grain—compliments of the harvest."`;
     }
     if (st === 'larder_theft') {
-      if (sm === 'spotted') return `"Hey! Stop—thief at the larder!"`;
-      return `"A shadow slips away from the larder with a heavy sack."`;
+      if (sm === 'spotted') return `"Hey! Stop—thief at the pantry!"`;
+      return pick([
+        `"Look, nobody was watching the pantry."`,
+        `"Just borrowing this indefinitely."`,
+        `"A shadow slips out of the pantry with a suspiciously heavy sack."`
+      ]);
     }
     if (st === 'mugging') {
       return `"Hand over that food, ${tName}—or else!"`;
     }
     if (st === 'poaching') {
-      if (sm === 'spotted') return `"Poacher! Get off our yard's game, ${aName}!"`;
+      if (sm === 'spotted') return `"Poacher! Hands off our yard's game, ${aName}!"`;
       return `"Easy—plenty of game roaming these yards."`;
     }
     if (st === 'trap_raid') {
@@ -263,13 +270,19 @@ window.Sim = window.Sim || {};
       return `"Feed the ember—let the valley witness the flame!"`;
     }
     if (st === 'pillory_stocks') {
-      return `"Serve your morning in the Oak Pillory, ${tName}!"`;
+      return pick([
+        `"Enjoy your morning in the Stocks, ${tName}!"`,
+        `"Fresh air and ripe tomatoes await, ${tName}."`
+      ]);
     }
     if (st === 'gaol_remand') {
-      return `"Held behind iron until the coroner speaks."`;
+      return `"Held in jail until the coroner speaks."`;
     }
     if (st === 'gaol_lockup') {
-      return `"The iron cell bars slam shut on ${tName}."`;
+      return pick([
+        `"The jail bars slam shut on ${tName}."`,
+        `"I demand a recount."`
+      ]);
     }
     if (st === 'coroner_autopsy') {
       return `"Wounds measured, time estimated—autopsy report filed."`;
@@ -296,7 +309,10 @@ window.Sim = window.Sim || {};
       return `"Whispers rise beside the nocturnal basalt shrine."`;
     }
     if (st === 'council_bribe') {
-      return `"A quiet gift buys a softer gavel."`;
+      return pick([
+        `"A quiet gift buys a softer gavel."`,
+        `"Consider it a... campaign donation."`
+      ]);
     }
 
     if (category === 'murder') {
@@ -308,9 +324,9 @@ window.Sim = window.Sim || {};
       return `"No witnesses. No mercy."`;
     }
     if (category === 'execution') {
-      if (hasTrait(actor, 'stoic')) return `"By order of the valley. It is done."`;
+      if (hasTrait(actor, 'stoic')) return `"By order of the town. It is done."`;
       if (hasTrait(actor, 'zealot')) return `"Justice burns clean today."`;
-      return `"The tribunal's sentence is carried out."`;
+      return `"The trial's sentence is carried out."`;
     }
     if (category === 'tribunal') {
       const v = (spec && spec.verdict) ? String(spec.verdict).toUpperCase() : 'GUILTY';
@@ -321,17 +337,24 @@ window.Sim = window.Sim || {};
     if (category === 'arena_bout') {
       if (hasTrait(actor, 'brawler')) return `"Hah! Now that's a proper spar, ${tName}!"`;
       if (hasTrait(actor, 'stoic')) return `"Good footwork. Reset your guard."`;
-      return `"A fair bout—the crowd roars!"`;
+      return `"A fair bout—the crowd goes wild!"`;
     }
     if (category === 'tavern_brawl') {
       if (hasTrait(actor, 'brawler')) return `"Say that again after another mug, ${tName}!"`;
       if (hasTrait(actor, 'vengeful')) return `"I haven't forgotten what you did!"`;
-      return `"Tables fly as ale spills across the floor!"`;
+      return pick([
+        `"Tables fly as ale spills across the floor!"`,
+        `"Nobody spilled THAT much mead on purpose—fight's on!"`
+      ]);
     }
     if (category === 'pillory_pelting') {
       if (hasTrait(actor, 'festive')) return `"Right on the nose! Festival aim!"`;
       if (hasTrait(actor, 'peacemaker')) return `"Serve your morning in the stocks and learn."`;
-      return `"A ripe tomato flies straight for the stocks!"`;
+      return pick([
+        `"Hey! Watch the face!"`,
+        `"Who's growing this many tomatoes?!"`,
+        `"My dignity will never recover from this."`
+      ]);
     }
     if (category === 'extortion') {
       if (hasTrait(actor, 'silver_tongued')) return `"Quiet tribute keeps your shelves intact."`;
@@ -348,7 +371,10 @@ window.Sim = window.Sim || {};
     if (category === 'election') {
       if (hasTrait(actor, 'stoic')) return `"I accept the burden of the hearth."`;
       if (hasTrait(actor, 'silver_tongued')) return `"Together we steer this valley forward."`;
-      return `"The ballots are counted. A new term begins."`;
+      return pick([
+        `"The ballots are counted. A new term begins."`,
+        `"Wait—does Mayor come with better firewood?"`
+      ]);
     }
     if (category === 'charter_vote') {
       const v = (spec && spec.verdict) ? spec.verdict : 'DECIDED';
@@ -375,15 +401,18 @@ window.Sim = window.Sim || {};
       return `"A shadow slips away with a heavy sack."`;
     }
     if (category === 'pursuit') {
-      if (sm === 'manhunt') return `"You cannot outrun the valley's sentence, ${tName}!"`;
-      return `"Halt in the name of the Watch, ${tName}!"`;
+      if (sm === 'manhunt') return `"You can't outrun the town's sentence, ${tName}!"`;
+      return pick([
+        `"Hold it! Not on my shift, ${tName}!"`,
+        `"Again?! Really, ${tName}?"`
+      ]);
     }
     if (category === 'apprehension') {
-      return `"Got you, ${tName}! Irons on—march to the gaol!"`;
+      return `"Got you, ${tName}! Off to the Town Jail!"`;
     }
     if (category === 'imprisoned') {
-      if (sm === 'pillory') return `"Serve your morning in the Oak Pillory, ${tName}!"`;
-      if (sm === 'remand') return `"Held behind iron until the coroner speaks."`;
+      if (sm === 'pillory') return `"Enjoy your morning in the Stocks, ${tName}!"`;
+      if (sm === 'remand') return `"Held in jail until the coroner speaks."`;
       return `"The cell bars slam shut on ${tName}."`;
     }
     if (category === 'boundary_brawl') {
@@ -612,7 +641,7 @@ window.Sim = window.Sim || {};
     Object.freeze({ id: 'boundary_brawl', category: 'boundary_brawl', subtype: 'boundary_brawl', subMode: '', targetKind: '', stageBackdrop: 'homestead_yard', durationFrames: 150, hasActorB: true, weaponUsed: 'wood_club', verdict: '', discipline: '', clanName: '', isMutual: true, resistedArrest: false }),
     Object.freeze({ id: 'tavern_brawl', category: 'tavern_brawl', subtype: 'tavern_brawl', subMode: '', targetKind: '', stageBackdrop: 'mead_hall', durationFrames: 150, hasActorB: true, weaponUsed: 'ale_mug', verdict: '', discipline: '', clanName: '', isMutual: true, resistedArrest: false }),
     Object.freeze({ id: 'arena_bout', category: 'arena_bout', subtype: 'arena_bout', subMode: '', targetKind: '', stageBackdrop: 'arena', durationFrames: 180, hasActorB: true, weaponUsed: 'wood_club', verdict: '', discipline: '', clanName: '', isMutual: true, resistedArrest: false }),
-    Object.freeze({ id: 'exile_alert', category: 'exile_alert', subtype: 'exile_alert', subMode: '', targetKind: '', stageBackdrop: 'forest', durationFrames: 150, hasActorB: true, weaponUsed: 'stone_axe', verdict: '', discipline: '', clanName: '', isMutual: true, resistedArrest: false }),
+    Object.freeze({ id: 'exile_alert', category: 'exile_alert', subtype: 'exile_alert', subMode: '', targetKind: '', stageBackdrop: 'forest', durationFrames: 150, hasActorB: true, weaponUsed: 'none', verdict: 'EXILE SPOTTED!', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
     Object.freeze({ id: 'affair_jealous_brawl', category: 'affair_exposed', subtype: 'affair_exposed', subMode: 'jealous_brawl', targetKind: '', stageBackdrop: 'wood_cabin', durationFrames: 150, hasActorB: true, weaponUsed: 'wood_club', verdict: '', discipline: '', clanName: '', isMutual: true, resistedArrest: false }),
     Object.freeze({ id: 'apprehension_resisted', category: 'apprehension', subtype: 'apprehension', subMode: '', targetKind: '', stageBackdrop: 'town_plaza', durationFrames: 165, hasActorB: true, weaponUsed: 'watch_baton', verdict: '', discipline: '', clanName: '', isMutual: true, resistedArrest: true }),
     // Lethal / Ambush
@@ -635,10 +664,10 @@ window.Sim = window.Sim || {};
     Object.freeze({ id: 'pursuit_arrest', category: 'pursuit', subtype: 'pursuit', subMode: 'arrest_chase', targetKind: '', stageBackdrop: 'town_plaza', durationFrames: 150, hasActorB: true, weaponUsed: 'watch_baton', verdict: '', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
     Object.freeze({ id: 'pursuit_manhunt', category: 'pursuit', subtype: 'pursuit', subMode: 'manhunt', targetKind: '', stageBackdrop: 'forest', durationFrames: 150, hasActorB: false, weaponUsed: 'watch_baton', verdict: '', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
     Object.freeze({ id: 'apprehension', category: 'apprehension', subtype: 'apprehension', subMode: '', targetKind: '', stageBackdrop: 'town_plaza', durationFrames: 165, hasActorB: true, weaponUsed: 'watch_baton', verdict: '', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
-    Object.freeze({ id: 'imprisoned_gaol', category: 'imprisoned', subtype: 'gaol_lockup', subMode: 'gaol', targetKind: '', stageBackdrop: 'stone_gaol', durationFrames: 165, hasActorB: true, weaponUsed: 'watch_baton', verdict: 'STONE GAOL', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
+    Object.freeze({ id: 'imprisoned_gaol', category: 'imprisoned', subtype: 'gaol_lockup', subMode: 'gaol', targetKind: '', stageBackdrop: 'stone_gaol', durationFrames: 165, hasActorB: true, weaponUsed: 'watch_baton', verdict: 'TOWN JAIL', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
     Object.freeze({ id: 'imprisoned_remand', category: 'imprisoned', subtype: 'gaol_remand', subMode: 'remand', targetKind: '', stageBackdrop: 'stone_gaol', durationFrames: 165, hasActorB: true, weaponUsed: 'watch_baton', verdict: 'REMANDED', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
     Object.freeze({ id: 'imprisoned_pillory', category: 'imprisoned', subtype: 'pillory_stocks', subMode: 'pillory', targetKind: '', stageBackdrop: 'town_plaza', durationFrames: 155, hasActorB: true, weaponUsed: 'watch_baton', verdict: 'PUBLIC STOCKS', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
-    Object.freeze({ id: 'pillory_pelting', category: 'pillory_pelting', subtype: 'pillory_pelting', subMode: '', targetKind: '', stageBackdrop: 'town_plaza', durationFrames: 155, hasActorB: true, weaponUsed: 'rotten_tomato', verdict: 'PILLORY PELTING', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
+    Object.freeze({ id: 'pillory_pelting', category: 'pillory_pelting', subtype: 'pillory_pelting', subMode: '', targetKind: '', stageBackdrop: 'town_plaza', durationFrames: 155, hasActorB: true, weaponUsed: 'rotten_tomato', verdict: 'STOCKS PELTING', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
     // Theft / Sabotage / Poaching
     Object.freeze({ id: 'larder_theft_stealth', category: 'theft', subtype: 'larder_theft', subMode: 'stealth', targetKind: '', stageBackdrop: 'wood_cabin', durationFrames: 165, hasActorB: true, weaponUsed: 'stolen_loot', verdict: '', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
     Object.freeze({ id: 'larder_theft_spotted', category: 'theft', subtype: 'larder_theft', subMode: 'spotted', targetKind: '', stageBackdrop: 'wood_cabin', durationFrames: 165, hasActorB: true, weaponUsed: 'stolen_loot', verdict: '', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
@@ -649,7 +678,7 @@ window.Sim = window.Sim || {};
     Object.freeze({ id: 'turf_sabotage_crate', category: 'sabotage', subtype: 'turf_sabotage', subMode: 'crate_smash', targetKind: 'wood_crate', stageBackdrop: 'homestead_yard', durationFrames: 155, hasActorB: true, weaponUsed: 'stone_axe', verdict: 'TURF SABOTAGE', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
     Object.freeze({ id: 'blighted_ration', category: 'sabotage', subtype: 'blighted_ration', subMode: 'blighted_ration', targetKind: '', stageBackdrop: 'town_plaza', durationFrames: 150, hasActorB: true, weaponUsed: 'tainted_ration', verdict: 'BLIGHTED RATION', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
     // Politics / Civic / Craft
-    Object.freeze({ id: 'election', category: 'election', subtype: 'election', subMode: '', targetKind: '', stageBackdrop: 'moot_hall', durationFrames: 165, hasActorB: true, weaponUsed: 'gavel', verdict: 'REEVE ELECTED', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
+    Object.freeze({ id: 'election', category: 'election', subtype: 'election', subMode: '', targetKind: '', stageBackdrop: 'moot_hall', durationFrames: 165, hasActorB: true, weaponUsed: 'gavel', verdict: 'MAYOR ELECTED', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
     Object.freeze({ id: 'tribunal_guilty', category: 'tribunal', subtype: 'tribunal', subMode: '', targetKind: '', stageBackdrop: 'moot_hall', durationFrames: 160, hasActorB: true, weaponUsed: 'gavel', verdict: 'IMPRISONMENT', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
     Object.freeze({ id: 'tribunal_acquitted', category: 'tribunal', subtype: 'tribunal', subMode: '', targetKind: '', stageBackdrop: 'moot_hall', durationFrames: 160, hasActorB: true, weaponUsed: 'gavel', verdict: 'ACQUITTED', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),
     Object.freeze({ id: 'charter_vote_passed', category: 'charter_vote', subtype: 'charter_vote', subMode: '', targetKind: '', stageBackdrop: 'moot_hall', durationFrames: 150, hasActorB: true, weaponUsed: 'gavel', verdict: 'PASSED (4.0 vs 1.0)', discipline: '', clanName: '', isMutual: false, resistedArrest: false }),

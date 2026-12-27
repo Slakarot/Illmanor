@@ -377,7 +377,7 @@
     if (this._didStationaryWork || this.isSleeping) {
       this.journeyLock = null;
       if (this._errandDomain === 'harvest_haul' &&
-          (act === 'Storing harvest in estate larder' || world.tickCount >= (this._harvestHaulLockedUntil || 0))) {
+          (act === 'Storing harvest in estate pantry' || act === 'Storing harvest in estate larder' || world.tickCount >= (this._harvestHaulLockedUntil || 0))) {
         this.clearWorkErrand('harvest_haul');
       }
       this._recentActCount = 0;
@@ -386,7 +386,7 @@
     }
 
     // Emergency combat/fleeing/fire-dousing/gaol/alert reflexes reset routine task oscillation tracking!
-    if (/^(Fleeing|Fighting|Brawling|Chasing|Pursuing condemned|Cornered|Spared yielding|Knocked down|Broke up|Hurrying to stop|Washing blood|Keeping clear|Beating out flames|Rushing to beat out flames|Sheltering indoors|Hunting spotted exile|Spotted—sprinting|Retreating to Outlands|Fleeing into Outlands|Pacing in Stone Gaol|Peering through gaol bars|Locked in Stone Gaol)/.test(act)) {
+    if (/^(Fleeing|Fighting|Brawling|Chasing|Pursuing condemned|Cornered|Spared yielding|Knocked down|Broke up|Hurrying to stop|Washing blood|Keeping clear|Beating out flames|Rushing to beat out flames|Sheltering indoors|Hunting spotted exile|Spotted—sprinting|Retreating to Outlands|Fleeing into Outlands|Pacing in Town Jail|Peering through jail bars|Locked in Town Jail|Pacing in Stone Gaol|Peering through gaol bars|Locked in Stone Gaol)/.test(act)) {
       this.journeyLock = null;
       this._recentActCount = 0;
       this._lastActionSeen = act;
@@ -612,7 +612,7 @@
       }
       this._prev2X = oldX;
       this._prev2Y = oldY;
-      if (this.isImprisoned || /^(Peering through gaol bars|Pacing in Stone Gaol|Locked in Stone Gaol)/.test(this.action || '')) {
+      if (this.isImprisoned || /^(Peering through jail bars|Pacing in Town Jail|Locked in Town Jail|Peering through gaol bars|Pacing in Stone Gaol|Locked in Stone Gaol)/.test(this.action || '')) {
         this._oscCount = 0;
       }
       if (this._oscCount >= 4 && this._oscCount < 8) {
@@ -1347,7 +1347,7 @@
           world.harvestAndClearObstructingResourceNode(bt.x, bt.y, T.DIRT, 0);
         }
       }
-      this.say('Bridge across the water is complete!', 'eureka', true);
+      this.say('Bridge is done—no more swimming in January!', 'eureka', true);
       if (emitLog) emitLog(`${this.name} finished bridging the water near (${this.x},${this.y})!`, 'build', { pos: [this.x, this.y], npcId: this.id });
       this.bridgeTarget = null;
       return false;

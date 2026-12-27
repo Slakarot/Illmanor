@@ -911,7 +911,7 @@ window.Sim = window.Sim || {};
         blaze,
         x,
         y,
-        `Estate #${impact.estateId} (${ownerInfo.ownerName}'s home)`,
+        this.getEstateDisplayName ? this.getEstateDisplayName(impact.estateId) : `Estate #${impact.estateId} (${ownerInfo.ownerName}'s home)`,
         ownerInfo.ownerId,
         !isOriginTile
       );
@@ -935,7 +935,7 @@ window.Sim = window.Sim || {};
       if (!(isOriginTile && (blaze.cause === 'arson' || blaze.cause === 'cult_pyre'))) {
         const cat = (blaze.cause === 'arson' || blaze.cause === 'cult_pyre') ? 'crime' : 'drama';
         this.log(
-          `\uD83D\uDD25 STRUCTURE FIRE! Estate #${impact.estateId} (${ownerInfo.ownerName}'s home) caught fire at (${x},${y})!`,
+          `\uD83D\uDD25 STRUCTURE FIRE! ${this.getEstateDisplayName ? this.getEstateDisplayName(impact.estateId) : `Estate #${impact.estateId} (${ownerInfo.ownerName}'s home)`} caught fire at (${x},${y})!`,
           cat,
           { pos: [x, y], npcId: ownerInfo.ownerId }
         );
@@ -1203,9 +1203,10 @@ window.Sim = window.Sim || {};
       }
       let targetLabel = isBrush ? (nearCobble ? 'stacked kindling' : 'dry brush') : tile.type.name.toLowerCase();
       if (impact && ownerInfo) {
+        const fireEstDisp = this.getEstateDisplayName ? this.getEstateDisplayName(impact.estateId) : `Estate #${impact.estateId} (${ownerInfo.ownerName}'s home)`;
         targetLabel = isBrush
-          ? `Estate #${impact.estateId} (${ownerInfo.ownerName}'s yard)`
-          : `Estate #${impact.estateId} (${ownerInfo.ownerName}'s ${tile.type.name.toLowerCase()})`;
+          ? `${fireEstDisp} yard`
+          : `${fireEstDisp} ${tile.type.name.toLowerCase()}`;
       }
 
       const roleLabel = actor.getRoleLabel ? actor.getRoleLabel() : (actor.isExiled ? 'Outcast' : (actor.calling || 'Villager'));

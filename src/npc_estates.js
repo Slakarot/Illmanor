@@ -2,6 +2,19 @@
 (() => {
   const { DIRS_4, DIRS_8 } = Sim.NPCHelpers;
 
+  const ESTATE_BARKS_BRIDGE_PATCH = Object.freeze([
+    'Why am I always the one fixing this?',
+    "Patching it up—again. You're welcome, everyone.",
+    'Sturdy enough. Probably.'
+  ]);
+  const ESTATE_BARKS_SALVAGE = Object.freeze([
+    "One person's rubble is my free lumber.",
+    'Salvaging old ruins—recycling before it was cool.'
+  ]);
+  const ESTATE_BARKS_STONE_WALL = Object.freeze([
+    'Solid stone walls—let the wind complain about this one.',
+    "It ain't much, but it's honest masonry."
+  ]);
   Object.assign(Sim.NPC.prototype, {
   isInMyEstate(world, roomId) {
     if (!world || this.homeRoomId <= 0 || !roomId || roomId <= 0) return false;
@@ -417,9 +430,10 @@
     }
     world._estateResCacheTick = -999;
 
-    this.addJournal(world, `Branched out from crowded Estate #${estId} (${adultCount}/${adultCap} adults) to start own household`);
+    const crowdDisp = world.getEstateDisplayName ? world.getEstateDisplayName(estId, npcs) : `Estate #${estId}`;
+    this.addJournal(world, `Branched out from crowded ${crowdDisp} (${adultCount}/${adultCap} adults) to start own household`);
     if (partner) {
-      partner.addJournal(world, `Branched out from Estate #${estId} with ${this.name}`);
+      partner.addJournal(world, `Branched out from ${crowdDisp} with ${this.name}`);
     }
 
     // Immediately check unclaimed intact estates & repairable ruins across the valley first!
@@ -430,7 +444,7 @@
     this.say('House is getting crowded—time to stake out a homestead of our own!', 'social', false, 'Branched out from crowded family home!');
     if (typeof log === 'function') {
       log(
-        `${this.name}${partner ? ` & ${partner.name}` : ''} branched out from crowded Estate #${estId} (${adultCount} adults) to establish a new household.`,
+        `${this.name}${partner ? ` & ${partner.name}` : ''} branched out from crowded ${world.getEstateDisplayName ? world.getEstateDisplayName(estId, npcs) : `Estate #${estId}`} (${adultCount} adults) to establish a new household.`,
         'life',
         { pos: [this.x, this.y], npcId: this.id }
       );
@@ -693,6 +707,7 @@
         }
       }
 
+      world.clearEstateVacancyState && world.clearEstateVacancyState(bestEst.id);
       world._estateResCacheTick = -999;
       world.lightDirty = true;
       if (world.recalculateLightGrid) world.recalculateLightGrid();
@@ -731,16 +746,17 @@
         }
       }
       const kinTag = bestIsKinEstate ? 'ancestral ' : '';
-      this.addJournal(world, `Reclaimed ${kinTag}Estate #${bestEst.id} (${tierDesc})`);
+      const claimDisp = world.getEstateDisplayName ? world.getEstateDisplayName(bestEst.id, npcs) : `Estate #${bestEst.id}`;
+      this.addJournal(world, `Reclaimed ${kinTag}${claimDisp} (${tierDesc})`);
       if (partner) {
-        partner.addJournal(world, `Moved into ${kinTag}Estate #${bestEst.id} (${tierDesc}) with ${this.name}`);
+        partner.addJournal(world, `Moved into ${kinTag}${claimDisp} (${tierDesc}) with ${this.name}`);
       }
       if (this.combatTargetId <= 0) {
         this.action = `Claimed ${kinTag}${tierDesc}`;
         this.say(`Reclaiming this ${kinTag}${tierDesc}—hearth and roof ready for us!`, 'eureka', true, 'Claimed an empty cottage!');
       }
       if (typeof log === 'function') {
-        log(`${this.name}${partner ? ` & ${partner.name}` : ''} inherited unoccupied ${kinTag}Estate #${bestEst.id} (${tierDesc}, ${bestEst.roomCount} Rms)!`, 'build', { pos: [bestClaimRoom.cx, bestClaimRoom.cy], npcId: this.id });
+        log(`${this.name}${partner ? ` & ${partner.name}` : ''} inherited unoccupied ${kinTag}${world.getEstateDisplayName ? world.getEstateDisplayName(bestEst.id, npcs) : `Estate #${bestEst.id}`} (${tierDesc}, ${bestEst.roomCount} Rms)!`, 'build', { pos: [bestClaimRoom.cx, bestClaimRoom.cy], npcId: this.id });
       }
       this.moveCooldown = 4;
       return true;
@@ -756,7 +772,7 @@
         const eid = Number(eidStr);
         if (!eid || world._estateById[eid]) continue; // Already intact (handled in Pass 1)
         const hist = world.estateHistory[eid];
-        if (!hist || hist.tierLabel === 'Civic Stone Gaol' || !hist.shells || hist.shells.length === 0) continue;
+        if (!hist || hist.tierLabel === 'Town Jail' || hist.tierLabel === 'Civic Stone Gaol' || !hist.shells || hist.shells.length === 0) continue;
 
         // Skip if another living villager already owns/is repairing this ruin
         let claimedByOther = false;
@@ -859,9 +875,10 @@
         }
         world._estateResCacheTick = -999;
         if (this.tryStartDamagedHomeRepair(world, npcs, log)) {
-          this.addJournal(world, `Claimed damaged Estate #${bestRuinEid} ruin to rebuild`);
+          const ruinDisp = world.getEstateDisplayName ? world.getEstateDisplayName(bestRuinEid, npcs) : `Estate #${bestRuinEid}`;
+          this.addJournal(world, `Claimed damaged ${ruinDisp} ruin to rebuild`);
           if (typeof log === 'function') {
-            log(`${this.name} claimed damaged Estate #${bestRuinEid} and began repairing its breached walls!`, 'build', { pos: [this.x, this.y], npcId: this.id });
+            log(`${this.name} claimed damaged ${ruinDisp} and began repairing its breached walls!`, 'build', { pos: [this.x, this.y], npcId: this.id });
           }
           return true;
         }
@@ -1211,7 +1228,7 @@
           if (this.clearTaskCommit) this.clearTaskCommit('bridge_repair');
           this.action = 'Repaired wooden bridge!';
           this._didStationaryWork = true;
-          if (Math.random() < 0.12) this.say('Patching up loose bridge planks!');
+          if (Math.random() < 0.12) this.say(Sim.pickBark(ESTATE_BARKS_BRIDGE_PATCH, this, world, 3));
           this.moveCooldown = 4;
           return true;
         } else if (this.moveAdjacentTo(world, wornBridge.x, wornBridge.y)) {
@@ -1426,7 +1443,7 @@
         if (tp === T.IRON_BAR_WALL || tp === T.CELL_DOOR) return true;
         if (world.ruinEstateGrid && world.estateHistory) {
           const rEid = world.ruinEstateGrid[rOff + x];
-          if (rEid > 0 && world.estateHistory[rEid] && world.estateHistory[rEid].tierLabel === 'Civic Stone Gaol') {
+          if (rEid > 0 && world.estateHistory[rEid] && (world.estateHistory[rEid].tierLabel === 'Town Jail' || world.estateHistory[rEid].tierLabel === 'Civic Stone Gaol')) {
             return true;
           }
         }
@@ -1513,11 +1530,23 @@
           if (world.isTileInBoardingHallZone && world.isTileInBoardingHallZone(x, y, 2, 2)) continue;
           if (world.isTileInCemeteryZone && world.isTileInCemeteryZone(x, y, true)) continue;
           const cellIdxS = y * world.w + x;
-          if (world.structureEstateGrid && world.structureEstateGrid[cellIdxS] > 0) continue;
-          if (world.wallBordersIndoorRoom(x, y) > 0) continue;
+          const sEid = world.structureEstateGrid ? world.structureEstateGrid[cellIdxS] : 0;
+          const rEidCheck = world.ruinEstateGrid ? world.ruinEstateGrid[cellIdxS] : 0;
+          const borderRm = world.wallBordersIndoorRoom ? world.wallBordersIndoorRoom(x, y) : 0;
+          const borderEid = borderRm > 0 && world.getEstateIdForRoom ? world.getEstateIdForRoom(borderRm) : 0;
+          const derelictEid = this._isDerelictEstateId(world, npcs, sEid)
+            ? sEid
+            : (this._isDerelictEstateId(world, npcs, borderEid)
+              ? borderEid
+              : (this._isDerelictEstateId(world, npcs, rEidCheck) ? rEidCheck : 0));
+          const isDerelictTarget = derelictEid > 0;
+          if (!isDerelictTarget) {
+            if (world.structureEstateGrid && world.structureEstateGrid[cellIdxS] > 0) continue;
+            if (world.wallBordersIndoorRoom(x, y) > 0) continue;
+          }
           if (this.isTileInAnyHomeProject(npcs, x, y)) continue;
           if (this.isTileInAnySavedHomeShell(npcs, x, y)) continue;
-          if (world.ruinEstateGrid && world.ruinEstateGrid[cellIdxS] > 0) {
+          if (!isDerelictTarget && world.ruinEstateGrid && world.ruinEstateGrid[cellIdxS] > 0) {
             const rEid = world.ruinEstateGrid[cellIdxS];
             const rHist = world.estateHistory ? world.estateHistory[rEid] : null;
             if (rHist) {
@@ -1535,22 +1564,24 @@
             }
           }
 
-          // Never let low integrity (`rotted`) bypass structural connectivity — only truly isolated stray stubs may be salvaged!
-          const adjWalls = world.countAdjacentWalls(x, y);
-          if (adjWalls > 1) continue;
-          if (t.type === T.STONE_WALL && adjWalls >= 1) continue;
-          let touchesCabinRemnant = false;
-          for (let di = 0; di < 4; di++) {
-            const fx = x + DIRS_4[di][0];
-            const fy = y + DIRS_4[di][1];
-            if (!world.inBounds(fx, fy)) continue;
-            const ftp = world.grid[fy][fx].type;
-            if (ftp.isFloor || ftp === T.BED || ftp === T.HEARTH || Sim.isHouseDoorTile(ftp) || ftp.isStorage) {
-              touchesCabinRemnant = true;
-              break;
+          if (!isDerelictTarget) {
+            // Never let low integrity (`rotted`) bypass structural connectivity — only truly isolated stray stubs may be salvaged!
+            const adjWalls = world.countAdjacentWalls(x, y);
+            if (adjWalls > 1) continue;
+            if (t.type === T.STONE_WALL && adjWalls >= 1) continue;
+            let touchesCabinRemnant = false;
+            for (let di = 0; di < 4; di++) {
+              const fx = x + DIRS_4[di][0];
+              const fy = y + DIRS_4[di][1];
+              if (!world.inBounds(fx, fy)) continue;
+              const ftp = world.grid[fy][fx].type;
+              if (ftp.isFloor || ftp === T.BED || ftp === T.HEARTH || Sim.isHouseDoorTile(ftp) || ftp.isStorage) {
+                touchesCabinRemnant = true;
+                break;
+              }
             }
+            if (touchesCabinRemnant) continue;
           }
-          if (touchesCabinRemnant) continue;
 
           const d = Math.abs(x - this.x) + Math.abs(y - this.y);
           if (d < bestScore) {
@@ -1571,7 +1602,7 @@
       else if (t.type === T.STONE_WALL || t.type === T.MORGUE_SLAB) this.inventory.stone++;
       world.setTile(bestX, bestY, T.DIRT);
       this.action = 'Salvaged stray ruin!';
-      if (Math.random() < 0.14) this.say('Salvaging old ruins for my house!', 'eureka');
+      if (Math.random() < 0.14) this.say(Sim.pickBark(ESTATE_BARKS_SALVAGE, this, world, 7), 'eureka');
       if (!this.hasTrait('salvager') && (this.calling === 'Mason' || this.hasTrait('workaholic') || (this.dna && this.dna.industriousness > 0.65)) && Math.random() < 0.08) {
         this.addTrait('salvager', world, 'Reclaiming ruins awakened [Salvager]');
       }
@@ -1586,6 +1617,24 @@
     }
     this._activeIntentTag = 'salvage_ruin';
     this.action = 'Heading to salvage ruins';
+    return true;
+  },
+
+  _isDerelictEstateId(world, npcs, eid) {
+    if (!world || !eid || eid <= 0) return false;
+    const hist = world.estateHistory && world.estateHistory[eid];
+    if (!hist || !hist.derelictForSalvage || hist.condemnedForDemolition) return false;
+    const est = world.getEstateById ? world.getEstateById(eid) : null;
+    if (est && (est.isGaol || est.isMootHall || est.isTavern || est.isBoardingHall || est.condemnedForDemolition)) return false;
+    const roster = npcs || world._npcsRef || [];
+    for (let i = 0; i < roster.length; i++) {
+      const n = roster[i];
+      if (!n || !n.alive || n.isOffMap || n.isExiled) continue;
+      if (n.homeRoomId > 0 && world.getEstateIdForRoom && world.getEstateIdForRoom(n.homeRoomId) === eid) {
+        if (world.clearEstateVacancyState) world.clearEstateVacancyState(eid);
+        return false;
+      }
+    }
     return true;
   },
 
@@ -1611,8 +1660,9 @@
       if (carriedWood > 0 && this.depositMaterialToDepot(world, 'wood', 0, 24, 48)) return true;
     }
 
-    const sites = world.abandonedSites;
-    if (!Array.isArray(sites) || sites.length === 0) {
+    const sites = Array.isArray(world.abandonedSites) ? world.abandonedSites : [];
+    const hasDerelict = Boolean(isSalvager && (world._derelictEstateCount || 0) > 0 && world.estateHistory);
+    if (sites.length === 0 && !hasDerelict) {
       if (isSalvager && (carriedStone >= 1 || carriedWood >= 1) && this.depositMaterialToDepot) {
         if (carriedStone > 0 && this.depositMaterialToDepot(world, 'stone', 0, 24, 48)) return true;
         if (carriedWood > 0 && this.depositMaterialToDepot(world, 'wood', 0, 24, 48)) return true;
@@ -1621,6 +1671,7 @@
     }
 
     let bestSiteIdx = -1;
+    let bestDerelictId = 0;
     let bestTx = -1;
     let bestTy = -1;
     let bestDist = 99999;
@@ -1628,6 +1679,71 @@
     // v2.8.0: Marked Clear/Salvage brush tiles take priority for Salvagers!
     if (isSalvager && world._clearTileCount > 0 && this.stepClearMarkedTile && this.stepClearMarkedTile(world, npcs, log)) {
       return true;
+    }
+
+    const isDerelictReclaimableTile = (tp) => (
+      tp === T.WOOD_WALL || tp === T.HARDWOOD_WALL || tp === T.STONE_WALL || tp === T.ASHLAR_WALL ||
+      tp === T.WOOD_DOOR || tp === T.IRON_DOOR || tp === T.HEARTH || tp === T.BED ||
+      tp === T.WOOD_FLOOR || tp === T.STONE_FLOOR ||
+      tp === T.WOOD_CRATE || tp === T.DRYING_RACK || tp === T.STONE_GRANARY ||
+      tp === T.ANVIL || tp === T.BLOOMERY || tp === T.ARMORY_RACK || tp === T.FORGE_LEDGER ||
+      tp === T.ALEMBIC || tp === T.APOTHECARY_SHELF || tp === T.ALCHEMY_LEDGER ||
+      tp === T.SEED_LEDGER || tp === T.CASE_LEDGER || tp === T.MORGUE_SLAB
+    );
+
+    if (hasDerelict) {
+      const histMap = world.estateHistory;
+      for (const eidStr in histMap) {
+        const hist = histMap[eidStr];
+        if (!hist || !hist.derelictForSalvage) continue;
+        const eid = hist.id || (eidStr | 0);
+        if (!this._isDerelictEstateId(world, npcs, eid)) continue;
+        if (world.estateHasUnburiedCorpse && world.estateHasUnburiedCorpse(eid)) continue;
+        const x0 = Math.max(0, hist.minX | 0);
+        const y0 = Math.max(0, hist.minY | 0);
+        const x1 = Math.min(world.w - 1, hist.maxX | 0);
+        const y1 = Math.min(world.h - 1, hist.maxY | 0);
+        let hasAnyTile = false;
+        let hasAnyNonFloor = false;
+        for (let y = y0; y <= y1; y++) {
+          const row = world.grid[y];
+          if (!row) continue;
+          for (let x = x0; x <= x1; x++) {
+            const t = row[x];
+            if (!t || t.onFire) continue;
+            const tp = t.type;
+            if (!isDerelictReclaimableTile(tp)) continue;
+            if (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(x, y)) {
+              hasAnyTile = true;
+              continue;
+            }
+            const isFloor = (tp === T.WOOD_FLOOR || tp === T.STONE_FLOOR);
+            if (!isFloor) hasAnyNonFloor = true;
+            hasAnyTile = true;
+            if (this.isTargetBlacklisted && this.isTargetBlacklisted(world, x, y)) continue;
+            const d = Math.abs(x - this.x) + Math.abs(y - this.y) + (isFloor ? 0.5 : 0);
+            if (d < bestDist) {
+              bestDist = d;
+              bestDerelictId = eid;
+              bestSiteIdx = -1;
+              bestTx = x;
+              bestTy = y;
+            }
+          }
+        }
+        if (!hasAnyTile) {
+          const derDisp = world.getEstateDisplayName ? world.getEstateDisplayName(eid, npcs) : `Estate #${eid}`;
+          if (world.clearEstateVacancyState) world.clearEstateVacancyState(eid);
+          else { hist.derelictForSalvage = false; hist.vacantSinceDay = 0; hist.isVacant = false; }
+          if (world.recalculateRooms) world.recalculateRooms();
+          if (emitLog) {
+            emitLog(`${this.name} reclaimed derelict ${derDisp}, returning the ground to the commons.`, 'build', { pos: [x0, y0], npcId: this.id, vignetteId: null });
+          }
+          if (Sim.Meta) Sim.Meta.discoverTrait('salvager', { world });
+        } else if (!hasAnyNonFloor && bestDerelictId === eid) {
+          // Only bare floor tiles left; keep reclaiming cleanly
+        }
+      }
     }
 
     for (let si = sites.length - 1; si >= 0; si--) {
@@ -1670,6 +1786,7 @@
           if (d < bestDist) {
             bestDist = d;
             bestSiteIdx = si;
+            bestDerelictId = 0;
             bestTx = x;
             bestTy = y;
           }
@@ -1678,13 +1795,14 @@
       if (!siteHasTile) {
         sites.splice(si, 1);
         if (site.isDemolition && site.estateId > 0) {
+          const demDisp = world.getEstateDisplayName ? world.getEstateDisplayName(site.estateId, npcs) : `Estate #${site.estateId}`;
           if (world.recalculateRooms) world.recalculateRooms();
           if (world.estateHistory && world.estateHistory[site.estateId]) {
             world.estateHistory[site.estateId].condemnedForDemolition = false;
             world.estateHistory[site.estateId].encroachedResource = false;
           }
           if (emitLog) {
-            emitLog(`${this.name} dismantled condemned Estate #${site.estateId}, returning the ground to the commons.`, 'build', { pos: [site.x0, site.y0], npcId: this.id, vignetteId: null });
+            emitLog(`${this.name} dismantled condemned ${demDisp}, returning the ground to the commons.`, 'build', { pos: [site.x0, site.y0], npcId: this.id, vignetteId: null });
           }
         } else if (emitLog) {
           emitLog(`${this.name} salvaged an abandoned foundation for the village stores.`, 'build', { pos: [site.x0, site.y0], npcId: this.id, vignetteId: null });
@@ -1693,7 +1811,7 @@
       }
     }
 
-    if (bestTx < 0 || bestSiteIdx < 0) {
+    if (bestTx < 0 || (bestSiteIdx < 0 && bestDerelictId <= 0)) {
       if ((carriedStone > 0 || carriedWood > 0) && this.depositMaterialToDepot) {
         if (carriedStone > 0 && this.depositMaterialToDepot(world, 'stone', 0, 24, 48)) return true;
         if (carriedWood > 0 && this.depositMaterialToDepot(world, 'wood', 0, 24, 48)) return true;
@@ -1701,12 +1819,72 @@
       return false;
     }
 
+    const manDist = Math.abs(bestTx - this.x) + Math.abs(bestTy - this.y);
+    if (bestDerelictId > 0) {
+      const actLabel = 'Reclaiming derelict estate [Salvager]';
+      if (manDist <= 1) {
+        if (this.freeCarrySpace() <= 0 && this.depositMaterialToDepot) {
+          if (carriedStone > 0 && this.depositMaterialToDepot(world, 'stone', 0, 24, 48)) return true;
+          if (carriedWood > 0 && this.depositMaterialToDepot(world, 'wood', 0, 24, 48)) return true;
+        }
+        const t = world.grid[bestTy][bestTx];
+        const tp = t.type;
+        if (t.storage && world.transferStorageContentsToNearest) {
+          world.transferStorageContentsToNearest(bestTx, bestTy, 0);
+        }
+        if (tp === T.STONE_WALL || tp === T.ASHLAR_WALL || tp === T.STONE_FLOOR || tp === T.HEARTH || tp === T.STONE_GRANARY || tp === T.BLOOMERY || tp === T.ANVIL || tp === T.MORGUE_SLAB) {
+          this.inventory.stone = (this.inventory.stone || 0) + 1;
+        } else if (tp === T.WOOD_WALL || tp === T.HARDWOOD_WALL || tp === T.WOOD_DOOR || tp === T.IRON_DOOR || tp === T.BED || tp === T.WOOD_CRATE || tp === T.DRYING_RACK || tp === T.WOOD_FLOOR) {
+          this.inventory.wood = (this.inventory.wood || 0) + 1;
+        }
+        if (world.porchLanternGrid) world.porchLanternGrid[bestTy * world.w + bestTx] = 0;
+        world.setTile(bestTx, bestTy, T.GRASS);
+        world.grid[bestTy][bestTx].isIndoors = false;
+        this.action = actLabel;
+        this._didStationaryWork = true;
+        this.moveCooldown = 3;
+
+        // Check if derelict estate is completely cleared
+        const hist = world.estateHistory && world.estateHistory[bestDerelictId];
+        if (hist) {
+          let rem = 0;
+          const hx0 = Math.max(0, hist.minX | 0);
+          const hy0 = Math.max(0, hist.minY | 0);
+          const hx1 = Math.min(world.w - 1, hist.maxX | 0);
+          const hy1 = Math.min(world.h - 1, hist.maxY | 0);
+          for (let y = hy0; y <= hy1 && rem === 0; y++) {
+            const row = world.grid[y];
+            for (let x = hx0; x <= hx1; x++) {
+              if (row[x] && isDerelictReclaimableTile(row[x].type)) { rem = 1; break; }
+            }
+          }
+          if (rem === 0) {
+            const derDisp2 = world.getEstateDisplayName ? world.getEstateDisplayName(bestDerelictId, npcs) : `Estate #${bestDerelictId}`;
+            if (world.clearEstateVacancyState) world.clearEstateVacancyState(bestDerelictId);
+            else { hist.derelictForSalvage = false; hist.vacantSinceDay = 0; hist.isVacant = false; }
+            if (world.recalculateRooms) world.recalculateRooms();
+            if (emitLog) {
+              emitLog(`${this.name} reclaimed derelict ${derDisp2}, returning the ground to the commons.`, 'build', { pos: [hx0, hy0], npcId: this.id, vignetteId: null });
+            }
+            if (Sim.Meta) Sim.Meta.discoverTrait('salvager', { world });
+          }
+        }
+        return true;
+      }
+      if (!this.moveAdjacentTo(world, bestTx, bestTy)) {
+        if (this.blacklistTarget) this.blacklistTarget(world, bestTx, bestTy, 180);
+        return false;
+      }
+      this.action = actLabel;
+      return true;
+    }
+
     const site = sites[bestSiteIdx];
     const actLabel = site.isDemolition
       ? (site.reason === 'razing' ? `Razing ${site.ownerName || 'encroaching'}'s manor!` : 'Dismantling condemned estate [Salvager]')
       : 'Salvaging abandoned foundation [Salvager]';
 
-    if (bestDist <= 1) {
+    if (manDist <= 1) {
       if (this.freeCarrySpace() <= 0 && this.depositMaterialToDepot) {
         if (carriedStone > 0 && this.depositMaterialToDepot(world, 'stone', 0, 24, 48)) return true;
         if (carriedWood > 0 && this.depositMaterialToDepot(world, 'wood', 0, 24, 48)) return true;
@@ -1722,13 +1900,14 @@
       if (world.countSiteSalvageableTiles && world.countSiteSalvageableTiles(site, npcs) <= 0) {
         sites.splice(bestSiteIdx, 1);
         if (site.isDemolition && site.estateId > 0) {
+          const demDisp = world.getEstateDisplayName ? world.getEstateDisplayName(site.estateId, npcs) : `Estate #${site.estateId}`;
           if (world.recalculateRooms) world.recalculateRooms();
           if (world.estateHistory && world.estateHistory[site.estateId]) {
             world.estateHistory[site.estateId].condemnedForDemolition = false;
             world.estateHistory[site.estateId].encroachedResource = false;
           }
           if (emitLog) {
-            emitLog(`${this.name} dismantled condemned Estate #${site.estateId}, returning the ground to the commons.`, 'build', { pos: [site.x0, site.y0], npcId: this.id, vignetteId: null });
+            emitLog(`${this.name} dismantled condemned ${demDisp}, returning the ground to the commons.`, 'build', { pos: [site.x0, site.y0], npcId: this.id, vignetteId: null });
           }
         } else if (emitLog) {
           emitLog(`${this.name} salvaged an abandoned foundation for the village stores.`, 'build', { pos: [site.x0, site.y0], npcId: this.id, vignetteId: null });
@@ -2745,8 +2924,8 @@
       : (wingRole === 'morgue'
         ? 'Stone Morgue Wing'
         : (wingRole === 'bedchamber'
-          ? (useStone ? 'Stone Bedchamber Wing' : 'Bedchamber Wing')
-          : (useStone ? 'Stone Larder Annex' : 'Larder Annex')));
+          ? (useStone ? 'Stone Bedroom Wing' : 'Bedroom Wing')
+          : (useStone ? 'Stone Pantry Annex' : 'Pantry Annex')));
 
     const isGreedy = this.isLandGreedyBuilder();
     let bestProj = null;
@@ -3590,7 +3769,7 @@
       this.action = `Building ${p.styleName} (${matName})`;
       if (p.useStone && !this.milestones.masonry) {
         this.milestones.masonry = true;
-        this.say('Solid stone walls—fire and rain cannot touch this!', 'eureka', true);
+        this.say(Sim.pickBark(ESTATE_BARKS_STONE_WALL, this, world, 11), 'eureka', true);
       }
       this._didStationaryWork = true;
       this.moveCooldown = p.useStone ? 4 : 3;
@@ -3737,7 +3916,7 @@
       }
       this.prideTimer = 420;
       this.addJournal(world, `Upgraded our homestead into a ${est.roomCount}-room Stone Manor!`);
-      this.say(`Behold our ${est.roomCount}-room Stone Manor—fire and blizzard cannot touch us!`, 'eureka', true, 'Completed a multi-room Stone Manor!');
+      this.say(`Behold our ${est.roomCount}-room Stone Manor—not bad for dirt-floor dropouts!`, 'eureka', true, 'Completed a multi-room Stone Manor!');
       if (Sim.Logger) {
         Sim.Logger.record('ESTATE_EXPAND', `${this.name} completed a ${est.roomCount}-room Stone Manor (Estate #${est.id})`, {
           subtype: 'stone_manor',
@@ -4573,9 +4752,10 @@
       if (this.adjustTrust) this.adjustTrust(squatter.id, -0.45);
       if (squatter.adjustTrust) squatter.adjustTrust(this.id, -0.40);
       if (world.stats) world.stats.skirmishes = (world.stats.skirmishes || 0) + 1;
-      if (this.say) this.say(`Out of Estate #${est.id}, squatter ${squatter.name}!!`, 'danger', true, 'Evicted a squatter on the porch!');
+      const sqDisp = world.getEstateDisplayName ? world.getEstateDisplayName(est.id, npcs) : `Estate #${est.id}`;
+      if (this.say) this.say(`Out of ${sqDisp}, squatter ${squatter.name}!!`, 'danger', true, 'Evicted a squatter on the porch!');
       if (emitLog) {
-        emitLog(`SQUATTER EVICTION! ${this.name} confronted squatter ${squatter.name} at family Estate #${est.id} and brawled on the porch!`, 'drama', {
+        emitLog(`SQUATTER EVICTION! ${this.name} confronted squatter ${squatter.name} at ${sqDisp} and brawled on the porch!`, 'drama', {
           pos: [squatter.x, squatter.y],
           npcId: this.id,
           vignetteId: null
@@ -4594,9 +4774,10 @@
       world.reportToWatch(this, squatter, 'squatter', squatter.x, squatter.y, npcs, emitLog);
       if (world.relocateEvictedSquatter) world.relocateEvictedSquatter(est, squatter, npcs);
       if (this.adjustTrust) this.adjustTrust(squatter.id, -0.30);
-      if (this.say) this.say(`Watchman! Remove squatter ${squatter.name} from Estate #${est.id}!`, 'danger', true, 'Summoned Watchman to evict squatter!');
+      const sqDispW = world.getEstateDisplayName ? world.getEstateDisplayName(est.id, npcs) : `Estate #${est.id}`;
+      if (this.say) this.say(`Guard! Remove squatter ${squatter.name} from ${sqDispW}!`, 'danger', true, 'Summoned Guard to evict squatter!');
       if (emitLog) {
-        emitLog(`SQUATTER EVICTION! ${this.name} summoned a Watchman to remove squatter ${squatter.name} from Estate #${est.id}.`, 'drama', {
+        emitLog(`SQUATTER EVICTION! ${this.name} summoned a Guard to remove squatter ${squatter.name} from ${sqDispW}.`, 'drama', {
           pos: [squatter.x, squatter.y],
           npcId: this.id,
           vignetteId: null
@@ -4612,7 +4793,7 @@
     if (this.adjustTrust) this.adjustTrust(squatter.id, -0.12);
     if (this.say) this.say(`This is my family's estate, ${squatter.name}—please move on.`, 'social');
     if (emitLog) {
-      emitLog(`SQUATTER EVICTION! Squatter ${squatter.name} yielded Estate #${est.id} peacefully to rightful heir ${this.name}.`, 'drama', {
+      emitLog(`SQUATTER EVICTION! Squatter ${squatter.name} yielded ${world.getEstateDisplayName ? world.getEstateDisplayName(est.id, npcs) : `Estate #${est.id}`} peacefully to rightful heir ${this.name}.`, 'drama', {
         pos: [squatter.x, squatter.y],
         npcId: this.id,
         vignetteId: null
@@ -4730,7 +4911,7 @@
         const resInfo = world._estateResCache[eid];
         if (resInfo && !resInfo.isAbandoned) continue;
         const hist = world.estateHistory[eid];
-        if (!hist || hist.tierLabel === 'Civic Stone Gaol' || !hist.shells || hist.shells.length === 0) continue;
+        if (!hist || hist.tierLabel === 'Town Jail' || hist.tierLabel === 'Civic Stone Gaol' || !hist.shells || hist.shells.length === 0) continue;
         const sh = hist.shells[0];
         const inX = sh.x0 + (sh.w >> 1);
         const inY = sh.y0 + (sh.h >> 1);
@@ -4778,7 +4959,7 @@
             st.berries--;
             this.inventory.berries++;
           }
-          this.action = 'Raiding abandoned estate larder';
+          this.action = 'Raiding abandoned estate pantry';
           this._didStationaryWork = true;
           if (this.thoughtCooldown <= 0 && Math.random() < 0.35) {
             this.say('Dead owners have no need for these stores...', 'danger', false);
@@ -4787,7 +4968,7 @@
           return true;
         }
       } else if (this.moveAdjacentTo(world, bestStoreX, bestStoreY)) {
-        this.action = 'Sneaking to abandoned estate larder';
+        this.action = 'Sneaking to abandoned estate pantry';
         return true;
       }
     }
@@ -5034,7 +5215,7 @@
       return true;
     }
     const nodeType = mat === 'stone' ? T.STONE_NODE : T.TREE;
-    const label = mat === 'stone' ? 'Quarrying stone for Stone Gaol' : 'Cutting timber for gaol bunk & lantern';
+    const label = mat === 'stone' ? 'Quarrying stone for Town Jail' : 'Cutting timber for jail bunk & lantern';
     if (this.seekAndHarvest(world, nodeType, label, log, false, 84)) {
       this.commitWorkErrand(world, 'civic_gaol', 90);
       return true;
@@ -5052,14 +5233,14 @@
           st[mat]--;
           this.inventory[mat]++;
           this.commitWorkErrand(world, 'civic_gaol', 90);
-          this.action = `Fetching ${mat} for Stone Gaol`;
+          this.action = `Fetching ${mat} for Town Jail`;
           this._didStationaryWork = true;
           this.moveCooldown = 2;
           return true;
         }
       } else if (this.moveAdjacentTo(world, store.x, store.y)) {
         this.commitWorkErrand(world, 'civic_gaol', 90);
-        this.action = `Fetching ${mat} for Stone Gaol`;
+        this.action = `Fetching ${mat} for Town Jail`;
         return true;
       }
     }
@@ -5465,9 +5646,9 @@
       }
       world.gaolProject = site;
       this.commitWorkErrand(world, 'civic_gaol', 120);
-      this.say('Laying foundation for a Stone Gaol to hold & reform lawbreakers!', 'eureka', false, 'Started building the Civic Stone Gaol!');
+      this.say('Laying foundation for a Town Jail to hold & reform lawbreakers!', 'eureka', false, 'Started building the Town Jail!');
       if (Sim.Logger) {
-        Sim.Logger.record('ESTATE_EXPAND', `${this.name} (${this.getRoleLabel()}) planned ${site.w}x${site.h} Civic Stone Gaol at (${site.x0},${site.y0}) [door (${site.doorX},${site.doorY}), pass=${site.fallbackPass || 0}]`, {
+        Sim.Logger.record('ESTATE_EXPAND', `${this.name} (${this.getRoleLabel()}) planned ${site.w}x${site.h} Town Jail at (${site.x0},${site.y0}) [door (${site.doorX},${site.doorY}), pass=${site.fallbackPass || 0}]`, {
           subtype: 'stone_gaol_planned',
           builder: this.name,
           builderId: this.id,
@@ -5484,7 +5665,7 @@
       }
       if (typeof log === 'function') {
         log(
-          `${this.name} (${this.getRoleLabel()}) staked out the Civic Stone Gaol (${site.w}x${site.h}) near (${site.doorX},${site.doorY})!`,
+          `${this.name} (${this.getRoleLabel()}) staked out the Town Jail (${site.w}x${site.h}) near (${site.doorX},${site.doorY})!`,
           'build',
           { pos: [site.doorX, site.doorY], npcId: this.id }
         );
@@ -5606,7 +5787,7 @@
         }
         world.setTile(nextClear.x, nextClear.y, T.DIRT, null, this);
         this.commitWorkErrand(world, 'civic_gaol', 90);
-        this.action = 'Clearing site for Stone Gaol';
+        this.action = 'Clearing site for Town Jail';
         this._didStationaryWork = true;
         this.moveCooldown = 3;
         return true;
@@ -5614,12 +5795,12 @@
       const clearStand = this.findGaolWorkStandTile(world, gp, nextClear.x, nextClear.y, false);
       if (clearStand && this.moveToward(world, clearStand.x, clearStand.y)) {
         this.commitWorkErrand(world, 'civic_gaol', 90);
-        this.action = 'Heading to clear Stone Gaol site';
+        this.action = 'Heading to clear Town Jail site';
         return true;
       }
       if (this.moveAdjacentTo(world, nextClear.x, nextClear.y)) {
         this.commitWorkErrand(world, 'civic_gaol', 90);
-        this.action = 'Heading to clear Stone Gaol site';
+        this.action = 'Heading to clear Town Jail site';
         return true;
       }
       return false;
@@ -5653,14 +5834,14 @@
           this.nudgeOthersOffGaolTile(world, npcs, gp, nextWall.x, nextWall.y);
           world.setTile(nextWall.x, nextWall.y, nextWall.wantType, null, this);
           this.inventory.stone--;
-          this.action = nextWall.wantType === T.IRON_BAR_WALL ? 'Fitting iron gaol bars!' : 'Raising Stone Gaol walls';
+          this.action = nextWall.wantType === T.IRON_BAR_WALL ? 'Fitting iron jail bars!' : 'Raising Town Jail walls';
           this._didStationaryWork = true;
           this.moveCooldown = 3;
           return true;
         }
         if (steppedOut) {
           this.commitWorkErrand(world, 'civic_gaol', 90);
-          this.action = 'Stepping clear of gaol wall';
+          this.action = 'Stepping clear of jail wall';
           return true;
         }
         return false;
@@ -5672,7 +5853,7 @@
         this.nudgeOthersOffGaolTile(world, npcs, gp, nextWall.x, nextWall.y);
         world.setTile(nextWall.x, nextWall.y, nextWall.wantType, null, this);
         this.inventory.stone--;
-        this.action = nextWall.wantType === T.IRON_BAR_WALL ? 'Fitting iron gaol bars!' : 'Raising Stone Gaol walls';
+        this.action = nextWall.wantType === T.IRON_BAR_WALL ? 'Fitting iron jail bars!' : 'Raising Town Jail walls';
         this._didStationaryWork = true;
         this.moveCooldown = 3;
         return true;
@@ -5682,7 +5863,7 @@
                         this.findGaolWorkStandTile(world, gp, nextWall.x, nextWall.y, false);
       if (wallStand && this.moveToward(world, wallStand.x, wallStand.y)) {
         this.commitWorkErrand(world, 'civic_gaol', 90, 'civic_gaol', wallStand.x, wallStand.y);
-        this.action = 'Heading to build Stone Gaol';
+        this.action = 'Heading to build Town Jail';
         return true;
       }
       this.blacklistTarget(world, nextWall.x, nextWall.y, 120);
@@ -5712,7 +5893,7 @@
       const bedStand = this.findGaolWorkStandTile(world, gp, gp.bedX, gp.bedY, false);
       if (bedStand && this.moveToward(world, bedStand.x, bedStand.y)) {
         this.commitWorkErrand(world, 'civic_gaol', 90);
-        this.action = 'Furnishing Stone Gaol cell';
+        this.action = 'Furnishing Town Jail cell';
         return true;
       }
       return false;
@@ -5726,7 +5907,7 @@
           if (Math.abs(x - this.x) <= 1 && Math.abs(y - this.y) <= 1) {
             world.setTile(x, y, T.STONE_FLOOR, null, this);
             this.inventory.stone--;
-            this.action = 'Flagstoning Stone Gaol cell';
+            this.action = 'Flagstoning Town Jail cell';
             this._didStationaryWork = true;
             this.moveCooldown = 2;
             return true;
@@ -5741,7 +5922,7 @@
       if (this.stepOutsideGaolFootprint(world, gp, gp.doorX, gp.doorY)) {
         this.commitWorkErrand(world, 'civic_gaol', 60);
         if (this.x >= gp.x0 && this.x < gp.x0 + gp.w && this.y >= gp.y0 && this.y < gp.y0 + gp.h) {
-          this.action = 'Stepping onto gaol stoop to hang cell door';
+          this.action = 'Stepping onto jail stoop to hang cell door';
           return true;
         }
       } else {
@@ -5778,14 +5959,14 @@
       world.recalculateRooms();
       world.gaolProject = null;
       this.clearWorkErrand('civic_gaol');
-      this.action = 'Completed Civic Stone Gaol!';
+      this.action = 'Completed Town Jail!';
       this._didStationaryWork = true;
       this.prideTimer = 240;
-      this.addJournal(world, 'Constructed the village Stone Gaol');
-      this.say('Stone Gaol stands ready—iron bars and a strong lock for lawbreakers!', 'eureka', true, 'Completed the Civic Stone Gaol!');
+      this.addJournal(world, 'Constructed the village Town Jail');
+      this.say('Town Jail stands ready—iron bars and a strong lock for lawbreakers!', 'eureka', true, 'Completed the Town Jail!');
 
       if (Sim.Logger) {
-        Sim.Logger.record('ESTATE_EXPAND', `${this.name} (${this.getRoleLabel()}) completed the Civic Stone Gaol (Estate #${world.gaolEstateId}, ${gp.w}x${gp.h}) at (${gp.x0},${gp.y0}) [door (${gp.doorX},${gp.doorY})]`, {
+        Sim.Logger.record('ESTATE_EXPAND', `${this.name} (${this.getRoleLabel()}) completed the Town Jail (Estate #${world.gaolEstateId}, ${gp.w}x${gp.h}) at (${gp.x0},${gp.y0}) [door (${gp.doorX},${gp.doorY})]`, {
           subtype: 'stone_gaol_completed',
           builder: this.name,
           builderId: this.id,
@@ -5803,7 +5984,7 @@
       if (Sim.Meta) Sim.Meta.discover('wonder_stone_gaol', { world });
       if (typeof log === 'function') {
         log(
-          `STONE GAOL COMPLETED! ${this.name} (${this.getRoleLabel()}) erected the Civic Stone Gaol${world.gaolEstateId > 0 ? ` (Estate #${world.gaolEstateId})` : ''} with iron bars & a locked cell door at (${gp.doorX},${gp.doorY})!`,
+          `TOWN JAIL COMPLETED! ${this.name} (${this.getRoleLabel()}) erected the Town Jail with iron bars & a locked cell door at (${gp.doorX},${gp.doorY})!`,
           'build',
           { pos: [gp.doorX, gp.doorY], npcId: this.id }
         );
@@ -5815,7 +5996,7 @@
     const doorStand = this.findGaolWorkStandTile(world, gp, gp.doorX, gp.doorY, true) || { x: gp.stoopX, y: gp.stoopY };
     if (this.moveToward(world, doorStand.x, doorStand.y)) {
       this.commitWorkErrand(world, 'civic_gaol', 90, 'civic_gaol', doorStand.x, doorStand.y);
-      this.action = 'Heading to hang locked gaol door';
+      this.action = 'Heading to hang locked jail door';
       return true;
     }
     return false;
@@ -6429,9 +6610,9 @@
       }
       world.mootHallProject = site;
       this.commitWorkErrand(world, 'civic_moot', 100);
-      this.say(`Staking out the ${site.w}x${site.h} Civic Moot Hall!`, 'eureka', false, 'Started building the Civic Moot Hall!');
+      this.say(`Staking out the ${site.w}x${site.h} Town Hall!`, 'eureka', false, 'Started building the Town Hall!');
       if (Sim.Logger) {
-        Sim.Logger.record('ESTATE_EXPAND', `${this.name} (${this.getRoleLabel()}) staked ${site.w}x${site.h} Civic Moot Hall at (${site.x0},${site.y0}) [door (${site.doorX},${site.doorY})]`, {
+        Sim.Logger.record('ESTATE_EXPAND', `${this.name} (${this.getRoleLabel()}) staked ${site.w}x${site.h} Town Hall at (${site.x0},${site.y0}) [door (${site.doorX},${site.doorY})]`, {
           subtype: 'civic_moot_planned',
           builder: this.name,
           builderId: this.id,
@@ -6444,7 +6625,7 @@
         }, world);
       }
       if (typeof log === 'function') {
-        log(`${this.name} staked out the ${site.w}x${site.h} Civic Moot Hall near (${site.doorX},${site.doorY})!`, 'build', { pos: [site.doorX, site.doorY], npcId: this.id });
+        log(`${this.name} staked out the ${site.w}x${site.h} Town Hall near (${site.doorX},${site.doorY})!`, 'build', { pos: [site.doorX, site.doorY], npcId: this.id });
       }
     }
 
@@ -6496,14 +6677,14 @@
         if (world.grid[clearSpot.y][clearSpot.x].type === T.TREE && this.freeCarrySpace() > 0) this.inventory.wood++;
         world.setTile(clearSpot.x, clearSpot.y, T.DIRT, null, this);
         this.commitWorkErrand(world, 'civic_moot', 90);
-        this.action = 'Clearing Moot Hall site';
+        this.action = 'Clearing Town Hall site';
         this._didStationaryWork = true;
         this.moveCooldown = 3;
         return true;
       }
       if (this.moveAdjacentTo(world, clearSpot.x, clearSpot.y)) {
         this.commitWorkErrand(world, 'civic_moot', 90);
-        this.action = 'Heading to clear Moot Hall site';
+        this.action = 'Heading to clear Town Hall site';
         return true;
       }
       return false;
@@ -6536,14 +6717,14 @@
         world.setTile(nextWall.x, nextWall.y, nextWall.wantType, null, this);
         this.inventory[nextWall.mat]--;
         this.commitWorkErrand(world, 'civic_moot', 90);
-        this.action = 'Building Grand Moot Hall walls';
+        this.action = 'Building Grand Town Hall walls';
         this._didStationaryWork = true;
         this.moveCooldown = 3;
         return true;
       }
       if (this.moveAdjacentTo(world, nextWall.x, nextWall.y)) {
         this.commitWorkErrand(world, 'civic_moot', 90);
-        this.action = 'Heading to build Moot Hall walls';
+        this.action = 'Heading to build Town Hall walls';
         return true;
       }
       return false;
@@ -6570,13 +6751,13 @@
         } else if (x === mp.urnX && y === mp.urnY) {
           considerFurn(x, y, T.BALLOT_URN, 'wood', 'Setting the Ballot Urn');
         } else if (hasCoord(mp.braziers, x, y)) {
-          considerFurn(x, y, T.STONE_BRAZIER, 'stone', 'Setting Moot Hall brazier', true);
+          considerFurn(x, y, T.STONE_BRAZIER, 'stone', 'Setting Town Hall brazier', true);
         } else if (hasCoord(mp.benches, x, y)) {
-          considerFurn(x, y, T.MOOT_BENCH, 'wood', 'Placing Moot Hall pews');
+          considerFurn(x, y, T.MOOT_BENCH, 'wood', 'Placing Town Hall pews');
         } else if (hasCoord(mp.carpet, x, y)) {
-          considerFurn(x, y, T.HALL_CARPET, 'wood', 'Laying Moot Hall runner');
+          considerFurn(x, y, T.HALL_CARPET, 'wood', 'Laying Town Hall runner');
         } else {
-          considerFurn(x, y, T.STONE_FLOOR, 'stone', 'Flagging Moot Hall stone floor');
+          considerFurn(x, y, T.STONE_FLOOR, 'stone', 'Flagging Town Hall stone floor');
         }
       }
     }
@@ -6612,7 +6793,7 @@
       if (this.stepOutsideGaolFootprint(world, mp, mp.doorX, mp.doorY)) {
         this.commitWorkErrand(world, 'civic_moot', 60);
         if (this.x >= mp.x0 && this.x < mp.x0 + mp.w && this.y >= mp.y0 && this.y < mp.y0 + mp.h) {
-          this.action = 'Stepping outside Moot Hall';
+          this.action = 'Stepping outside Town Hall';
           return true;
         }
       } else {
@@ -6709,7 +6890,7 @@
       world.terrainDirty = true;
       if (!(world.mootEstateId > 0 && world.mootHall)) {
         if (Sim.Logger) {
-          Sim.Logger.record('ESTATE_EXPAND', `Civic Moot Hall enclosure retry needed at (${mp.x0},${mp.y0})`, {
+          Sim.Logger.record('ESTATE_EXPAND', `Town Hall enclosure retry needed at (${mp.x0},${mp.y0})`, {
             subtype: 'civic_moot_enclosure_warn',
             x0: mp.x0, y0: mp.y0, w: mp.w, h: mp.h
           }, world);
@@ -6718,14 +6899,14 @@
       }
       world.mootHallProject = null;
       this.clearWorkErrand('civic_moot');
-      this.action = 'Completed Grand Civic Moot Hall!';
+      this.action = 'Completed Grand Town Hall!';
       this._didStationaryWork = true;
       this.prideTimer = 240;
-      this.addJournal(world, 'Helped raise the Grand Civic Moot Hall');
-      this.say('The Grand Moot Hall stands ready for our votes and tribunals!', 'eureka', true, 'Completed the Grand Civic Moot Hall!');
+      this.addJournal(world, 'Helped raise the Grand Town Hall');
+      this.say('The Grand Town Hall stands ready for our votes and trials!', 'eureka', true, 'Completed the Grand Town Hall!');
 
       if (Sim.Logger) {
-        Sim.Logger.record('ESTATE_EXPAND', `${this.name} completed the Grand Civic Moot Hall (Estate #${world.mootEstateId}, ${mp.w}x${mp.h}) at (${mp.x0},${mp.y0}) [door (${mp.doorX},${mp.doorY})]`, {
+        Sim.Logger.record('ESTATE_EXPAND', `${this.name} completed the Grand Town Hall (Estate #${world.mootEstateId}, ${mp.w}x${mp.h}) at (${mp.x0},${mp.y0}) [door (${mp.doorX},${mp.doorY})]`, {
           subtype: 'civic_moot_completed',
           builder: this.name,
           builderId: this.id,
@@ -6742,7 +6923,7 @@
       }
       if (Sim.Meta) Sim.Meta.discover('wonder_moot_hall', { world });
       if (typeof log === 'function') {
-        log(`GRAND CIVIC MOOT HALL COMPLETED! ${this.name} hung the civic doors & braziers at (${mp.doorX},${mp.doorY}) — ${mp.w}x${mp.h} stone chamber ready!`, 'life', { pos: [mp.doorX, mp.doorY], npcId: this.id });
+        log(`GRAND TOWN HALL COMPLETED! ${this.name} hung the civic doors & braziers at (${mp.doorX},${mp.doorY}) — ${mp.w}x${mp.h} stone chamber ready!`, 'life', { pos: [mp.doorX, mp.doorY], npcId: this.id });
       }
       if (world.evaluateCouncilElections && !world.activeVoteSession &&
           world.day >= ((Sim.CONFIG && Sim.CONFIG.COUNCIL_MIN_DAY) || 6)) {
@@ -6755,7 +6936,7 @@
     const doorStand = this.findGaolWorkStandTile(world, mp, mp.doorX, mp.doorY, true) || { x: mp.stoopX, y: mp.stoopY };
     if (this.moveToward(world, doorStand.x, doorStand.y)) {
       this.commitWorkErrand(world, 'civic_moot', 90, 'civic_moot', doorStand.x, doorStand.y);
-      this.action = 'Heading to hang Moot Hall door';
+      this.action = 'Heading to hang Town Hall door';
       return true;
     }
     return false;
@@ -6957,10 +7138,11 @@
         }
       } else if (mode === 'homestead') {
         this.action = `Raised homestead grave for ${pm.name}`;
-        this.addJournal(world, `Buried ${pm.name} beside our family homestead (Estate #${homesteadEstId})`);
+        const hGraveDisp = world.getEstateDisplayName ? world.getEstateDisplayName(homesteadEstId, npcs) : `Estate #${homesteadEstId}`;
+        this.addJournal(world, `Buried ${pm.name} beside ${hGraveDisp}`);
         this.say(`${pm.name} belongs here beside our own hearth and land.`, 'social', true, 'Raised a private homestead grave');
         if (typeof log === 'function') {
-          log(`${this.name} raised a private Homestead Family Grave for ${pm.name} beside Estate #${homesteadEstId} at (${spot.x},${spot.y}).`, 'life', { pos: [spot.x, spot.y], npcId: this.id });
+          log(`${this.name} raised a private Homestead Family Grave for ${pm.name} beside ${hGraveDisp} at (${spot.x},${spot.y}).`, 'life', { pos: [spot.x, spot.y], npcId: this.id });
         }
       } else {
         this.action = `Stacked pariah cairn for ${pm.name}`;
@@ -7903,7 +8085,7 @@
             }, world);
           }
           if (emitLog) {
-            emitLog(`[EUREKA] \u2726 Sleuth ${this.name} established a Case Ledger Desk inside ${est.houseName || `Estate #${myEstId}`}!`, 'build', { pos: [ledgerFloor.x, ledgerFloor.y], npcId: this.id });
+            emitLog(`[EUREKA] \u2726 Sleuth ${this.name} established a Case Ledger Desk inside ${world.getEstateDisplayName ? world.getEstateDisplayName(myEstId, npcs) : (est.houseName || `Estate #${myEstId}`)}!`, 'build', { pos: [ledgerFloor.x, ledgerFloor.y], npcId: this.id });
           }
         } else {
           this.action = 'Inscribed Seed Ledger!';
@@ -7919,7 +8101,7 @@
             }, world);
           }
           if (emitLog) {
-            emitLog(`[EUREKA] ✦ Cultivator ${this.name} inscribed a Seed Ledger inside ${est.houseName || `Estate #${myEstId}`}!`, 'build', { pos: [ledgerFloor.x, ledgerFloor.y], npcId: this.id });
+            emitLog(`[EUREKA] ✦ Cultivator ${this.name} inscribed a Seed Ledger inside ${world.getEstateDisplayName ? world.getEstateDisplayName(myEstId, npcs) : (est.houseName || `Estate #${myEstId}`)}!`, 'build', { pos: [ledgerFloor.x, ledgerFloor.y], npcId: this.id });
           }
         }
         return true;
@@ -8085,7 +8267,7 @@
           }, world);
         }
         if (emitLog) {
-          emitLog(`Gravetender ${this.name} installed an Autopsy Morgue Slab inside ${est.houseName || `Estate #${myEstId}`} at (${slabFloor.x},${slabFloor.y}).`, 'build', { pos: [slabFloor.x, slabFloor.y], npcId: this.id });
+          emitLog(`Undertaker ${this.name} installed an Autopsy Morgue Slab inside ${world.getEstateDisplayName ? world.getEstateDisplayName(myEstId, npcs) : (est.houseName || `Estate #${myEstId}`)} at (${slabFloor.x},${slabFloor.y}).`, 'build', { pos: [slabFloor.x, slabFloor.y], npcId: this.id });
         }
         return true;
       }
@@ -8182,7 +8364,7 @@
         }
         this.say('Report logged as inconclusive... best keep this quiet.', 'thought', false);
         if (Sim.Logger) {
-          Sim.Logger.record('FORENSICS', `Corrupt Gravetender ${this.name} falsified autopsy on ${body.victimName} (#${body.caseId})`, {
+          Sim.Logger.record('FORENSICS', `Corrupt Undertaker ${this.name} falsified autopsy on ${body.victimName} (#${body.caseId})`, {
             subtype: 'evidence_scrubbed',
             caseId: body.caseId,
             gravetender: this.name,
@@ -8242,7 +8424,7 @@
         }
         if (emitLog) {
           const hint = scapegoat ? ` vaguely noting suspicion around ${scapegoat.name}` : ' citing inconclusive wounds';
-          emitLog(`CORONER'S REPORT: Gravetender ${this.name} filed a murky autopsy on ${body.victimName} (${ageHours}h elapsed),${hint}.`, 'crime', { pos: [reportX, reportY], npcId: this.id, vignetteId: murkyVigId });
+          emitLog(`CORONER'S REPORT: Undertaker ${this.name} filed a murky autopsy on ${body.victimName} (${ageHours}h elapsed),${hint}.`, 'crime', { pos: [reportX, reportY], npcId: this.id, vignetteId: murkyVigId });
         }
       } else {
         if (this.applyGravetenderSublimation) this.applyGravetenderSublimation(world, 'autopsy');
@@ -8341,7 +8523,7 @@
           'Completed forensic autopsy report'
         );
         if (Sim.Logger) {
-          Sim.Logger.record('FORENSICS', `Gravetender ${this.name} issued coroner report on ${body.victimName} (${weaponLabel}, ~${ageHours}h, ${matchingIds.length} match)`, {
+          Sim.Logger.record('FORENSICS', `Undertaker ${this.name} issued coroner report on ${body.victimName} (${weaponLabel}, ~${ageHours}h, ${matchingIds.length} match)`, {
             subtype: 'coroner_report',
             caseId: body.caseId,
             gravetender: this.name,
@@ -8393,7 +8575,7 @@
         }
         if (emitLog) {
           const pNote = primeSuspect ? ` Prime match: ${primeSuspect.name}.` : '';
-          emitLog(`CORONER'S REPORT: Gravetender ${this.name} examined ${body.victimName} — ${weaponLabel}, ~${ageHours}h since death (${matchingIds.length} matching).${pNote}`, 'crime', { pos: [reportX, reportY], npcId: this.id, vignetteId: autVigId });
+          emitLog(`CORONER'S REPORT: Undertaker ${this.name} examined ${body.victimName} — ${weaponLabel}, ~${ageHours}h since death (${matchingIds.length} matching).${pNote}`, 'crime', { pos: [reportX, reportY], npcId: this.id, vignetteId: autVigId });
         }
       }
 
@@ -8602,7 +8784,7 @@
           this.say(`Rest in peace, ${cc.victimName}.`, 'social', true, 'Interred remains at the cemetery');
           if (emitLog) {
             const locStr = mode === 'hallowed' ? 'the consecrated Civic Cemetery' : (mode === 'pariah' ? 'the wild fringe' : 'the outskirts burial ground');
-            emitLog(`BURIAL: Gravetender ${this.name} interred ${cc.victimName} at ${locStr} (${spot.x},${spot.y}).`, 'life', { pos: [spot.x, spot.y], npcId: this.id });
+            emitLog(`BURIAL: Undertaker ${this.name} interred ${cc.victimName} at ${locStr} (${spot.x},${spot.y}).`, 'life', { pos: [spot.x, spot.y], npcId: this.id });
           }
           this._didStationaryWork = true;
           this.moveCooldown = 5;
@@ -10120,7 +10302,7 @@
         this.clearWorkErrand('harvest_haul');
         if (stored) {
           this.setCd(Sim.CD.PROVISION_RACK, world.tickCount + 45);
-          this.action = 'Storing harvest in estate larder';
+          this.action = 'Storing harvest in estate pantry';
           this._didStationaryWork = true;
           this.moveCooldown = 3;
           return true;
@@ -10132,7 +10314,7 @@
       if (this.moveAdjacentTo(world, larder.x, larder.y)) {
         this._harvestHaulLockedUntil = world.tickCount + 140;
         this.commitWorkErrand(world, 'harvest_haul', 140, 'harvest_haul', larder.x, larder.y);
-        this.action = 'Hauling harvest to estate larder';
+        this.action = 'Hauling harvest to estate pantry';
         return true;
       }
       this.blacklistTarget(world, larder.x, larder.y, 150);
@@ -10465,7 +10647,7 @@
             }, world);
           }
           if (emitLog) {
-            emitLog(`[EUREKA] \u2726 Alchemist ${this.name} installed a ${label} inside ${est.houseName || `Estate #${myEstId}`}!`, 'build', { pos: [spot.x, spot.y], npcId: this.id });
+            emitLog(`[EUREKA] \u2726 Alchemist ${this.name} installed a ${label} inside ${world.getEstateDisplayName ? world.getEstateDisplayName(myEstId, npcs) : (est.houseName || `Estate #${myEstId}`)}!`, 'build', { pos: [spot.x, spot.y], npcId: this.id });
           }
           return true;
         }
@@ -10503,7 +10685,7 @@
                     subtype: 'alembic_crafted', owner: this.name, ownerId: this.id, estateId: myEstId, pos: [spot.x, spot.y]
                   }, world);
                 }
-                if (emitLog) emitLog(`[EUREKA] \u2726 Alchemist ${this.name} installed a copper Distilling Alembic inside ${est.houseName || `Estate #${myEstId}`}!`, 'build', { pos: [spot.x, spot.y], npcId: this.id });
+                if (emitLog) emitLog(`[EUREKA] \u2726 Alchemist ${this.name} installed a copper Distilling Alembic inside ${world.getEstateDisplayName ? world.getEstateDisplayName(myEstId, npcs) : (est.houseName || `Estate #${myEstId}`)}!`, 'build', { pos: [spot.x, spot.y], npcId: this.id });
                 return true;
               }
             } else if (this.moveAdjacentTo(world, spot.x, spot.y) || this.moveToward(world, spot.x, spot.y)) {

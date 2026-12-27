@@ -20,13 +20,768 @@ window.Sim = window.Sim || {};
     let eurekaRingHead = 0;
     let particleHead = 0;
 
-    // v2.4.0c: Pre-allocated room-role palette tables (zero per-tile/per-frame allocations)
-    const BEDCHAMBER_RUG_OUTER = ['#7f1d1d', '#1e3a5f', '#78350f'];
-    const BEDCHAMBER_RUG_INNER = ['#991b1b', '#274c77', '#a16207'];
-    const BEDCHAMBER_RUG_TRIM  = ['#fca5a5', '#93c5fd', '#fde68a'];
+    // v2.4.0c / v2.8.7b: Warm muted medieval tapestry palette tables (zero per-tile/per-frame allocations)
+    const BEDCHAMBER_RUG_OUTER = ['#4a1f22', '#213042', '#54421d', '#233627', '#362233'];
+    const BEDCHAMBER_RUG_INNER = ['#6e2c2c', '#2e4259', '#7a622c', '#344d38', '#4e334a'];
+    const BEDCHAMBER_RUG_TRIM  = ['#9e7366', '#778b9c', '#ad9763', '#738c72', '#8c7288'];
+    const BEDCHAMBER_RUG_WEAVE_HI = 'rgba(226, 210, 182, 0.08)';
+    const BEDCHAMBER_RUG_WEAVE_LO = 'rgba(16, 10, 8, 0.14)';
+    const BEDCHAMBER_RUG_FRINGE   = 'rgba(205, 190, 162, 0.36)';
+
+    // v2.8.7b: Pure zero-allocation bedchamber rug eligibility & cardinal auto-join helpers
+    function isBedchamberRugTile(world, x, y, rmObj = null) {
+      if (!world || !world.grid || !world.inBounds(x, y)) return false;
+      const tile = world.grid[y][x];
+      if (!tile || !tile.isIndoors || tile.roomId <= 0) return false;
+      const rm = rmObj || (world.rooms && world.rooms[tile.roomId - 1]);
+      if (!rm || tile.roomId !== rm.id) return false;
+      const role = (world.getRoomRole && world.getRoomRole(rm.id)) || rm.role || '';
+      if (role !== 'bedchamber') return false;
+      const T = cfg.TILES;
+      const tp = tile.type;
+      if (!tp || tp === T.BED || tp.isStorage || Sim.isAnyDoorTile(tp) || Sim.isWallTile(tp)) return false;
+      if (Math.abs(x - rm.cx) <= 1 && y === rm.cy) return true;
+      const H = world.h;
+      const W = world.w;
+      for (let dyB = -1; dyB <= 1; dyB++) {
+        const nyB = y + dyB;
+        if (nyB < 0 || nyB >= H) continue;
+        const rowB = world.grid[nyB];
+        for (let dxB = -1; dxB <= 1; dxB++) {
+          if (dxB === 0 && dyB === 0) continue;
+          const nxB = x + dxB;
+          if (nxB < 0 || nxB >= W) continue;
+          const ntB = rowB[nxB];
+          if (ntB && ntB.roomId === rm.id && ntB.type === T.BED) return true;
+        }
+      }
+      return false;
+    }
+
+    function getRugNeighborMask(world, x, y, rmObj = null) {
+      if (!world || !world.grid || !world.inBounds(x, y)) return 0;
+      const tile = world.grid[y][x];
+      const rm = rmObj || (tile && tile.roomId > 0 && world.rooms ? world.rooms[tile.roomId - 1] : null);
+      if (!rm) return 0;
+      let mask = 0;
+      if (isBedchamberRugTile(world, x, y - 1, rm)) mask |= 1; // N
+      if (isBedchamberRugTile(world, x + 1, y, rm)) mask |= 2; // E
+      if (isBedchamberRugTile(world, x, y + 1, rm)) mask |= 4; // S
+      if (isBedchamberRugTile(world, x - 1, y, rm)) mask |= 8; // W
+      return mask;
+    }
+
+    function drawSeamlessBedchamberRug(targetCtx, px, py, S, rIdx, mask) {
+      const hasN = (mask & 1) !== 0;
+      const hasE = (mask & 2) !== 0;
+      const hasS = (mask & 4) !== 0;
+      const hasW = (mask & 8) !== 0;
+      const xL = hasW ? 0 : 2;
+      const xR = hasE ? S : (S - 2);
+      const yT = hasN ? 0 : 2;
+      const yB = hasS ? S : (S - 2);
+      const ixL = hasW ? 0 : 3;
+      const ixR = hasE ? S : (S - 3);
+      const iyT = hasN ? 0 : 3;
+      const iyB = hasS ? S : (S - 3);
+      const paletteIdx = ((rIdx | 0) % BEDCHAMBER_RUG_INNER.length + BEDCHAMBER_RUG_INNER.length) % BEDCHAMBER_RUG_INNER.length;
+
+      // Ground contact shadow strictly on exposed outer S/E edges
+      targetCtx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+      if (!hasS) targetCtx.fillRect(px + xL, py + yB, xR - xL, 1);
+      if (!hasE) targetCtx.fillRect(px + xR, py + yT, 1, yB - yT);
+
+      // Outer hem + seamless inner carpet body merged cleanly across shared edges
+      targetCtx.fillStyle = BEDCHAMBER_RUG_OUTER[paletteIdx];
+      targetCtx.fillRect(px + xL, py + yT, xR - xL, yB - yT);
+      targetCtx.fillStyle = BEDCHAMBER_RUG_INNER[paletteIdx];
+      targetCtx.fillRect(px + ixL, py + iyT, ixR - ixL, iyB - iyT);
+
+      // Subtle low-alpha woven fabric cross-hatch & diamond motif so large rugs read as tapestry
+      const iw = ixR - ixL;
+      const ih = iyB - iyT;
+      if (iw > 0 && ih > 0) {
+        targetCtx.fillStyle = BEDCHAMBER_RUG_WEAVE_LO;
+        for (let wy = iyT + 2; wy < iyB; wy += 4) {
+          targetCtx.fillRect(px + ixL, py + wy, iw, 1);
+        }
+        for (let wx = ixL + 2; wx < ixR; wx += 4) {
+          targetCtx.fillRect(px + wx, py + iyT, 1, ih);
+        }
+        targetCtx.fillStyle = BEDCHAMBER_RUG_WEAVE_HI;
+        targetCtx.fillRect(px + 7, py + 5, 2, 1);
+        targetCtx.fillRect(px + 6, py + 6, 4, 1);
+        targetCtx.fillRect(px + 7, py + 7, 2, 1);
+        targetCtx.fillRect(px + 7, py + 9, 2, 1);
+        targetCtx.fillRect(px + 6, py + 10, 4, 1);
+        targetCtx.fillRect(px + 7, py + 11, 2, 1);
+      }
+
+      // Desaturated woven decorative border trim strictly along outer (unconnected) edges
+      const txL = hasW ? 0 : 4;
+      const txR = hasE ? S : (S - 4);
+      const tyT = hasN ? 0 : 4;
+      const tyB = hasS ? S : (S - 4);
+      targetCtx.fillStyle = BEDCHAMBER_RUG_TRIM[paletteIdx];
+      if (!hasN && txR > txL) targetCtx.fillRect(px + txL, py + 4, txR - txL, 1);
+      if (!hasS && txR > txL) targetCtx.fillRect(px + txL, py + S - 5, txR - txL, 1);
+      if (!hasW && tyB > tyT) targetCtx.fillRect(px + 4, py + tyT, 1, tyB - tyT);
+      if (!hasE && tyB > tyT) targetCtx.fillRect(px + S - 5, py + tyT, 1, tyB - tyT);
+
+      // Delicate woven fringe ticks on outer rug ends (W/E by default, or N/S on vertical-only runners)
+      const verticalOnly = (hasN || hasS) && !(hasE || hasW);
+      targetCtx.fillStyle = BEDCHAMBER_RUG_FRINGE;
+      if (verticalOnly) {
+        if (!hasN) {
+          for (let fx = 3; fx <= S - 4; fx += 2) targetCtx.fillRect(px + fx, py + 1, 1, 1);
+        }
+        if (!hasS) {
+          for (let fx = 3; fx <= S - 4; fx += 2) targetCtx.fillRect(px + fx, py + S - 2, 1, 1);
+        }
+      } else {
+        if (!hasW) {
+          for (let fy = 3; fy <= S - 4; fy += 2) targetCtx.fillRect(px + 1, py + fy, 1, 1);
+        }
+        if (!hasE) {
+          for (let fy = 3; fy <= S - 4; fy += 2) targetCtx.fillRect(px + S - 2, py + fy, 1, 1);
+        }
+      }
+    }
+
+    // v2.8.8: Pre-allocated zero-GC dollhouse interior & trait yard flair buffers
+    const _estSig = {
+      hasGreenThumb: false,
+      hasHoarder: false,
+      hasParanoid: false,
+      toolRank: 0, // 0=none, 1=stone_axe, 2=iron_axe, 3=iron_blade
+      hasLeather: false,
+      hasBottle: false,
+      storedWood: 0
+    };
+    const _tmpXY = { x: -1, y: -1 };
+    const _tmpXY2 = { x: -1, y: -1 };
+    let _diningTableGrid = null;
+    let _diningTableWorldRef = null;
+
+    function ensureDiningTableGrid(world) {
+      if (!world) return null;
+      const total = world.w * world.h;
+      if (!_diningTableGrid || _diningTableGrid.length !== total) {
+        _diningTableGrid = new Uint8Array(total);
+      }
+      return _diningTableGrid;
+    }
+
+    function isPrivateResidentialEstate(est) {
+      return Boolean(est && est.id > 0 && !est.isGaol && !est.isMootHall && !est.isTavern && !est.isBoardingHall);
+    }
+
+    function _recordNpcDollhouseSig(n, out) {
+      if (!n || !n.alive) return;
+      const tr = n.traits;
+      if (tr) {
+        if (typeof n.hasTrait === 'function') {
+          if (n.hasTrait('green_thumb')) out.hasGreenThumb = true;
+          if (n.hasTrait('hoarder')) out.hasHoarder = true;
+          if (n.hasTrait('paranoid')) out.hasParanoid = true;
+        } else if (Array.isArray(tr)) {
+          for (let ti = 0; ti < tr.length; ti++) {
+            const k = tr[ti];
+            if (k === 'green_thumb') out.hasGreenThumb = true;
+            else if (k === 'hoarder') out.hasHoarder = true;
+            else if (k === 'paranoid') out.hasParanoid = true;
+          }
+        }
+      }
+      if (n.tool === 'iron_blade' && out.toolRank < 3) out.toolRank = 3;
+      else if (n.tool === 'iron_axe' && out.toolRank < 2) out.toolRank = 2;
+      else if (n.tool === 'stone_axe' && out.toolRank < 1) out.toolRank = 1;
+      const inv = n.inventory;
+      if (inv) {
+        if ((inv.curedLeather || 0) > 0) out.hasLeather = true;
+        if ((inv.poultice || 0) > 0 || (inv.frostTonic || 0) > 0 || (inv.calmingDraught || 0) > 0) out.hasBottle = true;
+      }
+    }
+
+    function collectEstateDollhouseSignals(world, est, npcs, out) {
+      const sig = out || _estSig;
+      sig.hasGreenThumb = false;
+      sig.hasHoarder = false;
+      sig.hasParanoid = false;
+      sig.toolRank = 0;
+      sig.hasLeather = false;
+      sig.hasBottle = false;
+      sig.storedWood = 0;
+      if (!world || !est) return sig;
+
+      const roster = npcs || world._npcsRef || [];
+      const eid = est.id;
+      const owners = est.owners;
+      if (roster && roster.length > 0) {
+        for (let i = 0; i < roster.length; i++) {
+          const n = roster[i];
+          if (!n || !n.alive) continue;
+          let belongs = false;
+          if (n.homeEstateId === eid) {
+            belongs = true;
+          } else if (owners && owners.length > 0 && owners.indexOf(n.id) !== -1) {
+            belongs = true;
+          } else if (n.homeRoomId > 0 && est.roomIds && est.roomIds.indexOf(n.homeRoomId) !== -1) {
+            belongs = true;
+          }
+          if (belongs) _recordNpcDollhouseSig(n, sig);
+        }
+      }
+
+      const T = cfg.TILES;
+      const sGrid = world.structureEstateGrid;
+      const rGrid = world.roomGrid;
+      const y0 = Math.max(0, (est.minY | 0) - 2);
+      const y1 = Math.min(world.h - 1, (est.maxY | 0) + 2);
+      const x0 = Math.max(0, (est.minX | 0) - 2);
+      const x1 = Math.min(world.w - 1, (est.maxX | 0) + 2);
+      const W = world.w;
+      for (let y = y0; y <= y1; y++) {
+        const row = world.grid[y];
+        const rOff = y * W;
+        for (let x = x0; x <= x1; x++) {
+          const t = row[x];
+          if (!t) continue;
+          const tp = t.type;
+          if (!tp) continue;
+          const idx = rOff + x;
+          const estHere = (sGrid && sGrid[idx] === eid) ||
+                          (rGrid && rGrid[idx] > 0 && est.roomIds && est.roomIds.indexOf(rGrid[idx]) !== -1);
+          if (!estHere) continue;
+          if (tp.isStorage || tp === T.WOOD_CRATE || tp === T.DRYING_RACK || tp === T.STONE_GRANARY) {
+            const st = t.storage || t.inventory;
+            if (st) {
+              sig.storedWood += (st.wood || 0);
+              if ((st.curedLeather || 0) > 0) sig.hasLeather = true;
+              if ((st.poultice || 0) > 0 || (st.frostTonic || 0) > 0) sig.hasBottle = true;
+            }
+          } else if (tp === T.APOTHECARY_SHELF && t.apothecary) {
+            const ap = t.apothecary;
+            if ((ap.poultice || 0) > 0 || (ap.frostTonic || 0) > 0 || (ap.calmingDraught || 0) > 0) {
+              sig.hasBottle = true;
+            }
+          }
+        }
+      }
+      return sig;
+    }
+
+    function _isOrthAdjacentToDoor(world, x, y) {
+      const H = world.h;
+      const W = world.w;
+      if (y > 0 && Sim.isAnyDoorTile(world.grid[y - 1][x].type)) return true;
+      if (y + 1 < H && Sim.isAnyDoorTile(world.grid[y + 1][x].type)) return true;
+      if (x > 0 && Sim.isAnyDoorTile(world.grid[y][x - 1].type)) return true;
+      if (x + 1 < W && Sim.isAnyDoorTile(world.grid[y][x + 1].type)) return true;
+      return false;
+    }
+
+    function findEstateDiningTableTile(world, est, outXY) {
+      const res = outXY || _tmpXY;
+      res.x = -1;
+      res.y = -1;
+      if (!world || !world.grid || !isPrivateResidentialEstate(est) || !est.roomIds || est.roomIds.length === 0) {
+        return false;
+      }
+      const T = cfg.TILES;
+      const W = world.w;
+      const H = world.h;
+      const isMulti = (est.roomCount || est.roomIds.length) >= 2;
+      let chosenX = -1;
+      let chosenY = -1;
+      let chosenScore = -1e9;
+
+      for (let ri = 0; ri < est.roomIds.length; ri++) {
+        const rid = est.roomIds[ri];
+        const rm = world.rooms && world.rooms[rid - 1];
+        if (!rm || rm.id !== rid) continue;
+        const role = (world.getRoomRole && world.getRoomRole(rm.id)) || rm.role || '';
+        if (role !== 'hearth' && role !== 'common') continue;
+
+        const y0 = Math.max(0, rm.minY !== undefined ? rm.minY : (est.minY | 0));
+        const y1 = Math.min(H - 1, rm.maxY !== undefined ? rm.maxY : (est.maxY | 0));
+        const x0 = Math.max(0, rm.minX !== undefined ? rm.minX : (est.minX | 0));
+        const x1 = Math.min(W - 1, rm.maxX !== undefined ? rm.maxX : (est.maxX | 0));
+
+        let bareCount = 0;
+        let hearthX = -1;
+        let hearthY = -1;
+        for (let y = y0; y <= y1; y++) {
+          const row = world.grid[y];
+          for (let x = x0; x <= x1; x++) {
+            const t = row[x];
+            if (!t || !t.isIndoors || t.roomId !== rid) continue;
+            if (t.type === T.HEARTH) { hearthX = x; hearthY = y; continue; }
+            if ((t.type === T.WOOD_FLOOR || t.type === T.STONE_FLOOR) && !t.onFire && !(t.playerPropId > 0)) {
+              bareCount++;
+            }
+          }
+        }
+        const minBare = (isMulti && role === 'hearth') ? 4 : 5;
+        if (bareCount < minBare) continue;
+
+        const rCx = rm.cx !== undefined ? rm.cx : ((x0 + x1) * 0.5);
+        const rCy = rm.cy !== undefined ? rm.cy : ((y0 + y1) * 0.5);
+        let bestX = -1;
+        let bestY = -1;
+        let bestSc = -1e9;
+        for (let y = y0; y <= y1; y++) {
+          const row = world.grid[y];
+          for (let x = x0; x <= x1; x++) {
+            const t = row[x];
+            if (!t || !t.isIndoors || t.roomId !== rid) continue;
+            if ((t.type !== T.WOOD_FLOOR && t.type !== T.STONE_FLOOR) || t.onFire || t.playerPropId > 0) continue;
+            if (_isOrthAdjacentToDoor(world, x, y)) continue;
+            let wallAdj = 0;
+            if (y > 0 && Sim.isWallTile(world.grid[y - 1][x].type)) wallAdj++;
+            if (y + 1 < H && Sim.isWallTile(world.grid[y + 1][x].type)) wallAdj++;
+            if (x > 0 && Sim.isWallTile(world.grid[y][x - 1].type)) wallAdj++;
+            if (x + 1 < W && Sim.isWallTile(world.grid[y][x + 1].type)) wallAdj++;
+            let sc = (role === 'hearth' ? 10 : 0) + (rid === est.hearthRoomId ? 6 : 0);
+            sc -= (Math.abs(x - rCx) + Math.abs(y - rCy)) * 2.5;
+            sc -= wallAdj * 1.8;
+            if (hearthX >= 0) {
+              const hd = Math.abs(x - hearthX) + Math.abs(y - hearthY);
+              if (hd === 2) sc += 3.5;
+              else if (hd === 1) sc += 1.0;
+              else if (hd === 3) sc += 2.0;
+            }
+            if (sc > bestSc) {
+              bestSc = sc;
+              bestX = x;
+              bestY = y;
+            }
+          }
+        }
+        if (bestX >= 0 && bestSc > chosenScore) {
+          chosenScore = bestSc;
+          chosenX = bestX;
+          chosenY = bestY;
+        }
+      }
+      if (chosenX >= 0) {
+        res.x = chosenX;
+        res.y = chosenY;
+        return true;
+      }
+      return false;
+    }
+
+    function isDiningTableTile(world, x, y) {
+      if (!world || !world.grid || !world.inBounds(x, y)) return false;
+      if (_diningTableWorldRef === world && _diningTableGrid) {
+        return _diningTableGrid[y * world.w + x] === 1;
+      }
+      const t = world.grid[y][x];
+      if (!t || !t.isIndoors || t.roomId <= 0 || !world.estates) return false;
+      const eid = world.structureEstateGrid ? world.structureEstateGrid[y * world.w + x] : 0;
+      const est = (eid > 0 && world.getEstateById) ? world.getEstateById(eid) : null;
+      if (!est || !isPrivateResidentialEstate(est)) return false;
+      if (!findEstateDiningTableTile(world, est, _tmpXY)) return false;
+      return _tmpXY.x === x && _tmpXY.y === y;
+    }
+
+    function drawInteriorDiningTable(targetCtx, px, py, S) {
+      const k = S / 16;
+      const p = (x, y, w, h, col) => {
+        targetCtx.fillStyle = col;
+        targetCtx.fillRect(px + x * k, py + y * k, w * k, h * k);
+      };
+      // Contact shadow beneath table & stools
+      p(2, 12, 12, 2, 'rgba(0,0,0,0.34)');
+      // 3 tucked mini wooden stools (north, west, east)
+      p(6, 2, 4, 2, '#1e120a'); p(7, 2, 2, 1, '#a16207');
+      p(1, 6, 2, 4, '#1e120a'); p(1, 7, 1, 2, '#92400e');
+      p(13, 6, 2, 4, '#1e120a'); p(14, 7, 1, 2, '#92400e');
+      // Table legs
+      p(4, 11, 2, 2, '#3b1f0e'); p(10, 11, 2, 2, '#3b1f0e');
+      // Warm-oak tabletop (10x8px) with dark outline & plank grain
+      p(3, 4, 10, 8, '#1e120a');
+      p(4, 5, 8, 6, '#8b5226');
+      p(4, 5, 8, 1, '#b0723a');
+      p(4, 7, 8, 1, '#6f3e19');
+      p(4, 9, 8, 1, '#75421b');
+      // Tiny wooden stew bowl + pewter cup
+      p(5, 6, 3, 2, '#451a03'); p(6, 6, 1, 1, '#d97706');
+      p(9, 8, 2, 2, '#64748b'); p(9, 8, 1, 1, '#cbd5e1');
+    }
+
+    function findRoomNorthWallRackTile(world, est, rm, outXY) {
+      const res = outXY || _tmpXY2;
+      res.x = -1;
+      res.y = -1;
+      if (!world || !world.grid || !isPrivateResidentialEstate(est) || !rm) return false;
+      const role = (world.getRoomRole && world.getRoomRole(rm.id)) || rm.role || '';
+      if (role !== 'hearth' && role !== 'workshop') return false;
+      const T = cfg.TILES;
+      const W = world.w;
+      const H = world.h;
+      const sGrid = world.structureEstateGrid;
+      const y0 = Math.max(0, (rm.minY !== undefined ? rm.minY : (est.minY | 0)) - 1);
+      const y1 = Math.min(H - 2, (rm.maxY !== undefined ? rm.maxY : (est.maxY | 0)));
+      const x0 = Math.max(0, rm.minX !== undefined ? rm.minX : (est.minX | 0));
+      const x1 = Math.min(W - 1, rm.maxX !== undefined ? rm.maxX : (est.maxX | 0));
+      const rCx = rm.cx !== undefined ? rm.cx : ((x0 + x1) * 0.5);
+      let bestX = -1;
+      let bestY = -1;
+      let bestDist = 1e9;
+      for (let y = y0; y <= y1; y++) {
+        const wRow = world.grid[y];
+        const fRow = world.grid[y + 1];
+        for (let x = x0; x <= x1; x++) {
+          const wt = wRow[x];
+          if (!wt || !Sim.isSolidWallTile(wt.type) || Sim.isAnyDoorTile(wt.type)) continue;
+          if (sGrid && sGrid[y * W + x] !== est.id) continue;
+          const ft = fRow[x];
+          if (!ft || !ft.isIndoors || ft.roomId !== rm.id) continue;
+          if (ft.type !== T.WOOD_FLOOR && ft.type !== T.STONE_FLOOR) continue;
+          const d = Math.abs(x - rCx) + y * 0.25;
+          if (d < bestDist) {
+            bestDist = d;
+            bestX = x;
+            bestY = y;
+          }
+        }
+      }
+      if (bestX >= 0) {
+        res.x = bestX;
+        res.y = bestY;
+        return true;
+      }
+      return false;
+    }
+
+    function drawNorthWallRack(targetCtx, px, py, S, sig) {
+      if (!sig || (sig.toolRank <= 0 && !sig.hasLeather && !sig.hasBottle)) return;
+      const k = S / 16;
+      const p = (x, y, w, h, col) => {
+        targetCtx.fillStyle = col;
+        targetCtx.fillRect(px + x * k, py + y * k, w * k, h * k);
+      };
+      // Compact dark-timber peg rail mounted on lower interior-facing edge of north wall
+      p(2, 9, 12, 2, '#1e120a');
+      p(3, 9, 10, 1, '#784824');
+      p(4, 10, 1, 1, '#cbd5e1');
+      p(8, 10, 1, 1, '#cbd5e1');
+      p(11, 10, 1, 1, '#cbd5e1');
+      if (sig.toolRank > 0) {
+        // Hung blade or axe silhouette (muted iron/steel + wooden haft)
+        p(4, 11, 1, 4, '#6b3a16');
+        if (sig.toolRank === 3) {
+          p(4, 11, 1, 3, '#cbd5e1'); p(3, 11, 3, 1, '#64748b'); // iron_blade
+        } else if (sig.toolRank === 2) {
+          p(3, 11, 2, 2, '#cbd5e1'); // iron_axe
+        } else {
+          p(3, 11, 2, 2, '#94a3b8'); // stone_axe
+        }
+      }
+      if (sig.hasLeather) {
+        // Folded curedLeather hide drape
+        p(7, 11, 3, 3, '#5c3418');
+        p(7, 11, 3, 1, '#92582c');
+      }
+      if (sig.hasBottle) {
+        // Tiny amber poultice / frostTonic glass vial
+        p(11, 11, 2, 3, '#b45309');
+        p(11, 11, 1, 2, '#fbbf24');
+        p(11, 10, 2, 1, '#e2e8f0');
+      }
+    }
+
+    function getWoodpileTier(storedWood) {
+      const w = storedWood || 0;
+      if (w <= 0) return 0;
+      if (w <= 3) return 1;
+      if (w <= 8) return 2;
+      return 3;
+    }
+
+    function _isWalkableExteriorYardSlot(world, x, y, est, reservedIdx) {
+      if (!world || !world.inBounds(x, y)) return false;
+      const idx = y * world.w + x;
+      if (idx === reservedIdx) return false;
+      const t = world.grid[y][x];
+      if (!t || t.isIndoors || t.onFire || (t.playerPropId > 0)) return false;
+      const T = cfg.TILES;
+      if (t.type !== T.GRASS && t.type !== T.DIRT) return false;
+      if (world.roadGrid && world.roadGrid[idx] > 0) return false;
+      if (world.cemeteryGrid && world.cemeteryGrid[idx] > 0) return false;
+      if (_isOrthAdjacentToDoor(world, x, y)) return false;
+      const sGrid = world.structureEstateGrid;
+      const adjWall =
+        (y > 0 && Sim.isSolidWallTile(world.grid[y - 1][x].type) && (!sGrid || sGrid[(y - 1) * world.w + x] === est.id)) ||
+        (y + 1 < world.h && Sim.isSolidWallTile(world.grid[y + 1][x].type) && (!sGrid || sGrid[(y + 1) * world.w + x] === est.id)) ||
+        (x > 0 && Sim.isSolidWallTile(world.grid[y][x - 1].type) && (!sGrid || sGrid[y * world.w + (x - 1)] === est.id)) ||
+        (x + 1 < world.w && Sim.isSolidWallTile(world.grid[y][x + 1].type) && (!sGrid || sGrid[y * world.w + (x + 1)] === est.id));
+      return adjWall;
+    }
+
+    function findEstateWoodpileTile(world, est, outXY) {
+      const res = outXY || _tmpXY;
+      res.x = -1;
+      res.y = -1;
+      if (!world || !world.grid || !isPrivateResidentialEstate(est)) return false;
+      const x0 = Math.max(0, (est.minX | 0) - 1);
+      const x1 = Math.min(world.w - 1, (est.maxX | 0) + 1);
+      const y0 = Math.max(0, (est.minY | 0) - 1);
+      const y1 = Math.min(world.h - 1, (est.maxY | 0) + 1);
+      let bestX = -1;
+      let bestY = -1;
+      let bestSc = -1e9;
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          if (!_isWalkableExteriorYardSlot(world, x, y, est, -1)) continue;
+          const isBack = (y < (est.minY | 0));
+          const isSide = (x < (est.minX | 0) || x > (est.maxX | 0));
+          const sc = (isBack ? 20 : (isSide ? 16 : 6)) - (Math.abs(x - est.maxX) * 0.1);
+          if (sc > bestSc) {
+            bestSc = sc;
+            bestX = x;
+            bestY = y;
+          }
+        }
+      }
+      if (bestX >= 0) {
+        res.x = bestX;
+        res.y = bestY;
+        return true;
+      }
+      return false;
+    }
+
+    function drawYardWoodpile(targetCtx, px, py, S, tier) {
+      if (!tier || tier <= 0) return;
+      const k = S / 16;
+      const p = (x, y, w, h, col) => {
+        targetCtx.fillStyle = col;
+        targetCtx.fillRect(px + x * k, py + y * k, w * k, h * k);
+      };
+      p(2, 13, tier === 1 ? 8 : 12, 2, 'rgba(0,0,0,0.34)');
+      // Tier 1: small low stack (1-3 wood)
+      p(2, 10, 8, 3, '#1e120a');
+      p(3, 10, 2, 2, '#92400e'); p(5, 10, 2, 2, '#b45309'); p(7, 10, 2, 2, '#78350f');
+      p(3, 12, 6, 1, '#5c280b');
+      if (tier >= 2) {
+        // Tier 2: wider 2-row seasoned stack (4-8 wood)
+        p(9, 10, 5, 3, '#1e120a');
+        p(10, 10, 3, 2, '#a16207');
+        p(3, 7, 10, 3, '#1e120a');
+        p(4, 8, 2, 2, '#b45309'); p(6, 8, 2, 2, '#92400e'); p(8, 8, 2, 2, '#b45309'); p(10, 8, 2, 2, '#78350f');
+      }
+      if (tier >= 3) {
+        // Tier 3: full covered woodshed stack with slanted plank roof (9+ wood)
+        p(2, 5, 12, 2, '#1e120a');
+        p(2, 4, 12, 2, '#475569');
+        p(3, 4, 10, 1, '#94a3b8');
+        p(2, 6, 1, 7, '#5c280b');
+        p(13, 6, 1, 7, '#5c280b');
+      }
+    }
+
+    function findEstateHoarderCornerTile(world, est, reservedIdx, outXY) {
+      const res = outXY || _tmpXY2;
+      res.x = -1;
+      res.y = -1;
+      if (!world || !world.grid || !isPrivateResidentialEstate(est)) return false;
+      const x0 = Math.max(0, (est.minX | 0) - 1);
+      const x1 = Math.min(world.w - 1, (est.maxX | 0) + 1);
+      const y0 = Math.max(0, (est.minY | 0) - 1);
+      const y1 = Math.min(world.h - 1, (est.maxY | 0) + 1);
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          if (_isWalkableExteriorYardSlot(world, x, y, est, reservedIdx)) {
+            res.x = x;
+            res.y = y;
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    function drawHoarderCornerCluster(targetCtx, px, py, S) {
+      const k = S / 16;
+      const p = (x, y, w, h, col) => {
+        targetCtx.fillStyle = col;
+        targetCtx.fillRect(px + x * k, py + y * k, w * k, h * k);
+      };
+      p(1, 13, 14, 2, 'rgba(0,0,0,0.34)');
+      // Small grain sack + wooden crate + strapped bundle
+      p(2, 8, 5, 5, '#473626'); p(3, 9, 3, 3, '#a89270'); p(3, 8, 3, 1, '#786246');
+      p(8, 7, 6, 6, '#1e120a'); p(9, 8, 4, 4, '#92400e'); p(9, 8, 4, 1, '#b45309'); p(9, 10, 4, 1, '#451a03');
+      p(6, 5, 4, 3, '#1e120a'); p(7, 6, 2, 1, '#b45309');
+    }
+
+    function drawGreenThumbFlowerbox(targetCtx, px, py, S, season) {
+      const k = S / 16;
+      const p = (x, y, w, h, col) => {
+        targetCtx.fillStyle = col;
+        targetCtx.fillRect(px + x * k, py + y * k, w * k, h * k);
+      };
+      // Wooden sill planter box mounted beneath south-facing wall window
+      p(3, 10, 10, 3, '#1e120a');
+      p(4, 11, 8, 1, '#78350f');
+      if (season === 'Winter') {
+        p(4, 9, 8, 2, '#cbd5e1');
+        p(5, 9, 5, 1, '#f1f5f9');
+      } else if (season === 'Autumn') {
+        p(4, 9, 8, 2, '#4d3b1b');
+        p(5, 8, 2, 2, '#c2410c'); p(8, 8, 2, 2, '#a16207'); p(10, 9, 1, 1, '#991b1b');
+      } else {
+        p(4, 9, 8, 2, '#15803d');
+        p(5, 8, 2, 1, '#f472b6'); p(8, 8, 2, 1, '#fbbf24'); p(10, 9, 1, 1, '#a78bfa');
+      }
+    }
+
+    function drawParanoidWallDetails(targetCtx, world, est, S) {
+      if (!targetCtx || !world || !isPrivateResidentialEstate(est)) return;
+      const k = S / 16;
+      const sGrid = world.structureEstateGrid;
+      const W = world.w;
+      const H = world.h;
+      const wy = Math.min(H - 1, est.maxY | 0);
+      const x0 = Math.max(0, est.minX | 0);
+      const x1 = Math.min(W - 1, est.maxX | 0);
+      for (let x = x0; x <= x1; x++) {
+        const wt = world.grid[wy][x];
+        if (!wt || !Sim.isSolidWallTile(wt.type) || Sim.isAnyDoorTile(wt.type)) continue;
+        if (sGrid && sGrid[wy * W + x] !== est.id) continue;
+        const px = x * S;
+        const py = wy * S;
+        const isCorner = (x === x0 || x === x1);
+        if (isCorner) {
+          // Forged-iron exterior corner bracket braces
+          targetCtx.fillStyle = '#0f172a';
+          targetCtx.fillRect(px + (x === x0 ? 0 : S - 3 * k), py + 2 * k, 3 * k, 12 * k);
+          targetCtx.fillStyle = '#475569';
+          targetCtx.fillRect(px + (x === x0 ? k : S - 2 * k), py + 4 * k, k, 2 * k);
+          targetCtx.fillRect(px + (x === x0 ? k : S - 2 * k), py + 10 * k, k, 2 * k);
+        } else if (((x - x0) & 1) === 1) {
+          // Narrow dark-timber shuttered slit window
+          targetCtx.fillStyle = '#1e120a';
+          targetCtx.fillRect(px + 4 * k, py + 5 * k, 8 * k, 5 * k);
+          targetCtx.fillStyle = '#0f172a';
+          targetCtx.fillRect(px + 7 * k, py + 5 * k, 2 * k, 5 * k);
+          targetCtx.fillStyle = '#64748b';
+          targetCtx.fillRect(px + 7.5 * k, py + 5 * k, k, 5 * k);
+        }
+      }
+    }
+
+    function bakeEstateDollhouseDetails(targetCtx, S, season) {
+      const world = App.world;
+      if (!world || !world.grid) return;
+      const dtGrid = ensureDiningTableGrid(world);
+      if (dtGrid) dtGrid.fill(0);
+      _diningTableWorldRef = world;
+      const estates = world.estates;
+      if (!estates || estates.length === 0 || !targetCtx) return;
+
+      const W = world.w;
+      const sGrid = world.structureEstateGrid;
+      for (let ei = 0; ei < estates.length; ei++) {
+        const est = estates[ei];
+        if (!isPrivateResidentialEstate(est)) continue;
+        const sig = collectEstateDollhouseSignals(world, est, App.npcs, _estSig);
+
+        // 1. Zero-footprint interior dining table & tucked stools (max 1 per eligible estate)
+        if (findEstateDiningTableTile(world, est, _tmpXY)) {
+          if (dtGrid) dtGrid[_tmpXY.y * W + _tmpXY.x] = 1;
+          drawInteriorDiningTable(targetCtx, _tmpXY.x * S, _tmpXY.y * S, S);
+        }
+
+        // 2. North-wall inventory wall rack (up to 1 per hearth or workshop room)
+        if (est.roomIds && (sig.toolRank > 0 || sig.hasLeather || sig.hasBottle)) {
+          for (let ri = 0; ri < est.roomIds.length; ri++) {
+            const rm = world.rooms && world.rooms[est.roomIds[ri] - 1];
+            if (!rm) continue;
+            if (findRoomNorthWallRackTile(world, est, rm, _tmpXY2)) {
+              drawNorthWallRack(targetCtx, _tmpXY2.x * S, _tmpXY2.y * S, S, sig);
+            }
+          }
+        }
+
+        // 3. Dynamic yard woodpile (tiers 1..3 by actual stored wood)
+        let reservedIdx = -1;
+        const woodTier = getWoodpileTier(sig.storedWood);
+        if (woodTier > 0 && findEstateWoodpileTile(world, est, _tmpXY)) {
+          reservedIdx = _tmpXY.y * W + _tmpXY.x;
+          drawYardWoodpile(targetCtx, _tmpXY.x * S, _tmpXY.y * S, S, woodTier);
+        }
+
+        // 4. [hoarder] corner crate/sack cluster
+        if (sig.hasHoarder && findEstateHoarderCornerTile(world, est, reservedIdx, _tmpXY2)) {
+          drawHoarderCornerCluster(targetCtx, _tmpXY2.x * S, _tmpXY2.y * S, S);
+        }
+
+        // 5. [green_thumb] seasonal flowerboxes beneath south-facing wall windows
+        if (sig.hasGreenThumb) {
+          const wy = Math.min(world.h - 1, est.maxY | 0);
+          let drawn = 0;
+          const trySpots = est.exitDoorX >= 0
+            ? [est.exitDoorX - 2, est.exitDoorX + 2, est.exitDoorX - 1, est.exitDoorX + 1]
+            : [((est.minX + est.maxX) >> 1) - 1, ((est.minX + est.maxX) >> 1) + 1];
+          for (let si = 0; si < trySpots.length && drawn < 2; si++) {
+            const fx = trySpots[si];
+            if (fx < 0 || fx >= W) continue;
+            const wt = world.grid[wy][fx];
+            if (!wt || !Sim.isSolidWallTile(wt.type) || Sim.isAnyDoorTile(wt.type)) continue;
+            if (sGrid && sGrid[wy * W + fx] !== est.id) continue;
+            drawGreenThumbFlowerbox(targetCtx, fx * S, wy * S, S, season);
+            drawn++;
+          }
+        }
+
+        // 6. [paranoid] dark-timber shuttered slit windows & iron corner braces
+        if (sig.hasParanoid) {
+          drawParanoidWallDetails(targetCtx, world, est, S);
+        }
+      }
+    }
 
     // v2.5.2a: Zero-GC render-rate pillory tomato FX pool (decoupled from sim tick stepping)
     const TOMATO_SPLAT_COLORS = ['#dc2626', '#ef4444', '#fca5a5', '#991b1b'];
+    const SPARKLE_COLORS = ['#fef08a', '#fbbf24', '#f59e0b', '#fffbeb'];
+    const MAX_FLOAT_LABELS = 16;
+    const floatLabels = new Array(MAX_FLOAT_LABELS);
+    for (let i = 0; i < MAX_FLOAT_LABELS; i++) {
+      floatLabels[i] = {
+        active: false,
+        gx: 0,
+        gy: 0,
+        text: '',
+        color: '#fde68a',
+        stroke: '#92400e',
+        startMs: 0,
+        durationMs: 1100,
+        boxW: 0
+      };
+    }
+    let floatLabelHead = 0;
+
+    const MAX_ZONE_FLASHES = 12;
+    const zoneFlashes = new Array(MAX_ZONE_FLASHES);
+    for (let i = 0; i < MAX_ZONE_FLASHES; i++) {
+      zoneFlashes[i] = {
+        active: false,
+        x0: 0,
+        y0: 0,
+        x1: 0,
+        y1: 0,
+        border: '#fbbf24',
+        fill: 'rgba(251, 191, 36, 0.25)',
+        isErase: false,
+        startMs: 0,
+        durationMs: 360
+      };
+    }
+    let zoneFlashHead = 0;
+
     const MAX_TOMATO_FX = 24;
     const MAX_TOMATO_SLOTS = 16;
     const tomatoFx = new Array(MAX_TOMATO_FX);
@@ -131,6 +886,86 @@ window.Sim = window.Sim || {};
   function clearParticles() {
     for (let i = 0; i < MAX_PARTICLES; i++) {
       particles[i].active = false;
+    }
+  }
+
+  function spawnPlacementBurst(tx, ty, w = 1, h = 1) {
+    if (!particles || !MAX_PARTICLES) return;
+    const tileS = S0 || 16;
+    const cx = (tx + (w || 1) * 0.5) * tileS;
+    const cy = (ty + (h || 1) * 0.5) * tileS;
+    const count = 14;
+    for (let k = 0; k < count; k++) {
+      const ang = (k / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+      const spd = 0.55 + Math.random() * 1.15;
+      const life = 26 + Math.floor(Math.random() * 13);
+      const sz = 1.6 + Math.random() * 1.0;
+      spawnParticle(7, cx + Math.cos(ang) * 2.5, cy + Math.sin(ang) * 2.0, Math.cos(ang) * spd, Math.sin(ang) * spd - 0.45, life, sz, k & 3);
+    }
+  }
+
+  function spawnFloatingLabel(gx, gy, text, color = '#fde68a', durationMs = 1100, stroke = '#92400e') {
+    const f = floatLabels[floatLabelHead];
+    floatLabelHead = (floatLabelHead + 1) % MAX_FLOAT_LABELS;
+    f.active = true;
+    f.gx = gx;
+    f.gy = gy;
+    f.text = String(text || '');
+    f.color = color || '#fde68a';
+    f.stroke = stroke || '#92400e';
+    f.startMs = (typeof performance !== 'undefined' && performance && typeof performance.now === 'function')
+      ? performance.now() : Date.now();
+    f.durationMs = durationMs > 0 ? durationMs : 1100;
+    f.boxW = 0;
+  }
+
+  function clearFloatingLabels() {
+    for (let i = 0; i < MAX_FLOAT_LABELS; i++) {
+      floatLabels[i].active = false;
+    }
+  }
+
+  function spawnZoneFlash(x0, y0, x1, y1, mode, isErase = false) {
+    const nx0 = Math.min(x0, x1);
+    const nx1 = Math.max(x0, x1);
+    const ny0 = Math.min(y0, y1);
+    const ny1 = Math.max(y0, y1);
+    const f = zoneFlashes[zoneFlashHead];
+    zoneFlashHead = (zoneFlashHead + 1) % MAX_ZONE_FLASHES;
+    const modeStr = String(mode || '');
+    const rightErase = Boolean(isErase || modeStr === 'erase' || modeStr.indexOf('erase_only:') === 0);
+    let border = '#e2e8f0';
+    let fill = 'rgba(226, 232, 240, 0.22)';
+    if (rightErase) {
+      border = '#fb7185';
+      fill = 'rgba(244, 63, 94, 0.28)';
+    } else if (modeStr === 'clear') {
+      border = '#f87171';
+      fill = 'rgba(239, 68, 68, 0.24)';
+    } else {
+      const ZMETA = Sim.ZONE_META;
+      const zId = Number(modeStr);
+      if (ZMETA && ZMETA[zId]) {
+        border = ZMETA[zId].border;
+        fill = ZMETA[zId].fill;
+      }
+    }
+    f.active = true;
+    f.x0 = nx0;
+    f.y0 = ny0;
+    f.x1 = nx1;
+    f.y1 = ny1;
+    f.border = border;
+    f.fill = fill;
+    f.isErase = rightErase;
+    f.startMs = (typeof performance !== 'undefined' && performance && typeof performance.now === 'function')
+      ? performance.now() : Date.now();
+    f.durationMs = 360;
+  }
+
+  function clearZoneFlashes() {
+    for (let i = 0; i < MAX_ZONE_FLASHES; i++) {
+      zoneFlashes[i].active = false;
     }
   }
 
@@ -275,10 +1110,51 @@ window.Sim = window.Sim || {};
   let _propSpritesBaked = false;
   let _propSpriteSize = 0;
 
+  const FENCE_SPRITE_KEYS = [
+    'decor_fence_0',  'decor_fence_1',  'decor_fence_2',  'decor_fence_3',
+    'decor_fence_4',  'decor_fence_5',  'decor_fence_6',  'decor_fence_7',
+    'decor_fence_8',  'decor_fence_9',  'decor_fence_10', 'decor_fence_11',
+    'decor_fence_12', 'decor_fence_13', 'decor_fence_14', 'decor_fence_15'
+  ];
+
+  // O(1) 4-bit cardinal neighbor mask for Timber Fence (N=1, E=2, S=4, W=8)
+  function getTimberFenceMask(world, x, y, ignoreX = -1, ignoreY = -1) {
+    if (!world || !world.grid) return 0;
+    const T = cfg && cfg.TILES;
+    const fenceType = T && T.DECOR_FENCE;
+    if (!fenceType) return 0;
+    const W = world.w;
+    const H = world.h;
+    let mask = 0;
+    if (y > 0 && !(x === ignoreX && y - 1 === ignoreY)) {
+      const nt = world.grid[y - 1] && world.grid[y - 1][x];
+      if (nt && nt.type === fenceType) mask |= 1;
+    }
+    if (x + 1 < W && !(x + 1 === ignoreX && y === ignoreY)) {
+      const nt = world.grid[y] && world.grid[y][x + 1];
+      if (nt && nt.type === fenceType) mask |= 2;
+    }
+    if (y + 1 < H && !(x === ignoreX && y + 1 === ignoreY)) {
+      const nt = world.grid[y + 1] && world.grid[y + 1][x];
+      if (nt && nt.type === fenceType) mask |= 4;
+    }
+    if (x > 0 && !(x - 1 === ignoreX && y === ignoreY)) {
+      const nt = world.grid[y] && world.grid[y][x - 1];
+      if (nt && nt.type === fenceType) mask |= 8;
+    }
+    return mask;
+  }
+
   const PROP_SPRITE_KEYS = [
     // Civic player placeables
     'flower_trough', 'carved_lantern', 'founders_statue', 'dice_table',
     'bard_stage_l', 'bard_stage_r', 'archery_butt', 'pillory', 'arena_post',
+    // v2.8.7 / v2.8.7a: Town Decor Pack (cosmetic, incl. 16 cardinal Timber Fence masks)
+    'decor_lantern', 'decor_brazier', 'decor_banner_post',
+    'decor_flower_bed_bloom', 'decor_flower_bed_autumn', 'decor_flower_bed_winter',
+    'decor_hedge', 'decor_fountain', 'decor_bench', 'decor_fence',
+    ...FENCE_SPRITE_KEYS,
+    'decor_signpost', 'decor_barrel_cluster',
     // Static seasonal holiday decor
     'spring_egg_basket', 'spring_blossom_planter',
     'summer_paper_lantern',
@@ -286,7 +1162,14 @@ window.Sim = window.Sim || {};
     'winter_door_wreath', 'winter_garland_post', 'winter_yule_tree',
     // Breeze-sway seasonal decor (3 pre-baked frames: sway -1, 0, +1)
     'spring_bunting_post_0', 'spring_bunting_post_1', 'spring_bunting_post_2',
-    'summer_fair_pennant_0', 'summer_fair_pennant_1', 'summer_fair_pennant_2'
+    'summer_fair_pennant_0', 'summer_fair_pennant_1', 'summer_fair_pennant_2',
+    // v2.8.12: 20-piece Living Town Maturity ambient clutter (+3 seasonal variants)
+    'amb_clothesline', 'amb_rain_barrel', 'amb_chopping_block', 'amb_stepping_stones',
+    'amb_clay_pots', 'amb_wash_tub', 'amb_kitchen_garden', 'amb_kitchen_garden_winter',
+    'amb_porch_stool', 'amb_birdhouse_post', 'amb_firewood_rack',
+    'amb_coiled_nets', 'amb_moored_rowboat', 'amb_coal_sacks', 'amb_quench_trough', 'amb_hay_bale',
+    'amb_ale_kegs', 'amb_hitching_post', 'amb_notice_post', 'amb_milestone',
+    'amb_wildflower_clump', 'amb_wildflower_clump_autumn', 'amb_wildflower_clump_winter'
   ];
 
   function paintPixelProp(c, kind, ox, oy) {
@@ -765,6 +1648,332 @@ window.Sim = window.Sim || {};
       p(3, 1, 10, 2, '#0f172a'); p(4, 1, 8, 1, '#94a3b8'); p(4, 1, 3, 1, '#e2e8f0');
       return;
     }
+
+    // --- v2.8.7: TOWN DECOR PACK (COSMETIC) ---
+    if (kind === 'decor_lantern') {
+      p(5, 13, 6, 2, 'rgba(0,0,0,0.34)');
+      p(5, 12, 6, 2, '#0f172a'); p(6, 12, 4, 1, '#475569');
+      p(7, 5, 2, 7, '#1e293b'); p(7, 5, 1, 7, '#475569');
+      p(6, 5, 4, 1, '#0f172a');
+      p(5, 2, 6, 3, '#0f172a'); p(6, 2, 4, 3, '#64748b'); p(7, 2, 2, 3, '#94a3b8');
+      p(6, 1, 4, 1, '#0f172a'); p(7, 0, 2, 1, '#334155');
+      return;
+    }
+
+    if (kind === 'decor_brazier') {
+      p(2, 13, 12, 2, 'rgba(0,0,0,0.38)');
+      p(4, 11, 8, 3, '#1e293b'); p(5, 11, 6, 2, '#475569'); p(5, 11, 3, 1, '#64748b');
+      p(6, 8, 4, 3, '#334155'); p(6, 8, 2, 3, '#475569');
+      p(2, 5, 12, 4, '#0f172a'); p(3, 6, 10, 2, '#475569'); p(3, 5, 10, 1, '#64748b');
+      p(4, 5, 8, 2, '#1e120a'); p(5, 5, 6, 1, '#7c2d12');
+      return;
+    }
+
+    if (kind === 'decor_banner_post') {
+      p(5, 13, 6, 2, 'rgba(0,0,0,0.34)');
+      p(6, 12, 4, 2, '#1e120a'); p(7, 12, 2, 1, '#78350f');
+      p(4, 1, 2, 12, '#1e120a'); p(5, 1, 1, 12, '#78350f');
+      p(4, 0, 2, 1, '#eab308');
+      p(5, 2, 7, 2, '#1e120a'); p(5, 2, 6, 1, '#92400e');
+      return;
+    }
+
+    if (kind === 'decor_flower_bed_bloom' || kind === 'decor_flower_bed_autumn' || kind === 'decor_flower_bed_winter') {
+      p(1, 13, 14, 2, 'rgba(0,0,0,0.22)');
+      p(1, 5, 14, 9, '#2b1c11'); p(2, 6, 12, 7, '#451a03');
+      p(2, 6, 12, 7, kind === 'decor_flower_bed_winter' ? '#334155' : (kind === 'decor_flower_bed_autumn' ? '#3f2e16' : '#14532d'));
+      p(3, 7, 10, 5, kind === 'decor_flower_bed_winter' ? '#475569' : (kind === 'decor_flower_bed_autumn' ? '#4d3b1b' : '#15803d'));
+      if (kind === 'decor_flower_bed_bloom') {
+        p(3, 7, 2, 2, '#f472b6'); p(4, 7, 1, 1, '#fef08a');
+        p(7, 6, 2, 2, '#fbbf24'); p(8, 6, 1, 1, '#fffbeb');
+        p(11, 7, 2, 2, '#a78bfa'); p(11, 8, 1, 1, '#f8fafc');
+        p(5, 10, 2, 2, '#fb7185'); p(10, 10, 2, 2, '#38bdf8');
+        p(8, 10, 1, 1, '#4ade80');
+      } else if (kind === 'decor_flower_bed_autumn') {
+        p(3, 7, 2, 2, '#b45309'); p(7, 6, 2, 2, '#c2410c');
+        p(11, 7, 2, 2, '#a16207'); p(5, 10, 2, 2, '#991b1b');
+        p(10, 10, 2, 2, '#d97706'); p(8, 9, 1, 1, '#ca8a04');
+      } else {
+        p(2, 6, 12, 2, '#cbd5e1'); p(3, 6, 8, 1, '#f1f5f9');
+        p(4, 9, 3, 2, '#94a3b8'); p(9, 10, 4, 2, '#cbd5e1');
+        p(6, 7, 2, 1, '#64748b'); p(11, 8, 2, 1, '#e2e8f0');
+      }
+      p(1, 5, 14, 1, '#78350f'); p(1, 13, 14, 1, '#78350f');
+      p(1, 5, 1, 9, '#5c280b'); p(14, 5, 1, 9, '#5c280b');
+      return;
+    }
+
+    if (kind === 'decor_hedge') {
+      p(1, 12, 14, 3, 'rgba(0,0,0,0.34)');
+      p(1, 4, 14, 10, '#0f2918');
+      p(2, 5, 12, 8, '#14532d');
+      p(2, 4, 12, 6, '#15803d');
+      p(3, 4, 10, 3, '#16a34a');
+      p(3, 5, 2, 1, '#4ade80'); p(7, 4, 3, 1, '#4ade80'); p(11, 6, 2, 1, '#22c55e');
+      p(4, 8, 2, 1, '#22c55e'); p(9, 9, 2, 1, '#14532d');
+      return;
+    }
+
+    if (kind === 'decor_fountain') {
+      p(1, 13, 14, 2, 'rgba(0,0,0,0.38)');
+      p(2, 6, 12, 8, '#1e293b'); p(1, 8, 14, 5, '#1e293b');
+      p(2, 8, 12, 4, '#64748b'); p(3, 7, 10, 5, '#94a3b8');
+      p(3, 8, 10, 3, '#0284c7'); p(4, 8, 8, 2, '#0ea5e9');
+      p(6, 5, 4, 5, '#475569'); p(7, 3, 2, 5, '#cbd5e1'); p(6, 5, 4, 1, '#94a3b8');
+      p(7, 2, 2, 1, '#e0f2fe');
+      return;
+    }
+
+    if (kind === 'decor_bench') {
+      p(2, 12, 12, 2, 'rgba(0,0,0,0.32)');
+      p(3, 10, 2, 3, '#1e120a'); p(11, 10, 2, 3, '#1e120a');
+      p(2, 7, 12, 4, '#1e120a');
+      p(2, 7, 12, 1, '#b45309'); p(2, 8, 12, 2, '#92400e'); p(2, 10, 12, 1, '#5c280b');
+      p(2, 4, 12, 2, '#1e120a'); p(3, 4, 10, 1, '#b45309'); p(3, 5, 10, 1, '#78350f');
+      p(3, 6, 1, 2, '#451a03'); p(12, 6, 1, 2, '#451a03');
+      return;
+    }
+
+    if (kind === 'decor_fence' || kind.indexOf('decor_fence_') === 0) {
+      const mask = kind === 'decor_fence' ? 0 : (parseInt(kind.slice(12), 10) || 0);
+      // Soft ground shadow
+      if (mask === 0) {
+        p(2, 12, 12, 2, 'rgba(0,0,0,0.28)');
+        // Isolated short horizontal E-W fence section with end caps
+        p(2, 6, 12, 2, '#1e120a'); p(2, 6, 12, 1, '#92400e');
+        p(2, 10, 12, 2, '#1e120a'); p(2, 10, 12, 1, '#78350f');
+        p(2, 5, 2, 8, '#1e120a'); p(3, 5, 1, 7, '#a16207');
+        p(12, 5, 2, 8, '#1e120a'); p(12, 5, 1, 7, '#a16207');
+      } else {
+        // Vertical N rail (center y=8 -> north edge y=0)
+        if (mask & 1) {
+          p(6, 0, 4, 8, 'rgba(0,0,0,0.18)');
+          p(6, 0, 4, 8, '#1e120a');
+          p(7, 0, 2, 8, '#92400e');
+          p(7, 0, 1, 8, '#b45309');
+        }
+        // Vertical S rail (center y=8 -> south edge y=16)
+        if (mask & 4) {
+          p(6, 8, 4, 8, 'rgba(0,0,0,0.20)');
+          p(6, 8, 4, 8, '#1e120a');
+          p(7, 8, 2, 8, '#78350f');
+          p(7, 8, 1, 8, '#92400e');
+        }
+        // Horizontal W rails (west edge x=0 -> center x=8)
+        if (mask & 8) {
+          p(0, 12, 8, 2, 'rgba(0,0,0,0.26)');
+          p(0, 6, 8, 2, '#1e120a'); p(0, 6, 8, 1, '#92400e');
+          p(0, 10, 8, 2, '#1e120a'); p(0, 10, 8, 1, '#78350f');
+        }
+        // Horizontal E rails (center x=8 -> east edge x=16)
+        if (mask & 2) {
+          p(8, 12, 8, 2, 'rgba(0,0,0,0.26)');
+          p(8, 6, 8, 2, '#1e120a'); p(8, 6, 8, 1, '#92400e');
+          p(8, 10, 8, 2, '#1e120a'); p(8, 10, 8, 1, '#78350f');
+        }
+      }
+      // Central wooden fence post (drawn last so connecting rails tuck cleanly behind)
+      p(5, 13, 6, 2, 'rgba(0,0,0,0.32)');
+      p(6, 4, 4, 10, '#1e120a');
+      p(7, 5, 2, 8, '#92400e');
+      p(7, 5, 1, 8, '#b45309');
+      p(6, 4, 4, 1, '#d97706');
+      return;
+    }
+
+    if (kind === 'decor_signpost') {
+      p(5, 13, 6, 2, 'rgba(0,0,0,0.32)');
+      p(7, 2, 2, 12, '#1e120a'); p(7, 2, 1, 11, '#78350f');
+      p(2, 3, 10, 3, '#1e120a'); p(3, 3, 8, 2, '#b45309'); p(11, 4, 1, 1, '#b45309');
+      p(5, 7, 9, 3, '#1e120a'); p(6, 7, 7, 2, '#92400e'); p(13, 8, 1, 1, '#92400e');
+      p(7, 1, 2, 1, '#d97706');
+      return;
+    }
+
+    if (kind === 'decor_barrel_cluster') {
+      p(1, 13, 14, 2, 'rgba(0,0,0,0.35)');
+      // Wooden crate (right)
+      p(8, 6, 7, 8, '#1e120a'); p(9, 7, 5, 6, '#92400e'); p(9, 7, 5, 1, '#b45309');
+      p(9, 9, 5, 1, '#451a03'); p(10, 8, 3, 4, '#78350f');
+      // Round iron-hooped barrel (left)
+      p(2, 5, 6, 9, '#1e120a'); p(3, 6, 4, 7, '#78350f'); p(3, 5, 4, 2, '#b45309');
+      p(2, 7, 6, 1, '#334155'); p(2, 11, 6, 1, '#334155');
+      return;
+    }
+
+    // --- v2.8.12: 20-Piece Living Town Maturity Ambient Clutter (walkable 16x16 pixel art) ---
+    // Residential Yard Pool (1..10)
+    if (kind === 'amb_clothesline') {
+      p(1, 13, 3, 1, 'rgba(0,0,0,0.25)'); p(12, 13, 3, 1, 'rgba(0,0,0,0.25)');
+      p(2, 4, 2, 10, '#1e120a'); p(2, 4, 1, 9, '#78350f');
+      p(12, 4, 2, 10, '#1e120a'); p(12, 4, 1, 9, '#78350f');
+      p(3, 5, 10, 1, '#d6c7ad');
+      // Linen tunic & dyed shirt hanging
+      p(4, 6, 3, 4, '#e2e8f0'); p(4, 6, 1, 1, '#cbd5e1');
+      p(8, 6, 3, 4, '#60a5fa'); p(9, 6, 1, 3, '#3b82f6');
+      p(4, 5, 1, 1, '#92400e'); p(6, 5, 1, 1, '#92400e');
+      p(8, 5, 1, 1, '#92400e'); p(10, 5, 1, 1, '#92400e');
+      return;
+    }
+    if (kind === 'amb_rain_barrel') {
+      p(4, 13, 8, 2, 'rgba(0,0,0,0.32)');
+      p(4, 5, 8, 9, '#1e120a'); p(5, 6, 6, 7, '#78350f'); p(5, 6, 2, 7, '#92400e');
+      p(4, 7, 8, 1, '#334155'); p(4, 11, 8, 1, '#334155');
+      p(5, 5, 6, 2, '#0ea5e9'); p(6, 5, 3, 1, '#7dd3fc');
+      return;
+    }
+    if (kind === 'amb_chopping_block') {
+      p(3, 13, 10, 2, 'rgba(0,0,0,0.3)');
+      p(4, 8, 7, 6, '#1e120a'); p(5, 9, 5, 4, '#78350f'); p(5, 8, 5, 2, '#d6b88d'); p(6, 9, 3, 1, '#b48a5a');
+      // Split log beside stump
+      p(10, 11, 4, 3, '#1e120a'); p(11, 12, 2, 1, '#a16207');
+      // Wedged hatchet
+      p(7, 4, 1, 5, '#b45309'); p(8, 5, 3, 3, '#94a3b8'); p(10, 6, 1, 2, '#e2e8f0');
+      return;
+    }
+    if (kind === 'amb_stepping_stones') {
+      p(2, 10, 4, 3, '#475569'); p(3, 10, 2, 1, '#94a3b8');
+      p(7, 6, 5, 3, '#64748b'); p(8, 6, 3, 1, '#cbd5e1');
+      p(10, 11, 4, 3, '#475569'); p(11, 11, 2, 1, '#94a3b8');
+      p(3, 5, 3, 2, '#64748b'); p(6, 9, 1, 1, '#3f6212'); p(10, 10, 1, 1, '#4d7c0f');
+      return;
+    }
+    if (kind === 'amb_clay_pots') {
+      p(2, 13, 12, 2, 'rgba(0,0,0,0.28)');
+      p(3, 9, 4, 5, '#1e120a'); p(4, 10, 2, 3, '#c2410c'); p(4, 9, 2, 1, '#ea580c');
+      p(8, 7, 5, 7, '#1e120a'); p(9, 8, 3, 5, '#9a3412'); p(9, 7, 3, 1, '#fb923c');
+      p(9, 5, 3, 2, '#22c55e'); p(10, 4, 1, 2, '#4ade80');
+      p(5, 7, 1, 2, '#16a34a');
+      return;
+    }
+    if (kind === 'amb_wash_tub') {
+      p(2, 12, 12, 2, 'rgba(0,0,0,0.3)');
+      p(2, 7, 12, 6, '#1e120a'); p(3, 8, 10, 4, '#78350f');
+      p(2, 10, 12, 1, '#334155');
+      p(3, 7, 10, 2, '#bae6fd'); p(5, 7, 3, 1, '#f8fafc'); p(9, 8, 2, 1, '#e0f2fe');
+      return;
+    }
+    if (kind === 'amb_kitchen_garden' || kind === 'amb_kitchen_garden_winter') {
+      const isWin = kind === 'amb_kitchen_garden_winter';
+      p(1, 13, 14, 2, 'rgba(0,0,0,0.28)');
+      p(1, 5, 14, 9, '#1e120a'); p(2, 6, 12, 7, '#78350f');
+      p(3, 7, 10, 5, isWin ? '#cbd5e1' : '#3b2416');
+      if (isWin) {
+        p(4, 8, 2, 1, '#e2e8f0'); p(9, 9, 3, 1, '#f1f5f9'); p(6, 7, 2, 1, '#64748b');
+      } else {
+        p(4, 8, 2, 2, '#15803d'); p(5, 8, 1, 1, '#4ade80');
+        p(7, 8, 2, 2, '#16a34a'); p(8, 8, 1, 1, '#86efac');
+        p(10, 8, 2, 2, '#15803d'); p(11, 9, 1, 1, '#f97316');
+      }
+      return;
+    }
+    if (kind === 'amb_porch_stool') {
+      p(3, 12, 10, 2, 'rgba(0,0,0,0.28)');
+      p(4, 9, 2, 4, '#451a03'); p(10, 9, 2, 4, '#451a03');
+      p(3, 7, 10, 3, '#1e120a'); p(4, 7, 8, 2, '#b45309'); p(4, 7, 8, 1, '#d97706');
+      return;
+    }
+    if (kind === 'amb_birdhouse_post') {
+      p(6, 13, 4, 2, 'rgba(0,0,0,0.28)');
+      p(7, 6, 2, 8, '#1e120a'); p(7, 6, 1, 7, '#78350f');
+      p(5, 3, 6, 4, '#1e120a'); p(6, 4, 4, 2, '#d6b88d');
+      p(4, 2, 8, 2, '#7f1d1d'); p(6, 1, 4, 1, '#991b1b');
+      p(7, 4, 2, 1, '#0f172a');
+      return;
+    }
+    if (kind === 'amb_firewood_rack') {
+      p(2, 13, 12, 2, 'rgba(0,0,0,0.32)');
+      p(2, 6, 2, 8, '#1e120a'); p(12, 6, 2, 8, '#1e120a');
+      p(3, 7, 10, 1, '#78350f');
+      // Stacked cut logs
+      p(4, 10, 8, 3, '#5c280b'); p(4, 11, 2, 1, '#d6b88d'); p(7, 11, 2, 1, '#b48a5a'); p(10, 11, 2, 1, '#d6b88d');
+      p(4, 8, 8, 2, '#78350f'); p(5, 8, 2, 1, '#d6b88d'); p(9, 8, 2, 1, '#b48a5a');
+      p(2, 5, 12, 2, '#451a03'); p(3, 5, 10, 1, '#92400e');
+      return;
+    }
+    // Work-Yard & Waterfront Pool (11..15)
+    if (kind === 'amb_coiled_nets') {
+      p(2, 12, 12, 2, 'rgba(0,0,0,0.3)');
+      p(2, 8, 8, 5, '#1e120a'); p(3, 9, 6, 3, '#a89268'); p(4, 9, 2, 1, '#d6c7ad'); p(6, 11, 2, 1, '#78633e');
+      p(10, 9, 4, 4, '#1e120a'); p(11, 10, 2, 2, '#78350f'); p(11, 9, 2, 1, '#38bdf8');
+      return;
+    }
+    if (kind === 'amb_moored_rowboat') {
+      p(1, 12, 14, 2, 'rgba(0,0,0,0.34)');
+      p(1, 7, 14, 5, '#1e120a'); p(2, 8, 12, 3, '#78350f');
+      p(3, 8, 10, 1, '#b45309'); p(4, 9, 1, 2, '#451a03'); p(10, 9, 1, 2, '#451a03');
+      p(0, 9, 2, 1, '#d6c7ad');
+      return;
+    }
+    if (kind === 'amb_coal_sacks') {
+      p(2, 13, 12, 2, 'rgba(0,0,0,0.34)');
+      p(2, 7, 6, 7, '#1e120a'); p(3, 8, 4, 5, '#6b5344'); p(4, 7, 2, 2, '#1e293b');
+      p(7, 8, 6, 6, '#1e120a'); p(8, 9, 4, 4, '#524034'); p(9, 8, 2, 1, '#0f172a');
+      p(11, 5, 2, 5, '#475569'); p(12, 5, 1, 1, '#94a3b8');
+      return;
+    }
+    if (kind === 'amb_quench_trough') {
+      p(2, 12, 12, 2, 'rgba(0,0,0,0.32)');
+      p(2, 6, 12, 7, '#1e293b'); p(3, 7, 10, 5, '#475569'); p(3, 7, 10, 1, '#94a3b8');
+      p(4, 8, 8, 2, '#0284c7'); p(5, 8, 3, 1, '#7dd3fc');
+      return;
+    }
+    if (kind === 'amb_hay_bale') {
+      p(2, 13, 12, 2, 'rgba(0,0,0,0.3)');
+      p(2, 6, 11, 7, '#1e120a'); p(3, 7, 9, 5, '#ca8a04'); p(3, 7, 9, 2, '#facc15');
+      p(5, 7, 1, 5, '#713f12'); p(9, 7, 1, 5, '#713f12');
+      p(12, 10, 2, 1, '#eab308');
+      return;
+    }
+    // Civic & Roadside Pool (16..20)
+    if (kind === 'amb_ale_kegs') {
+      p(1, 13, 14, 2, 'rgba(0,0,0,0.34)');
+      p(2, 11, 12, 2, '#451a03');
+      p(2, 6, 5, 6, '#1e120a'); p(3, 7, 3, 4, '#78350f'); p(2, 8, 5, 1, '#334155');
+      p(9, 6, 5, 6, '#1e120a'); p(10, 7, 3, 4, '#92400e'); p(9, 8, 5, 1, '#334155');
+      p(5, 3, 6, 5, '#1e120a'); p(6, 4, 4, 3, '#b45309'); p(5, 5, 6, 1, '#334155');
+      return;
+    }
+    if (kind === 'amb_hitching_post') {
+      p(2, 13, 12, 1, 'rgba(0,0,0,0.28)');
+      p(3, 6, 2, 8, '#1e120a'); p(3, 6, 1, 7, '#78350f');
+      p(11, 6, 2, 8, '#1e120a'); p(11, 6, 1, 7, '#78350f');
+      p(2, 6, 12, 2, '#1e120a'); p(3, 6, 10, 1, '#b45309');
+      p(6, 8, 1, 3, '#d6c7ad'); p(7, 10, 2, 1, '#d6c7ad');
+      return;
+    }
+    if (kind === 'amb_notice_post') {
+      p(3, 13, 10, 2, 'rgba(0,0,0,0.32)');
+      p(4, 9, 2, 5, '#451a03'); p(10, 9, 2, 5, '#451a03');
+      p(3, 3, 10, 7, '#1e120a'); p(4, 4, 8, 5, '#78350f');
+      p(2, 2, 12, 2, '#451a03'); p(3, 2, 10, 1, '#92400e');
+      // Pinned parchment notices
+      p(5, 5, 2, 3, '#fef3c7'); p(8, 5, 3, 2, '#e2e8f0'); p(8, 8, 2, 1, '#fde68a');
+      return;
+    }
+    if (kind === 'amb_milestone') {
+      p(4, 13, 8, 2, 'rgba(0,0,0,0.32)');
+      p(5, 6, 6, 8, '#1e293b'); p(6, 5, 4, 1, '#1e293b');
+      p(6, 6, 4, 7, '#94a3b8'); p(6, 6, 2, 6, '#cbd5e1');
+      p(7, 8, 2, 1, '#475569'); p(7, 10, 2, 1, '#475569');
+      p(5, 12, 2, 1, '#3f6212');
+      return;
+    }
+    if (kind === 'amb_wildflower_clump' || kind === 'amb_wildflower_clump_autumn' || kind === 'amb_wildflower_clump_winter') {
+      if (kind === 'amb_wildflower_clump_winter') {
+        p(4, 10, 3, 2, '#64748b'); p(9, 11, 3, 2, '#64748b');
+        p(5, 9, 2, 1, '#e2e8f0'); p(9, 10, 2, 1, '#f1f5f9');
+        p(7, 8, 1, 3, '#475569');
+        return;
+      }
+      const isAut = kind === 'amb_wildflower_clump_autumn';
+      p(3, 9, 10, 4, isAut ? '#4d7c0f' : '#15803d');
+      p(4, 8, 2, 2, isAut ? '#d97706' : '#f472b6');
+      p(8, 7, 2, 2, isAut ? '#ea580c' : '#fde047');
+      p(11, 9, 2, 2, isAut ? '#b45309' : '#e0f2fe');
+      p(6, 10, 2, 2, isAut ? '#eab308' : '#a78bfa');
+      return;
+    }
   }
 
   function ensurePropSprites(S) {
@@ -793,6 +2002,34 @@ window.Sim = window.Sim || {};
         _propSpriteCache[key] = cv;
       } catch (_) {
         _propSpriteCache[key] = null;
+      }
+    }
+  }
+
+  function bakeAmbientClutterLayer(targetCtx, S, season) {
+    const w = App.world;
+    const keys = Sim.AMBIENT_CLUTTER_KEYS;
+    if (!targetCtx || !w || !w.ambientClutterGrid || !keys) return;
+    ensurePropSprites(S);
+    const ag = w.ambientClutterGrid;
+    const W = w.w;
+    const H = w.h;
+    const isWin = season === 'Winter';
+    const isAut = season === 'Autumn';
+    for (let y = 0; y < H; y++) {
+      const off = y * W;
+      const py = y * S;
+      for (let x = 0; x < W; x++) {
+        const cid = ag[off + x];
+        if (cid <= 0 || cid >= keys.length) continue;
+        let k = keys[cid];
+        if (!k) continue;
+        if (cid === 7 && isWin) k = 'amb_kitchen_garden_winter';
+        else if (cid === 20) {
+          if (isWin) k = 'amb_wildflower_clump_winter';
+          else if (isAut) k = 'amb_wildflower_clump_autumn';
+        }
+        blitPropSprite(targetCtx, k, x * S, py, S);
       }
     }
   }
@@ -978,36 +2215,13 @@ window.Sim = window.Sim || {};
                 }
               }
             } else if (rmRole === 'bedchamber') {
-              // Woven floor rug/runner seeded deterministically by estateId
-              tctx.fillStyle = 'rgba(165, 78, 32, 0.08)';
+              // Seamless woven room carpet seeded deterministically by estateId (v2.8.7b)
+              tctx.fillStyle = 'rgba(130, 74, 40, 0.06)';
               tctx.fillRect(px, py, S, S);
-              if (tp !== T.BED && !tp.isStorage && !Sim.isAnyDoorTile(tp)) {
-                let drawRug = (Math.abs(x - rmObj.cx) <= 1 && y === rmObj.cy);
-                for (let dyB = -1; dyB <= 1 && !drawRug; dyB++) {
-                  const nyB = y + dyB;
-                  if (nyB < 0 || nyB >= App.world.h) continue;
-                  const rowB = App.world.grid[nyB];
-                  for (let dxB = -1; dxB <= 1; dxB++) {
-                    if (dxB === 0 && dyB === 0) continue;
-                    const nxB = x + dxB;
-                    if (nxB < 0 || nxB >= W) continue;
-                    const ntB = rowB[nxB];
-                    if (ntB && ntB.roomId === rmObj.id && ntB.type === T.BED) {
-                      drawRug = true;
-                      break;
-                    }
-                  }
-                }
-                if (drawRug) {
-                  const rIdx = ((rmObj.estateId || rmObj.id || 0) % 3 + 3) % 3;
-                  tctx.fillStyle = BEDCHAMBER_RUG_OUTER[rIdx];
-                  tctx.fillRect(px + 2, py + 2, S - 4, S - 4);
-                  tctx.fillStyle = BEDCHAMBER_RUG_INNER[rIdx];
-                  tctx.fillRect(px + 3, py + 3, S - 6, S - 6);
-                  tctx.fillStyle = BEDCHAMBER_RUG_TRIM[rIdx];
-                  tctx.fillRect(px + 3, py + 4, S - 6, 1);
-                  tctx.fillRect(px + 3, py + S - 5, S - 6, 1);
-                }
+              if (isBedchamberRugTile(App.world, x, y, rmObj)) {
+                const rugMask = getRugNeighborMask(App.world, x, y, rmObj);
+                const rIdx = rmObj.estateId || rmObj.id || 0;
+                drawSeamlessBedchamberRug(tctx, px, py, S, rIdx, rugMask);
               }
             } else if (rmRole === 'workshop') {
               // Swept plank/stone-inlay flooring + calling-bench corner accent
@@ -2195,6 +3409,30 @@ window.Sim = window.Sim || {};
           blitPropSprite(tctx, 'pillory', px, py, S);
         } else if (tp === T.ARENA_POST) {
           blitPropSprite(tctx, 'arena_post', px, py, S);
+        } else if (tp === T.DECOR_LANTERN) {
+          blitPropSprite(tctx, 'decor_lantern', px, py, S);
+        } else if (tp === T.DECOR_BRAZIER) {
+          blitPropSprite(tctx, 'decor_brazier', px, py, S);
+        } else if (tp === T.DECOR_BANNER_POST) {
+          blitPropSprite(tctx, 'decor_banner_post', px, py, S);
+        } else if (tp === T.DECOR_FLOWER_BED) {
+          const decSeason = App.world.season || 'Spring';
+          const fKey = decSeason === 'Winter'
+            ? 'decor_flower_bed_winter'
+            : (decSeason === 'Autumn' ? 'decor_flower_bed_autumn' : 'decor_flower_bed_bloom');
+          blitPropSprite(tctx, fKey, px, py, S);
+        } else if (tp === T.DECOR_HEDGE) {
+          blitPropSprite(tctx, 'decor_hedge', px, py, S);
+        } else if (tp === T.DECOR_FOUNTAIN) {
+          blitPropSprite(tctx, 'decor_fountain', px, py, S);
+        } else if (tp === T.DECOR_BENCH) {
+          blitPropSprite(tctx, 'decor_bench', px, py, S);
+        } else if (tp === T.DECOR_FENCE) {
+          blitPropSprite(tctx, FENCE_SPRITE_KEYS[getTimberFenceMask(App.world, x, y)], px, py, S);
+        } else if (tp === T.DECOR_SIGNPOST) {
+          blitPropSprite(tctx, 'decor_signpost', px, py, S);
+        } else if (tp === T.DECOR_BARREL_CLUSTER) {
+          blitPropSprite(tctx, 'decor_barrel_cluster', px, py, S);
         } else if (tp === T.ARENA_SAND) {
           // Warm 3-tone raked sand floor with outer hemp ring ropes & drop shadow (DVR-safe neighbor fallback!)
           tctx.fillStyle = '#a88959';
@@ -2386,6 +3624,9 @@ window.Sim = window.Sim || {};
         blitPropSprite(tctx, k, dec.x * S, dec.y * S, S);
       }
     }
+
+    bakeAmbientClutterLayer(tctx, S, season);
+    bakeEstateDollhouseDetails(tctx, S, season);
 
     App.world.terrainDirty = false;
     App.world.terrainDirtySoft = false;
@@ -2756,6 +3997,17 @@ window.Sim = window.Sim || {};
     const activeBurning = App.world._activeBurningCount || 0;
     const fireParticleScale = activeBurning > 40 ? (40 / activeBurning) : 1.0;
     let frameFireParticles = 0;
+    let villageBannerColor = '#d97706';
+    const vClans = App.world.clans;
+    if (vClans && vClans.length > 0) {
+      let bestCnt = -1;
+      for (let ci = 0; ci < vClans.length; ci++) {
+        const cl = vClans[ci];
+        if (!cl || !cl.color || cl.dissolved) continue;
+        const cnt = cl.memberIds ? cl.memberIds.length : (cl.members ? cl.members.length : (cl.size || 0));
+        if (cnt > bestCnt) { bestCnt = cnt; villageBannerColor = cl.color; }
+      }
+    }
     for (let y = visMinY; y <= visMaxY; y++) {
       const row = App.world.grid[y];
       for (let x = visMinX; x <= visMaxX; x++) {
@@ -2766,7 +4018,7 @@ window.Sim = window.Sim || {};
         const porchState = App.world.porchLanternGrid ? App.world.porchLanternGrid[cellIdx] : 0;
         const isNightCairn = tp === T.MEMORIAL && isLampNight && tile.burialKind !== 'pariah';
 
-        if (!hasFire && !tile.isIndoors && porchState === 0 && !tp.isLamp && !isNightCairn &&
+        if (!hasFire && !tile.isIndoors && porchState === 0 && !tp.isLamp && !tp.isAnimatedDecor && !isNightCairn &&
             tp !== T.WATER && !tp.isDoor && tp !== T.IRON_BAR_WALL && tp !== T.HEARTH && tp !== T.CAMPFIRE &&
             tp !== T.WOOD_CRATE && tp !== T.DRYING_RACK && tp !== T.STONE_GRANARY &&
             !(tp === T.BERRY_BUSH && tile.berries > 0)) {
@@ -2936,6 +4188,47 @@ window.Sim = window.Sim || {};
           ctx.fillStyle = '#fef9c3';
           ctx.fillRect(px + 9.4, py + 9.3 + cFlick * 0.2, 1.3, 1.4);
           pushLight(px + 10, py + 10, S * (2.05 + cFlick * 0.08), 6);
+        } else if (tp === T.DECOR_LANTERN) {
+          if (isLampNight && !tile.onFire) {
+            const lFlick = Math.sin(App.frameCounter * 0.20 + x * 3.1 + y * 2.3);
+            ctx.fillStyle = '#fbbf24';
+            ctx.fillRect(px + 6, py + 2, 4, 3);
+            ctx.fillStyle = '#fffbeb';
+            ctx.fillRect(px + 7, py + 2.5, 2, 2);
+            pushLight(px + S * 0.5, py + 4.5, S * (3.5 + lFlick * 0.16), 4);
+          }
+        } else if (tp === T.DECOR_BRAZIER) {
+          const bFlick = Math.sin(App.frameCounter * 0.24 + x * 2.7 + y * 3.5);
+          ctx.fillStyle = '#ea580c';
+          ctx.fillRect(px + 5, py + 3.5 - bFlick * 0.35, 6, 3);
+          ctx.fillStyle = '#fbbf24';
+          ctx.fillRect(px + 6, py + 3 - bFlick * 0.5, 4, 2.6);
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(px + 7, py + 3.6 - bFlick * 0.3, 2, 1.8);
+          if (isLampNight && !tile.onFire) {
+            pushLight(px + S * 0.5, py + 5, S * (3.9 + bFlick * 0.22), 5);
+          }
+          if (App.simSpeed > 0 && Math.random() < 0.025) {
+            spawnParticle(1, px + S * 0.5, py + 2.5, wx * App.world.windSpeed * 0.25, -0.24, 24, 1.2);
+          }
+        } else if (tp === T.DECOR_BANNER_POST) {
+          const sway = Math.sin(App.frameCounter * 0.08 + x * 1.9 + y * 1.3);
+          const ox = sway > 0.35 ? 1 : (sway < -0.35 ? -0.5 : 0);
+          ctx.fillStyle = villageBannerColor;
+          ctx.fillRect(px + 6, py + 3, 5, 6);
+          ctx.fillRect(px + 6 + ox, py + 9, 2, 1.5);
+          ctx.fillRect(px + 9 + ox, py + 9, 2, 1.5);
+          ctx.fillStyle = '#fef3c7';
+          ctx.fillRect(px + 8, py + 4, 1, 4);
+        } else if (tp === T.DECOR_FOUNTAIN) {
+          const shim = Math.sin(App.frameCounter * 0.14 + x * 2.3 + y * 1.9);
+          ctx.fillStyle = '#bae6fd';
+          ctx.fillRect(px + 4 + (shim > 0 ? 1 : 0), py + 8.6, 2.2, 1);
+          ctx.fillRect(px + 9.5 + (shim < 0 ? 0.5 : 0), py + 9.4, 2.0, 1);
+          ctx.fillStyle = '#e0f2fe';
+          ctx.fillRect(px + 7, py + 1.5 + (shim > 0.2 ? 0 : 0.6), 2, 1.8);
+          ctx.fillRect(px + 5.8, py + 3.2, 1, 1.2);
+          ctx.fillRect(px + 9.2, py + 3.2, 1, 1.2);
         }
 
         // Wall-Mounted Exterior Porch Lantern (strictly OFF 06:00-18:00 & auto-darkened on snuffed or abandoned/ruined estates!)
@@ -3233,9 +4526,11 @@ window.Sim = window.Sim || {};
       drawTurfStoryView(S);
     }
     drawDistrictZonesOverlay(S);
+    drawZoneFlashes(S);
     drawSelectionBoxes(S);
     drawActiveVignetteFocus(S);
     drawPlacementGhost(S);
+    drawFloatingLabels(S);
     if (App.showBubbles) {
       drawBubbles(S);
     }
@@ -4428,7 +5723,7 @@ window.Sim = window.Sim || {};
           p.x += p.vx * dt60;
           p.y += p.vy * dt60;
           p.vy += 0.08 * dt60;
-        } else {
+        } else if (p.kind !== 7) {
           p.life++;
           if (p.life >= p.maxLife) {
             p.active = false;
@@ -4439,8 +5734,20 @@ window.Sim = window.Sim || {};
         }
       }
 
-      if (embersOnly && p.kind !== 2) continue;
-      if (!embersOnly && p.kind === 2) continue;
+      if (embersOnly && p.kind === 7) {
+        p.life += dt60;
+        if (p.life >= p.maxLife) {
+          p.active = false;
+          continue;
+        }
+        p.x += p.vx * dt60;
+        p.y += p.vy * dt60;
+        p.vx *= 0.94;
+        p.vy = p.vy * 0.94 + 0.025 * dt60;
+      }
+
+      if (embersOnly && p.kind !== 2 && p.kind !== 7) continue;
+      if (!embersOnly && (p.kind === 2 || p.kind === 7)) continue;
 
       const t = p.life / p.maxLife;
       if (p.kind === 1) {
@@ -4493,6 +5800,17 @@ window.Sim = window.Sim || {};
         ctx.globalAlpha = Math.max(0, (1 - t) * 0.92);
         ctx.fillStyle = TOMATO_SPLAT_COLORS[p.colorIdx & 3];
         ctx.fillRect(p.x, p.y, p.size, p.size);
+        ctx.globalAlpha = 1.0;
+      } else if (p.kind === 7) {
+        // Crisp 4-point golden sparkle burst (Civic Marks prop placement)
+        const twinkle = 0.65 + 0.35 * Math.sin(p.life * 0.9 + i);
+        const alpha = Math.max(0, (1 - t) * twinkle);
+        const arm = Math.max(0.8, p.size * (1 - t * 0.45));
+        const thick = Math.max(0.7, arm * 0.36);
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = SPARKLE_COLORS[p.colorIdx & 3];
+        ctx.fillRect(p.x - arm, p.y - thick * 0.5, arm * 2, thick);
+        ctx.fillRect(p.x - thick * 0.5, p.y - arm, thick, arm * 2);
         ctx.globalAlpha = 1.0;
       }
     }
@@ -4716,6 +6034,7 @@ window.Sim = window.Sim || {};
   const _feudLinkB = new Int16Array(MAX_FEUD_LINKS);
   let _feudLinkCount = 0;
   let _storyCacheFrame = -999;
+  let _turfNameRev = -1;
 
   // v1.2.3: Pre-allocated flat forecast buffers for Predictive Danger view (zero per-frame heap alloc!)
   const _dangerGridCells = cfg.GRID_W * cfg.GRID_H;
@@ -4735,8 +6054,10 @@ window.Sim = window.Sim || {};
       if (!est || est.isGaol || est.isMootHall || est.isTavern) continue;
       const res = w.getEstateResidentsInfo ? w.getEstateResidentsInfo(est.id, App.npcs) : null;
       const owner = res && !res.isAbandoned ? (res.leadOwnerName || 'Household') : 'Abandoned';
-      const labelBase = (est.houseName && res && !res.isAbandoned) ? est.houseName : owner;
-      const text = `#${est.id} ${labelBase}`;
+      const labelBase = w.getEstateDisplayName
+        ? w.getEstateDisplayName(est.id, App.npcs)
+        : ((est.houseName && res && !res.isAbandoned) ? est.houseName : owner);
+      const text = labelBase;
       const k = _turfLabelCount++;
       _turfLabelText[k] = text;
       _turfLabelW[k] = ctx.measureText(text).width;
@@ -4945,7 +6266,7 @@ window.Sim = window.Sim || {};
     'Recent crime marker'
   ];
   const DANGER_LEGEND_COLORS = ['#f97316', '#4c1d95', '#ef4444', '#e879f9', '#fb7185', '#e11d48', '#fbbf24'];
-  const TURF_LEGEND_LABELS = ['Estate lot / owner', 'Active feud link', 'Stone Gaol', 'Consecrated Cemetery', 'Uneasy wayside cairn', 'Public right-of-way'];
+  const TURF_LEGEND_LABELS = ['Estate lot / owner', 'Active feud link', 'Town Jail', 'Consecrated Cemetery', 'Uneasy wayside cairn', 'Public right-of-way'];
   const TURF_LEGEND_COLORS = ['#f59e0b', '#ef4444', '#60a5fa', '#4ade80', '#fbbf24', '#cbd5e1'];
 
   function drawDangerForecastView(S) {
@@ -5178,8 +6499,10 @@ window.Sim = window.Sim || {};
     const lotG = w.lotEstateGrid;
     const cg = w.lotContestedGrid;
     const rg = w.roadGrid;
-    if (App.frameCounter - _storyCacheFrame >= 30 || App.frameCounter < _storyCacheFrame) {
+    const curNameRev = w._estateNameRev || 0;
+    if (App.frameCounter - _storyCacheFrame >= 30 || App.frameCounter < _storyCacheFrame || curNameRev !== _turfNameRev) {
       _storyCacheFrame = App.frameCounter;
+      _turfNameRev = curNameRev;
       refreshTurfStoryCache();
     }
     ctx.save();
@@ -5254,7 +6577,7 @@ window.Sim = window.Sim || {};
       ctx.lineWidth = 2;
       ctx.strokeRect(g.x0 * S + 1, g.y0 * S + 1, g.w * S - 2, g.h * S - 2);
       ctx.fillStyle = '#bfdbfe';
-      ctx.fillText('STONE GAOL', g.x0 * S + 2, g.y0 * S - 1);
+      ctx.fillText('TOWN JAIL', g.x0 * S + 2, g.y0 * S - 1);
     }
     if (w.cemetery) {
       const cm = w.cemetery;
@@ -6262,7 +7585,9 @@ window.Sim = window.Sim || {};
     const w = App.world;
     if (!w || !w.zoneGrid || !w.clearGrid) return;
     const activeTool = App.zoningTool || '';
-    const showOverlay = Boolean(App.showZoneOverlay || activeTool);
+    const planningOpen = Boolean(App.zoningBarOpen || activeTool);
+    const peekOn = Boolean(App.showZoneOverlay);
+    const showOverlay = planningOpen || peekOn;
     if (!showOverlay) return;
 
     const ZMETA = Sim.ZONE_META;
@@ -6275,7 +7600,13 @@ window.Sim = window.Sim || {};
         bakeZoneOverlayCache(w, S);
       }
       if (_zoneOverlayCanvas) {
-        ctx.drawImage(_zoneOverlayCanvas, 0, 0);
+        if (!planningOpen && peekOn) {
+          ctx.globalAlpha = 0.62;
+          ctx.drawImage(_zoneOverlayCanvas, 0, 0);
+          ctx.globalAlpha = 1.0;
+        } else {
+          ctx.drawImage(_zoneOverlayCanvas, 0, 0);
+        }
       }
     }
 
@@ -6366,6 +7697,97 @@ window.Sim = window.Sim || {};
     }
   }
 
+  function drawZoneFlashes(S) {
+    if (!zoneFlashes || !ctx) return;
+    const now = (typeof performance !== 'undefined' && performance && typeof performance.now === 'function')
+      ? performance.now() : Date.now();
+    for (let i = 0; i < MAX_ZONE_FLASHES; i++) {
+      const f = zoneFlashes[i];
+      if (!f.active) continue;
+      const elapsed = now - f.startMs;
+      if (elapsed >= f.durationMs) {
+        f.active = false;
+        continue;
+      }
+      const t = Math.max(0, Math.min(1, elapsed / f.durationMs));
+      const inv = 1 - t;
+      const rx = f.x0 * S;
+      const ry = f.y0 * S;
+      const rw = (f.x1 - f.x0 + 1) * S;
+      const rh = (f.y1 - f.y0 + 1) * S;
+      ctx.save();
+      if (f.isErase) {
+        ctx.globalAlpha = inv * 0.42;
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.34)';
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.globalAlpha = inv * 0.92;
+        ctx.strokeStyle = '#fb7185';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(rx + 0.5, ry + 0.5, rw - 1, rh - 1);
+        ctx.setLineDash([]);
+      } else {
+        const expand = t * 5;
+        ctx.globalAlpha = inv * inv * 0.55;
+        ctx.fillStyle = f.fill;
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.globalAlpha = inv * 0.95;
+        ctx.strokeStyle = f.border;
+        ctx.lineWidth = Math.max(0.8, 2.5 - t);
+        ctx.strokeRect(rx - expand + 0.5, ry - expand + 0.5, rw + expand * 2 - 1, rh + expand * 2 - 1);
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(rx + 0.5, ry + 0.5, rw - 1, rh - 1);
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawFloatingLabels(S) {
+    if (!floatLabels || !ctx) return;
+    const now = (typeof performance !== 'undefined' && performance && typeof performance.now === 'function')
+      ? performance.now() : Date.now();
+    ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    for (let i = 0; i < MAX_FLOAT_LABELS; i++) {
+      const f = floatLabels[i];
+      if (!f.active) continue;
+      const elapsed = now - f.startMs;
+      if (elapsed >= f.durationMs) {
+        f.active = false;
+        continue;
+      }
+      const t = Math.max(0, Math.min(1, elapsed / f.durationMs));
+      const inv = 1 - t;
+      const easeOut = 1 - inv * inv;
+      const risePx = easeOut * 22;
+      const fadeIn = t < 0.12 ? (t / 0.12) : 1;
+      const fadeOut = t > 0.65 ? Math.max(0, (1 - t) / 0.35) : 1;
+      const alpha = fadeIn * fadeOut;
+      if (!f.boxW) {
+        f.boxW = ctx.measureText(f.text).width + 12;
+      }
+      const bw = f.boxW;
+      const bh = 18;
+      const cx = f.gx * S;
+      const cy = f.gy * S - risePx;
+      const bx = cx - bw * 0.5;
+      const by = cy - bh * 0.5;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, alpha * 0.94);
+      ctx.fillStyle = '#1c1406';
+      ctx.strokeStyle = f.stroke;
+      ctx.lineWidth = 1.25;
+      drawRoundedRect(bx, by, bw, bh, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, cx, cy + 0.5);
+      ctx.restore();
+    }
+    ctx.textAlign = 'left';
+  }
+
   function drawPlacementGhost(S) {
     const tool = App.placementTool;
     if (!tool || !App.world || App.hoverX < 0 || App.hoverY < 0) return;
@@ -6437,6 +7859,12 @@ window.Sim = window.Sim || {};
       ctx.lineWidth = 2;
       ctx.fillRect(tx * S, ty * S, mProp.w * S, mProp.h * S);
       ctx.strokeRect(tx * S + 1, ty * S + 1, mProp.w * S - 2, mProp.h * S - 2);
+      if (mProp.kind === 'decor_fence') {
+        const fMask = getTimberFenceMask(App.world, tx, ty, mProp.x0, mProp.y0);
+        ctx.globalAlpha = ok ? 0.90 : 0.45;
+        blitPropSprite(ctx, FENCE_SPRITE_KEYS[fMask], tx * S, ty * S, S);
+        ctx.globalAlpha = 1.0;
+      }
       drawParticipantOverlay(mProp.kind, tx, ty, mProp.id, S);
       let label = ok ? 'Free Move' : blkReason;
       let tone = ok ? 'ok' : 'err';
@@ -6498,6 +7926,12 @@ window.Sim = window.Sim || {};
     ctx.lineWidth = 2;
     ctx.fillRect(tx * S, ty * S, def.w * S, def.h * S);
     ctx.strokeRect(tx * S + 1, ty * S + 1, def.w * S - 2, def.h * S - 2);
+    if (tool === 'decor_fence') {
+      const fMask = getTimberFenceMask(App.world, tx, ty);
+      ctx.globalAlpha = ok ? 0.90 : 0.45;
+      blitPropSprite(ctx, FENCE_SPRITE_KEYS[fMask], tx * S, ty * S, S);
+      ctx.globalAlpha = 1.0;
+    }
     drawParticipantOverlay(tool, tx, ty, 0, S);
     let label = '';
     let labelTone = 'err';
@@ -6607,6 +8041,40 @@ window.Sim = window.Sim || {};
       clearPings,
       spawnParticle,
       clearParticles,
+      spawnPlacementBurst,
+      spawnFloatingLabel,
+      clearFloatingLabels,
+      spawnZoneFlash,
+      clearZoneFlashes,
+      drawDistrictZonesOverlay,
+      drawZoneFlashes,
+      drawFloatingLabels,
+      drawPlacementGhost,
+      getTimberFenceMask,
+      FENCE_SPRITE_KEYS,
+      isBedchamberRugTile,
+      getRugNeighborMask,
+      drawSeamlessBedchamberRug,
+      isPrivateResidentialEstate,
+      collectEstateDollhouseSignals,
+      findEstateDiningTableTile,
+      isDiningTableTile,
+      drawInteriorDiningTable,
+      findRoomNorthWallRackTile,
+      drawNorthWallRack,
+      getWoodpileTier,
+      findEstateWoodpileTile,
+      drawYardWoodpile,
+      findEstateHoarderCornerTile,
+      drawHoarderCornerCluster,
+      drawGreenThumbFlowerbox,
+      drawParanoidWallDetails,
+      bakeEstateDollhouseDetails,
+      bakeAmbientClutterLayer,
+      ensurePropSprites,
+      _rugPalette: { outer: BEDCHAMBER_RUG_OUTER, inner: BEDCHAMBER_RUG_INNER, trim: BEDCHAMBER_RUG_TRIM },
+      _floatLabelsPool: floatLabels,
+      _zoneFlashesPool: zoneFlashes,
       clearTomatoFx,
       drawTomatoThrows,
       _tomatoFxPool: tomatoFx,

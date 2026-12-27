@@ -2,7 +2,25 @@
 (() => {
   const { DIRS_4, DIRS_8 } = Sim.NPCHelpers;
 
-  Object.assign(Sim.NPC.prototype, {
+  const SURV_BARKS_RAIN_GO = Object.freeze([
+  'Great, soaked again.',
+  'Nothing like walking home in sideways rain.',
+  'Heading home before my boots turn into soup.'
+]);
+const SURV_BARKS_SNOW_GO = Object.freeze([
+  'Blizzard out there—hard pass, heading inside.',
+  'Nope. Snowstorm. I am going indoors.'
+]);
+const SURV_BARKS_WARM_IN = Object.freeze([
+  'Warm & dry inside!',
+  'Roof over my head, dry socks. Peak living.',
+  'Sturdy roof, warm hearth. Zero complaints.'
+]);
+const SURV_BARKS_CRATE = Object.freeze([
+  'Built a crate so my spine gets a day off.',
+  'My back is gonna hate me tomorrow—but at least we have a crate.'
+]);
+Object.assign(Sim.NPC.prototype, {
   // Warm body heat + damp weather rots raw berries carried in pockets!
   stepPocketSpoilage(world, log) {
     if (this.inventory.berries <= 0) {
@@ -154,12 +172,12 @@
           } else if (allowGrainMeat && (st.grain || 0) > 0) {
             st.grain--;
             this.inventory.grain = (this.inventory.grain || 0) + 1;
-            if (!primaryLabel) primaryLabel = 'Took emergency grain from larder';
+            if (!primaryLabel) primaryLabel = 'Took emergency grain from pantry';
             taken++;
           } else if (allowGrainMeat && (st.smokedMeat || 0) > 0) {
             st.smokedMeat--;
             this.inventory.smokedMeat = (this.inventory.smokedMeat || 0) + 1;
-            if (!primaryLabel) primaryLabel = 'Took emergency smoked meat from larder';
+            if (!primaryLabel) primaryLabel = 'Took emergency smoked meat from pantry';
             taken++;
           } else {
             break;
@@ -168,17 +186,17 @@
           if (allowGrainMeat && (st.smokedMeat || 0) > 0) {
             st.smokedMeat--;
             this.inventory.smokedMeat = (this.inventory.smokedMeat || 0) + 1;
-            if (!primaryLabel) primaryLabel = 'Took smoked meat from larder';
+            if (!primaryLabel) primaryLabel = 'Took smoked meat from pantry';
             taken++;
           } else if (allowGrainMeat && (st.smokedFish || 0) > 0) {
             st.smokedFish--;
             this.inventory.smokedFish = (this.inventory.smokedFish || 0) + 1;
-            if (!primaryLabel) primaryLabel = 'Took smoked fish from larder';
+            if (!primaryLabel) primaryLabel = 'Took smoked fish from pantry';
             taken++;
           } else if (allowGrainMeat && (st.grain || 0) > 0) {
             st.grain--;
             this.inventory.grain = (this.inventory.grain || 0) + 1;
-            if (!primaryLabel) primaryLabel = 'Took cured grain from larder';
+            if (!primaryLabel) primaryLabel = 'Took cured grain from pantry';
             taken++;
           } else if ((st.rations || 0) > 0) {
             st.rations--;
@@ -1508,7 +1526,7 @@
 
       if (structType === T.WOOD_CRATE && !this.milestones.crate) {
         this.milestones.crate = true;
-        this.say('Built a crate so we stop lugging everything!', 'eureka', true);
+        this.say(Sim.pickBark(SURV_BARKS_CRATE, this, world, 2), 'eureka', true);
         log(`${this.name} built a wooden storage crate near camp (${spot.x},${spot.y}).`, 'build', { pos: [spot.x, spot.y], npcId: this.id });
       } else if (structType === T.DRYING_RACK && !this.milestones.dryingRack) {
         this.milestones.dryingRack = true;
@@ -2808,7 +2826,7 @@
         if (this.warmth < 55) this._warmthRetreatLock = true;
         this.action = world.weather === 'Snow' ? 'Heading home out of the snow' : (isStorm ? 'Heading home out of the rain' : 'Retreating home for warmth');
         if (Math.random() < 0.04) {
-          this.say(world.weather === 'Snow' ? 'Blizzard coming down—heading inside!' : (isStorm ? 'Heading home out of the rain!' : 'Heading inside for the night.'));
+          this.say(world.weather === 'Snow' ? Sim.pickBark(SURV_BARKS_SNOW_GO, this, world, 5) : (isStorm ? Sim.pickBark(SURV_BARKS_RAIN_GO, this, world, 9) : 'Heading inside for the night.'));
         }
         return true;
       }
@@ -2834,7 +2852,7 @@
         ? 'Nasty storm out there—glad we built in stone.'
         : 'Listen to that rain... glad we have a roof overhead.', 'social');
     } else if (Math.random() < 0.025) {
-      this.say('Warm & dry inside!', 'social');
+      this.say(Sim.pickBark(SURV_BARKS_WARM_IN, this, world, 13), 'social');
     }
     this.trySocialConversation(world, npcs);
     this.gossipNearFire(npcs, log);
@@ -2934,7 +2952,7 @@
           this.setCd(Sim.CD.TASK_HYST, world.tickCount + 55);
           this._taskHystTag = 'bedchamber';
         }
-        this.action = sleepDest.isBed ? 'Heading to bedchamber' : 'Heading home to sleep';
+        this.action = sleepDest.isBed ? 'Heading to bedroom' : 'Heading home to sleep';
         return true;
       }
       if (!curIsValidSleepTile) return false;
@@ -2944,7 +2962,7 @@
     const inBed = cur.type === T.BED;
     this.isSleeping = true;
     this.action = (hereRoom && hereRoom.role === 'bedchamber' && inBed)
-      ? 'Sleeping in bedchamber'
+      ? 'Sleeping in bedroom'
       : (inBed ? 'Sleeping in straw bed' : 'Sleeping at home');
     if (Math.random() < 0.004) {
       this.say('zzz...', 'thought', false);
@@ -3725,7 +3743,7 @@
           this.healLockUntil = 0;
           return false;
         }
-        this.action = `Hurrying to tend ${patient.name}'s wounds at the gaol bars`;
+        this.action = `Hurrying to tend ${patient.name}'s wounds at the jail bars`;
         return true;
       }
       const maxHG = patient.maxHp || 100;
@@ -3736,10 +3754,10 @@
       }
       patient.adjustTrust(this.id, 0.28);
       patient.jailRehabBonus = Math.min(0.38, (patient.jailRehabBonus || 0) + 0.03);
-      this.action = `Binding ${patient.name}'s wounds through the gaol bars`;
+      this.action = `Binding ${patient.name}'s wounds through the jail bars`;
       this._didStationaryWork = true;
       if (this.thoughtCooldown <= 0) {
-        this.say(`Hold still at the bars, ${patient.name}—let me dress that wound.`, 'social', true, 'Healed a prisoner through the gaol bars!');
+        this.say(`Hold still at the bars, ${patient.name}—let me dress that wound.`, 'social', true, 'Healed a prisoner through the jail bars!');
       }
       this.moveCooldown = 5;
       return true;
@@ -4865,7 +4883,7 @@
         const pEst = world._estateById ? world._estateById[poachedEstateId] : (world.getEstateById ? world.getEstateById(poachedEstateId) : null);
         const estTitle = (pEst && pEst.isStoneManor)
           ? `Stone Manor #${poachedEstateId}`
-          : `Estate #${poachedEstateId}`;
+          : (world.getEstateDisplayName ? world.getEstateDisplayName(poachedEstateId, npcs) : `Estate #${poachedEstateId}`);
 
         let witness = null;
         let bestWDist = 999;
@@ -4952,7 +4970,7 @@
           this.say(`Brought down a ${killedKind}—meat for the smokehouse and hide for leather!`, 'eureka', false);
         }
         if (emitLog && (world.stats.hunts <= 3 || world.stats.hunts % 6 === 0)) {
-          emitLog(`HUNT: ${this.name} (${this.isCommonfolk ? 'Commoner' : this.calling}) harvested a wild ${killedKind} at (${killX},${killY}) for raw meat & hide.`, 'life', { pos: [killX, killY], npcId: this.id });
+          emitLog(`HUNT: ${this.name} (${this.isCommonfolk ? 'Commoner' : (Sim.getCallingDisplayName ? Sim.getCallingDisplayName(this.calling) : this.calling)}) harvested a wild ${killedKind} at (${killX},${killY}) for raw meat & hide.`, 'life', { pos: [killX, killY], npcId: this.id });
         }
       }
       this._didStationaryWork = true;

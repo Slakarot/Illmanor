@@ -1011,6 +1011,73 @@
     return true;
   }
 
+  function playUiSfx(kind) {
+    if (!kind || muted || ambVol <= 0) return false;
+    const ctx = ensureAudioContext();
+    if (ctx && ctx.state === 'suspended' && unlocked) {
+      resumeAudioContextIfUnlocked();
+    }
+    if (!ctx || typeof ctx.createOscillator !== 'function' || typeof ctx.createGain !== 'function') {
+      return false;
+    }
+    const baseGain = quadGain(ambVol);
+    if (baseGain <= 0) return false;
+    const now = (typeof ctx.currentTime === 'number' && Number.isFinite(ctx.currentTime)) ? ctx.currentTime : 0;
+
+    const triggerTone = (type, f0, f1, delay, dur, peak, sweepDur) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t0 = now + delay;
+      const tEnd = t0 + dur;
+      osc.type = type;
+      osc.frequency.setValueAtTime(f0, t0);
+      if (f1 !== f0 && typeof osc.frequency.exponentialRampToValueAtTime === 'function') {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + (sweepDur || dur));
+      }
+      gain.gain.setValueAtTime(0.0001, t0);
+      if (typeof gain.gain.linearRampToValueAtTime === 'function') {
+        gain.gain.linearRampToValueAtTime(peak, t0 + 0.008);
+      } else {
+        gain.gain.setValueAtTime(peak, t0 + 0.008);
+      }
+      if (typeof gain.gain.exponentialRampToValueAtTime === 'function') {
+        gain.gain.exponentialRampToValueAtTime(0.0001, tEnd);
+      } else {
+        gain.gain.setValueAtTime(0.0001, tEnd);
+      }
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.onended = () => {
+        try { osc.disconnect(); } catch (_) { /* ignore */ }
+        try { gain.disconnect(); } catch (_) { /* ignore */ }
+      };
+      osc.start(t0);
+      osc.stop(tEnd + 0.01);
+    };
+
+    try {
+      if (kind === 'prop_place') {
+        const peak = Math.min(0.22, baseGain * 0.18);
+        triggerTone('triangle', 587.33, 587.33, 0, 0.22, peak, 0.08);
+        triggerTone('sine', 880, 880, 0.045, 0.26, peak * 0.9, 0.10);
+        return true;
+      }
+      if (kind === 'zone_commit') {
+        const peak = Math.min(0.18, baseGain * 0.14);
+        triggerTone('triangle', 320, 520, 0, 0.085, peak, 0.055);
+        return true;
+      }
+      if (kind === 'zone_erase') {
+        const peak = Math.min(0.14, baseGain * 0.11);
+        triggerTone('sine', 420, 210, 0, 0.095, peak, 0.07);
+        return true;
+      }
+    } catch (_) {
+      return false;
+    }
+    return false;
+  }
+
   Sim.Audio = {
     init,
     unlock,
@@ -1019,6 +1086,7 @@
     setAmbVolume,
     updateAmbience,
     playStinger,
+    playUiSfx,
     syncUI,
     _analyzeBufferLoopBounds: analyzeBufferLoopBounds,
     _tickSchedulerForTest: tickBackgroundScheduler,

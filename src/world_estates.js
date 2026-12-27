@@ -1,6 +1,30 @@
 window.Sim = window.Sim || {};
 // Sim.World prototype module: Rooms, Estates, Ownership, Cultivated Plots, Tavern, Boarding Halls & Cemetery
 (() => {
+  const IMPULSE_TRINKETS = Object.freeze([
+    Object.freeze({ name: 'Imported Spices', cost: 3, psyche: 8, fun: 10 }),
+    Object.freeze({ name: 'Dyed Ribbons', cost: 2, psyche: 6, fun: 9 }),
+    Object.freeze({ name: 'Spiced Sweetmeats', cost: 4, psyche: 9, fun: 12 }),
+    Object.freeze({ name: 'Pocket Whetstone', cost: 5, psyche: 10, fun: 8 })
+  ]);
+  const MERCHANT_DEAL_BARKS = Object.freeze([
+    'Pleasure doing business!',
+    'Finest wares in the valley!',
+    'A sharp eye for quality!',
+    'Good trade—tell your neighbors!'
+  ]);
+  const BARTER_GOODS = Object.freeze([
+    Object.freeze({ key: 'curedLeather', minQty: 1, coins: 4, label: 'cured leather' }),
+    Object.freeze({ key: 'ingot', minQty: 1, coins: 4, label: 'iron ingot' }),
+    Object.freeze({ key: 'rawHide', minQty: 1, coins: 3, label: 'raw hide' }),
+    Object.freeze({ key: 'rawFish', minQty: 1, coins: 2, label: 'fresh fish' }),
+    Object.freeze({ key: 'herbs', minQty: 1, coins: 3, label: 'wild herbs' }),
+    Object.freeze({ key: 'smokedFish', minQty: 2, coins: 3, label: 'smoked fish' }),
+    Object.freeze({ key: 'smokedMeat', minQty: 2, coins: 3, label: 'smoked meat' }),
+    Object.freeze({ key: 'berries', minQty: 2, coins: 2, label: 'wild berries' }),
+    Object.freeze({ key: 'wood', minQty: 3, coins: 2, label: 'firewood' })
+  ]);
+
   Object.assign(Sim.World.prototype, {
   recalculateRooms() {
     if (this._recalculatingRooms) return;
@@ -7932,10 +7956,21 @@ window.Sim = window.Sim || {};
       lastMarketSeason: '',
       lastMarketYear: 0,
       tradesCount: 0,
+      visitorsCount: 0,
+      impulseCount: 0,
+      barterCount: 0,
       exportsSold: 0,
       fencedCount: 0,
       theftsCaught: 0,
       fledReason: '',
+      speechText: '',
+      speechUntilTick: 0,
+      lastTradeTick: 0,
+      lastTradeLabel: '',
+      lastTradeX: -1,
+      lastTradeY: -1,
+      _speechCachedText: '',
+      _speechBoxW: 0,
       stockDecor: 0,
       stockWhetstone: 0,
       stockSweetmeats: 0,
@@ -8191,10 +8226,21 @@ window.Sim = window.Sim || {};
     md.facing = stallSpot.x >= entry.x ? 1 : -1;
     md.moveCd = 0;
     md.tradesCount = 0;
+    md.visitorsCount = 0;
+    md.impulseCount = 0;
+    md.barterCount = 0;
     md.exportsSold = 0;
     md.fencedCount = 0;
     md.theftsCaught = 0;
     md.fledReason = '';
+    md.speechText = '';
+    md.speechUntilTick = 0;
+    md.lastTradeTick = 0;
+    md.lastTradeLabel = '';
+    md.lastTradeX = -1;
+    md.lastTradeY = -1;
+    md._speechCachedText = '';
+    md._speechBoxW = 0;
     md._stuckSteps = 0;
 
     // Rotating exotic wares: 3 or 4 types per visit (sweetmeats always stocked for baseline Fun)
@@ -8227,8 +8273,8 @@ window.Sim = window.Sim || {};
       if (fled) {
         emitLog(`MARKET CLOSED EARLY! Peddler ${md.peddlerName} packed up and fled toward the Outlands (${md.fledReason}).`, 'drama', { pos: [md.stallX, md.stallY] });
       } else {
-        const rem = this.getMarketRemainingWares();
-        emitLog(`MARKET DEPARTURE: ${md.peddlerName} packed up the Market Stall at dusk (${md.tradesCount || 0} wares sold, ${md.exportsSold || 0} valley exports bought, ${rem} left).`, 'season', { pos: [md.stallX, md.stallY] });
+        const tc = md.tradesCount || 0;
+        emitLog(`MARKET DEPARTURE: The traveling merchant ${md.peddlerName} packed up after ${tc} trade${tc === 1 ? '' : 's'} with the townsfolk (${md.visitorsCount || 0} visitors, ${md.exportsSold || 0} exports).`, 'season', { pos: [md.stallX, md.stallY] });
       }
     }
     return true;
@@ -8418,7 +8464,8 @@ window.Sim = window.Sim || {};
       const isCivic = est && (est.isGaol || est.isMootHall || est.isTavern || est.isBoardingHall);
       if (est && !isCivic && (est.luxuryDecorCount || 0) < 3) {
         const eagerDecor = (est.tier || 1) >= 2 || (npc.hasTrait && (npc.hasTrait('covetous') || npc.hasTrait('hoarder') || npc.hasTrait('turf_builder') || npc.hasTrait('festive')));
-        if (eagerDecor || Math.random() < 0.45) {
+        const detRoll = ((((this.tickCount || 0) * 37 + (npc.id || 0) * 97 + (md.peddlerSeed || 1) * 13) >>> 0) % 100);
+        if (eagerDecor || detRoll < 45) {
           md.stockDecor = Math.max(0, md.stockDecor - 1);
           est.luxuryDecorCount = Math.min(3, (est.luxuryDecorCount || 0) + 1);
           est.comfort = Math.min(100, (est.comfort || 20) + 6);
@@ -8479,6 +8526,96 @@ window.Sim = window.Sim || {};
       if (this.stats) this.stats.marketTrades = (this.stats.marketTrades || 0) + 1;
     }
     return boughtName;
+  },
+
+  // v2.8.14: Deterministic traveling merchant interaction (exotic ware -> impulse trinket -> barter -> window shopping)
+  resolveMerchantStallInteraction(npc, npcs = null, log = null) {
+    const md = this.marketDay;
+    if (!npc || !md || !md.active || md.phase !== 'open') {
+      return { outcome: 'none', item: '', coinDelta: 0, psycheGain: 0 };
+    }
+    const seed = ((((this.tickCount || 0) * 73856093) ^ ((npc.id || 0) * 19349663) ^ (((md.peddlerSeed || md.visitCount || 1) | 0) * 83492791)) >>> 0);
+    const coins = npc.coins !== undefined ? (npc.coins | 0) : 0;
+
+    // 1. Existing exotic ware purchase (requires >= 4 pocket coin)
+    if (coins >= 4) {
+      const exotic = this.tryBuyMarketWare ? this.tryBuyMarketWare(npc, npcs, log) : '';
+      if (exotic) {
+        const spent = Math.min(coins, 5);
+        npc.coins = Math.max(0, coins - spent);
+        md.lastTradeTick = this.tickCount || 0;
+        md.lastTradeLabel = `-${spent}c ${exotic}`;
+        md.lastTradeX = npc.x;
+        md.lastTradeY = npc.y;
+        md.speechText = MERCHANT_DEAL_BARKS[seed % MERCHANT_DEAL_BARKS.length];
+        md.speechUntilTick = (this.tickCount || 0) + 42;
+        return { outcome: 'buy', item: exotic, coinDelta: -spent, psycheGain: 6 };
+      }
+    }
+
+    // 2. Low-barrier impulse trinkets / treats (2-5 coin, +6..+10 psyche)
+    if (coins >= 2) {
+      let chosen = IMPULSE_TRINKETS[seed % IMPULSE_TRINKETS.length];
+      if (chosen.cost > coins) {
+        chosen = null;
+        for (let i = 0; i < IMPULSE_TRINKETS.length; i++) {
+          const cand = IMPULSE_TRINKETS[i];
+          if (cand.cost <= coins && (!chosen || cand.cost < chosen.cost)) {
+            chosen = cand;
+          }
+        }
+      }
+      if (chosen) {
+        npc.coins = Math.max(0, coins - chosen.cost);
+        if (npc.adjustPsyche) npc.adjustPsyche(chosen.psyche, 'general');
+        if (npc.adjustFun) npc.adjustFun(chosen.fun);
+        md.tradesCount = (md.tradesCount || 0) + 1;
+        md.impulseCount = (md.impulseCount || 0) + 1;
+        if (this.stats) this.stats.marketTrades = (this.stats.marketTrades || 0) + 1;
+        md.lastTradeTick = this.tickCount || 0;
+        md.lastTradeLabel = `-${chosen.cost}c ${chosen.name}`;
+        md.lastTradeX = npc.x;
+        md.lastTradeY = npc.y;
+        md.speechText = MERCHANT_DEAL_BARKS[(seed >>> 3) % MERCHANT_DEAL_BARKS.length];
+        md.speechUntilTick = (this.tickCount || 0) + 42;
+        return { outcome: 'buy', item: chosen.name, coinDelta: -chosen.cost, psycheGain: chosen.psyche };
+      }
+    }
+
+    // 3. Barter fallback for low-coin villagers carrying surplus forage/craft goods
+    const inv = npc.inventory;
+    if (inv) {
+      for (let i = 0; i < BARTER_GOODS.length; i++) {
+        const bg = BARTER_GOODS[i];
+        const qty = inv[bg.key] || 0;
+        if (qty >= bg.minQty) {
+          if (npc.consumeInventory) npc.consumeInventory(bg.key, 1);
+          else inv[bg.key] = Math.max(0, qty - 1);
+          npc.coins = coins + bg.coins;
+          if (npc.adjustPsyche) npc.adjustPsyche(4, 'general');
+          if (npc.adjustFun) npc.adjustFun(6);
+          md.tradesCount = (md.tradesCount || 0) + 1;
+          md.barterCount = (md.barterCount || 0) + 1;
+          md.exportsSold = (md.exportsSold || 0) + 1;
+          if (this.stats) {
+            this.stats.marketTrades = (this.stats.marketTrades || 0) + 1;
+            this.stats.marketExports = (this.stats.marketExports || 0) + 1;
+          }
+          md.lastTradeTick = this.tickCount || 0;
+          md.lastTradeLabel = `+${bg.coins}c`;
+          md.lastTradeX = npc.x;
+          md.lastTradeY = npc.y;
+          md.speechText = MERCHANT_DEAL_BARKS[(seed >>> 5) % MERCHANT_DEAL_BARKS.length];
+          md.speechUntilTick = (this.tickCount || 0) + 42;
+          return { outcome: 'barter', item: bg.label, coinDelta: bg.coins, psycheGain: 4 };
+        }
+      }
+    }
+
+    // 4. Window shopping (no coin, no surplus goods)
+    if (npc.adjustFun) npc.adjustFun(6);
+    if (npc.adjustPsyche) npc.adjustPsyche(2, 'general');
+    return { outcome: 'window', item: '', coinDelta: 0, psycheGain: 2 };
   },
 
   // --- v2.8.0: District Zoning ("Town-Planning Brush") Zero-Alloc Helpers ---

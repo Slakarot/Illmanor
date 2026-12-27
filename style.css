@@ -3485,3 +3485,72 @@ body.in-main-menu #sim-canvas {
   color: #f8fafc;
   border-color: #94a3b8;
 }
+
+/* --- v2.8.15: First-Click Contextual UI Tip Popover --- */
+.ui-tip-popover {
+  position: fixed;
+  z-index: 1200;
+  max-width: 280px;
+  width: max-content;
+  background: rgba(15, 23, 42, 0.97);
+  border: 1px solid #d97706;
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: #e2e8f0;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(245, 158, 11, 0.2);
+  pointer-events: auto;
+}
+.ui-tip-popover.hidden {
+  display: none;
+}
+.ui-tip-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: #fde68a;
+  margin-bottom: 4px;
+  letter-spacing: 0.2px;
+}
+.ui-tip-body {
+  font-size: 11px;
+  line-height: 1.42;
+  color: #cbd5e1;
+  margin-bottom: 9px;
+}
+.ui-tip-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ui-tip-got-it-btn {
+  background: #b45309;
+  color: #fef3c7;
+  border: 1px solid #f59e0b;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+.ui-tip-got-it-btn:hover {
+  background: #d97706;
+  color: #fff;
+}
+.ui-tip-disable-btn {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 0;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.ui-tip-disable-btn:hover {
+  color: #e2e8f0;
+}
+.help-tips-row label,
+.menu-tip-reset-label {
+  font-size: 11px;
+  color: #cbd5e1;
+}

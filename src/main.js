@@ -2278,6 +2278,10 @@ window.Sim = window.Sim || {};
   if (window.addEventListener) {
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if (Sim.UITips && Sim.UITips.isOpen && Sim.UITips.isOpen()) {
+          Sim.UITips.hide();
+          return;
+        }
         if (App.closeHelpPopover && App.isHelpPopoverOpen && App.isHelpPopoverOpen()) {
           App.closeHelpPopover();
           return;

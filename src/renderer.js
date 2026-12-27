@@ -828,6 +828,8 @@ window.Sim = window.Sim || {};
     const _seenAnvilTick = new Int32Array(MAX_ANVIL_FX);
     _seenAnvilTick.fill(-1);
     const _seenAnvilVictim = new Int32Array(MAX_ANVIL_FX);
+    let _seenMarketWorldRef = null;
+    let _seenMarketTradeTick = -1;
 
   function spawnEurekaRing(gx, gy, npcId = 0) {
     if (!eurekaRings || !MAX_EUREKA_RINGS) return;
@@ -7182,6 +7184,23 @@ window.Sim = window.Sim || {};
     const w = App.world;
     if (!w || !w.marketDay || !w.marketDay.active) return;
     const md = w.marketDay;
+    if (_seenMarketWorldRef !== w) {
+      _seenMarketWorldRef = w;
+      _seenMarketTradeTick = md.lastTradeTick || 0;
+    }
+    if ((md.lastTradeTick || 0) > 0 && md.lastTradeTick !== _seenMarketTradeTick) {
+      _seenMarketTradeTick = md.lastTradeTick;
+      const tx = md.lastTradeX >= 0 ? md.lastTradeX : md.stallX;
+      const ty = md.lastTradeY >= 0 ? md.lastTradeY : md.stallY;
+      spawnFloatingLabel(tx + 0.5, ty - 0.15, md.lastTradeLabel || '+coin', '#fde047', 1200, '#78350f');
+      const px0 = (tx + 0.5) * S;
+      const py0 = (ty + 0.25) * S;
+      for (let k = 0; k < 6; k++) {
+        const ang = (k / 6) * Math.PI * 2;
+        const spd = 0.45 + (k & 1) * 0.35;
+        spawnParticle(7, px0 + Math.cos(ang) * 2, py0 + Math.sin(ang) * 1.5, Math.cos(ang) * spd, Math.sin(ang) * spd - 0.35, 24, 1.8, k & 3);
+      }
+    }
     const lerpSpeed = App.simSpeed === 0 ? 0.25 : Math.min(0.45, 0.14 * Math.max(0.6, App.simSpeed));
     if (md.rx === undefined || md.rx < 0 || Math.abs(md.x - md.rx) + Math.abs(md.y - md.ry) > 4) {
       md.rx = md.x;
@@ -7285,6 +7304,28 @@ window.Sim = window.Sim || {};
       ctx.fillRect(cx - 2.6, cy - 8.6 - bob, 5.2, 2.2);
       ctx.fillStyle = '#fbbf24';
       ctx.fillRect(cx - 2.6, cy - 6.9 - bob, 5.2, 0.9);
+
+      // Compact cached merchant speech pill on recent deal
+      if (md.speechText && (w.tickCount || 0) < (md.speechUntilTick || 0) && App.showBubbles !== false) {
+        ctx.font = 'bold 7px sans-serif';
+        if (md._speechCachedText !== md.speechText || !md._speechBoxW) {
+          md._speechCachedText = md.speechText;
+          md._speechBoxW = Math.ceil(ctx.measureText(md.speechText).width) + 8;
+        }
+        const bw = md._speechBoxW;
+        const bh = 12;
+        const bx = Math.round(cx - bw * 0.5);
+        const by = Math.round(cy - 22 - bob);
+        ctx.fillStyle = 'rgba(28, 25, 23, 0.90)';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(bx, by, bw, bh);
+        ctx.fillStyle = '#fde68a';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(md.speechText, cx, by + bh * 0.5 + 0.5);
+      }
     }
   }
 
@@ -8234,6 +8275,7 @@ window.Sim = window.Sim || {};
       clearAnvilFx,
       spawnAnvilFx,
       drawAnvilDrops,
+      drawMarketDay,
       _anvilFxPool: anvilFx,
       drawRoundedRect,
       isHorizontalBridgeTile,

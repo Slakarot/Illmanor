@@ -4044,51 +4044,137 @@
     return true;
   },
 
-  // v2.6.0: Browse, socialize, barter & attempt market drama at the Traveling Peddler's Market Stall
+  countActiveMarketBrowsers(world, npcs, excludeId = 0) {
+    if (!world || !npcs) return 0;
+    const now = world.tickCount || 0;
+    let count = 0;
+    for (let i = 0; i < npcs.length; i++) {
+      const o = npcs[i];
+      if (!o || !o.alive || o.id === excludeId || (o.isOffMapOrOut && o.isOffMapOrOut(world))) continue;
+      const tc = o.getActiveTaskCommit ? o.getActiveTaskCommit(world) : '';
+      if (tc === 'browse_merchant' || tc === 'market_browse' || now < (o._marketDwellUntil || 0)) {
+        count++;
+      }
+    }
+    return count;
+  },
+
+  // v2.8.14: Active Traveling Merchant Visit — Plaza Market Call, 4-shopper cap, 15-25 tick dwell, impulse buys, barter & barks
   stepMarketDayVisit(world, npcs, log = null) {
     const md = world && world.marketDay;
     if (!md || !md.active || md.phase !== 'open') return false;
-    if (this.isExiled || this.isImprisoned || this.inPillory || this.isCondemned || this.hunger < 28 || this.warmth < 28) {
+    const now = world.tickCount || 0;
+    const blocked = this.isExiled || this.isImprisoned || this.inPillory || this.isCondemned || this.isSleeping ||
+      this.hunger < 42 || this.warmth < 42 || this.hp < 55 ||
+      (this.combatTargetId || 0) > 0 || Boolean(this.fleeTarget) ||
+      Boolean(this.homeProject) || Boolean(this.bridgeTarget) ||
+      (this.detainedById || 0) > 0 || (this.escortPrisonerId || 0) > 0 || Boolean(this._carryingCorpse) ||
+      Boolean(this.hasActiveWorkErrand && this.hasActiveWorkErrand(world));
+    if (blocked) {
+      this._marketDwellUntil = 0;
+      this._marketTradeDone = false;
+      if (this.clearTaskCommit) {
+        this.clearTaskCommit('browse_merchant');
+        this.clearTaskCommit('market_browse');
+      }
       return false;
     }
+
     const cheb = Math.max(Math.abs(md.stallX - this.x), Math.abs(md.stallY - this.y));
-    const hasCommit = Boolean(this.getActiveTaskCommit && this.getActiveTaskCommit(world) === 'market_browse');
-    if (this.onCd && this.onCd(Sim.CD.MARKET_VISIT, world.tickCount) && !(hasCommit && cheb <= 2)) {
-      return false;
+    const tc = this.getActiveTaskCommit ? this.getActiveTaskCommit(world) : '';
+    const isDwelling = now < (this._marketDwellUntil || 0);
+    const hasCommit = tc === 'browse_merchant' || tc === 'market_browse' || isDwelling;
+
+    if (!hasCommit) {
+      if (this.onCd && this.onCd(Sim.CD.MARKET_VISIT, now)) return false;
+      if (this.countActiveMarketBrowsers(world, npcs, this.id) >= 4) return false;
+      const noticeRad = 48;
+      if (cheb > noticeRad) return false;
     }
-    const eager = (this.fun ?? 65) < 62 ||
-      (this.hasTrait && (this.hasTrait('festive') || this.hasTrait('covetous') || this.hasTrait('gossip'))) ||
-      this.societyType === 'syndicate';
-    const noticeRad = eager ? 36 : 26;
-    if (!hasCommit && cheb > noticeRad) return false;
 
     if (cheb <= 2) {
-      if (this.clearTaskCommit) this.clearTaskCommit('market_browse');
-      if (this.setCd) this.setCd(Sim.CD.MARKET_VISIT, world.tickCount + 180);
-      if (this.tryMarketFencingOrTheft && this.tryMarketFencingOrTheft(world, npcs, log)) {
-        if (this.clampInventory) this.clampInventory();
+      // Finished dwelling — clear commit & stamp visit cooldown BEFORE starting a new dwell
+      if ((this._marketDwellUntil || 0) > 0 && now >= this._marketDwellUntil) {
+        this._marketDwellUntil = 0;
+        this._marketTradeDone = false;
+        if (this.clearTaskCommit) {
+          this.clearTaskCommit('browse_merchant');
+          this.clearTaskCommit('market_browse');
+        }
+        if (this.setCd) this.setCd(Sim.CD.MARKET_VISIT, now + 260);
+        return false;
+      }
+
+      // Begin deterministic 15-25 tick stall dwell on arrival
+      if (!isDwelling) {
+        const dSeed = (((now * 17) + (this.id * 13) + ((md.peddlerSeed || md.visitCount || 1) | 0)) >>> 0);
+        const dwellTicks = 15 + (dSeed % 11);
+        this._marketDwellUntil = now + dwellTicks;
+        this._marketTradeDone = false;
+        md.visitorsCount = (md.visitorsCount || 0) + 1;
+        if (this.commitTaskHysteresis) {
+          this.commitTaskHysteresis(world, 'browse_merchant', dwellTicks + 4, `Browsing ${md.peddlerName}'s stall`);
+        }
+      }
+
+      // Resolve trade & barks mid-dwell (zero extra Math.random())
+      const rem = (this._marketDwellUntil || 0) - now;
+      if (rem <= 10 && !this._marketTradeDone) {
+        this._marketTradeDone = true;
+        if (this.tryMarketFencingOrTheft && this.tryMarketFencingOrTheft(world, npcs, log)) {
+          if (this.clampInventory) this.clampInventory();
+        } else {
+          const res = world.resolveMerchantStallInteraction
+            ? world.resolveMerchantStallInteraction(this, npcs, log)
+            : { outcome: 'window', item: '', coinDelta: 0, psycheGain: 0 };
+          const bIdx = ((((now) + (this.id * 31) + ((md.peddlerSeed || 1) | 0)) >>> 0));
+          if (res.outcome === 'buy') {
+            const barks = ['Ooh, imported spices!', 'Worth every coin.', 'Finally, something nice.'];
+            this.say(barks[bIdx % barks.length], 'social', false);
+            this.action = `Bought ${res.item} at ${md.peddlerName}'s stall`;
+          } else if (res.outcome === 'barter') {
+            const barks = ['Trade you these for a few coins?', 'Fair swap.'];
+            this.say(barks[bIdx % barks.length], 'social', false);
+            this.action = `Bartered ${res.item} with ${md.peddlerName}`;
+          } else {
+            const barks = ['Bit steep for my purse...', 'Just looking, thanks.', 'Maybe next season.'];
+            this.say(barks[bIdx % barks.length], 'thought', false);
+            this.action = `Window-shopping at ${md.peddlerName}'s stall`;
+          }
+          if (this.trySocialConversation) this.trySocialConversation(world, npcs);
+          if (this.clampInventory) this.clampInventory();
+        }
+      }
+
+      if (now < (this._marketDwellUntil || 0)) {
+        if (!this.action || !/stall|Bartered|Bought|Window-shopping/i.test(this.action)) {
+          this.action = `Browsing ${md.peddlerName}'s stall`;
+        }
+        this._didStationaryWork = true;
+        this.moveCooldown = 3;
         return true;
       }
-      if (world.tryExportSurplusAtMarket) world.tryExportSurplusAtMarket(this, npcs);
-      const bought = world.tryBuyMarketWare ? world.tryBuyMarketWare(this, npcs, log) : '';
-      if (!bought && this.adjustFun) this.adjustFun(12);
-      if (!bought && this.adjustPsyche) this.adjustPsyche(4, 'general');
-      if (this.trySocialConversation) this.trySocialConversation(world, npcs);
-      this.action = bought
-        ? `Traded for ${bought} at ${md.peddlerName}'s stall`
-        : `Browsing ${md.peddlerName}'s Market Stall`;
-      this._didStationaryWork = true;
-      this.moveCooldown = 6;
-      if (this.clampInventory) this.clampInventory();
-      return true;
+
+      // Finished dwelling — clear commit & stamp visit cooldown
+      this._marketDwellUntil = 0;
+      this._marketTradeDone = false;
+      if (this.clearTaskCommit) {
+        this.clearTaskCommit('browse_merchant');
+        this.clearTaskCommit('market_browse');
+      }
+      if (this.setCd) this.setCd(Sim.CD.MARKET_VISIT, now + 260);
+      return false;
     }
 
+    // Approach a spread passable standing tile 1-2 tiles from the merchant stall
     let standX = -1;
     let standY = -1;
     let bestD = Infinity;
+    const rot = (this.id || 0) & 7;
     for (let i = 0; i < 8; i++) {
-      const nx = md.stallX + DIRS_8[i][0];
-      const ny = md.stallY + DIRS_8[i][1];
+      const dir = DIRS_8[(i + rot) & 7];
+      const nx = md.stallX + dir[0];
+      const ny = md.stallY + dir[1];
       if (!world.inBounds(nx, ny)) continue;
       const nt = world.grid[ny][nx];
       if (!nt || nt.onFire || !this.isPassableForPath(nt)) continue;
@@ -4096,12 +4182,12 @@
       if (d < bestD) { bestD = d; standX = nx; standY = ny; }
     }
     if (standX >= 0 && this.moveToward(world, standX, standY)) {
-      const lbl = `Browsing ${md.peddlerName}'s Market Stall`;
-      if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'market_browse', 45, lbl);
+      const lbl = `Heading to ${md.peddlerName}'s stall`;
+      if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'browse_merchant', 55, lbl);
       this.action = lbl;
       return true;
     }
-    if (this.setCd) this.setCd(Sim.CD.MARKET_VISIT, world.tickCount + 90);
+    if (this.setCd) this.setCd(Sim.CD.MARKET_VISIT, now + 90);
     return false;
   },
 

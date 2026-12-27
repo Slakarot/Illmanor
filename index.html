@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Illmanor — v2.8.13</title>
-  <link rel="stylesheet" href="style.css?v=302" />
+  <title>Illmanor — v2.8.15</title>
+  <link rel="stylesheet" href="style.css?v=304" />
   <style>
     .rename-inline-btn { background:transparent; border:1px solid #334155; color:#94a3b8; border-radius:4px; font-size:10px; padding:1px 5px; cursor:pointer; line-height:1.2; margin-left:4px; }
     .rename-inline-btn:hover { color:#fde68a; border-color:#f59e0b; background:#1e293b; }
@@ -395,6 +395,14 @@
               <option value="3">3x</option>
             </select>
           </div>
+          <div class="menu-setting-row">
+            <label for="menu-tips-enabled">Show First-Click Tips</label>
+            <input type="checkbox" id="menu-tips-enabled" checked />
+          </div>
+          <div class="menu-setting-row">
+            <span class="menu-tip-reset-label">UI Tip Progress</span>
+            <button type="button" id="btn-menu-reset-tips" class="help-replay-btn">Reset UI Tips</button>
+          </div>
         </div>
       </div>
     </div>
@@ -477,34 +485,52 @@
       <div class="help-pop-row"><span class="help-keys"><kbd>Right-drag</kbd></span><span>Erase active layer only</span></div>
       <div class="help-pop-row"><span class="help-keys"><kbd>Esc</kbd></span><span>Cancel drag or close tool</span></div>
     </div>
+    <div class="help-pop-section">
+      <div class="help-pop-label">Contextual Tips</div>
+      <div class="help-pop-row help-tips-row">
+        <label for="help-tips-enabled">Show First-Click Tips</label>
+        <input type="checkbox" id="help-tips-enabled" checked />
+      </div>
+    </div>
     <div class="help-pop-footer">
+      <button type="button" id="btn-help-reset-tips" class="help-replay-btn">Reset UI Tips</button>
       <button type="button" id="btn-help-replay-tutorial" class="help-replay-btn">Replay Tutorial</button>
     </div>
   </div>
 
-  <script src="src/config.js?v=302"></script>
-  <script src="src/meta.js?v=302"></script>
-  <script src="src/logger.js?v=302"></script>
-  <script src="src/audio.js?v=302"></script>
-  <script src="src/traits.js?v=302"></script>
-  <script src="src/appearances.js?v=302"></script>
-  <script src="src/stage_renderer.js?v=302"></script>
-  <script src="src/world.js?v=302"></script>
-  <script src="src/world_path.js?v=302"></script>
-  <script src="src/world_env.js?v=302"></script>
-  <script src="src/world_estates.js?v=302"></script>
-  <script src="src/world_politics.js?v=302"></script>
-  <script src="src/world_crime.js?v=302"></script>
-  <script src="src/npc.js?v=302"></script>
-  <script src="src/npc_movement.js?v=302"></script>
-  <script src="src/npc_survival.js?v=302"></script>
-  <script src="src/npc_estates.js?v=302"></script>
-  <script src="src/npc_social.js?v=302"></script>
-  <script src="src/npc_crime.js?v=302"></script>
-  <script src="src/save.js?v=302"></script>
-  <script src="src/dvr.js?v=302"></script>
-  <script src="src/renderer.js?v=302"></script>
-  <script src="src/ui.js?v=302"></script>
-  <script src="src/main.js?v=302"></script>
+  <div id="ui-tip-popover" class="ui-tip-popover hidden" role="dialog" aria-live="polite" aria-label="Interface Tip">
+    <div id="ui-tip-title" class="ui-tip-title"></div>
+    <div id="ui-tip-body" class="ui-tip-body"></div>
+    <div class="ui-tip-actions">
+      <button type="button" id="btn-ui-tip-disable" class="ui-tip-disable-btn">Disable all tips</button>
+      <button type="button" id="btn-ui-tip-got-it" class="ui-tip-got-it-btn">Got it</button>
+    </div>
+  </div>
+
+  <script src="src/config.js?v=304"></script>
+  <script src="src/meta.js?v=304"></script>
+  <script src="src/logger.js?v=304"></script>
+  <script src="src/audio.js?v=304"></script>
+  <script src="src/traits.js?v=304"></script>
+  <script src="src/appearances.js?v=304"></script>
+  <script src="src/stage_renderer.js?v=304"></script>
+  <script src="src/world.js?v=304"></script>
+  <script src="src/world_path.js?v=304"></script>
+  <script src="src/world_env.js?v=304"></script>
+  <script src="src/world_estates.js?v=304"></script>
+  <script src="src/world_politics.js?v=304"></script>
+  <script src="src/world_crime.js?v=304"></script>
+  <script src="src/npc.js?v=304"></script>
+  <script src="src/npc_movement.js?v=304"></script>
+  <script src="src/npc_survival.js?v=304"></script>
+  <script src="src/npc_estates.js?v=304"></script>
+  <script src="src/npc_social.js?v=304"></script>
+  <script src="src/npc_crime.js?v=304"></script>
+  <script src="src/save.js?v=304"></script>
+  <script src="src/dvr.js?v=304"></script>
+  <script src="src/renderer.js?v=304"></script>
+  <script src="src/ui_tips.js?v=304"></script>
+  <script src="src/ui.js?v=304"></script>
+  <script src="src/main.js?v=304"></script>
 </body>
 </html>

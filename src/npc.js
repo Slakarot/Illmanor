@@ -1,5 +1,5 @@
 window.Sim = window.Sim || {};
-Sim.BUILD_VERSION = 'v2.8.13';
+Sim.BUILD_VERSION = 'v2.8.15';
 
 // v2.8.10: Module-level frozen bark pools (zero hot-loop allocations, zero Math.random())
 const NPC_BARKS_COLD = Object.freeze([
@@ -278,6 +278,9 @@ Sim.NPC = class NPC {
     this.fun = 65;
     this.whetstoneBoostUntil = 0;
     this.marketCurioCount = 0;
+    this.coins = ((id * 7 + ((opts && opts.ageDays ? (opts.ageDays | 0) : 20))) % 9);
+    this._marketDwellUntil = 0;
+    this._marketTradeDone = false;
     this.inPillory = false;
     this.pilloryX = -1;
     this.pilloryY = -1;
@@ -4252,9 +4255,9 @@ Sim.NPC = class NPC {
         return;
       }
       this.clearTaskCommit('food_delivery');
-    } else if (activeTaskCommit === 'market_browse') {
+    } else if (activeTaskCommit === 'market_browse' || activeTaskCommit === 'browse_merchant') {
       if (this.stepMarketDayVisit && this.stepMarketDayVisit(world, npcs, log)) return;
-      this.clearTaskCommit('market_browse');
+      this.clearTaskCommit(activeTaskCommit);
     } else if (activeTaskCommit === 'bloomery_stage') {
       if (this.geniusRole === 'Blacksmith' && this.stepBlacksmithDuty && this.stepBlacksmithDuty(world, npcs, log)) return;
       this.clearTaskCommit('bloomery_stage');
@@ -4269,6 +4272,14 @@ Sim.NPC = class NPC {
                  world.hour >= 8.0 && world.hour < 20.0 && this.hunger >= 45 && this.warmth >= 42) {
         if (this.tryThrowTomatoAtPillory(world, npcs, log)) return;
       }
+    }
+    // v2.8.14: Plaza "Market Call" capped leisure override (max 4 concurrent shoppers, never preempts survival/critical work)
+    if (stage !== 'Child' && !this.isExiled && !this.isImprisoned && !this.inPillory && !this.isCondemned &&
+        !sit.dangerNearby && !activeTaskCommit && !this.hasActiveWorkErrand(world) && !this.homeProject && !this.bridgeTarget &&
+        world.marketDay && world.marketDay.active && world.marketDay.phase === 'open' &&
+        this.hunger >= 45 && this.warmth >= 42 && this.hp >= 55 &&
+        !this.onCd(Sim.CD.MARKET_VISIT, world.tickCount)) {
+      if (this.stepMarketDayVisit && this.stepMarketDayVisit(world, npcs, log)) return;
     }
     const guardsPerimeter = !this.hasTrait('pacifist') && !this.hasTrait('coward') &&
       (this.calling === 'Watchman' || this.hasTrait('paranoid') || this.homeRoomId > 0 || this.dna.aggression > 0.45 || world.activeCases.length > 0 || world.stats.exiles > 0);

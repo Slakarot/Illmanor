@@ -510,6 +510,9 @@ window.Sim = window.Sim || {};
       if (!App.inMainMenu && Sim.Tutorial && Sim.Tutorial.onAction) {
         Sim.Tutorial.onAction('inspect_npc', { npcId: target.id });
       }
+      if (!App.inMainMenu && Sim.UITips && Sim.UITips.show) {
+        Sim.UITips.show('inspector_villager', (typeof document !== 'undefined' && document.querySelector) ? (document.querySelector('.inspector-panel') || null) : null);
+      }
     } else {
       App.clearSelection();
     }
@@ -2540,6 +2543,9 @@ window.Sim = window.Sim || {};
     }
     if (App.camera && App.camera.followNpcId > 0 && App.setFollowNpc) App.setFollowNpc(0);
     App.setSelection({ type: 'estate', estateId, x: gx, y: gy });
+    if (!App.inMainMenu && Sim.UITips && Sim.UITips.show) {
+      Sim.UITips.show('inspector_estate', (typeof document !== 'undefined' && document.querySelector) ? (document.querySelector('.inspector-panel') || null) : null);
+    }
     syncRosterSelectionHighlight();
     if (switchToInspector) {
       setSidebarTab('inspector');

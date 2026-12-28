@@ -2479,7 +2479,7 @@
           const bOff = by * world.w;
           for (let bx = cx - buf; bx <= cx + candW - 1 + buf; bx++) {
             const tt = world.grid[by][bx];
-            if (tt.onFire || tt.isIndoors || (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(bx, by))) return -1e9;
+            if (tt.frontierLocked || tt.onFire || tt.isIndoors || (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(bx, by))) return -1e9;
             if ((world.structureEstateGrid && world.structureEstateGrid[bOff + bx] > 0) ||
                 (world.roomGrid && world.roomGrid[bOff + bx] > 0)) return -1e9;
             const tp = tt.type;
@@ -3137,7 +3137,7 @@
                   const inNewWing = (cx >= wx0 && cx < wx0 + ww && cy >= wy0 && cy < wy0 + wh);
                   const stEstAt = world.structureEstateGrid ? world.structureEstateGrid[cy * world.w + cx] : 0;
                   if (stEstAt > 0 && stEstAt !== est.id) { valid = false; break; }
-                  if (tt.onFire || tt.isIndoors || (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(cx, cy))) { valid = false; break; }
+                  if (tt.frontierLocked || tt.onFire || tt.isIndoors || (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(cx, cy))) { valid = false; break; }
                   if (world.isTileInAnyCivicZone
                     ? world.isTileInAnyCivicZone(cx, cy, '', inNewWing ? 1 : 0, inNewWing ? 1 : 0, inNewWing ? 1 : 0, inNewWing ? 3 : 1, 3, true)
                     : ((world.isTileInGaolZone && world.isTileInGaolZone(cx, cy, inNewWing ? 1 : 0)) ||

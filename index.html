@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Illmanor — v2.9.1</title>
-  <link rel="stylesheet" href="style.css?v=312" />
+  <title>Illmanor — v2.9.2</title>
+  <link rel="stylesheet" href="style.css?v=313" />
   <style>
     .rename-inline-btn { background:transparent; border:1px solid #334155; color:#94a3b8; border-radius:4px; font-size:10px; padding:1px 5px; cursor:pointer; line-height:1.2; margin-left:4px; }
     .rename-inline-btn:hover { color:#fde68a; border-color:#f59e0b; background:#1e293b; }
@@ -47,7 +47,13 @@
       <div class="stat"><span class="label">WIND</span> <span id="ui-wind">Calm</span></div>
       <div class="stat"><span class="label">POPULATION</span> <span id="ui-pop">14</span></div>
       <div class="stat"><span class="label">COUNCIL</span> <span id="ui-council" class="council-hud-pill">Unseated</span></div>
-      <div class="stat"><span class="label">MARKS</span> <span id="ui-marks" class="marks-hud-pill">&#129689; 45</span></div>
+      <div class="stat marks-stat-wrap"><span class="label">MARKS</span> <span id="ui-marks" class="marks-hud-pill">&#129689; 45</span>
+        <div id="marks-breakdown-tip" class="marks-breakdown-tip">
+          <div class="mb-row"><span>Passive Town Prosperity</span><b id="mb-prosperity">0</b></div>
+          <div class="mb-row"><span>Completed Petitions</span><b id="mb-petitions">0</b></div>
+          <div class="mb-row"><span>Civic Milestones</span><b id="mb-milestones">0</b></div>
+        </div>
+      </div>
       <div class="stat hidden" id="ui-market-wrap"><span class="label">MARKET</span> <span id="ui-market" class="market-hud-pill"></span></div>
       <div class="stat"><span class="label">FPS</span> <span id="ui-fps">60</span></div>
     </div>
@@ -519,6 +525,20 @@
     </div>
   </div>
 
+  <div id="petition-card" class="petition-card hidden" role="region" aria-label="Town Petition">
+    <div class="petition-head is-draggable-handle">
+      <span>&#128220; Town Petition</span>
+      <span id="petition-reward" class="petition-reward">+15</span>
+      <button type="button" id="btn-petition-dismiss" class="petition-dismiss-btn" title="Dismiss petition (no penalty)">&times;</button>
+    </div>
+    <div id="petition-title" class="petition-title"></div>
+    <div id="petition-desc" class="petition-desc"></div>
+    <div class="petition-progress-wrap">
+      <div class="petition-progress-track"><div id="petition-progress-fill" class="petition-progress-fill"></div></div>
+      <span id="petition-progress-text" class="petition-progress-text">0 / 1</span>
+    </div>
+  </div>
+
   <div id="whats-new-modal" class="custom-names-modal hidden" role="dialog" aria-modal="true" aria-label="What's New in Illmanor">
     <div id="whats-new-dialog" class="whats-new-dialog">
       <div class="whats-new-head is-draggable-handle">
@@ -533,37 +553,37 @@
     </div>
   </div>
 
-  <script src="src/config.js?v=312"></script>
-  <script src="src/meta.js?v=312"></script>
-  <script src="src/logger.js?v=312"></script>
-  <script src="src/audio.js?v=312"></script>
-  <script src="src/traits.js?v=312"></script>
-  <script src="src/appearances.js?v=312"></script>
-  <script src="src/stage_renderer.js?v=312"></script>
-  <script src="src/world.js?v=312"></script>
-  <script src="src/world_path.js?v=312"></script>
-  <script src="src/world_env.js?v=312"></script>
-  <script src="src/world_estates.js?v=312"></script>
-  <script src="src/world_civic.js?v=312"></script>
-  <script src="src/world_sandbox.js?v=312"></script>
-  <script src="src/world_politics.js?v=312"></script>
-  <script src="src/world_crime.js?v=312"></script>
-  <script src="src/npc.js?v=312"></script>
-  <script src="src/npc_movement.js?v=312"></script>
-  <script src="src/npc_survival.js?v=312"></script>
-  <script src="src/npc_estates.js?v=312"></script>
-  <script src="src/npc_civic_build.js?v=312"></script>
-  <script src="src/npc_burial_and_morgue.js?v=312"></script>
-  <script src="src/npc_specialists.js?v=312"></script>
-  <script src="src/npc_social.js?v=312"></script>
-  <script src="src/npc_crime.js?v=312"></script>
-  <script src="src/save.js?v=312"></script>
-  <script src="src/dvr.js?v=312"></script>
-  <script src="src/renderer_sprites.js?v=312"></script>
-  <script src="src/renderer.js?v=312"></script>
-  <script src="src/renderer_overlays.js?v=312"></script>
-  <script src="src/ui_tips.js?v=312"></script>
-  <script src="src/ui.js?v=312"></script>
-  <script src="src/main.js?v=312"></script>
+  <script src="src/config.js?v=313"></script>
+  <script src="src/meta.js?v=313"></script>
+  <script src="src/logger.js?v=313"></script>
+  <script src="src/audio.js?v=313"></script>
+  <script src="src/traits.js?v=313"></script>
+  <script src="src/appearances.js?v=313"></script>
+  <script src="src/stage_renderer.js?v=313"></script>
+  <script src="src/world.js?v=313"></script>
+  <script src="src/world_path.js?v=313"></script>
+  <script src="src/world_env.js?v=313"></script>
+  <script src="src/world_estates.js?v=313"></script>
+  <script src="src/world_civic.js?v=313"></script>
+  <script src="src/world_sandbox.js?v=313"></script>
+  <script src="src/world_politics.js?v=313"></script>
+  <script src="src/world_crime.js?v=313"></script>
+  <script src="src/npc.js?v=313"></script>
+  <script src="src/npc_movement.js?v=313"></script>
+  <script src="src/npc_survival.js?v=313"></script>
+  <script src="src/npc_estates.js?v=313"></script>
+  <script src="src/npc_civic_build.js?v=313"></script>
+  <script src="src/npc_burial_and_morgue.js?v=313"></script>
+  <script src="src/npc_specialists.js?v=313"></script>
+  <script src="src/npc_social.js?v=313"></script>
+  <script src="src/npc_crime.js?v=313"></script>
+  <script src="src/save.js?v=313"></script>
+  <script src="src/dvr.js?v=313"></script>
+  <script src="src/renderer_sprites.js?v=313"></script>
+  <script src="src/renderer.js?v=313"></script>
+  <script src="src/renderer_overlays.js?v=313"></script>
+  <script src="src/ui_tips.js?v=313"></script>
+  <script src="src/ui.js?v=313"></script>
+  <script src="src/main.js?v=313"></script>
 </body>
 </html>

@@ -185,9 +185,12 @@
       let bestScore = -9999;
       let bestX = -1;
       let bestY = -1;
+      const ub = world.unlockedBounds || { minX: 0, minY: 0, maxX: world.w, maxY: world.h };
+      const spanX = Math.max(1, (ub.maxX - ub.minX) - 6);
+      const spanY = Math.max(1, (ub.maxY - ub.minY) - 6);
       for (let i = 0; i < 28; i++) {
-        const tx = 3 + ((this.id * 13 + i * 19 + world.tickCount) % (world.w - 6));
-        const ty = 3 + ((this.id * 7 + i * 11 + (world.tickCount >> 2)) % (world.h - 6));
+        const tx = ub.minX + 3 + ((this.id * 13 + i * 19 + world.tickCount) % spanX);
+        const ty = ub.minY + 3 + ((this.id * 7 + i * 11 + (world.tickCount >> 2)) % spanY);
         if (this.isTargetBlacklisted(world, tx, ty)) continue;
         const tt = world.grid[ty][tx];
         if (!this.isPassableForPath(tt) || tt.isIndoors) continue;
@@ -4627,7 +4630,7 @@
         const ny = world.gaol.doorY + DIRS_4[k][1];
         if (!world.inBounds(nx, ny)) continue;
         const nt = world.grid[ny][nx];
-        if (!nt.isIndoors && !nt.type.isDoor && nt.type.walkable) {
+        if (!nt.isIndoors && !nt.type.isDoor && world.isTileWalkable(nt)) {
           this.x = nx;
           this.y = ny;
           this.rx = nx;

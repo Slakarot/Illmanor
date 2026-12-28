@@ -242,6 +242,7 @@ window.Sim = window.Sim || {};
       const rOff = y * W;
       for (let x = x0 - alleyPad; x <= xEnd; x++) {
         const idx = rOff + x;
+        if (this.isTileUnlocked && !this.isTileUnlocked(x, y)) return false;
         const gt = this.grid[y][x];
         const tp = gt.type;
         if (allowOwnEstateId > 0) {

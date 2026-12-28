@@ -155,6 +155,10 @@ window.Sim = window.Sim || {};
                   valid = false;
                   break;
                 }
+                if (world.isTileUnlocked && !world.isTileUnlocked(gx, gy)) {
+                  valid = false;
+                  break;
+                }
                 if (world.isTileInGaolZone && world.isTileInGaolZone(gx, gy, 1)) {
                   valid = false;
                   break;
@@ -397,6 +401,7 @@ window.Sim = window.Sim || {};
           { pos: [est.exitDoorX >= 0 ? est.exitDoorX : this.x, est.exitDoorY >= 0 ? est.exitDoorY : this.y], npcId: this.id }
         );
       }
+      if (world.evaluateCivicMilestones) world.evaluateCivicMilestones(npcs, emitLog);
       return true;
     },
 

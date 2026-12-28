@@ -123,7 +123,7 @@ window.Sim = window.Sim || {};
     'zoningOrdinanceActive', 'zoningOrdinanceCooldownUntilDay', 'surveyMode',
     'mootQuenchFlasks',
     'smiteCooldownUntil', 'coinTossCooldownUntil', '_nextDroppedCoinId', '_activeDroppedCoinCount',
-    '_nextIndustrialWorkshopId'
+    '_nextIndustrialWorkshopId', 'frontierPurchasedCount'
   ];
 
   const WORLD_STRUCTS = [
@@ -139,7 +139,7 @@ window.Sim = window.Sim || {};
     'playerProps', 'arenas', 'activeArenaBout', 'tomatoThrows', 'seasonalDecor', 'marketDay', 'crossroads',
     'lastZoningVote',
     'smiteStrikes', 'scorchMarks', 'droppedCoins', 'bushShakeCooldowns', 'playerDecrees',
-    'industrialWorkshops'
+    'industrialWorkshops', 'frontierChunks', 'civicMarksBreakdown', 'civicPetition', 'completedMilestones'
   ];
 
   function extractTileExtras(t) {
@@ -380,6 +380,20 @@ window.Sim = window.Sim || {};
     world.spawnAnchorX = wData.spawnAnchorX ?? (world.w >> 1);
     world.spawnAnchorY = wData.spawnAnchorY ?? (world.h >> 1);
     world.civicMarks = wData.civicMarks ?? 45;
+    if (!world.civicMarksBreakdown || typeof world.civicMarksBreakdown !== 'object') {
+      world.civicMarksBreakdown = { prosperity: (world.stats && world.stats.civicMarksEarned) || 0, petitions: 0, milestones: 0 };
+    }
+    world.frontierPurchasedCount = wData.frontierPurchasedCount ?? 0;
+    if (!world.frontierChunks || typeof world.frontierChunks !== 'object') {
+      world.frontierChunks = { center: true, north: false, south: false, west: false, east: false, nw: false, ne: false, sw: false, se: false };
+    }
+    if (!world.civicPetition || typeof world.civicPetition !== 'object') {
+      world.civicPetition = world.createDefaultCivicPetition ? world.createDefaultCivicPetition() : { active: false, id: '', title: '', desc: '', reward: 0, category: '', startedDay: 0, startMetric: 0, progress: 0, target: 1, nextOfferDay: 2, completedIds: [], dismissedCount: 0 };
+    }
+    if (!world.completedMilestones || typeof world.completedMilestones !== 'object') {
+      world.completedMilestones = Object.create(null);
+    }
+    if (world.rebuildUnlockedTileGrid) world.rebuildUnlockedTileGrid();
     world.frontierGroundsVoucher = wData.frontierGroundsVoucher ?? 0;
     world._dailyCraftMarks = wData._dailyCraftMarks ?? 0;
     world._dailyCraftMarksDay = wData._dailyCraftMarksDay ?? (world.day || 1);

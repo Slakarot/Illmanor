@@ -51,6 +51,7 @@ window.Sim = window.Sim || {};
         tile.roomId = 0;
         tile.doorRoomId = 0;
         tile.doorRoomIdB = 0;
+        if (tile.frontierLocked) continue;
 
         if (this.isEnclosureBarrier(tile.type)) continue;
         const isEdge = (x === 0 || x === W - 1 || y === 0 || y === H - 1);

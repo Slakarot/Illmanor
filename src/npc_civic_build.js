@@ -340,7 +340,7 @@ window.Sim = window.Sim || {};
                 const tp = tile.type;
                 const onMargin = (x === x0 - 1 || x === x0 + gw || y === y0 - 1 || y === y0 + gh);
 
-                if (tile.isIndoors || tile.onFire || tp === T.WATER || tp === T.CLIFF ||
+                if (tile.frontierLocked || tile.isIndoors || tile.onFire || tp === T.WATER || tp === T.CLIFF ||
                     (world.roomGrid && world.roomGrid[rOff + x] > 0) ||
                     (world.structureEstateGrid && world.structureEstateGrid[rOff + x] > 0) ||
                     (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(x, y)) ||
@@ -1133,7 +1133,7 @@ window.Sim = window.Sim || {};
                 const tp = tile.type;
                 const onMargin = (x === x0 - 1 || x === x0 + tw || y === y0 - 1 || y === y0 + th);
 
-                if (tile.isIndoors || tile.onFire || tp === T.WATER || tp === T.CLIFF ||
+                if (tile.frontierLocked || tile.isIndoors || tile.onFire || tp === T.WATER || tp === T.CLIFF ||
                     (world.roomGrid && world.roomGrid[rOff + x] > 0) ||
                     (world.structureEstateGrid && world.structureEstateGrid[rOff + x] > 0) ||
                     (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(x, y)) ||
@@ -2210,7 +2210,7 @@ window.Sim = window.Sim || {};
                 const t = world.grid[y][x];
                 const tp = t.type;
                 const onMargin = (x === x0 - 1 || x === x0 + bw || y === y0 - 1 || y === y0 + bh);
-                if (t.isIndoors || t.onFire || tp === T.WATER || tp === T.CLIFF ||
+                if (t.frontierLocked || t.isIndoors || t.onFire || tp === T.WATER || tp === T.CLIFF ||
                     (world.roomGrid && world.roomGrid[y * world.w + x] > 0) ||
                     (world.structureEstateGrid && world.structureEstateGrid[y * world.w + x] > 0) ||
                     (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(x, y)) ||

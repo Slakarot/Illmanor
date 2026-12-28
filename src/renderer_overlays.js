@@ -9,7 +9,7 @@ window.Sim = window.Sim || {};
       MAX_EUREKA_RINGS, eurekaRings
     } = App;
     const {
-      drawRoundedRect, spawnParticle,
+      drawRoundedRect, spawnParticle, pushLight,
       blitPropSprite, getTimberFenceMask, FENCE_SPRITE_KEYS
     } = state;
 
@@ -108,6 +108,127 @@ window.Sim = window.Sim || {};
     const _seenSmiteTick = new Int32Array(MAX_SMITE_FX);
     _seenSmiteTick.fill(-1);
     const _seenSmiteVictim = new Int32Array(MAX_SMITE_FX);
+    let _seenMarksWorldRef = null;
+    const _seenMarksTick = new Int32Array(8);
+    _seenMarksTick.fill(-1);
+
+    function syncMarksPopupsFromWorld(w) {
+      if (!w || !w.marksPopups) return;
+      if (_seenMarksWorldRef !== w) {
+        _seenMarksWorldRef = w;
+        _seenMarksTick.fill(-1);
+      }
+      const arr = w.marksPopups;
+      const len = Math.min(8, arr.length);
+      for (let i = 0; i < len; i++) {
+        const slot = arr[i];
+        if (!slot || !slot.active) continue;
+        slot.active = false;
+        if (slot.amount > 0) {
+          spawnFloatingLabel(slot.x + 0.5, slot.y - 0.35, slot.label || `+${slot.amount} Marks`, '#fde047', 1450, '#78350f');
+        }
+      }
+    }
+
+    function drawFrontierOverlay(S) {
+      const w = App.world;
+      const fCfg = Sim.CONFIG && Sim.CONFIG.FRONTIER;
+      const hits = App.frontierSignHits;
+      if (hits) {
+        for (let hi = 0; hi < hits.length; hi++) hits[hi].active = false;
+      }
+      if (!w || !fCfg || !Array.isArray(fCfg.CHUNKS) || !w.frontierChunks || !w.unlockedTileGrid) return;
+      if (w.w === 112 && w.h === 68) return; // Legacy save: no locked chunks
+
+      const cam = App.camera;
+      const vMinX = cam ? (cam.x - 1) * S : 0;
+      const vMaxX = cam ? (cam.x + cam.w + 1) * S : w.w * S;
+      const vMinY = cam ? (cam.y - 1) * S : 0;
+      const vMaxY = cam ? (cam.y + cam.h + 1) * S : w.h * S;
+
+      ctx.save();
+      // 1. Subtle darkened misty veil over locked Frontier chunks
+      for (let i = 0; i < fCfg.CHUNKS.length; i++) {
+        const ch = fCfg.CHUNKS[i];
+        if (!ch || w.frontierChunks[ch.id]) continue;
+        const rx = ch.x0 * S;
+        const ry = ch.y0 * S;
+        const rw = ch.w * S;
+        const rh = ch.h * S;
+        if (rx + rw < vMinX || rx > vMaxX || ry + rh < vMinY || ry > vMaxY) continue;
+        ctx.fillStyle = 'rgba(6, 10, 20, 0.62)';
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 5]);
+        ctx.strokeRect(rx + 1, ry + 1, rw - 2, rh - 2);
+      }
+      ctx.setLineDash([]);
+
+      // 2. Clickable "Buy Frontier — X Marks" signs along unlocked border of each purchasable chunk
+      const nextCost = w.getNextFrontierCost ? w.getNextFrontierCost() : 50;
+      const marks = w.civicMarks || 0;
+      const ub = w.unlockedBounds || { minX: 32, minY: 24, maxX: 144, maxY: 92 };
+      ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      let hitIdx = 0;
+      for (let i = 0; i < fCfg.CHUNKS.length; i++) {
+        const ch = fCfg.CHUNKS[i];
+        if (!ch || !w.isFrontierChunkPurchasable || !w.isFrontierChunkPurchasable(ch.id)) continue;
+        // Anchor sign just inside unlocked edge bordering this chunk
+        let sx = (ch.x0 + ch.w * 0.5) * S;
+        let sy = (ch.y0 + ch.h * 0.5) * S;
+        if (ch.id === 'north') sy = (ch.y0 + ch.h + 1.4) * S;
+        else if (ch.id === 'south') sy = (ch.y0 - 1.4) * S;
+        else if (ch.id === 'west') sx = (ch.x0 + ch.w + 6.5) * S;
+        else if (ch.id === 'east') sx = (ch.x0 - 6.5) * S;
+        else if (ch.id === 'nw' || ch.id === 'ne') sy = (ch.y0 + ch.h + 1.4) * S;
+        else if (ch.id === 'sw' || ch.id === 'se') sy = (ch.y0 - 1.4) * S;
+        // Skip signs whose true border anchor is off-screen so panning doesn't drag them across town
+        if (sx < vMinX - 110 || sx > vMaxX + 110 || sy < vMinY - 40 || sy > vMaxY + 40) continue;
+        // Keep sign inside unlocked view when near viewport edges
+        if (cam) {
+          const padPx = 92;
+          sx = Math.max(cam.x * S + padPx, Math.min((cam.x + cam.w) * S - padPx, sx));
+          sy = Math.max(cam.y * S + 24, Math.min((cam.y + cam.h) * S - 24, sy));
+        }
+        if (ch._signCost !== nextCost || !ch._signLabel) {
+          ch._signCost = nextCost;
+          ch._signLabel = `Buy ${ch.name} — ${nextCost} Marks`;
+          ch._signW = ctx.measureText(ch._signLabel).width + 20;
+        }
+        const label = ch._signLabel;
+        const bw = ch._signW;
+        const bh = 24;
+        const bx = sx - bw * 0.5;
+        const by = sy - bh * 0.5;
+        const isHover = App.hoverFrontierChunkId === ch.id;
+        const canAfford = marks >= nextCost;
+        ctx.fillStyle = isHover ? '#272013' : 'rgba(11, 17, 30, 0.90)';
+        ctx.strokeStyle = isHover ? '#fde047' : (canAfford ? '#f59e0b' : '#475569');
+        ctx.lineWidth = isHover ? 2 : 1.3;
+        drawRoundedRect(bx, by, bw, bh, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = canAfford ? '#fde68a' : '#94a3b8';
+        ctx.fillText(label, sx, sy + 0.5);
+        if (hits && hitIdx < hits.length) {
+          const h = hits[hitIdx++];
+          h.active = true;
+          h.chunkId = ch.id;
+          h.name = ch.name;
+          h.cost = nextCost;
+          h.x = bx;
+          h.y = by;
+          h.w = bw;
+          h.h = bh;
+          h.cx = ch.x0 + ch.w * 0.5;
+          h.cy = ch.y0 + ch.h * 0.5;
+        }
+      }
+      ctx.restore();
+    }
 
   function spawnFloatingLabel(gx, gy, text, color = '#fde68a', durationMs = 1100, stroke = '#92400e') {
     const f = floatLabels[floatLabelHead];
@@ -1180,9 +1301,9 @@ window.Sim = window.Sim || {};
       const pw = tracked._plateW;
       const ph = 17;
       const camZ = App.camera;
-      const vMinX = (camZ && camZ.zoom > 1.0001) ? camZ.x * S : 0;
-      const vMaxX = (camZ && camZ.zoom > 1.0001) ? (camZ.x + camZ.w) * S : canvas.width;
-      const vMinY = (camZ && camZ.zoom > 1.0001) ? camZ.y * S : 0;
+      const vMinX = camZ ? camZ.x * S : 0;
+      const vMaxX = camZ ? (camZ.x + camZ.w) * S : canvas.width;
+      const vMinY = camZ ? camZ.y * S : 0;
       const px = Math.max(vMinX + 4, Math.min(vMaxX - pw - 4, cx - pw * 0.5));
       const py = Math.max(vMinY + 4, tracked.ry * S - ph - 6);
 
@@ -1280,8 +1401,12 @@ window.Sim = window.Sim || {};
       }
       const bw = m.boxW;
       const bh = 18;
-      const bx = Math.max(4, Math.min(canvas.width - bw - 4, cx - bw * 0.5));
-      const by = Math.max(4, cy - bh - 10 - t * 6);
+      const camZ = App.camera;
+      const vMinX = camZ ? camZ.x * S : 0;
+      const vMaxX = camZ ? (camZ.x + camZ.w) * S : canvas.width;
+      const vMinY = camZ ? camZ.y * S : 0;
+      const bx = Math.max(vMinX + 4, Math.min(vMaxX - bw - 4, cx - bw * 0.5));
+      const by = Math.max(vMinY + 4, cy - bh - 10 - t * 6);
 
       ctx.globalAlpha = Math.max(0, 0.95 * Math.min(1, fade * 1.35));
       ctx.fillStyle = '#3b0a10';
@@ -2492,6 +2617,7 @@ window.Sim = window.Sim || {};
     ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
+    if (App.world) syncMarksPopupsFromWorld(App.world);
     for (let i = 0; i < MAX_FLOAT_LABELS; i++) {
       const f = floatLabels[i];
       if (!f.active) continue;
@@ -2738,6 +2864,7 @@ window.Sim = window.Sim || {};
       drawZoneFlashes,
       drawFloatingLabels,
       drawPlacementGhost,
+      drawFrontierOverlay,
       clearTomatoFx,
       clearAnvilFx,
       spawnAnvilFx,

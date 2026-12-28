@@ -1,8 +1,10 @@
 window.Sim = window.Sim || {};
 
 Sim.CONFIG = {
-  GRID_W: 112,
-  GRID_H: 68,
+  VIEW_W: 112,
+  VIEW_H: 68,
+  GRID_W: 176,
+  GRID_H: 116,
   TILE_SIZE: 16,
   INITIAL_NPCS: 26,
   MAIN_CAST_INITIAL: 12,
@@ -970,8 +972,59 @@ Sim.AMBIENT_CLUTTER_KEYS = Object.freeze([
   'amb_wildflower_clump'
 ]);
 
-// v2.9.1: Structured "What's New" patch notes for Main Menu & HUD modal
+// v2.9.2: Frontier Land Expansion (3x3 chunks over fixed 176x116 pre-generated grid)
+Sim.CONFIG.FRONTIER = Object.freeze({
+  PAD_X: 32,
+  PAD_Y: 24,
+  STARTER_W: 112,
+  STARTER_H: 68,
+  COSTS: Object.freeze([50, 100, 175, 250, 325, 400, 500, 600]),
+  CHUNKS: Object.freeze([
+    Object.freeze({ id: 'center', name: 'Illmanor Valley',       x0: 32,  y0: 24, w: 112, h: 68, kind: 'starter',  req: Object.freeze([]),                      biome: 'starter' }),
+    Object.freeze({ id: 'north',  name: 'North Timberlands',     x0: 32,  y0: 0,  w: 112, h: 24, kind: 'cardinal', req: Object.freeze(['center']),              biome: 'hardwood' }),
+    Object.freeze({ id: 'south',  name: 'South Meadowlands',     x0: 32,  y0: 92, w: 112, h: 24, kind: 'cardinal', req: Object.freeze(['center']),              biome: 'mixed' }),
+    Object.freeze({ id: 'west',   name: 'West Quarry Crags',     x0: 0,   y0: 24, w: 32,  h: 68, kind: 'cardinal', req: Object.freeze(['center']),              biome: 'granite' }),
+    Object.freeze({ id: 'east',   name: 'East Ironwood Wilds',   x0: 144, y0: 24, w: 32,  h: 68, kind: 'cardinal', req: Object.freeze(['center']),              biome: 'hardwood_granite' }),
+    Object.freeze({ id: 'nw',     name: 'Northwest Highlands',   x0: 0,   y0: 0,  w: 32,  h: 24, kind: 'corner',   req: Object.freeze(['north', 'west']),       biome: 'granite' }),
+    Object.freeze({ id: 'ne',     name: 'Northeast Timber Crags',x0: 144, y0: 0,  w: 32,  h: 24, kind: 'corner',   req: Object.freeze(['north', 'east']),       biome: 'hardwood' }),
+    Object.freeze({ id: 'sw',     name: 'Southwest Quarry Flats',x0: 0,   y0: 92, w: 32,  h: 24, kind: 'corner',   req: Object.freeze(['south', 'west']),       biome: 'granite' }),
+    Object.freeze({ id: 'se',     name: 'Southeast Deepwoods',   x0: 144, y0: 92, w: 32,  h: 24, kind: 'corner',   req: Object.freeze(['south', 'east']),       biome: 'hardwood_granite' })
+  ])
+});
+
+// v2.9.2: Optional Civic Petitions (+15 to +30 Civic Marks)
+Sim.CONFIG.CIVIC_PETITIONS = Object.freeze([
+  Object.freeze({ id: 'zone_craft',          title: 'Designate Craft District', desc: 'Paint at least 12 Craft Zone tiles to organize workshops.', reward: 15, target: 12, category: 'zoning' }),
+  Object.freeze({ id: 'clear_forest',        title: 'Clear Timberland',         desc: 'Have villagers clear 10 trees or ironwood from the valley.', reward: 20, target: 10, category: 'growth' }),
+  Object.freeze({ id: 'build_smokehouse',    title: 'Raise a Smokehouse',       desc: 'Build an Industrial Smokehouse to cure meat and fish.',      reward: 30, target: 1,  category: 'growth' }),
+  Object.freeze({ id: 'decree_tavern_round', title: 'Host a Tavern Round',      desc: "Activate the 'Buy a Round at the Tavern' Town Decree.",      reward: 15, target: 1,  category: 'stewardship' }),
+  Object.freeze({ id: 'decree_plaza_bell',   title: 'Call a Plaza Gathering',   desc: "Activate the 'Ring the Plaza Bell' Town Decree.",            reward: 15, target: 1,  category: 'stewardship' }),
+  Object.freeze({ id: 'zero_starvation_5d',  title: 'Five Days of Plenty',      desc: 'Survive 5 consecutive days with zero starvation deaths.',    reward: 25, target: 5,  category: 'drama' }),
+  Object.freeze({ id: 'stocks_sentence',     title: 'Public Accountability',    desc: 'See a troublemaker sentenced to the Stocks.',                reward: 20, target: 1,  category: 'drama' })
+]);
+
+// v2.9.2: One-Time Civic Milestones
+Sim.CONFIG.CIVIC_MILESTONES = Object.freeze([
+  Object.freeze({ id: 'survive_first_winter',  title: 'Survived First Winter',              reward: 30 }),
+  Object.freeze({ id: 'pop_25',                title: 'Growing Hamlet (25 Citizens)',       reward: 20 }),
+  Object.freeze({ id: 'pop_40',                title: 'Booming Township (40 Citizens)',     reward: 35 }),
+  Object.freeze({ id: 'first_tier2_homestead', title: 'First Granite Homestead',            reward: 25 }),
+  Object.freeze({ id: 'first_tribunal',        title: 'Law of the Valley (Trial Completed)',reward: 20 }),
+  Object.freeze({ id: 'syndicate_dismantled',  title: 'Broken Underworld (Syndicate)',      reward: 30 })
+]);
+
+// v2.9.2: Structured "What's New" patch notes for Main Menu & HUD modal
 Sim.PATCH_NOTES = Object.freeze([
+  Object.freeze({
+    version: 'v2.9.2',
+    title: 'Frontier Land Expansion & Civic Petitions',
+    highlights: Object.freeze([
+      'Frontier Land Expansion: The valley now sits inside a pre-generated 3x3 Frontier grid (176x116) with 4 cardinal and 4 corner unlockable chunks rich in Hardwood groves and Granite outcrops.',
+      'Dynamic Camera & Crisp Locked Zoom: Zoom stays locked at 1:1 pixel crispness while WASD / Arrow keys and right/middle-drag pan smoothly across unlocked land.',
+      'Civic Petitions & Milestones: Complete optional Town Petitions (+15 to +30 Marks) and earn one-time Milestone bursts with zero penalty for dismissing.',
+      'Payout Visibility: Floating +X Marks popups over Town Hall / events plus a 3-line HUD hover breakdown (Passive Prosperity, Completed Petitions, Civic Milestones).'
+    ])
+  }),
   Object.freeze({
     version: 'v2.9.1',
     title: 'Estate Renovations, Solid Fences, Parks & Patch Notes',

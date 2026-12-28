@@ -274,6 +274,13 @@ window.Sim = window.Sim || {};
     if (x0 < 2 || y0 < 2 || x0 + w > this.w - 2 || y0 + h > this.h - 2) {
       return 'Blocked (near map edge)';
     }
+    if (this.isTileUnlocked) {
+      for (let py = y0; py < y0 + h; py++) {
+        for (let px = x0; px < x0 + w; px++) {
+          if (!this.isTileUnlocked(px, py)) return 'Outside unlocked Frontier';
+        }
+      }
+    }
     const T = Sim.CONFIG.TILES;
     const isNearWallDecor = (kind === 'flower_trough' || kind === 'carved_lantern' || kind === 'founders_statue' || def.category === 'decor');
     if (isNearWallDecor) {
@@ -1664,14 +1671,18 @@ window.Sim = window.Sim || {};
     let bestX = -1;
     let bestY = -1;
     let bestScore = Infinity;
+    const ub = this.unlockedBounds || { minX: 0, minY: 0, maxX: W, maxY: H };
+    const uW = Math.max(1, ub.maxX - ub.minX);
+    const uH = Math.max(1, ub.maxY - ub.minY);
     for (let attempt = 0; attempt < 48; attempt++) {
       const side = (attempt + (this.day || 1)) & 3;
-      let ex = 1;
-      let ey = 1;
-      if (side === 0) { ex = 1; ey = 2 + Math.floor(Math.random() * Math.max(1, H - 4)); }
-      else if (side === 1) { ex = W - 2; ey = 2 + Math.floor(Math.random() * Math.max(1, H - 4)); }
-      else if (side === 2) { ey = 1; ex = 2 + Math.floor(Math.random() * Math.max(1, W - 4)); }
-      else { ey = H - 2; ex = 2 + Math.floor(Math.random() * Math.max(1, W - 4)); }
+      let ex = ub.minX + 1;
+      let ey = ub.minY + 1;
+      if (side === 0) { ex = ub.minX + 1; ey = ub.minY + 2 + Math.floor(Math.random() * Math.max(1, uH - 4)); }
+      else if (side === 1) { ex = ub.maxX - 2; ey = ub.minY + 2 + Math.floor(Math.random() * Math.max(1, uH - 4)); }
+      else if (side === 2) { ey = ub.minY + 1; ex = ub.minX + 2 + Math.floor(Math.random() * Math.max(1, uW - 4)); }
+      else { ey = ub.maxY - 2; ex = ub.minX + 2 + Math.floor(Math.random() * Math.max(1, uW - 4)); }
+      if (this.isTileUnlocked && !this.isTileUnlocked(ex, ey)) continue;
       if (this.isSafeWalkableBorderTile ? !this.isSafeWalkableBorderTile(ex, ey) : !this.inBounds(ex, ey)) continue;
       if (!hasBridge && this.isSameRiverBank && !this.isSameRiverBank(ex, ey, stallX, stallY)) continue;
       const d = Math.abs(ex - stallX) + Math.abs(ey - stallY);
@@ -2306,6 +2317,7 @@ window.Sim = window.Sim || {};
       const rOff = y * this.w;
       const row = this.grid[y];
       for (let x = minX; x <= maxX; x++) {
+        if (this.isTileUnlocked && !this.isTileUnlocked(x, y)) continue;
         const idx = rOff + x;
         if (mode === 'erase_clear') {
           if (this.clearGrid[idx] !== 0) {
@@ -2374,7 +2386,12 @@ window.Sim = window.Sim || {};
         }
       }
     }
-    if (changed > 0) this._zoneOverlayDirty = true;
+    if (changed > 0) {
+      this._zoneOverlayDirty = true;
+      if (targetZone === 3 && this.civicPetition && this.civicPetition.active && this.civicPetition.id === 'zone_craft' && this.evaluateCivicPetition) {
+        this.evaluateCivicPetition(this._npcsRef, this.log);
+      }
+    }
     return changed;
   },
 
@@ -2645,6 +2662,7 @@ window.Sim = window.Sim || {};
 
   isTileClearable(x, y, npcs = null) {
     if (!this.inBounds(x, y)) return false;
+    if (this.isTileUnlocked && !this.isTileUnlocked(x, y)) return false;
     const idx = (y | 0) * this.w + (x | 0);
     const t = this.grid[y][x];
     if (!t || t.onFire) return false;
@@ -2969,7 +2987,296 @@ window.Sim = window.Sim || {};
       const bName = (builderNpc && builderNpc.name) ? builderNpc.name : 'Town builders';
       emitLog(`INDUSTRIAL QUARTER: ${bName} built the ${ws.name} at (${ws.cx},${ws.cy})!`, 'build', { pos: [ws.cx, ws.cy], npcId: ws.builderId });
     }
+    if (kind === 'smokehouse' && this.evaluateCivicPetition) {
+      this.evaluateCivicPetition(this._npcsRef, emitLog);
+    }
     return ws;
+  },
+
+  // --- v2.9.2: FRONTIER LAND EXPANSION (PRE-GENERATED 3x3 CHUNKS) ---
+  isTileUnlocked(x, y) {
+    if (!this.inBounds(x, y)) return false;
+    if (!this.unlockedTileGrid) return true;
+    return this.unlockedTileGrid[(y | 0) * this.w + (x | 0)] === 1;
+  },
+
+  rebuildUnlockedTileGrid() {
+    const W = this.w;
+    const H = this.h;
+    const total = W * H;
+    if (!this.unlockedTileGrid || this.unlockedTileGrid.length !== total) {
+      this.unlockedTileGrid = new Uint8Array(total);
+    }
+    const ug = this.unlockedTileGrid;
+    const fCfg = Sim.CONFIG && Sim.CONFIG.FRONTIER;
+    const chunks = fCfg && Array.isArray(fCfg.CHUNKS) ? fCfg.CHUNKS : null;
+
+    // Legacy 112x68 save compatibility: unlock entire grid
+    if (!chunks || (W === 112 && H === 68)) {
+      ug.fill(1);
+      this.unlockedBounds = { minX: 0, minY: 0, maxX: W, maxY: H };
+    } else {
+      if (!this.frontierChunks || typeof this.frontierChunks !== 'object') {
+        this.frontierChunks = { center: true, north: false, south: false, west: false, east: false, nw: false, ne: false, sw: false, se: false };
+      }
+      this.frontierChunks.center = true;
+      ug.fill(0);
+      let minX = W, minY = H, maxX = 0, maxY = 0;
+      for (let i = 0; i < chunks.length; i++) {
+        const ch = chunks[i];
+        if (!ch || !this.frontierChunks[ch.id]) continue;
+        const cx0 = Math.max(0, ch.x0 | 0);
+        const cy0 = Math.max(0, ch.y0 | 0);
+        const cx1 = Math.min(W, (ch.x0 + ch.w) | 0);
+        const cy1 = Math.min(H, (ch.y0 + ch.h) | 0);
+        if (cx0 < minX) minX = cx0;
+        if (cy0 < minY) minY = cy0;
+        if (cx1 > maxX) maxX = cx1;
+        if (cy1 > maxY) maxY = cy1;
+        for (let y = cy0; y < cy1; y++) {
+          const rOff = y * W;
+          for (let x = cx0; x < cx1; x++) ug[rOff + x] = 1;
+        }
+      }
+      if (minX >= maxX || minY >= maxY) {
+        minX = fCfg.PAD_X; minY = fCfg.PAD_Y; maxX = fCfg.PAD_X + fCfg.STARTER_W; maxY = fCfg.PAD_Y + fCfg.STARTER_H;
+      }
+      this.unlockedBounds = { minX, minY, maxX, maxY };
+    }
+
+    if (this.grid && this.grid.length === H) {
+      for (let y = 0; y < H; y++) {
+        const row = this.grid[y];
+        const rOff = y * W;
+        if (!row) continue;
+        for (let x = 0; x < W; x++) {
+          if (row[x]) row[x].frontierLocked = (ug[rOff + x] === 0);
+        }
+      }
+    }
+    return this.unlockedBounds;
+  },
+
+  getNextFrontierCost() {
+    const costs = (Sim.CONFIG && Sim.CONFIG.FRONTIER && Sim.CONFIG.FRONTIER.COSTS) || [50, 100, 175, 250];
+    const idx = Math.max(0, Math.min(costs.length - 1, this.frontierPurchasedCount | 0));
+    return costs[idx];
+  },
+
+  isFrontierChunkPurchasable(chunkId) {
+    const chunks = Sim.CONFIG && Sim.CONFIG.FRONTIER && Sim.CONFIG.FRONTIER.CHUNKS;
+    if (!chunks || !this.frontierChunks) return false;
+    let ch = null;
+    for (let i = 0; i < chunks.length; i++) {
+      if (chunks[i].id === chunkId) { ch = chunks[i]; break; }
+    }
+    if (!ch || this.frontierChunks[ch.id]) return false;
+    for (let ri = 0; ri < ch.req.length; ri++) {
+      if (!this.frontierChunks[ch.req[ri]]) return false;
+    }
+    return true;
+  },
+
+  getPurchasableFrontierChunks() {
+    const chunks = (Sim.CONFIG && Sim.CONFIG.FRONTIER && Sim.CONFIG.FRONTIER.CHUNKS) || [];
+    const out = [];
+    for (let i = 0; i < chunks.length; i++) {
+      if (this.isFrontierChunkPurchasable(chunks[i].id)) out.push(chunks[i]);
+    }
+    return out;
+  },
+
+  purchaseFrontierChunk(chunkId, log = null) {
+    const chunks = (Sim.CONFIG && Sim.CONFIG.FRONTIER && Sim.CONFIG.FRONTIER.CHUNKS) || [];
+    let ch = null;
+    for (let i = 0; i < chunks.length; i++) {
+      if (chunks[i].id === chunkId) { ch = chunks[i]; break; }
+    }
+    if (!ch) return { ok: false, reason: 'unknown_chunk' };
+    if (this.frontierChunks && this.frontierChunks[ch.id]) return { ok: false, reason: 'already_owned' };
+    if (!this.isFrontierChunkPurchasable(ch.id)) return { ok: false, reason: 'locked_prereq' };
+    const cost = this.getNextFrontierCost();
+    const marks = this.civicMarks || 0;
+    if (marks < cost) return { ok: false, reason: 'insufficient_marks', cost, marks };
+
+    this.civicMarks = marks - cost;
+    this.frontierPurchasedCount = (this.frontierPurchasedCount || 0) + 1;
+    this.frontierChunks[ch.id] = true;
+    const ub = this.rebuildUnlockedTileGrid();
+    this._landCompDirty = true;
+    if (this.recalculateLandConnectivity) this.recalculateLandConnectivity();
+    this.terrainDirty = true;
+    this._zoneOverlayDirty = true;
+    this.lightDirty = true;
+    const emitLog = (typeof log === 'function') ? log : this.log;
+    if (emitLog) {
+      const cx = ch.x0 + (ch.w >> 1);
+      const cy = ch.y0 + (ch.h >> 1);
+      emitLog(`FRONTIER EXPANDED! Claimed ${ch.name} for ${cost} Civic Marks.`, 'build', { pos: [cx, cy] });
+    }
+    return { ok: true, chunk: ch, cost, unlockedBounds: ub, marks: this.civicMarks };
+  },
+
+  // --- v2.9.2: CIVIC PETITIONS & ONE-TIME MILESTONES ---
+  createDefaultCivicPetition() {
+    return {
+      active: false, id: '', title: '', desc: '', reward: 0, category: '',
+      startedDay: 0, startMetric: 0, progress: 0, target: 1, nextOfferDay: 2,
+      completedIds: [], dismissedCount: 0
+    };
+  },
+
+  _getPetitionMetric(id) {
+    const st = this.stats || {};
+    if (id === 'zone_craft') {
+      const zc = this.getZoneCounts ? this.getZoneCounts() : null;
+      return zc ? (zc.craft || 0) : 0;
+    }
+    if (id === 'clear_forest') return st.treesCleared || 0;
+    if (id === 'build_smokehouse') return this.countIndustrialWorkshops ? this.countIndustrialWorkshops('smokehouse') : 0;
+    if (id === 'decree_tavern_round') return st.tavernRoundsBought || 0;
+    if (id === 'decree_plaza_bell') return st.plazaBellsRung || 0;
+    if (id === 'zero_starvation_5d') {
+      const lastStarve = st.lastStarvationDay !== undefined ? st.lastStarvationDay : 0;
+      const startBase = Math.max(this.civicPetition ? (this.civicPetition.startedDay || 1) : 1, lastStarve);
+      return Math.max(0, (this.day || 1) - startBase);
+    }
+    if (id === 'stocks_sentence') return st.pillorySentences || 0;
+    return 0;
+  },
+
+  getCivicPetitionProgress() {
+    const p = this.civicPetition;
+    if (!p || !p.active || !p.id) return { progress: 0, target: 1, done: false };
+    const cur = this._getPetitionMetric(p.id);
+    const prog = (p.id === 'zone_craft' || p.id === 'build_smokehouse' || p.id === 'zero_starvation_5d')
+      ? cur
+      : Math.max(0, cur - (p.startMetric || 0));
+    const target = Math.max(1, p.target || 1);
+    return { progress: Math.min(target, prog), target, done: prog >= target };
+  },
+
+  offerNextCivicPetition(log = null) {
+    const defs = (Sim.CONFIG && Sim.CONFIG.CIVIC_PETITIONS) || [];
+    if (defs.length === 0) return null;
+    if (!this.civicPetition) this.civicPetition = this.createDefaultCivicPetition();
+    const p = this.civicPetition;
+    if (p.active) return p;
+    if (!Array.isArray(p.completedIds)) p.completedIds = [];
+
+    let picked = null;
+    const startIdx = ((this.day || 1) + p.completedIds.length + (p.dismissedCount || 0)) % defs.length;
+    for (let off = 0; off < defs.length; off++) {
+      const cand = defs[(startIdx + off) % defs.length];
+      if (p.completedIds.indexOf(cand.id) >= 0) continue;
+      if (cand.id === 'build_smokehouse' && this.countIndustrialWorkshops && this.countIndustrialWorkshops('smokehouse') > 0) continue;
+      if (cand.id === 'zone_craft' && this.getZoneCounts && (this.getZoneCounts().craft || 0) >= cand.target) continue;
+      picked = cand;
+      break;
+    }
+    if (!picked) {
+      // Allow repeatable petitions after exhausting pool once
+      picked = defs[startIdx];
+    }
+    p.active = true;
+    p.id = picked.id;
+    p.title = picked.title;
+    p.desc = picked.desc;
+    p.reward = picked.reward;
+    p.category = picked.category;
+    p.startedDay = this.day || 1;
+    p.startMetric = (picked.id === 'zone_craft' || picked.id === 'build_smokehouse' || picked.id === 'zero_starvation_5d')
+      ? 0
+      : this._getPetitionMetric(picked.id);
+    p.progress = 0;
+    p.target = picked.target || 1;
+    const emitLog = (typeof log === 'function') ? log : this.log;
+    if (emitLog) {
+      emitLog(`TOWN PETITION: "${p.title}" — ${p.desc} (+${p.reward} Civic Marks)`, 'build');
+    }
+    return p;
+  },
+
+  dismissCivicPetition() {
+    if (!this.civicPetition) this.civicPetition = this.createDefaultCivicPetition();
+    const p = this.civicPetition;
+    if (!p.active) return false;
+    p.active = false;
+    p.id = '';
+    p.dismissedCount = (p.dismissedCount || 0) + 1;
+    p.nextOfferDay = (this.day || 1) + 2;
+    return true;
+  },
+
+  evaluateCivicPetition(npcs = null, log = null) {
+    if (!this.civicPetition) this.civicPetition = this.createDefaultCivicPetition();
+    const p = this.civicPetition;
+    if (!p.active) {
+      if ((this.day || 1) >= (p.nextOfferDay || 2)) {
+        this.offerNextCivicPetition(log);
+      }
+      return false;
+    }
+    const status = this.getCivicPetitionProgress();
+    p.progress = status.progress;
+    if (!status.done) return false;
+
+    const reward = p.reward || 15;
+    const title = p.title;
+    if (!Array.isArray(p.completedIds)) p.completedIds = [];
+    if (p.completedIds.indexOf(p.id) < 0) p.completedIds.push(p.id);
+    p.active = false;
+    p.id = '';
+    p.nextOfferDay = (this.day || 1) + 2;
+    this.awardCivicMarks(reward, 'petition', false);
+    const emitLog = (typeof log === 'function') ? log : this.log;
+    if (emitLog) {
+      emitLog(`PETITION COMPLETE! "${title}" fulfilled (+${reward} Civic Marks).`, 'life');
+    }
+    return true;
+  },
+
+  evaluateCivicMilestones(npcs = null, log = null) {
+    const defs = (Sim.CONFIG && Sim.CONFIG.CIVIC_MILESTONES) || [];
+    if (defs.length === 0) return 0;
+    if (!this.completedMilestones || typeof this.completedMilestones !== 'object') {
+      this.completedMilestones = Object.create(null);
+    }
+    const roster = npcs || this._npcsRef || [];
+    const st = this.stats || {};
+    let alivePop = 0;
+    for (let i = 0; i < roster.length; i++) {
+      const n = roster[i];
+      if (n && n.alive && !n.isOffMap && !n.isExiled) alivePop++;
+    }
+    let hasTier2 = false;
+    if (this.estates) {
+      for (let i = 0; i < this.estates.length; i++) {
+        const e = this.estates[i];
+        if (e && !Sim.isCivicEstate(e) && (e.renovationTier || 1) >= 2) { hasTier2 = true; break; }
+      }
+    }
+    const emitLog = (typeof log === 'function') ? log : this.log;
+    let awarded = 0;
+    for (let i = 0; i < defs.length; i++) {
+      const m = defs[i];
+      if (this.completedMilestones[m.id]) continue;
+      let met = false;
+      if (m.id === 'survive_first_winter') met = ((this.year || 1) >= 2 || (this.day || 1) >= 29);
+      else if (m.id === 'pop_25') met = (alivePop >= 25 && (this.day || 1) >= 2);
+      else if (m.id === 'pop_40') met = (alivePop >= 40);
+      else if (m.id === 'first_tier2_homestead') met = hasTier2;
+      else if (m.id === 'first_tribunal') met = ((st.tribunalsCompleted || 0) >= 1);
+      else if (m.id === 'syndicate_dismantled') met = ((st.syndicatesDismantled || 0) >= 1);
+      if (!met) continue;
+      this.completedMilestones[m.id] = this.day || 1;
+      this.awardCivicMarks(m.reward, 'milestone', false);
+      awarded += m.reward;
+      if (emitLog) {
+        emitLog(`CIVIC MILESTONE! ${m.title} (+${m.reward} Civic Marks).`, 'life');
+      }
+    }
+    return awarded;
   }
   });
   Sim.isTileClearable = function isTileClearable(world, x, y, npcs = null) {

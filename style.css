@@ -3703,3 +3703,124 @@ body.in-main-menu #sim-canvas {
   background: #d97706;
   color: #fff;
 }
+
+/* v2.9.2: Marks Breakdown Hover Tooltip & Draggable Civic Petition Card */
+.marks-stat-wrap {
+  position: relative;
+}
+.marks-breakdown-tip {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 120;
+  min-width: 210px;
+  padding: 7px 9px;
+  background: rgba(11, 17, 30, 0.96);
+  border: 1px solid #f59e0b;
+  border-radius: 6px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+  font-size: 11px;
+}
+.marks-stat-wrap:hover .marks-breakdown-tip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mb-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+.mb-row b {
+  color: #fde68a;
+  font-variant-numeric: tabular-nums;
+}
+.petition-card {
+  position: fixed;
+  top: 66px;
+  left: 14px;
+  z-index: 75;
+  width: 256px;
+  background: rgba(11, 17, 30, 0.94);
+  border: 1px solid #475569;
+  border-left: 3px solid #f59e0b;
+  border-radius: 7px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+  font-size: 11px;
+  color: #e2e8f0;
+}
+.petition-card.hidden {
+  display: none;
+}
+.petition-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: #162033;
+  border-bottom: 1px solid #293548;
+  font-weight: 700;
+  color: #fde68a;
+}
+.petition-reward {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #422006;
+  border: 1px solid #f59e0b;
+  color: #fde047;
+  font-size: 10px;
+}
+.petition-dismiss-btn {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 3px;
+}
+.petition-dismiss-btn:hover {
+  color: #f8fafc;
+}
+.petition-title {
+  font-weight: 700;
+  color: #f8fafc;
+  padding: 7px 9px 2px;
+}
+.petition-desc {
+  color: #94a3b8;
+  padding: 0 9px 7px;
+  line-height: 1.32;
+}
+.petition-progress-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 9px 8px;
+}
+.petition-progress-track {
+  flex: 1;
+  height: 6px;
+  background: #1e293b;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.petition-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #d97706, #fde047);
+  transition: width 0.2s ease;
+}
+.petition-progress-text {
+  font-size: 10px;
+  color: #fde68a;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

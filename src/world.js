@@ -229,6 +229,24 @@ Sim.World = class World {
     this.funAuraGrid = new Uint8Array(maxCells);
     this.funAuraDirty = true;
     this.civicMarks = 45;
+    this.civicMarksBreakdown = { prosperity: 0, petitions: 0, milestones: 0 };
+    this.MAX_MARKS_POPUPS = 8;
+    this.marksPopups = new Array(this.MAX_MARKS_POPUPS);
+    for (let mi = 0; mi < this.MAX_MARKS_POPUPS; mi++) {
+      this.marksPopups[mi] = { active: false, x: 0, y: 0, amount: 0, label: '', tick: -1 };
+    }
+    this._marksPopupHead = 0;
+    this.frontierChunks = { center: true, north: false, south: false, west: false, east: false, nw: false, ne: false, sw: false, se: false };
+    this.frontierPurchasedCount = 0;
+    this.unlockedTileGrid = new Uint8Array(maxCells);
+    const fCfg = (Sim.CONFIG && Sim.CONFIG.FRONTIER) || { PAD_X: 32, PAD_Y: 24, STARTER_W: 112, STARTER_H: 68 };
+    this.unlockedBounds = { minX: fCfg.PAD_X, minY: fCfg.PAD_Y, maxX: fCfg.PAD_X + fCfg.STARTER_W, maxY: fCfg.PAD_Y + fCfg.STARTER_H };
+    this.civicPetition = {
+      active: false, id: '', title: '', desc: '', reward: 0, category: '',
+      startedDay: 0, startMetric: 0, progress: 0, target: 1, nextOfferDay: 2,
+      completedIds: [], dismissedCount: 0
+    };
+    this.completedMilestones = Object.create(null);
     this.frontierGroundsVoucher = 0;
     this._dailyCraftMarks = 0;
     this._dailyCraftMarksDay = 1;
@@ -497,6 +515,11 @@ Sim.World = class World {
       poachings: 0,
       avgFun: 65,
       civicMarksEarned: 0,
+      treesCleared: 0,
+      tavernRoundsBought: 0,
+      plazaBellsRung: 0,
+      tribunalsCompleted: 0,
+      syndicatesDismantled: 0,
       pillorySentences: 0,
       zoningViolations: 0,
       clearTilesReclaimed: 0,
@@ -783,6 +806,9 @@ Sim.World = class World {
   recordDeath(causeKey, ageDays, npcName = '') {
     if (this.stats.deaths[causeKey] !== undefined) {
       this.stats.deaths[causeKey]++;
+    }
+    if (causeKey === 'starvation' && this.stats) {
+      this.stats.lastStarvationDay = this.day;
     }
     this.stats.totalDeaths++;
     this.stats.sumDeathAge += (ageDays || 0);
@@ -1910,11 +1936,16 @@ Sim.World = class World {
     let bestY = H >> 1;
     let bestScore = -99999;
 
+    const fCfg = Sim.CONFIG && Sim.CONFIG.FRONTIER;
+    const minCy = fCfg ? (fCfg.PAD_Y + 10) : 10;
+    const maxCy = fCfg ? (fCfg.PAD_Y + fCfg.STARTER_H - 11) : (H - 11);
+    const minCx = fCfg ? (fCfg.PAD_X + 12) : 12;
+    const maxCx = fCfg ? (fCfg.PAD_X + fCfg.STARTER_W - 13) : (W - 13);
     for (let pass = 0; pass < 2 && bestScore < -90000; pass++) {
       const maxWater = pass === 0 ? 0 : 4;
       const maxHard = pass === 0 ? 2 : 12;
-      for (let cy = 10; cy <= H - 11; cy += 2) {
-        for (let cx = 12; cx <= W - 13; cx += 2) {
+      for (let cy = minCy; cy <= maxCy; cy += 2) {
+        for (let cx = minCx; cx <= maxCx; cx += 2) {
           if (comp[cy * W + cx] !== prim || this.grid[cy][cx].type === T.WATER) continue;
           let waterCnt = 0;
           let hardCnt = 0;
@@ -2001,6 +2032,7 @@ Sim.World = class World {
     }
 
     // 2. Rock & Tier-2 mineral clusters biased to outer bluffs (or crag ridge spine)
+    const starterScale = Math.min(3.0, areaScale);
     const placeRockCluster = (tileDef, count, rad, useRidge) => {
       for (let c = 0; c < count; c++) {
         let cx = 4 + Math.floor(Math.random() * (W - 8));
@@ -2032,13 +2064,13 @@ Sim.World = class World {
     };
     const isCrag = chosenArch === 'crag_pass';
     // On crag_pass, cluster balanced talus boulders & ore/granite veins in cliff-base aprons (avoiding canyon flooding!)
-    placeRockCluster(T.STONE_NODE, Math.round((isCrag ? 7 : 8) * areaScale), isCrag ? 5 : 6, isCrag);
-    placeRockCluster(T.IRON_ORE, Math.max(4, Math.round((isCrag ? 5 : 4) * areaScale)), isCrag ? 3 : 4, isCrag);
-    placeRockCluster(T.GRANITE_NODE, Math.max(4, Math.round((isCrag ? 4 : 4) * areaScale)), isCrag ? 3 : 4, isCrag);
-    placeRockCluster(T.IRONWOOD_TREE, Math.max(5, Math.round(5 * areaScale)), 5, false);
+    placeRockCluster(T.STONE_NODE, Math.round((isCrag ? 7 : 8) * starterScale), isCrag ? 5 : 6, isCrag);
+    placeRockCluster(T.IRON_ORE, Math.max(4, Math.round((isCrag ? 5 : 4) * starterScale)), isCrag ? 3 : 4, isCrag);
+    placeRockCluster(T.GRANITE_NODE, Math.max(4, Math.round((isCrag ? 4 : 4) * starterScale)), isCrag ? 3 : 4, isCrag);
+    placeRockCluster(T.IRONWOOD_TREE, Math.max(5, Math.round(5 * starterScale)), 5, false);
 
     // 3. Berry thickets biased toward fertile water margins & grove edges
-    const berryClusters = Math.round(16 * areaScale);
+    const berryClusters = Math.round(16 * starterScale);
     for (let c = 0; c < berryClusters; c++) {
       let cx = -1, cy = -1;
       for (let t = 0; t < 24; t++) {
@@ -2068,7 +2100,61 @@ Sim.World = class World {
     }
 
     // 4. Medicinal herb patches along shorelines & forest margins
-    this.scatterHerbPatches(Math.max(9, Math.round(9 * areaScale)));
+    this.scatterHerbPatches(Math.max(9, Math.round(9 * starterScale)));
+    this.seedFrontierResources();
+    if (this.rebuildUnlockedTileGrid) this.rebuildUnlockedTileGrid();
+  }
+
+  seedFrontierResources() {
+    const T = Sim.CONFIG.TILES;
+    const fCfg = Sim.CONFIG && Sim.CONFIG.FRONTIER;
+    if (!fCfg || !Array.isArray(fCfg.CHUNKS)) return;
+    const margin = 2;
+    for (let ci = 0; ci < fCfg.CHUNKS.length; ci++) {
+      const ch = fCfg.CHUNKS[ci];
+      if (!ch || ch.kind === 'starter') continue;
+      const xMin = Math.max(1, ch.x0 + margin);
+      const xMax = Math.min(this.w - 2, ch.x0 + ch.w - 1 - margin);
+      const yMin = Math.max(1, ch.y0 + margin);
+      const yMax = Math.min(this.h - 2, ch.y0 + ch.h - 1 - margin);
+      if (xMin >= xMax || yMin >= yMax) continue;
+      const spanW = xMax - xMin + 1;
+      const spanH = yMax - yMin + 1;
+      const area = spanW * spanH;
+      const hwClusters = (ch.biome === 'hardwood' || ch.biome === 'hardwood_granite')
+        ? Math.max(5, Math.round(area / 320))
+        : Math.max(2, Math.round(area / 620));
+      const grClusters = (ch.biome === 'granite' || ch.biome === 'hardwood_granite')
+        ? Math.max(4, Math.round(area / 360))
+        : Math.max(2, Math.round(area / 700));
+      for (let k = 0; k < hwClusters; k++) {
+        const cx = xMin + Math.floor(Math.random() * spanW);
+        const cy = yMin + Math.floor(Math.random() * spanH);
+        for (let i = 0; i < 6; i++) {
+          const tx = cx + Math.floor((Math.random() - 0.5) * 5);
+          const ty = cy + Math.floor((Math.random() - 0.5) * 5);
+          if (tx < xMin || tx > xMax || ty < yMin || ty > yMax) continue;
+          const tp = this.grid[ty][tx].type;
+          if (tp === T.GRASS || tp === T.DIRT || tp === T.TREE) {
+            this.setTile(tx, ty, T.IRONWOOD_TREE);
+          }
+        }
+      }
+      for (let k = 0; k < grClusters; k++) {
+        const cx = xMin + Math.floor(Math.random() * spanW);
+        const cy = yMin + Math.floor(Math.random() * spanH);
+        const oreRoll = Math.random() < 0.25 ? T.IRON_ORE : T.GRANITE_NODE;
+        for (let i = 0; i < 5; i++) {
+          const tx = cx + Math.floor((Math.random() - 0.5) * 4);
+          const ty = cy + Math.floor((Math.random() - 0.5) * 4);
+          if (tx < xMin || tx > xMax || ty < yMin || ty > yMax) continue;
+          const tp = this.grid[ty][tx].type;
+          if (tp === T.GRASS || tp === T.DIRT || tp === T.TREE) {
+            this.setTile(tx, ty, oreRoll);
+          }
+        }
+      }
+    }
   }
 
   pickFoundingSpawnTiles(count) {
@@ -2163,6 +2249,7 @@ Sim.World = class World {
       memorial: null,
       burialKind: '',
       isConsecrated: false,
+      frontierLocked: false,
       homesteadEstateId: 0,
       _blockedExpansion: false,
       cropStage: 0,
@@ -2280,9 +2367,10 @@ Sim.World = class World {
     return tile;
   }
 
-  awardCivicMarks(amount, reason = '', isCraftCap = false) {
+  awardCivicMarks(amount, reason = '', isCraftCap = false, popupPos = null) {
     const amt = Math.max(0, amount | 0);
     if (amt <= 0) return 0;
+    let grant = amt;
     if (isCraftCap) {
       if (this._dailyCraftMarksDay !== this.day) {
         this._dailyCraftMarksDay = this.day;
@@ -2290,15 +2378,36 @@ Sim.World = class World {
       }
       const rem = Math.max(0, 18 - (this._dailyCraftMarks || 0));
       if (rem <= 0) return 0;
-      const grant = Math.min(amt, rem);
+      grant = Math.min(amt, rem);
       this._dailyCraftMarks = (this._dailyCraftMarks || 0) + grant;
-      this.civicMarks = (this.civicMarks || 0) + grant;
-      if (this.stats) this.stats.civicMarksEarned = (this.stats.civicMarksEarned || 0) + grant;
-      return grant;
     }
-    this.civicMarks = (this.civicMarks || 0) + amt;
-    if (this.stats) this.stats.civicMarksEarned = (this.stats.civicMarksEarned || 0) + amt;
-    return amt;
+    this.civicMarks = (this.civicMarks || 0) + grant;
+    if (this.stats) this.stats.civicMarksEarned = (this.stats.civicMarksEarned || 0) + grant;
+    if (!this.civicMarksBreakdown) this.civicMarksBreakdown = { prosperity: 0, petitions: 0, milestones: 0 };
+    if (reason === 'petition') this.civicMarksBreakdown.petitions = (this.civicMarksBreakdown.petitions || 0) + grant;
+    else if (reason === 'milestone') this.civicMarksBreakdown.milestones = (this.civicMarksBreakdown.milestones || 0) + grant;
+    else this.civicMarksBreakdown.prosperity = (this.civicMarksBreakdown.prosperity || 0) + grant;
+
+    if (this.marksPopups && this.marksPopups.length > 0) {
+      let px = this.spawnAnchorX !== undefined ? this.spawnAnchorX : (this.w >> 1);
+      let py = this.spawnAnchorY !== undefined ? this.spawnAnchorY : (this.h >> 1);
+      if (Array.isArray(popupPos) && popupPos.length >= 2 && Number.isFinite(popupPos[0]) && Number.isFinite(popupPos[1])) {
+        px = popupPos[0];
+        py = popupPos[1];
+      } else if (this.mootHall && this.inBounds(this.mootHall.daisX, this.mootHall.daisY)) {
+        px = this.mootHall.daisX;
+        py = this.mootHall.daisY;
+      }
+      const slot = this.marksPopups[this._marksPopupHead % this.marksPopups.length];
+      this._marksPopupHead = (this._marksPopupHead + 1) % this.marksPopups.length;
+      slot.active = true;
+      slot.x = px;
+      slot.y = py;
+      slot.amount = grant;
+      slot.label = `+${grant} Marks`;
+      slot.tick = this.tickCount | 0;
+    }
+    return grant;
   }
 
   getFunAuraAt(x, y) {
@@ -2513,6 +2622,12 @@ Sim.World = class World {
       tile.storage.ownerId = builderNpc.id;
     }
     this.grid[y][x] = tile;
+    tile.frontierLocked = Boolean(this.unlockedTileGrid && this.unlockedTileGrid[cellIdx] === 0);
+    if (!this._generatingMap && prev &&
+        (prev.type === T.TREE || prev.type === T.IRONWOOD_TREE) &&
+        (tileDef === T.GRASS || tileDef === T.DIRT || tileDef === T.STUMP)) {
+      if (this.stats) this.stats.treesCleared = (this.stats.treesCleared || 0) + 1;
+    }
     if (this.clearGrid && this._clearTileCount > 0 && this.clearGrid[cellIdx] === 1 &&
         this.isTileClearable && !this.isTileClearable(x, y, this._npcsRef)) {
       if (this.clearSingleClearMark) {
@@ -2988,6 +3103,8 @@ Sim.World = class World {
       this.evaluateCemeteryProposal(this._npcsRef, this.log);
       this.evaluateTavernCharterProposal(this._npcsRef, this.log);
       if (this.evaluateZoningOrdinanceProposal) this.evaluateZoningOrdinanceProposal(this._npcsRef, this.log);
+      if (this.evaluateCivicPetition) this.evaluateCivicPetition(this._npcsRef, this.log);
+      if (this.evaluateCivicMilestones) this.evaluateCivicMilestones(this._npcsRef, this.log);
       if (Sim.Logger && this._npcsRef) {
         Sim.Logger.recordDailySnapshot(this, this._npcsRef);
       }
@@ -2996,6 +3113,10 @@ Sim.World = class World {
     if ((this.tickCount % 60 === 0) && this._npcsRef) {
       if (this.pruneOrphanedDoorsAndLamps) this.pruneOrphanedDoorsAndLamps(this._npcsRef);
       this.evaluateCivicCallingVacancies(this._npcsRef, this.log);
+      if (this.evaluateCivicMilestones) this.evaluateCivicMilestones(this._npcsRef, this.log);
+    }
+    if ((this.tickCount % 30 === 0) && this.civicPetition && this.civicPetition.active && this.evaluateCivicPetition) {
+      this.evaluateCivicPetition(this._npcsRef, this.log);
     }
     if (this.activeVoteSession && this._npcsRef) {
       this.stepActiveVoteSession(this._npcsRef, this.log);
@@ -3193,13 +3314,14 @@ Sim.World = class World {
         bestY = ey;
       }
     };
-    for (let x = 2; x < this.w - 2; x += 2) {
-      considerEdge(x, 1);
-      considerEdge(x, this.h - 2);
+    const ub = this.unlockedBounds || { minX: 0, minY: 0, maxX: this.w, maxY: this.h };
+    for (let x = ub.minX + 1; x < ub.maxX - 1; x += 2) {
+      considerEdge(x, ub.minY + 1);
+      considerEdge(x, ub.maxY - 2);
     }
-    for (let y = 2; y < this.h - 2; y += 2) {
-      considerEdge(1, y);
-      considerEdge(this.w - 2, y);
+    for (let y = ub.minY + 1; y < ub.maxY - 1; y += 2) {
+      considerEdge(ub.minX + 1, y);
+      considerEdge(ub.maxX - 2, y);
     }
     if (bestX < 0) {
       bestX = Math.max(1, Math.min(this.w - 2, tcx));

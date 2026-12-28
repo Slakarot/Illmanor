@@ -1607,6 +1607,7 @@ window.Sim = window.Sim || {};
       for (let x = 0; x < W; x++) {
         const cellIdx = rowOffset + x;
         const tile = this.grid[y][x];
+        if (tile.frontierLocked) continue;
         tile.temp += hd[cellIdx];
 
         let wallCount = 0;
@@ -2436,9 +2437,9 @@ window.Sim = window.Sim || {};
     if (!this.inBounds(x, y) || !this.grid[y]) return false;
     const T = Sim.CONFIG.TILES;
     const t = this.grid[y][x];
-    if (!t || t.isIndoors || t.onFire || t.temp >= 90) return false;
+    if (!t || t.frontierLocked || t.isIndoors || t.onFire || t.temp >= 90) return false;
     const tp = t.type;
-    if (!tp || !tp.walkable || tp === T.WATER || tp === T.CLIFF || tp.isFloor || tp === T.BED ||
+    if (!tp || !tp.walkable || tp.blocksMovement || tp === T.WATER || tp === T.CLIFF || tp.isFloor || tp === T.BED ||
         this.isWallTile(tp) || this.isAnyDoorTile(tp)) return false;
     if (tp === T.CAMPFIRE || tp === T.HEARTH || tp === T.BLOOMERY || tp.isStorage) return false;
     const idx = y * this.w + x;
@@ -2500,9 +2501,12 @@ window.Sim = window.Sim || {};
     let sy = -1;
     for (let pass = 0; pass < 2 && sx < 0; pass++) {
       const outer = preferOuter && pass === 0;
+      const ub = this.unlockedBounds || { minX: 0, minY: 0, maxX: this.w, maxY: this.h };
+      const uSpanW = Math.max(1, (ub.maxX - ub.minX) - 4);
+      const uSpanH = Math.max(1, (ub.maxY - ub.minY) - 4);
       for (let t = 0; t < 28; t++) {
-        const cx = 2 + Math.floor(Math.random() * (this.w - 4));
-        const cy = 2 + Math.floor(Math.random() * (this.h - 4));
+        const cx = ub.minX + 2 + Math.floor(Math.random() * uSpanW);
+        const cy = ub.minY + 2 + Math.floor(Math.random() * uSpanH);
         if (!this.isValidWildlifeTile(cx, cy, outer)) continue;
         let tooClose = false;
         if (roster) {

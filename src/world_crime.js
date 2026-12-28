@@ -1319,24 +1319,28 @@ window.Sim = window.Sim || {};
       }
     };
 
-    // Sample perimeter edge candidates deterministically + randomly without allocating arrays
+    // Sample perimeter edge candidates across unlockedBounds deterministically + randomly
+    const ub = this.unlockedBounds || { minX: 0, minY: 0, maxX: W, maxY: H };
+    const uW = Math.max(1, ub.maxX - ub.minX);
+    const uH = Math.max(1, ub.maxY - ub.minY);
     for (let attempt = 0; attempt < 40; attempt++) {
       const side = (attempt + this.tickCount) & 3;
-      let ex = 1;
-      let ey = 1;
+      let ex = ub.minX + 1;
+      let ey = ub.minY + 1;
       if (side === 0) {
-        ex = 1 + Math.floor(Math.random() * (W - 2));
-        ey = 1;
+        ex = ub.minX + 1 + Math.floor(Math.random() * Math.max(1, uW - 2));
+        ey = ub.minY + 1;
       } else if (side === 1) {
-        ex = 1 + Math.floor(Math.random() * (W - 2));
-        ey = H - 2;
+        ex = ub.minX + 1 + Math.floor(Math.random() * Math.max(1, uW - 2));
+        ey = ub.maxY - 2;
       } else if (side === 2) {
-        ex = 1;
-        ey = 1 + Math.floor(Math.random() * (H - 2));
+        ex = ub.minX + 1;
+        ey = ub.minY + 1 + Math.floor(Math.random() * Math.max(1, uH - 2));
       } else {
-        ex = W - 2;
-        ey = 1 + Math.floor(Math.random() * (H - 2));
+        ex = ub.maxX - 2;
+        ey = ub.minY + 1 + Math.floor(Math.random() * Math.max(1, uH - 2));
       }
+      if (this.isTileUnlocked && !this.isTileUnlocked(ex, ey)) continue;
       scoreCandidate(ex, ey, true, 9);
     }
 
@@ -2563,6 +2567,8 @@ window.Sim = window.Sim || {};
             fromRemand: isRemandedForThisCase,
             immediate: Boolean(bestSuspect.inPillory || isRemandedForThisCase || isConspiracyCase || (c._mootHearingDone && !bestSuspect.isOffMap))
           });
+          if (this.stats) this.stats.tribunalsCompleted = (this.stats.tribunalsCompleted || 0) + 1;
+          if (this.evaluateCivicMilestones) this.evaluateCivicMilestones(npcs, log);
           if (!arrested && this.gaol && !bestSuspect.isImprisoned) {
             this.imprisonConvict(bestSuspect, gaolDays, crimeDesc, hearingOfficer || leadAccuser, npcs, log, {
               tribunalSentence: true,
@@ -2790,6 +2796,8 @@ window.Sim = window.Sim || {};
           overridePillory: true,
           immediate: Boolean(thief.inPillory)
         });
+        if (this.stats) this.stats.tribunalsCompleted = (this.stats.tribunalsCompleted || 0) + 1;
+        if (this.evaluateCivicMilestones) this.evaluateCivicMilestones(npcs, log);
         continue;
       }
 
@@ -3438,6 +3446,10 @@ window.Sim = window.Sim || {};
     soc.dismantledDay = this.day;
     soc.memberIds.length = 0;
     soc.leaderId = 0;
+    if (soc.type === 'syndicate' && this.stats) {
+      this.stats.syndicatesDismantled = (this.stats.syndicatesDismantled || 0) + 1;
+      if (this.evaluateCivicMilestones) this.evaluateCivicMilestones(roster, log);
+    }
 
     for (let i = 0; i < oldMembers.length; i++) {
       const m = roster[oldMembers[i] - 1];
@@ -3897,6 +3909,7 @@ window.Sim = window.Sim || {};
     culprit.ry = pil.y;
     culprit.action = `In Stocks (${culprit.pilloryReason})`;
     if (this.stats) this.stats.pillorySentences = (this.stats.pillorySentences || 0) + 1;
+    if (this.evaluateCivicPetition) this.evaluateCivicPetition(npcs || this._npcsRef, log);
     const pilProp = this.getPlayerPropAt ? this.getPlayerPropAt(pil.x, pil.y) : null;
     if (pilProp) {
       pilProp.useCount = (pilProp.useCount || 0) + 1;
@@ -4090,7 +4103,8 @@ window.Sim = window.Sim || {};
     if (offender.homeProject) offender.homeProject = null;
 
     const fine = 5;
-    this.civicMarks = (this.civicMarks || 0) + fine;
+    if (this.awardCivicMarks) this.awardCivicMarks(fine, 'fine', false, [x, y]);
+    else this.civicMarks = (this.civicMarks || 0) + fine;
     const isRepeat = offender._zoningOffenses >= 2;
     if (isRepeat && this.initiateGaolArrest) {
       this.initiateGaolArrest(offender, 1, `zoning violation in ${zoneName}`, null, roster, emitLog, {
@@ -4396,9 +4410,11 @@ window.Sim = window.Sim || {};
       this.tavernAle = Math.max(this.tavernAle || 0, 6);
     }
     const emitLog = (typeof log === 'function') ? log : this.log;
+    if (this.stats) this.stats.tavernRoundsBought = (this.stats.tavernRoundsBought || 0) + 1;
     if (emitLog) {
       emitLog('TOWN DECREE! A free round was bought at the Tavern—townsfolk are pouring in for a drink!', 'drama');
     }
+    if (this.evaluateCivicPetition) this.evaluateCivicPetition(npcs || this._npcsRef, emitLog);
     return { ok: true, untilTick: d.tavernRoundUntil, cooldownUntil: d.tavernRoundCooldownUntil, hasTavern };
   },
 
@@ -4438,9 +4454,11 @@ window.Sim = window.Sim || {};
     d.plazaBellY = ay | 0;
     d.plazaBellCooldownUntil = now + 4 * TICKS_PER_DAY;
     const emitLog = (typeof log === 'function') ? log : this.log;
+    if (this.stats) this.stats.plazaBellsRung = (this.stats.plazaBellsRung || 0) + 1;
     if (emitLog) {
       emitLog('TOWN DECREE! The Plaza Bell rang out—villagers are gathering in the square.', 'drama', { pos: [d.plazaBellX, d.plazaBellY] });
     }
+    if (this.evaluateCivicPetition) this.evaluateCivicPetition(npcs || this._npcsRef, emitLog);
     return { ok: true, x: d.plazaBellX, y: d.plazaBellY, untilTick: d.plazaBellUntil, cooldownUntil: d.plazaBellCooldownUntil };
   },
 

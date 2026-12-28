@@ -748,7 +748,7 @@ window.Sim = window.Sim || {};
     const TOMATO_SPLAT_COLORS = ['#dc2626', '#ef4444', '#fca5a5', '#991b1b'];
     const SPARKLE_COLORS = ['#fef08a', '#fbbf24', '#f59e0b', '#fffbeb'];
 
-    const state = { drawRoundedRect, spawnParticle };
+    const state = { drawRoundedRect, spawnParticle, pushLight };
     const sprites = Sim.initRendererSprites ? Sim.initRendererSprites(App, state) : {};
     const {
       FENCE_SPRITE_KEYS, getTimberFenceMask, ensurePropSprites, bakeAmbientClutterLayer, blitPropSprite
@@ -766,7 +766,8 @@ window.Sim = window.Sim || {};
       drawActivePlaceableAnims, drawMarketDay, drawTomatoThrows, drawScorchMarks,
       drawDroppedCoins, drawPatrolSurgeOverlay, drawSmiteStrikes, drawIndustrialWorkshops,
       drawAnvilDrops, drawDistrictZonesOverlay, drawZoneFlashes, drawFloatingLabels,
-      drawPlacementGhost, clearTomatoFx, clearAnvilFx, spawnAnvilFx, clearSmiteFx, spawnSmiteFx
+      drawPlacementGhost, clearTomatoFx, clearAnvilFx, spawnAnvilFx, clearSmiteFx, spawnSmiteFx,
+      drawFrontierOverlay
     } = overlays;
 
   function spawnEurekaRing(gx, gy, npcId = 0) {
@@ -2759,22 +2760,22 @@ window.Sim = window.Sim || {};
 
     // --- PASS 1A: SINGLE GPU BLIT OF PRE-BAKED TERRAIN + 16-STEP SNOWPACK + WALLS ---
     const cam = App.camera;
-    const isZoomed = Boolean(cam && cam.zoom > 1.0001);
+    const camX = (cam && Number.isFinite(cam.x)) ? cam.x : 0;
+    const camY = (cam && Number.isFinite(cam.y)) ? cam.y : 0;
+    const camW = (cam && Number.isFinite(cam.w)) ? cam.w : (canvas.width / S);
+    const camH = (cam && Number.isFinite(cam.h)) ? cam.h : (canvas.height / S);
     ctx.save();
     ctx.imageSmoothingEnabled = false;
-    if (isZoomed) {
-      ctx.scale(cam.zoom, cam.zoom);
-      ctx.translate(-cam.x * S, -cam.y * S);
-    }
+    ctx.translate(-camX * S, -camY * S);
     ctx.drawImage(terrainCacheCanvas, 0, 0);
 
     // --- PASS 1B: LIVE PER-FRAME ANIMATED OVERLAYS (Flames, Lights, Storage/Berry Pips, Ripples, Crime Scenes) ---
     const W = App.world.w;
     const H = App.world.h;
-    const visMinY = isZoomed ? Math.max(0, Math.floor(cam.y) - 1) : 0;
-    const visMaxY = isZoomed ? Math.min(H - 1, Math.ceil(cam.y + cam.h) + 1) : H - 1;
-    const visMinX = isZoomed ? Math.max(0, Math.floor(cam.x) - 1) : 0;
-    const visMaxX = isZoomed ? Math.min(W - 1, Math.ceil(cam.x + cam.w) + 1) : W - 1;
+    const visMinY = Math.max(0, Math.floor(camY) - 1);
+    const visMaxY = Math.min(H - 1, Math.ceil(camY + camH) + 1);
+    const visMinX = Math.max(0, Math.floor(camX) - 1);
+    const visMaxX = Math.min(W - 1, Math.ceil(camX + camW) + 1);
     const activeBurning = App.world._activeBurningCount || 0;
     const fireParticleScale = activeBurning > 40 ? (40 / activeBurning) : 1.0;
     let frameFireParticles = 0;
@@ -3267,8 +3268,8 @@ window.Sim = window.Sim || {};
       const slantY = 11 + App.world.windSpeed * 3;
       ctx.beginPath();
       for (let i = 0; i < 88; i++) {
-        const rx = ((i * 103 + App.frameCounter * (4 + slantX * 0.8)) % canvas.width + canvas.width) % canvas.width;
-        const ry = ((i * 61 + App.frameCounter * 13) % canvas.height);
+        const rx = camX * S + (((i * 103 + App.frameCounter * (4 + slantX * 0.8)) % canvas.width + canvas.width) % canvas.width);
+        const ry = camY * S + ((i * 61 + App.frameCounter * 13) % canvas.height);
         ctx.moveTo(rx, ry);
         ctx.lineTo(rx + slantX, ry + slantY);
       }
@@ -3279,8 +3280,8 @@ window.Sim = window.Sim || {};
       if (App.simSpeed > 0 && Math.random() < spawnRate) {
         spawnParticle(
           4,
-          Math.random() * canvas.width,
-          -4,
+          camX * S + Math.random() * canvas.width,
+          camY * S - 4,
           wx * ((isHeavySnow ? 0.40 : 0.22) + App.world.windSpeed * 0.72),
           (isHeavySnow ? 0.70 : 0.45) + Math.random() * 0.50,
           140,
@@ -3291,15 +3292,15 @@ window.Sim = window.Sim || {};
         ctx.fillStyle = 'rgba(218, 230, 242, 0.52)';
         for (let i = 0; i < 64; i++) {
           const drift = Math.sin(App.frameCounter * 0.03 + i) * 8;
-          const sx = ((i * 109 + App.frameCounter * (wx * (1.2 + App.world.windSpeed * 1.6)) + drift) % canvas.width + canvas.width) % canvas.width;
-          const sy = ((i * 67 + App.frameCounter * (1.5 + (i % 3) * 0.45)) % canvas.height);
+          const sx = camX * S + (((i * 109 + App.frameCounter * (wx * (1.2 + App.world.windSpeed * 1.6)) + drift) % canvas.width + canvas.width) % canvas.width);
+          const sy = camY * S + ((i * 67 + App.frameCounter * (1.5 + (i % 3) * 0.45)) % canvas.height);
           const sz = (i & 1) ? 2 : 1.5;
           ctx.fillRect(sx, sy, sz, sz);
         }
       }
     } else if (App.world.weather === 'Drought') {
       ctx.fillStyle = 'rgba(124, 68, 20, 0.08)';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillRect(camX * S, camY * S, canvas.width, canvas.height);
     }
 
     // --- PASS 4: DYNAMIC NIGHT & STORM LIGHTING LAYER ---
@@ -3313,6 +3314,7 @@ window.Sim = window.Sim || {};
       drawTurfStoryView(S);
     }
     drawDistrictZonesOverlay(S);
+    if (drawFrontierOverlay) drawFrontierOverlay(S);
     drawZoneFlashes(S);
     drawSelectionBoxes(S);
     drawActiveVignetteFocus(S);
@@ -3350,11 +3352,10 @@ window.Sim = window.Sim || {};
     const W = App.world.w;
     const H = App.world.h;
     const camZ = App.camera;
-    const isZoomed = Boolean(camZ && camZ.zoom > 1.0001);
-    const visMinY = isZoomed ? Math.max(0, Math.floor(camZ.y) - 1) : 0;
-    const visMaxY = isZoomed ? Math.min(H - 1, Math.ceil(camZ.y + camZ.h) + 1) : H - 1;
-    const visMinX = isZoomed ? Math.max(0, Math.floor(camZ.x) - 1) : 0;
-    const visMaxX = isZoomed ? Math.min(W - 1, Math.ceil(camZ.x + camZ.w) + 1) : W - 1;
+    const visMinY = camZ ? Math.max(0, Math.floor(camZ.y) - 1) : 0;
+    const visMaxY = camZ ? Math.min(H - 1, Math.ceil(camZ.y + camZ.h) + 1) : H - 1;
+    const visMinX = camZ ? Math.max(0, Math.floor(camZ.x) - 1) : 0;
+    const visMaxX = camZ ? Math.min(W - 1, Math.ceil(camZ.x + camZ.w) + 1) : W - 1;
     const isSpring = season === 'Spring';
     const isAutumn = season === 'Autumn';
     const isWinter = season === 'Winter';
@@ -3571,11 +3572,10 @@ window.Sim = window.Sim || {};
     const scenes = App.world && App.world.crimeScenes;
     if (!scenes || scenes.length === 0) return;
     const camZ = App.camera;
-    const isZoomed = Boolean(camZ && camZ.zoom > 1.0001);
-    const vMinX = isZoomed ? camZ.x * S - S : -S;
-    const vMaxX = isZoomed ? (camZ.x + camZ.w) * S + S : canvas.width + S;
-    const vMinY = isZoomed ? camZ.y * S - S : -S;
-    const vMaxY = isZoomed ? (camZ.y + camZ.h) * S + S : canvas.height + S;
+    const vMinX = camZ ? camZ.x * S - S : -S;
+    const vMaxX = camZ ? (camZ.x + camZ.w) * S + S : canvas.width + S;
+    const vMinY = camZ ? camZ.y * S - S : -S;
+    const vMaxY = camZ ? (camZ.y + camZ.h) * S + S : canvas.height + S;
 
     for (let i = 0; i < scenes.length; i++) {
       const cs = scenes[i];
@@ -3724,10 +3724,10 @@ window.Sim = window.Sim || {};
     const w = App.world;
     if (!w) return;
     const cam = App.camera;
-    const vMinX = (cam && cam.zoom > 1.0001) ? (cam.x - 2) * S : -S;
-    const vMaxX = (cam && cam.zoom > 1.0001) ? (cam.x + cam.w + 2) * S : canvas.width + S;
-    const vMinY = (cam && cam.zoom > 1.0001) ? (cam.y - 2) * S : -S;
-    const vMaxY = (cam && cam.zoom > 1.0001) ? (cam.y + cam.h + 2) * S : canvas.height + S;
+    const vMinX = cam ? (cam.x - 2) * S : -S;
+    const vMaxX = cam ? (cam.x + cam.w + 2) * S : canvas.width + S;
+    const vMinY = cam ? (cam.y - 2) * S : -S;
+    const vMaxY = cam ? (cam.y + cam.h + 2) * S : canvas.height + S;
     const fc = App.frameCounter || 0;
 
     const shoals = w.fishShoals;
@@ -3779,10 +3779,10 @@ window.Sim = window.Sim || {};
     const w = App.world;
     if (!w || !w.wildlife) return;
     const cam = App.camera;
-    const vMinX = (cam && cam.zoom > 1.0001) ? (cam.x - 2) * S : -S;
-    const vMaxX = (cam && cam.zoom > 1.0001) ? (cam.x + cam.w + 2) * S : canvas.width + S;
-    const vMinY = (cam && cam.zoom > 1.0001) ? (cam.y - 2) * S : -S;
-    const vMaxY = (cam && cam.zoom > 1.0001) ? (cam.y + cam.h + 2) * S : canvas.height + S;
+    const vMinX = cam ? (cam.x - 2) * S : -S;
+    const vMaxX = cam ? (cam.x + cam.w + 2) * S : canvas.width + S;
+    const vMinY = cam ? (cam.y - 2) * S : -S;
+    const vMaxY = cam ? (cam.y + cam.h + 2) * S : canvas.height + S;
 
     const list = w.wildlife;
     for (let i = 0; i < list.length; i++) {
@@ -4655,10 +4655,13 @@ window.Sim = window.Sim || {};
     lightCtx.globalAlpha = 1.0;
 
     // 3. Punch flickering radial light pools out of the darkness using pre-baked sprite
+    const camL = App.camera;
+    const lOffX = camL ? (camL.x * 16) : 0;
+    const lOffY = camL ? (camL.y * 16) : 0;
     lightCtx.globalCompositeOperation = 'destination-out';
     for (let i = 0; i < _lightCount; i++) {
-      const lx = _lightX[i];
-      const ly = _lightY[i];
+      const lx = _lightX[i] - lOffX;
+      const ly = _lightY[i] - lOffY;
       const lr = _lightR[i];
       const kind = _lightKind[i];
       let cutAlpha = 0.98;
@@ -4673,7 +4676,7 @@ window.Sim = window.Sim || {};
     lightCtx.globalAlpha = 1.0;
     lightCtx.globalCompositeOperation = 'source-over';
 
-    ctx.drawImage(lightCanvas, 0, 0);
+    ctx.drawImage(lightCanvas, lOffX, lOffY);
   }
 
   function drawBubbles(S) {
@@ -4719,9 +4722,9 @@ window.Sim = window.Sim || {};
 
       const hasNameplate = (npc.id === App.selectedNpcId) || (App.world && App.world.isPinned && App.world.isPinned(npc.id));
       const camZ = App.camera;
-      const vMinX = (camZ && camZ.zoom > 1.0001) ? camZ.x * S : 0;
-      const vMaxX = (camZ && camZ.zoom > 1.0001) ? (camZ.x + camZ.w) * S : canvas.width;
-      const vMinY = (camZ && camZ.zoom > 1.0001) ? camZ.y * S : 0;
+      const vMinX = camZ ? camZ.x * S : 0;
+      const vMaxX = camZ ? (camZ.x + camZ.w) * S : canvas.width;
+      const vMinY = camZ ? camZ.y * S : 0;
       const bx = Math.max(vMinX + 4, Math.min(vMaxX - boxW - 4, cx - boxW / 2));
       const by = Math.max(vMinY + 4, cy - boxH - (hasNameplate ? 25 : 7));
 

@@ -173,7 +173,7 @@ window.Sim = window.Sim || {};
   },
 
   isTileWalkable(t) {
-    return Boolean(t && t.type && t.type.walkable && !t.type.blocksMovement);
+    return Boolean(t && !t.frontierLocked && t.type && t.type.walkable && !t.type.blocksMovement);
   },
 
   canNpcPhysicallyClearNode(npc, tileDef) {
@@ -224,6 +224,7 @@ window.Sim = window.Sim || {};
         if (tp === T.WOOD_BRIDGE || tp === T.STONE_BRIDGE) bridgeCount++;
         if (tp === T.WATER || tp === T.FISH_TRAP || tp === T.FISHING_DOCK) waterTiles++;
         const sIdx = rowOff + sx;
+        if (!this._generatingMap && this.unlockedTileGrid && this.unlockedTileGrid[sIdx] === 0) continue;
         if (tp === T.WATER || tp === T.FISH_TRAP || tp === T.CLIFF || comp[sIdx] !== 0) continue;
         if (nextComp < 255) nextComp++;
         const cid = nextComp;
@@ -233,6 +234,7 @@ window.Sim = window.Sim || {};
         qx[tail] = sx;
         qy[tail] = sy;
         tail++;
+    const ug = (!this._generatingMap && this.unlockedTileGrid) ? this.unlockedTileGrid : null;
         while (head < tail) {
           const cx = qx[head];
           const cy = qy[head];
@@ -240,28 +242,28 @@ window.Sim = window.Sim || {};
           if (cx > 0) {
             const ni = cy * W + cx - 1;
             const ntp = this.grid[cy][cx - 1].type;
-            if (comp[ni] === 0 && ntp !== T.WATER && ntp !== T.FISH_TRAP && ntp !== T.CLIFF) {
+            if (comp[ni] === 0 && (!ug || ug[ni] !== 0) && ntp !== T.WATER && ntp !== T.FISH_TRAP && ntp !== T.CLIFF) {
               comp[ni] = cid; qx[tail] = cx - 1; qy[tail] = cy; tail++;
             }
           }
           if (cx + 1 < W) {
             const ni = cy * W + cx + 1;
             const ntp = this.grid[cy][cx + 1].type;
-            if (comp[ni] === 0 && ntp !== T.WATER && ntp !== T.FISH_TRAP && ntp !== T.CLIFF) {
+            if (comp[ni] === 0 && (!ug || ug[ni] !== 0) && ntp !== T.WATER && ntp !== T.FISH_TRAP && ntp !== T.CLIFF) {
               comp[ni] = cid; qx[tail] = cx + 1; qy[tail] = cy; tail++;
             }
           }
           if (cy > 0) {
             const ni = (cy - 1) * W + cx;
             const ntp = this.grid[cy - 1][cx].type;
-            if (comp[ni] === 0 && ntp !== T.WATER && ntp !== T.FISH_TRAP && ntp !== T.CLIFF) {
+            if (comp[ni] === 0 && (!ug || ug[ni] !== 0) && ntp !== T.WATER && ntp !== T.FISH_TRAP && ntp !== T.CLIFF) {
               comp[ni] = cid; qx[tail] = cx; qy[tail] = cy - 1; tail++;
             }
           }
           if (cy + 1 < H) {
             const ni = (cy + 1) * W + cx;
             const ntp = this.grid[cy + 1][cx].type;
-            if (comp[ni] === 0 && ntp !== T.WATER && ntp !== T.FISH_TRAP && ntp !== T.CLIFF) {
+            if (comp[ni] === 0 && (!ug || ug[ni] !== 0) && ntp !== T.WATER && ntp !== T.FISH_TRAP && ntp !== T.CLIFF) {
               comp[ni] = cid; qx[tail] = cx; qy[tail] = cy + 1; tail++;
             }
           }

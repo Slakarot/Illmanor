@@ -2890,9 +2890,22 @@ window.Sim = window.Sim || {};
     if (uiMarksEl && App.world) {
       const mStr = `\uD83E\uDE99 ${App.world.civicMarks || 0}`;
       if (uiMarksEl.textContent !== mStr) uiMarksEl.textContent = mStr;
-      const mTitle = `Civic Marks Treasury (Lifetime Earned: ${(App.world.stats && App.world.stats.civicMarksEarned) || 0})`;
+      const bd = App.world.civicMarksBreakdown || { prosperity: 0, petitions: 0, milestones: 0 };
+      const pVal = bd.prosperity || 0;
+      const petVal = bd.petitions || 0;
+      const msVal = bd.milestones || 0;
+      const mTitle = `Passive Town Prosperity: ${pVal}\nCompleted Petitions: ${petVal}\nCivic Milestones: ${msVal}`;
       if (uiMarksEl.title !== mTitle) uiMarksEl.title = mTitle;
+      if (typeof document !== 'undefined' && document.getElementById) {
+        const elP = document.getElementById('mb-prosperity');
+        const elPet = document.getElementById('mb-petitions');
+        const elMs = document.getElementById('mb-milestones');
+        if (elP) elP.textContent = String(pVal);
+        if (elPet) elPet.textContent = String(petVal);
+        if (elMs) elMs.textContent = String(msVal);
+      }
     }
+    if (App.frameCounter % 20 === 0) renderPetitionCard();
     if (uiMarketWrapEl && uiMarketEl && App.world) {
       const md = App.world.marketDay;
       if (md && md.active) {
@@ -6779,7 +6792,8 @@ window.Sim = window.Sim || {};
       ['#custom-names-modal .custom-names-dialog', '#custom-names-modal .custom-names-head'],
       ['#save-load-modal .custom-names-dialog', '#save-load-modal .custom-names-head'],
       ['#codex-modal .custom-names-dialog', '#codex-modal .custom-names-head'],
-      ['#whats-new-dialog', '#whats-new-dialog .whats-new-head']
+      ['#whats-new-dialog', '#whats-new-dialog .whats-new-head'],
+      ['#petition-card', '#petition-card .petition-head']
     ];
     for (let i = 0; i < pairs.length; i++) {
       const pEl = document.querySelector(pairs[i][0]);
@@ -6787,6 +6801,43 @@ window.Sim = window.Sim || {};
       if (pEl && hEl) makeDraggable(pEl, hEl);
     }
   }
+  function renderPetitionCard() {
+    if (typeof document === 'undefined' || !document.getElementById) return;
+    const cardEl = document.getElementById('petition-card');
+    if (!cardEl) return;
+    const w = App.world;
+    const pet = w && w.civicPetition;
+    if (!pet || !pet.active || App.inMainMenu) {
+      cardEl.classList.add('hidden');
+      return;
+    }
+    cardEl.classList.remove('hidden');
+    const titleEl = document.getElementById('petition-title');
+    const descEl = document.getElementById('petition-desc');
+    const rewEl = document.getElementById('petition-reward');
+    const fillEl = document.getElementById('petition-progress-fill');
+    const textEl = document.getElementById('petition-progress-text');
+    const dismissBtn = document.getElementById('btn-petition-dismiss');
+    if (dismissBtn && !dismissBtn._boundPet) {
+      dismissBtn._boundPet = true;
+      dismissBtn.addEventListener('click', () => {
+        if (App.world && App.world.dismissCivicPetition) {
+          App.world.dismissCivicPetition();
+          renderPetitionCard();
+        }
+      });
+    }
+    const status = w.getCivicPetitionProgress ? w.getCivicPetitionProgress() : { progress: pet.progress || 0, target: pet.target || 1 };
+    const pct = Math.max(0, Math.min(100, Math.round((status.progress / Math.max(1, status.target)) * 100)));
+    if (titleEl && titleEl.textContent !== pet.title) titleEl.textContent = pet.title;
+    if (descEl && descEl.textContent !== pet.desc) descEl.textContent = pet.desc;
+    const rewStr = `+${pet.reward || 15} \uD83E\uDE99`;
+    if (rewEl && rewEl.textContent !== rewStr) rewEl.textContent = rewStr;
+    if (fillEl) fillEl.style.width = `${pct}%`;
+    const progStr = `${status.progress} / ${status.target}`;
+    if (textEl && textEl.textContent !== progStr) textEl.textContent = progStr;
+  }
+
   // --- v2.9.1: "What's New" Patch Notes Modal ---
   const WHATS_NEW_KEY = 'illmanor_last_seen_version';
 

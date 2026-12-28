@@ -483,7 +483,7 @@
   },
 
   isPassableForPath(tile) {
-    if (!tile) return false;
+    if (!tile || tile.frontierLocked) return false;
     const T = Sim.CONFIG.TILES;
     const tp = tile.type;
     if (tp.blocksMovement) return false;
@@ -509,6 +509,7 @@
   // v1.0.5 + v1.3.0: Strict No-Corner-Cut validator + Unconditional One-Way Doorway Egress for anyone inside!
   canStepBetween(world, x0, y0, x1, y1) {
     if (!world.inBounds(x1, y1)) return false;
+    if (world.isTileUnlocked && !world.isTileUnlocked(x1, y1)) return false;
     const src = world.inBounds(x0, y0) ? world.grid[y0][x0] : null;
     const dest = world.grid[y1][x1];
     const T = Sim.CONFIG.TILES;
@@ -575,6 +576,7 @@
   },
 
   commitFootstep(world, nx, ny, baseCooldown = 0) {
+    if (world && world.isTileUnlocked && !world.isTileUnlocked(nx, ny)) return false;
     const T = Sim.CONFIG.TILES;
     // Safety guardrail: if any caller ever attempts an illegal diagonal corner-cut, divert orthogonally or abort!
     if (Math.abs(nx - this.x) === 1 && Math.abs(ny - this.y) === 1 && !this.canStepBetween(world, this.x, this.y, nx, ny)) {
@@ -1419,6 +1421,7 @@
       }
     }
 
+    if (world.isTileUnlocked && !world.isTileUnlocked(bt.x, bt.y)) { this.bridgeTarget = null; return false; }
     const dist = Math.abs(bt.x - this.x) + Math.abs(bt.y - this.y);
     if (dist === 1) {
       if (useStone && this.inventory.stone >= 2) {
@@ -1451,7 +1454,7 @@
       this.y = bt.y;
       const nextX = bt.x + dX;
       const nextY = bt.y + dY;
-      if (world.inBounds(nextX, nextY) && world.grid[nextY][nextX].type === T.WATER) {
+      if (world.inBounds(nextX, nextY) && (!world.isTileUnlocked || world.isTileUnlocked(nextX, nextY)) && world.grid[nextY][nextX].type === T.WATER) {
         this.bridgeTarget = {
           x: nextX, y: nextY, dirX: dX, dirY: dY, axis: bt.axis || (dX !== 0 ? 'ew' : 'ns'),
           nearX: bt.nearX, nearY: bt.nearY, farX: bt.farX, farY: bt.farY,
@@ -1849,7 +1852,7 @@
         if (sg[idx] === stamp) continue;
 
         const t = world.grid[ny][nx];
-        if (t.type === tileType && !t.onFire &&
+        if (!t.frontierLocked && t.type === tileType && !t.onFire &&
             (allowHighTemp || t.temp < 130) &&
             !this.isTargetBlacklisted(world, nx, ny) &&
             (!avoidTown || world.minDistToClanTown(nx, ny) >= 16) &&
@@ -1879,7 +1882,7 @@
       // Never cut diagonally across wall corners or doors even when fleeing hazard!
       if (i >= 4 && !this.canStepBetween(world, this.x, this.y, nx, ny)) continue;
       const t = world.grid[ny][nx];
-      if (t.type.walkable && !t.onFire && t.temp < minTemp) {
+      if (world.isTileWalkable(t) && !t.onFire && t.temp < minTemp) {
         minTemp = t.temp;
         coolest = { x: nx, y: ny };
       }

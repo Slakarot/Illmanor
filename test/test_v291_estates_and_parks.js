@@ -59,7 +59,7 @@ function test(name, fn) {
   console.log(`PASS: ${name}`);
 }
 
-test('1. All 25 src/*.js parse cleanly, BUILD_VERSION=v2.9.1, index.html ?v=311 & #whats-new-modal', () => {
+test('1. All 32 src/*.js parse cleanly, BUILD_VERSION=v2.9.1, index.html ?v=312 & #whats-new-modal', () => {
   for (const rel of SRC_ORDER) {
     new vm.Script(fs.readFileSync(path.join(ROOT, rel), 'utf8'), { filename: rel });
   }
@@ -67,9 +67,9 @@ test('1. All 25 src/*.js parse cleanly, BUILD_VERSION=v2.9.1, index.html ?v=311 
   assert.strictEqual(ctx.Sim.BUILD_VERSION, 'v2.9.1');
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.ok(html.includes('<title>Illmanor — v2.9.1</title>'), 'index.html title must show v2.9.1');
-  const matches = html.match(/\?v=311/g) || [];
-  assert.ok(matches.length >= 26, `expected >= 26 ?v=311 tags, got ${matches.length}`);
-  assert.strictEqual((html.match(/\?v=310/g) || []).length, 0, 'no stale ?v=310 tags should remain');
+  const matches = html.match(/\?v=312/g) || [];
+  assert.ok(matches.length >= 33, `expected >= 33 ?v=312 tags, got ${matches.length}`);
+  assert.strictEqual((html.match(/\?v=311/g) || []).length, 0, 'no stale ?v=311 tags should remain');
   assert.ok(html.includes('id="whats-new-modal"'), 'index.html must include #whats-new-modal');
   assert.ok(html.includes('id="menu-version-badge"'), 'index.html must include #menu-version-badge');
 });

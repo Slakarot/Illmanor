@@ -17,59 +17,70 @@ emergent-sim/
 ├── AGENTS.md           # Architecture, rules, & roadmap for AI coding agents
 ├── index.html          # Topbar telemetry, speed/view controls, Canvas, & 3-tab Sidebar (Inspector | Roster | World Stats)
 ├── style.css           # Dark-mode telemetry UI, responsive ultrawide container-query canvas, & tab styling
-├── test/               # 29 Node.js verification suites (test_*.js) & regression_baseline.json
-└── src/
-    ├── config.js       # Sim.CONFIG (~0.3k L): Dark-survival palette, 28d seasons & ages, tools, tiles, names
-    ├── meta.js         # Sim.Meta (~0.25k L): Persistent Archetypal Codex (36 entries), lifetime stats & 4 opt-in perks
-    ├── logger.js       # Sim.Logger (~0.4k L): 6000-slot Black Box flight recorder (LOOP_WARN, FIRE_ORIGIN, ESTATE_EXPAND)
-    ├── audio.js        # Sim.Audio (~0.5k L): file://-safe .ogg BGM, 6-stem spatial ambience mixer (incl. wildfire & optional tavern) & stingers
-    ├── traits.js       # Sim.TRAITS & Sim.CALLINGS (~0.7k L): 36-trait registry, Mendelian DNA, Double-Life rules, 9 callings (incl. Gravetender & Tavernkeep)
-    ├── appearances.js  # Sim.Appearances (~1.1k L): Packed 32-bit lookBits genetics, Mendelian inheritance & 64x64 paper-doll portrait compositor
-    ├── stage_renderer.js # Sim.StageRenderer (~0.8k L): 256x144 pixel-buffer Chronicle Stage, unified 1px silhouette sprites, Fire Emblem clashes & crime cutscenes
-    ├── world.js          # Sim.World Core (~2.2k L): Constructor (monomorphic state), map/tile gen, pins, Chronicle, step() & spawning
-    ├── world_path.js     # Sim.World.prototype (~1.0k L): Tile LUTs, prop registries, LOS, roads/bridges, specialist & VIP lookups
-    ├── world_env.js      # Sim.World.prototype (~2.3k L): Ecology, lighting, seasons/weather, blazes/fire, physics, crops & wildlife
-    ├── world_estates.js  # Sim.World.prototype (~3.1k L): Rooms, estates, deeds, plots, Tavern, Boarding Halls & cemetery
-    ├── world_politics.js # Sim.World.prototype (~2.1k L): Council, elections, charter votes, decrees, pardons, feuds & clans
-    ├── world_crime.js    # Sim.World.prototype (~3.0k L): Cases, forensics, gaol, Outlands/exiles, tribunals & secret societies
-    ├── npc.js          # Sim.NPC Core (~1.9k L): Constructor, Sim.NPCHelpers, traits/callings, mood, step & dispatcher
-    ├── npc_movement.js # Sim.NPC.prototype (~1.3k L): BFS pathing, doors, bridges, Watchdog & LOOP_WARN auto-breaker
-    ├── npc_survival.js # Sim.NPC.prototype (~1.3k L): Foraging, curing racks, firewood, warmth, beds & firefighting
-    ├── npc_estates.js  # Sim.NPC.prototype (~2.2k L): Cabin blueprints, wing annexes, Stone Manors, ruin recovery & turf feuds
-    ├── npc_social.js   # Sim.NPC.prototype (~1.7k L): Courtship, kinship, childhood, gossip/rumors, leisure & cairns
-    ├── npc_crime.js    # Sim.NPC.prototype (~1.7k L): Dark urges, murder, arson, theft, combat, forensics & exile
-    ├── save.js         # Sim.Save (~0.4k L): Base64 TypedArray serialization, IndexedDB (autosave + 3 slots) & .json export/import
-    ├── dvr.js          # Sim.DVR (~0.2k L): Zero-tick-overhead 160-slot Chronicle Stage vignette event ring buffer (full-grid DVR retired in v2.2.0b)
-    ├── renderer.js     # Sim.Renderer (~2.0k L): Canvas 2D terrain cache, estates/turf outlines, pawns, lighting & reticles
-    ├── ui_tips.js      # Sim.UITips (~0.3k L): First-click contextual UI tip popover & localStorage persistence
-    ├── ui.js           # Sim.UI (~1.7k L): HUD, Roster, 📌 Watchlist, Hover Tooltip, Estate Deed Inspector, Chronicle & DevLog
-    └── main.js         # Sim.App (~1.2k L): Shared view state, offscreen sprite/snow-LUT atlases, hover/click controls & loop
+├── test/               # Node.js verification suites (test_*.js), load_sim.js & regression_baseline.json
+└── src/                # 32 Modular Vanilla JS files (global window.Sim namespace)
+    ├── config.js               # Sim.CONFIG (1,045 L): Palette, 28d seasons & ages, tools, tiles, PATCH_NOTES, Sim.isCivicEstate
+    ├── meta.js                 # Sim.Meta (337 L): Persistent Archetypal Codex (36 entries), lifetime stats & 4 opt-in perks
+    ├── logger.js               # Sim.Logger (380 L): 6000-slot Black Box flight recorder (LOOP_WARN, FIRE_ORIGIN, ESTATE_EXPAND)
+    ├── audio.js                # Sim.Audio (1,160 L): file://-safe .ogg BGM, 6-stem spatial ambience mixer & stingers
+    ├── traits.js               # Sim.TRAITS & Sim.CALLINGS (1,148 L): 36-trait registry, Mendelian DNA, Double-Life rules, 9 callings
+    ├── appearances.js          # Sim.Appearances (1,156 L): Packed 32-bit lookBits genetics & 64x64 paper-doll portrait compositor
+    ├── stage_renderer.js       # Sim.StageRenderer (3,899 L): 256x144 pixel-buffer Chronicle Stage & crime/execution cutscenes
+    ├── world.js                # Sim.World Core (4,314 L): Constructor, map/tile gen, pins, Chronicle, step() & spawning
+    ├── world_path.js           # Sim.World.prototype (1,946 L): Tile LUTs, prop registries, LOS, isTileWalkable, roads/bridges & VIPs
+    ├── world_env.js            # Sim.World.prototype (2,936 L): Ecology, lighting, seasons/weather, blazes/fire, physics & wildlife
+    ├── world_estates.js        # Sim.World.prototype (4,701 L): recalculateRooms, estates, naming, clutter, vacancy & crop plots
+    ├── world_civic.js          # Sim.World.prototype (1,744 L): Civic zones, isFootprintClear, Town Hall, Boarding Halls & Cemetery
+    ├── world_sandbox.js        # Sim.World.prototype (2,979 L): Placeables, Arenas, Decor, Fishing, Market Day, Zoning & Industrial Quarter
+    ├── world_politics.js       # Sim.World.prototype (3,107 L): Council, elections, charter votes, decrees, pardons, feuds & clans
+    ├── world_crime.js          # Sim.World.prototype (4,469 L): Cases, forensics, gaol, Outlands/exiles, tribunals & secret societies
+    ├── npc.js                  # Sim.NPC Core (6,746 L): Constructor, Sim.NPCHelpers, traits/callings, mood, step & dispatcher
+    ├── npc_movement.js         # Sim.NPC.prototype (2,361 L): BFS pathing, doors, bridges, Watchdog & LOOP_WARN auto-breaker
+    ├── npc_survival.js         # Sim.NPC.prototype (5,503 L): Foraging, curing racks, firewood, warmth, beds & firefighting
+    ├── npc_estates.js          # Sim.NPC.prototype (5,087 L): Housing claims, turf feuds, salvage/clear, blueprints, annexes & furnishing
+    ├── npc_civic_build.js      # Sim.NPC.prototype (2,554 L): Cobble roads, Town Jail, Tavern, Town Hall, Boarding Halls & Workshops
+    ├── npc_burial_and_morgue.js # Sim.NPC.prototype (1,477 L): Burials, dieV120/stepCallingDutyV120 wrappers, Morgue Slab & Undertaker
+    ├── npc_specialists.js      # Sim.NPC.prototype (2,803 L): Renovations, ledger desks, Blacksmith, Bodyguard, Cultivator, Sleuth & Alchemist
+    ├── npc_social.js           # Sim.NPC.prototype (5,774 L): Courtship, kinship, childhood, gossip/rumors, park life, leisure & cairns
+    ├── npc_crime.js            # Sim.NPC.prototype (8,002 L): Dark urges, murder, arson, theft, combat, forensics, societies & exile
+    ├── save.js                 # Sim.Save (1,078 L): Base64 TypedArray serialization, IndexedDB (autosave + 3 slots) & .json export/import
+    ├── dvr.js                  # Sim.DVR (758 L): Zero-tick-overhead 160-slot Chronicle Stage vignette event ring buffer
+    ├── renderer_sprites.js     # Sim.initRendererSprites (963 L): Pre-baked 16x16 pixel-art prop & auto-tiling fence sprite cache
+    ├── renderer.js             # Sim.Renderer Core (4,781 L): Terrain cache, draw(), trees, pawns, particles, lighting & bubbles
+    ├── renderer_overlays.js    # Sim.initRendererOverlays (2,754 L): Turf/Danger views, selection boxes, VFX pools, zones & ghosts
+    ├── ui_tips.js              # Sim.UITips (327 L): First-click contextual UI tip popover & localStorage persistence
+    ├── ui.js                   # Sim.UI (6,986 L): HUD, Roster, Watchlist, Hover Tooltip, Inspector, Chronicle, Modals & DevLog
+    └── main.js                 # Sim.App (2,949 L): Shared view state, offscreen sprite/snow-LUT atlases, input & loop
 ```
 
-### 6-File `Sim.World`, 6-File `Sim.NPC` & 3-File `Sim.App` View Ownership Map
-* **Load Order in `index.html` (`?v=251`):** `config` -> `meta` -> `logger` -> `audio` -> `traits` -> `appearances` -> `stage_renderer` -> `world` -> `world_path` -> `world_env` -> `world_estates` -> `world_politics` -> `world_crime` -> `npc` -> `npc_movement` -> `npc_survival` -> `npc_estates` -> `npc_social` -> `npc_crime` -> `save` -> `dvr` -> `renderer` -> `ui` -> `main`.
-* **`Sim.World` Modules (`271` methods, `13,638` lines total):**
-  1. **`src/world.js` (Core Class, State & Master Tick — 28 methods, 2,216 lines):** Centralized `World` constructor (all pre-allocated TypedArrays, `propsByType` registries, `wildlife`, `societies`, and flat JSON-serializable state), `generateMap`, `createTile`, `setTile`, `renameNpc`, `getDangerForecast`, `step()`, Chronicle/pins, migrations, `evaluateCivicCallingVacancies`, and `getSpecialistCoverage`.
-  2. **`src/world_path.js` (LUTs, Registries, Routing & Lookups — 46 methods, 1,037 lines):** `initTileRegistries`, `_syncTileRegistry`, tile flag helpers, `inBounds`, `hasLineOfSight`, `isSameRiverBank`, `isPublicRightOfWay`, roads/bridges, `ejectNpcToClearExterior`, `findAccessibleSpecialistProp`, `findMorgueSlabForNpc`, saturation helpers, and VIP threat cache.
-  3. **`src/world_env.js` (Ecology, Lighting, Weather, Fire & Wildlife — 51 methods, 2,306 lines):** `refreshEcoCounts`, flora scatter/seeding, `lightGrid` / lanterns / snuffing, `updateSeasonFromDay`, `computeTargetAmbientTemp`, blazes / `igniteTile` / `stepDroughtWildfire`, `stepPhysics`, `stepStoragePhysics`, `stepCultivatorPlots`, and `world.wildlife` herd ticks.
-  4. **`src/world_estates.js` (Rooms, Estates, Civic Zones & Graves — 56 methods, 3,054 lines):** `recalculateRooms`, `refreshEstateResidentCache`, `getTileOwnershipInfo`, `estateHasCultivatorInfra`, `releaseVacatedEstateIfEmpty`, crop plots, Tavern, Boarding Halls (`isNearBoardingHallZone`), Cemetery/cairns, and bloodied-room/corpse queries.
-  5. **`src/world_politics.js` (Council, Elections, Feuds & Clans — 36 methods, 2,059 lines):** `createCouncilState`, corruption/relief helpers, Cemetery & Tavern Charter votes, `evaluateCouncilElections`, `stepSelfDealingPardons`, `stepCouncilDecrees`, feud/brawl-truce pairs, and emergent Clans/schisms.
-  6. **`src/world_crime.js` (Forensics, Gaol, Outlands, Tribunals & Societies — 54 methods, 2,966 lines):** Murder/arson case registries, suspect boards, `imprisonConvict`, Outlands/exiles, nocturnal raids, custody helpers, `evaluateTribunals`, `evaluateTheftTribunals`, `stepCrimeScenes`, and `world.societies` lifecycle/collapse.
-* **`Sim.NPC` Modules (`167` methods):**
-  1. **`src/npc.js` (Core Class, State & Master Tick — 38 methods):** `Sim.BUILD_VERSION`, `Sim._stampGrid` BFS typed-array buffers, `Sim.NPCHelpers` (`DIRS_4`, `DIRS_8`), `constructor`, trait/calling/trust/carry getters, work-errand & yield/condemned state helpers (`commitWorkErrand`, `hasActiveWorkErrand`, `isYieldingState`, `completeCondemnedEscapeIntoExile`), `assessSituation`, `updateMood`, `say`, `observeAndLearn`, `step`, `runActiveDecision`, `stepCallingDuty`, and `die`.
-  2. **`src/npc_movement.js` (Navigation, Doors & Oscillation/Watchdog — 35 methods):** `findNextStepBFS` (with night lit-corridor preference for `Paranoid`/`Coward` & 2-pass rival-yard detouring via `isRivalTurfYardTile`), `findNearestReachableTile`, `findNearestReachableStorage`, `moveToward`, `moveAdjacentTo`, `canStepBetween`, `isPassableForPath`, `findHomeTile`, `nudgeOffDoorwayIfIdle`, `stepExitIndoorsFirst`, `workOnBridge`, `stepCommittedJourney`, `recordActionAndJourney` (`LOOP_WARN`), and `evaluateStuckWatchdog` (`PATH_WARN`).
-  3. **`src/npc_survival.js` (Needs, Foraging, Curing & Shelter — 19 methods):** `withdrawFoodFromStorage`, `handleStorageAndPreservation`, `countConcurrentStructureBuilders`, `tryBuildStorageStructure`, `seekAndHarvest`, `tryCraftTool`, `handleWarmthNeed`, `stepIndoorHomeLife`, `stepNightSleep`, `tryDouseNearbyFire`, `tryHealWounded`, `tryPlantBerryGrove`, and `tryRelightDuskLamps`.
-  4. **`src/npc_estates.js` (Construction, Multi-Room Annexes, Lamps & Turf — 22 methods):** `getHousingTierInfo`, `syncHomeRoom`, `recordSavedHomeShells`, `hasCoolingDamagedHome`, `tryStartDamagedHomeRepair`, `tryClaimEmptyHome`, `handleBuildingAndGathering`, `trySalvageRuin`, `stepLightMaintenance`, `planHomeProject`, `planAnnexWingProject`, `workOnHomeProject`, `maintainAndFurnishHome` (including Porch Lanterns & Stone Manor Braziers), `tryBuildCivicLamp`, `ensureTurfFeudCounted`, and `triggerTerritoryFeud`.
-  5. **`src/npc_social.js` (Relationships, Youth, Rumors & Cairns — 21 methods):** `mergeHouseholds`, `tryCourtship`, `isCloseKin`, `handleAffairDiscovery`, `tryReproduce`, `tryGiftFood`, `tryCaregiveFamily`, `tryAdoptOrphan`, `stepChildhood`, `stepElderMentorship`, `gossipNearFire`, `spreadMurderGossip`, `stepGriefAndMemorial`, and `stepLeisureAndSocial`.
-  6. **`src/npc_crime.js` (Dark Urges, Murder, Arson, Theft, Lamp Snuffing & Justice/Exile — 32 methods):** `getSuspicion`/`addSuspicion`, `getCrimeSightRanges`, `canSnuffLamps`, `trySnuffLampBeforeCrime`, `stepCondemnedFugitive`, `stepPursuingCondemned`, `haltAllNonLethalAttackersOnYield`, `stepExileBufferRetreat`, `alertWitnessesAndDefenders`, `tryDesperationCrime`, `tryTurfWarRetaliation`, `checkCampTrespassers`, `handleCombatKill`, `stepCombat`, `stepWashBlood`, `executeSecretMurder`, `tryBloodthirstyHunt`, `tryPremeditatedMurder`, `checkCrimeSceneDiscovery`, `stepInvestigateMurder`, `tryCovetousPilfer`, `tryPyromaniacArson`, and `tryPoacherSkim`.
-* **`Sim.App` View / Controller Modules (`64` functions sharing single `Sim.App` state):**
-  1. **`src/renderer.js` (`Sim.Renderer` — 26 functions):** `bakeTerrainCache`, `draw`, `drawForestTrees`, `drawConversationLinks`, `drawVillagerPawns`, `stepAndDrawParticles`, `drawDynamicLighting`, `getPorchLanternOffset`, `drawEstatePerimeterEdges`, `drawEstateTurfHighlights`, `drawSelectionBoxes`, `drawDeathMarkers`, `drawChroniclePings`, `drawBubbles`, and ring-buffer spawners (`spawnParticle`, `spawnChroniclePing`, `spawnDeathMarker`).
-  2. **`src/ui.js` (`Sim.UI` — 29 functions):** `updateHUD`, `renderRoster`, `createRosterRowRecord`, `renderWorldStats`, `renderInspector` (including **Estate Property Deeds**), `updateTileHoverTooltip`, `selectEstateById`, `formatNpcLink`, `setSidebarTab`, `selectNpcById`, `reconcileTrackedNpcDeaths`, Chronicle `'All'`/category filter/ping handlers (`isChronicleEntryVisible`, `onChronicleEvent`, `rebuildChronicleDOM`, `loadChronicleFilters`), and Black Box export (`copyDevLog`, `exportDevLog`).
-  3. **`src/main.js` (`Sim.App` — 9 functions):** `Sim.App` single-source-of-truth state & offscreen atlas buffers, `bakeTileAtlas`, `bakeSnowLutAndWinterSprites`, `ensureSeasonalAtlas`, `initSimulation`, `stepSimulation`, `(hoverX, hoverY)` coordinate-gated mousemove & canvas hit-testing, topbar speed/view/reset controls, keyboard shortcuts (`Esc`, `Shift+L`), and crash-proof `loop()`.
-
-*Note on Cache Busting:* When adding new properties to `Sim.CONFIG` or `Sim.NPC`, bump the `?v=XX` query string on the `<script>` tags in `index.html` and `Sim.BUILD_VERSION` in `src/npc.js` (displayed live in `#ui-version`).
-
----
+### 8-File `Sim.World`, 9-File `Sim.NPC`, 3-File `Sim.Renderer` & UI Ownership Map
+* **Load Order in `index.html` (`?v=312`):** `config` -> `meta` -> `logger` -> `audio` -> `traits` -> `appearances` -> `stage_renderer` -> `world` -> `world_path` -> `world_env` -> `world_estates` -> `world_civic` -> `world_sandbox` -> `world_politics` -> `world_crime` -> `npc` -> `npc_movement` -> `npc_survival` -> `npc_estates` -> `npc_civic_build` -> `npc_burial_and_morgue` -> `npc_specialists` -> `npc_social` -> `npc_crime` -> `save` -> `dvr` -> `renderer_sprites` -> `renderer` -> `renderer_overlays` -> `ui_tips` -> `ui` -> `main`.
+* **Load-Order Dependencies:** `npc_burial_and_morgue.js` wraps `Sim.NPC.prototype.die` (`dieV120`) and `stepCallingDuty` (`stepCallingDutyV120`), so it **must** load after `npc.js`. `npc_crime.js` wraps `tryHealWounded` and `stepGriefAndMemorial`, so it **must** load after `npc_survival.js` and `npc_social.js`. `renderer_sprites.js` and `renderer_overlays.js` register `Sim.initRendererSprites` / `Sim.initRendererOverlays` before `renderer.js` invokes them inside `Sim.initRenderer(App)` (sharing `Sim.Renderer._state`).
+* **`Sim.World` Modules (8 files, 25,596 lines total):**
+  1. **`src/world.js` (4,314 L):** Core constructor, map/tile gen, pins, Chronicle, `step()`, spawning, civic calling vacancies & specialist coverage.
+  2. **`src/world_path.js` (1,946 L):** Tile LUTs, registries, `isTileWalkable`, LOS, roads/bridges, specialist/morgue lookups & VIP threat cache.
+  3. **`src/world_env.js` (2,936 L):** Ecology, lighting, seasons/weather, blazes/fire, cellular physics, storage spoilage, crops & wildlife ticks.
+  4. **`src/world_estates.js` (4,701 L):** `recalculateRooms()`, room/estate queries, `isCustodyRoom()`, resident cache, dynamic display naming, ambient clutter maturity, vacancy/derelict watchdog, Cultivator plots & bed stamping.
+  5. **`src/world_civic.js` (1,744 L):** Civic zone checks (Tavern, Gaol, MootHall, BoardingHall, Cemetery), `isTileInAnyCivicZone`, `overlapsAnyPlannedProject`, `isFootprintClear`, Town Hall planning, Cemetery consecration & corpse queries.
+  6. **`src/world_sandbox.js` (2,979 L):** Player placeables & Arenas, Seasonal Decor, Fishing docks, Market Day (IMPULSE_TRINKETS, MERCHANT_DEAL_BARKS, BARTER_GOODS), District Zoning & Smart Clear (`Sim.isTileClearable`), Industrial Quarter & unified stockpile helpers.
+  7. **`src/world_politics.js` (3,107 L):** Council, elections, charter votes, decrees, pardons, feuds & emergent Clans/schisms.
+  8. **`src/world_crime.js` (4,469 L):** Cases, forensics, gaol, Outlands/exiles, nocturnal raids, tribunals & secret societies.
+* **`Sim.NPC` Modules (9 files, 40,294 lines total):**
+  1. **`src/npc.js` (6,746 L):** Core class, `Sim.BUILD_VERSION`, `Sim._stampGrid` BFS buffers, `Sim.NPCHelpers`, constructor, traits/callings, mood, `say()`, `step()`, dispatcher & `die()`.
+  2. **`src/npc_movement.js` (2,361 L):** BFS pathing, doors, bridges, Watchdog & `LOOP_WARN` auto-breaker.
+  3. **`src/npc_survival.js` (5,503 L):** Foraging, curing racks, firewood, warmth/hearth handoff, beds, firefighting & lamp relighting.
+  4. **`src/npc_estates.js` (5,087 L):** Housing tiers/claims, turf feuds, salvage/clear-zone sweeps, light maintenance, blueprints, wing annexes, furnishing, civic lamps & squatters.
+  5. **`src/npc_civic_build.js` (2,554 L):** Cobble roads, Town Jail, Tavern (incl. in-place breach repair), Town Hall, Boarding Halls & Industrial Quarter workshops.
+  6. **`src/npc_burial_and_morgue.js` (1,477 L):** Cemetery/cairn burials, `dieV120` & `stepCallingDutyV120` wrappers, Morgue Slab crafting, autopsy & Undertaker custody loop.
+  7. **`src/npc_specialists.js` (2,803 L):** Tier 2/3 Estate Renovations, ledger desk placement + jail exclusion, Blacksmith, VIP bodyguard, Cultivator, Sleuth & Alchemist.
+  8. **`src/npc_social.js` (5,774 L):** Courtship, kinship, childhood, gossip/rumors, park bench rest & admire, leisure & cairns.
+  9. **`src/npc_crime.js` (8,002 L):** Dark urges, murder, arson, theft, lamp snuffing, combat, forensics, societies & exile.
+* **`Sim.Renderer` & View/Controller Modules (5 files, 18,434 lines total):**
+  1. **`src/renderer_sprites.js` (963 L):** `paintPixelProp`, `ensurePropSprites`, `bakeAmbientClutterLayer`, `blitPropSprite`, `getTimberFenceMask` & `FENCE_SPRITE_KEYS`.
+  2. **`src/renderer.js` (4,781 L):** `Sim.initRenderer(App)` coordinator (`Sim.Renderer._state`), `bakeTerrainCache()`, `draw()`, trees, crime scenes, fish, wildlife, conversation links, pawns, particles, dynamic lighting, dollhouse interiors & bubbles.
+  3. **`src/renderer_overlays.js` (2,754 L):** `Sim.initRendererOverlays`, Turf/Danger overlays, selection boxes, VFX pools (`floatLabels`, `zoneFlashes`, `tomatoFx`, `anvilFx`, `smiteFx`), Market Day, Industrial Workshops, district zone overlay & placement ghosts.
+  4. **`src/ui_tips.js` (327 L) & `src/ui.js` (6,986 L):** First-click UI tips, HUD, Roster, Watchlist, Hover Tooltip, Inspector, Estate Deeds, Chronicle, draggable modals & DevLog.
+  5. **`src/main.js` (2,949 L):** Shared `Sim.App` state & offscreen atlases, input hit-testing, topbar controls, keyboard shortcuts & crash-proof `loop()`.
 
 ## 3. Critical Performance & Stability Constraints (DO NOT VIOLATE)
 Earlier iterations suffered main-thread freezes from recursive functions and garbage-collection (GC) churn. Preserve these engineering guardrails at all times:
@@ -82,7 +93,7 @@ Earlier iterations suffered main-thread freezes from recursive functions and gar
 
 ---
 
-## 4. Current Baseline Capabilities (`v2.9.1` / `?v=311`)
+## 4. Current Baseline Capabilities (`v2.9.1` / `?v=312`)
 * **Estate Renovations, Solid Fences, Park Interactions, Jail-Desk Fix & "What's New" Modal (`v2.9.1` / `?v=311` — `src/config.js`, `src/world_estates.js`, `src/save.js`, `src/npc.js`, `src/npc_movement.js`, `src/npc_estates.js`, `src/npc_crime.js`, `src/npc_social.js`, `src/renderer.js`, `src/ui.js`, `src/main.js`, `style.css`, `index.html`, `test/test_v291_estates_and_parks.js`):**
   * **Estate Renovations (Tier 2 & Tier 3):** Homeowners with coin (`12`/`24`), Hardwood (`4`/`5`), and Granite (`4`/`6`) can upgrade homes via `tryRenovateHomeEstate()` into **Tier 2 Granite & Hardwood Homesteads** (`ASHLAR_WALL`s, glazed hardwood floor, stone chimney, `0.72×` winter chill, `+4` daily comfort) and **Tier 3 Gilded Manors** (Mayor/Treasurer/Sheriff, Genius/Master Mason, Syndicate Kingpin, or `>= 36` coin; slate cornice, gilded trim, hearth-room rugs, porch lanterns & door banner, `0.60×` winter chill, `+7` daily comfort, `Proud` mood). Passing poor/envious villagers take a deterministic wealth-envy tick (`MANOR_ENVY`); burglars and Syndicate extortionists weigh Tier 2/3 estates higher. Persisted on `estateHistory.renovationTier`.
   * **Solid Fences & Living Park Life:** Set `T.DECOR_FENCE` to `walkable: false, blocksMovement: true` (blocked in `isPassableForPath()`) while keeping benches, lamps, flowerbeds, etc. walkable. Added `stepBenchRestAndParkAdmire()` for resting on open benches (recovering energy/psyche, sparking chats with seated neighbors within 2 tiles) and admiring fountains/statues/flowerbeds (including occasional coin wishes).

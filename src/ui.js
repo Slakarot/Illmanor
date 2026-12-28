@@ -6653,10 +6653,15 @@ window.Sim = window.Sim || {};
     };
   }
 
-  function resetDraggablePanels() {
+  function resetDraggablePanel(panelEl) {
+    if (!panelEl) return false;
     for (let i = 0; i < _draggableRegistry.length; i++) {
       const rec = _draggableRegistry[i];
-      if (!rec || !rec.panelEl || !rec.moved) continue;
+      if (!rec || rec.panelEl !== panelEl) continue;
+      if (!rec.moved) {
+        if (rec.panelEl.classList) rec.panelEl.classList.remove('is-dragging', 'is-floated');
+        return false;
+      }
       const s = rec.panelEl.style;
       const o = rec.orig;
       s.position = o.position;
@@ -6666,11 +6671,24 @@ window.Sim = window.Sim || {};
       s.bottom = o.bottom;
       s.width = o.width;
       s.height = o.height;
+      s.maxHeight = o.maxHeight;
       s.margin = o.margin;
       s.transform = o.transform;
       s.zIndex = o.zIndex;
-      if (rec.panelEl.classList) rec.panelEl.classList.remove('is-dragging');
+      if (rec.panelEl.classList) {
+        rec.panelEl.classList.remove('is-dragging');
+        rec.panelEl.classList.remove('is-floated');
+      }
       rec.moved = false;
+      return true;
+    }
+    return false;
+  }
+
+  function resetDraggablePanels() {
+    for (let i = 0; i < _draggableRegistry.length; i++) {
+      const rec = _draggableRegistry[i];
+      if (rec && rec.panelEl && rec.moved) resetDraggablePanel(rec.panelEl);
     }
   }
 
@@ -6678,6 +6696,8 @@ window.Sim = window.Sim || {};
     if (!panelEl || !handleEl || handleEl._draggableBound) return false;
     handleEl._draggableBound = true;
     const margin = (opts && typeof opts.margin === 'number') ? opts.margin : 8;
+    const lockHeight = Boolean(opts && opts.lockHeight);
+    const resizable = Boolean(opts && opts.resizable);
     const ignoreSel = 'button, input, select, textarea, a, label, .tab-btn, .rename-inline-btn, [data-action], [data-tab]';
     if (handleEl.classList) handleEl.classList.add('is-draggable-handle');
 
@@ -6694,6 +6714,7 @@ window.Sim = window.Sim || {};
         bottom: ps.bottom || '',
         width: ps.width || '',
         height: ps.height || '',
+        maxHeight: ps.maxHeight || '',
         margin: ps.margin || '',
         transform: ps.transform || '',
         zIndex: ps.zIndex || ''
@@ -6706,6 +6727,7 @@ window.Sim = window.Sim || {};
       window.addEventListener('resize', resetDraggablePanels);
     }
 
+    let pendingDrag = false;
     let dragging = false;
     let pointerId = null;
     let startX = 0;
@@ -6721,7 +6743,8 @@ window.Sim = window.Sim || {};
       const rect = (typeof panelEl.getBoundingClientRect === 'function')
         ? panelEl.getBoundingClientRect()
         : { left: 0, top: 0, width: 260, height: 180 };
-      dragging = true;
+      pendingDrag = true;
+      dragging = false;
       pointerId = e.pointerId;
       startX = e.clientX || 0;
       startY = e.clientY || 0;
@@ -6729,45 +6752,61 @@ window.Sim = window.Sim || {};
       origTop = rect.top;
       panelW = rect.width || 260;
       panelH = rect.height || 180;
-      rec.moved = true;
-      if (panelEl.style) {
-        panelEl.style.position = 'fixed';
-        panelEl.style.left = `${Math.round(origLeft)}px`;
-        panelEl.style.top = `${Math.round(origTop)}px`;
-        panelEl.style.right = 'auto';
-        panelEl.style.bottom = 'auto';
-        panelEl.style.margin = '0';
-        panelEl.style.transform = 'none';
-        if (panelW > 0) panelEl.style.width = `${Math.round(panelW)}px`;
-      }
-      if (panelEl.classList) panelEl.classList.add('is-dragging');
-      try {
-        if (handleEl.setPointerCapture && pointerId !== undefined) handleEl.setPointerCapture(pointerId);
-      } catch (_) {}
-      if (typeof e.preventDefault === 'function') e.preventDefault();
     });
 
     const onMove = (e) => {
-      if (!dragging || !e) return;
+      if ((!pendingDrag && !dragging) || !e) return;
       if (pointerId !== null && e.pointerId !== undefined && e.pointerId !== pointerId) return;
+      const dx = (e.clientX || 0) - startX;
+      const dy = (e.clientY || 0) - startY;
       const vw = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1280;
       const vh = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 720;
-      const rawLeft = origLeft + ((e.clientX || 0) - startX);
-      const rawTop = origTop + ((e.clientY || 0) - startY);
-      const c = clampDragPosition(rawLeft, rawTop, panelW, panelH, vw, vh, margin);
+      if (!dragging) {
+        if (Math.hypot(dx, dy) < 5) return;
+        dragging = true;
+        pendingDrag = false;
+        rec.moved = true;
+        const maxH = Math.max(180, vh - margin * 2);
+        const clampedH = Math.min(Math.round(panelH), maxH);
+        if (panelEl.style) {
+          panelEl.style.position = 'fixed';
+          panelEl.style.left = `${Math.round(origLeft)}px`;
+          panelEl.style.top = `${Math.round(origTop)}px`;
+          panelEl.style.right = 'auto';
+          panelEl.style.bottom = 'auto';
+          panelEl.style.margin = '0';
+          panelEl.style.transform = 'none';
+          if (panelW > 0) panelEl.style.width = `${Math.round(panelW)}px`;
+          if (lockHeight && panelH > 0) panelEl.style.height = `${clampedH}px`;
+          panelEl.style.maxHeight = `${maxH}px`;
+        }
+        panelH = lockHeight ? clampedH : Math.min(panelH, maxH);
+        if (panelEl.classList) {
+          panelEl.classList.add('is-floated');
+          panelEl.classList.add('is-dragging');
+        }
+        try {
+          if (handleEl.setPointerCapture && pointerId !== undefined) handleEl.setPointerCapture(pointerId);
+        } catch (_) {}
+      }
+      const c = clampDragPosition(origLeft + dx, origTop + dy, panelW, panelH, vw, vh, margin);
       if (panelEl.style) {
         panelEl.style.left = `${c.left}px`;
         panelEl.style.top = `${c.top}px`;
       }
+      if (typeof e.preventDefault === 'function') e.preventDefault();
     };
 
-    const onUp = (e) => {
-      if (!dragging) return;
-      dragging = false;
-      if (panelEl.classList) panelEl.classList.remove('is-dragging');
-      try {
-        if (handleEl.releasePointerCapture && pointerId !== null) handleEl.releasePointerCapture(pointerId);
-      } catch (_) {}
+    const onUp = () => {
+      if (!pendingDrag && !dragging) return;
+      pendingDrag = false;
+      if (dragging) {
+        dragging = false;
+        if (panelEl.classList) panelEl.classList.remove('is-dragging');
+        try {
+          if (handleEl.releasePointerCapture && pointerId !== null) handleEl.releasePointerCapture(pointerId);
+        } catch (_) {}
+      }
       pointerId = null;
     };
 
@@ -6776,29 +6815,100 @@ window.Sim = window.Sim || {};
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onUp);
     }
+
+    if (opts && opts.dockBtnSelector && typeof panelEl.querySelector === 'function') {
+      const dockBtn = panelEl.querySelector(opts.dockBtnSelector);
+      if (dockBtn && !dockBtn._dockBound) {
+        dockBtn._dockBound = true;
+        dockBtn.addEventListener('click', (e) => {
+          if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+          resetDraggablePanel(panelEl);
+        });
+      }
+      if (handleEl.addEventListener) {
+        handleEl.addEventListener('dblclick', (e) => {
+          if (e && e.target && typeof e.target.closest === 'function' && e.target.closest(ignoreSel)) return;
+          if (rec.moved) resetDraggablePanel(panelEl);
+        });
+      }
+    }
+
+    if (resizable && typeof panelEl.querySelector === 'function') {
+      const resizer = panelEl.querySelector('.panel-resize-handle');
+      if (resizer && !resizer._resizeBound) {
+        resizer._resizeBound = true;
+        let resizing = false;
+        let rPtrId = null;
+        let rStartX = 0, rStartY = 0, rStartW = 0, rStartH = 0, rLeft = 0, rTop = 0;
+        const minW = (opts && typeof opts.minWidth === 'number') ? opts.minWidth : 240;
+        const minH = (opts && typeof opts.minHeight === 'number') ? opts.minHeight : 150;
+        resizer.addEventListener('pointerdown', (e) => {
+          if (!e || (e.button !== undefined && e.button !== 0)) return;
+          if (!rec.moved) return;
+          const rect = (typeof panelEl.getBoundingClientRect === 'function')
+            ? panelEl.getBoundingClientRect()
+            : { left: 0, top: 0, width: 260, height: 220 };
+          resizing = true;
+          rPtrId = e.pointerId;
+          rStartX = e.clientX || 0;
+          rStartY = e.clientY || 0;
+          rStartW = rect.width;
+          rStartH = rect.height;
+          rLeft = rect.left;
+          rTop = rect.top;
+          try { if (resizer.setPointerCapture && rPtrId !== undefined) resizer.setPointerCapture(rPtrId); } catch (_) {}
+          if (typeof e.preventDefault === 'function') e.preventDefault();
+          if (typeof e.stopPropagation === 'function') e.stopPropagation();
+        });
+        if (typeof window !== 'undefined' && window.addEventListener) {
+          window.addEventListener('pointermove', (e) => {
+            if (!resizing || !e) return;
+            if (rPtrId !== null && e.pointerId !== undefined && e.pointerId !== rPtrId) return;
+            const vw = window.innerWidth || 1280;
+            const vh = window.innerHeight || 720;
+            const maxW = Math.max(minW, vw - rLeft - margin);
+            const maxH = Math.max(minH, vh - rTop - margin);
+            const newW = Math.round(Math.max(minW, Math.min(maxW, rStartW + ((e.clientX || 0) - rStartX))));
+            const newH = Math.round(Math.max(minH, Math.min(maxH, rStartH + ((e.clientY || 0) - rStartY))));
+            if (panelEl.style) {
+              panelEl.style.width = `${newW}px`;
+              panelEl.style.height = `${newH}px`;
+            }
+          });
+          const endResize = () => {
+            if (!resizing) return;
+            resizing = false;
+            try { if (resizer.releasePointerCapture && rPtrId !== null) resizer.releasePointerCapture(rPtrId); } catch (_) {}
+            rPtrId = null;
+          };
+          window.addEventListener('pointerup', endResize);
+          window.addEventListener('pointercancel', endResize);
+        }
+      }
+    }
     return true;
   }
 
   function wireDefaultDraggables() {
     if (typeof document === 'undefined' || !document.querySelector) return;
     const pairs = [
-      ['#crossroads-overlay', '#crossroads-overlay .cr-head'],
-      ['#tutorial-card', '#tutorial-card .tutorial-head'],
-      ['#ui-tip-popover', '#ui-tip-title'],
-      ['.inspector-panel', '.inspector-panel .sidebar-tabs'],
-      ['.log-panel', '.log-panel .log-header-row'],
-      ['#vignette-modal .vig-dialog', '#vignette-modal .vig-head'],
-      ['#help-popover', '#help-popover .help-pop-head'],
-      ['#custom-names-modal .custom-names-dialog', '#custom-names-modal .custom-names-head'],
-      ['#save-load-modal .custom-names-dialog', '#save-load-modal .custom-names-head'],
-      ['#codex-modal .custom-names-dialog', '#codex-modal .custom-names-head'],
-      ['#whats-new-dialog', '#whats-new-dialog .whats-new-head'],
-      ['#petition-card', '#petition-card .petition-head']
+      ['#crossroads-overlay', '#crossroads-overlay .cr-head', null],
+      ['#tutorial-card', '#tutorial-card .tutorial-head', null],
+      ['#ui-tip-popover', '#ui-tip-title', null],
+      ['.inspector-panel', '.inspector-panel .sidebar-tabs', { lockHeight: true }],
+      ['.log-panel', '.log-panel .log-header-row', { lockHeight: true, resizable: true, dockBtnSelector: '#btn-chronicle-dock' }],
+      ['#vignette-modal .vig-dialog', '#vignette-modal .vig-head', null],
+      ['#help-popover', '#help-popover .help-pop-head', null],
+      ['#custom-names-modal .custom-names-dialog', '#custom-names-modal .custom-names-head', null],
+      ['#save-load-modal .custom-names-dialog', '#save-load-modal .custom-names-head', null],
+      ['#codex-modal .custom-names-dialog', '#codex-modal .custom-names-head', null],
+      ['#whats-new-dialog', '#whats-new-dialog .whats-new-head', null],
+      ['#petition-card', '#petition-card .petition-head', null]
     ];
     for (let i = 0; i < pairs.length; i++) {
       const pEl = document.querySelector(pairs[i][0]);
       const hEl = document.querySelector(pairs[i][1]);
-      if (pEl && hEl) makeDraggable(pEl, hEl);
+      if (pEl && hEl) makeDraggable(pEl, hEl, pairs[i][2]);
     }
   }
   function renderPetitionCard() {
@@ -6818,11 +6928,12 @@ window.Sim = window.Sim || {};
     const fillEl = document.getElementById('petition-progress-fill');
     const textEl = document.getElementById('petition-progress-text');
     const dismissBtn = document.getElementById('btn-petition-dismiss');
+    const expiryEl = document.getElementById('petition-expiry');
     if (dismissBtn && !dismissBtn._boundPet) {
       dismissBtn._boundPet = true;
       dismissBtn.addEventListener('click', () => {
         if (App.world && App.world.dismissCivicPetition) {
-          App.world.dismissCivicPetition();
+          App.world.dismissCivicPetition(App.addLog);
           renderPetitionCard();
         }
       });
@@ -6836,6 +6947,12 @@ window.Sim = window.Sim || {};
     if (fillEl) fillEl.style.width = `${pct}%`;
     const progStr = `${status.progress} / ${status.target}`;
     if (textEl && textEl.textContent !== progStr) textEl.textContent = progStr;
+    if (expiryEl) {
+      const expDays = (Sim.CONFIG && Sim.CONFIG.PETITION_EXPIRY_DAYS) || 10;
+      const daysLeft = Math.max(1, expDays - ((w.day || 1) - (pet.startedDay || (w.day || 1))));
+      const expStr = `${daysLeft}d left`;
+      if (expiryEl.textContent !== expStr) expiryEl.textContent = expStr;
+    }
   }
 
   // --- v2.9.1: "What's New" Patch Notes Modal ---
@@ -7015,6 +7132,7 @@ window.Sim = window.Sim || {};
       stepCrossroadsUi,
       clampDragPosition,
       makeDraggable,
+      resetDraggablePanel,
       resetDraggablePanels
     };
     Object.assign(App, Sim.UI);

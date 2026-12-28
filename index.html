@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Illmanor — v2.9.2</title>
-  <link rel="stylesheet" href="style.css?v=315" />
+  <title>Illmanor — v2.9.3</title>
+  <link rel="stylesheet" href="style.css?v=317" />
   <style>
     .rename-inline-btn { background:transparent; border:1px solid #334155; color:#94a3b8; border-radius:4px; font-size:10px; padding:1px 5px; cursor:pointer; line-height:1.2; margin-left:4px; }
     .rename-inline-btn:hover { color:#fde68a; border-color:#f59e0b; background:#1e293b; }
@@ -229,6 +229,7 @@
         <div class="log-header-row">
           <h2>World Chronicle</h2>
           <div class="dev-log-bar">
+            <button type="button" id="btn-chronicle-dock" class="dev-btn chronicle-dock-btn" title="Snap World Chronicle back into the sidebar">Dock</button>
             <button type="button" id="btn-copy-log" class="dev-btn" title="Copy behind-the-scenes Black Box flight recorder report to clipboard">Copy Dev Log</button>
             <button type="button" id="btn-export-log" class="dev-btn" title="Download full .log audit file (Shortcut: Shift+L)">Export .log</button>
           </div>
@@ -259,6 +260,7 @@
           </label>
         </div>
         <div id="event-log" class="log-list"></div>
+        <div class="panel-resize-handle" title="Drag corner to resize"></div>
       </section>
     </aside>
   </main>
@@ -529,13 +531,16 @@
     <div class="petition-head is-draggable-handle">
       <span>&#128220; Town Petition</span>
       <span id="petition-reward" class="petition-reward">+15</span>
-      <button type="button" id="btn-petition-dismiss" class="petition-dismiss-btn" title="Dismiss petition (no penalty)">&times;</button>
     </div>
     <div id="petition-title" class="petition-title"></div>
     <div id="petition-desc" class="petition-desc"></div>
     <div class="petition-progress-wrap">
       <div class="petition-progress-track"><div id="petition-progress-fill" class="petition-progress-fill"></div></div>
       <span id="petition-progress-text" class="petition-progress-text">0 / 1</span>
+    </div>
+    <div class="petition-footer">
+      <span id="petition-expiry" class="petition-expiry">10d left</span>
+      <button type="button" id="btn-petition-dismiss" class="petition-dismiss-btn" title="Drop this petition with zero penalty">Dismiss</button>
     </div>
   </div>
 
@@ -553,37 +558,37 @@
     </div>
   </div>
 
-  <script src="src/config.js?v=315"></script>
-  <script src="src/meta.js?v=315"></script>
-  <script src="src/logger.js?v=315"></script>
-  <script src="src/audio.js?v=315"></script>
-  <script src="src/traits.js?v=315"></script>
-  <script src="src/appearances.js?v=315"></script>
-  <script src="src/stage_renderer.js?v=315"></script>
-  <script src="src/world.js?v=315"></script>
-  <script src="src/world_path.js?v=315"></script>
-  <script src="src/world_env.js?v=315"></script>
-  <script src="src/world_estates.js?v=315"></script>
-  <script src="src/world_civic.js?v=315"></script>
-  <script src="src/world_sandbox.js?v=315"></script>
-  <script src="src/world_politics.js?v=315"></script>
-  <script src="src/world_crime.js?v=315"></script>
-  <script src="src/npc.js?v=315"></script>
-  <script src="src/npc_movement.js?v=315"></script>
-  <script src="src/npc_survival.js?v=315"></script>
-  <script src="src/npc_estates.js?v=315"></script>
-  <script src="src/npc_civic_build.js?v=315"></script>
-  <script src="src/npc_burial_and_morgue.js?v=315"></script>
-  <script src="src/npc_specialists.js?v=315"></script>
-  <script src="src/npc_social.js?v=315"></script>
-  <script src="src/npc_crime.js?v=315"></script>
-  <script src="src/save.js?v=315"></script>
-  <script src="src/dvr.js?v=315"></script>
-  <script src="src/renderer_sprites.js?v=315"></script>
-  <script src="src/renderer.js?v=315"></script>
-  <script src="src/renderer_overlays.js?v=315"></script>
-  <script src="src/ui_tips.js?v=315"></script>
-  <script src="src/ui.js?v=315"></script>
-  <script src="src/main.js?v=315"></script>
+  <script src="src/config.js?v=317"></script>
+  <script src="src/meta.js?v=317"></script>
+  <script src="src/logger.js?v=317"></script>
+  <script src="src/audio.js?v=317"></script>
+  <script src="src/traits.js?v=317"></script>
+  <script src="src/appearances.js?v=317"></script>
+  <script src="src/stage_renderer.js?v=317"></script>
+  <script src="src/world.js?v=317"></script>
+  <script src="src/world_path.js?v=317"></script>
+  <script src="src/world_env.js?v=317"></script>
+  <script src="src/world_estates.js?v=317"></script>
+  <script src="src/world_civic.js?v=317"></script>
+  <script src="src/world_sandbox.js?v=317"></script>
+  <script src="src/world_politics.js?v=317"></script>
+  <script src="src/world_crime.js?v=317"></script>
+  <script src="src/npc.js?v=317"></script>
+  <script src="src/npc_movement.js?v=317"></script>
+  <script src="src/npc_survival.js?v=317"></script>
+  <script src="src/npc_estates.js?v=317"></script>
+  <script src="src/npc_civic_build.js?v=317"></script>
+  <script src="src/npc_burial_and_morgue.js?v=317"></script>
+  <script src="src/npc_specialists.js?v=317"></script>
+  <script src="src/npc_social.js?v=317"></script>
+  <script src="src/npc_crime.js?v=317"></script>
+  <script src="src/save.js?v=317"></script>
+  <script src="src/dvr.js?v=317"></script>
+  <script src="src/renderer_sprites.js?v=317"></script>
+  <script src="src/renderer.js?v=317"></script>
+  <script src="src/renderer_overlays.js?v=317"></script>
+  <script src="src/ui_tips.js?v=317"></script>
+  <script src="src/ui.js?v=317"></script>
+  <script src="src/main.js?v=317"></script>
 </body>
 </html>

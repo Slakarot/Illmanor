@@ -139,7 +139,7 @@ window.Sim = window.Sim || {};
     'playerProps', 'arenas', 'activeArenaBout', 'tomatoThrows', 'seasonalDecor', 'marketDay', 'crossroads',
     'lastZoningVote',
     'smiteStrikes', 'scorchMarks', 'droppedCoins', 'bushShakeCooldowns', 'playerDecrees',
-    'industrialWorkshops', 'frontierChunks', 'civicMarksBreakdown', 'civicPetition', 'completedMilestones'
+    'industrialWorkshops', 'frontierChunks', 'civicMarksBreakdown', 'civicPetition', 'completedMilestones', 'establishedInstitutions'
   ];
 
   function extractTileExtras(t) {
@@ -392,6 +392,27 @@ window.Sim = window.Sim || {};
     }
     if (!world.completedMilestones || typeof world.completedMilestones !== 'object') {
       world.completedMilestones = Object.create(null);
+    }
+    if (world.civicPetition && typeof world.civicPetition === 'object') {
+      world.civicPetition.expiredCount = world.civicPetition.expiredCount ?? 0;
+    }
+    if (!world.establishedInstitutions || typeof world.establishedInstitutions !== 'object') {
+      world.establishedInstitutions = {
+        blacksmith: false, blacksmithEstablishedDay: 0, blacksmithVacantSinceDay: 0, blacksmithStationX: -1, blacksmithStationY: -1,
+        alchemist: false, alchemistEstablishedDay: 0, alchemistVacantSinceDay: 0, alchemistStationX: -1, alchemistStationY: -1
+      };
+    } else {
+      const ei = world.establishedInstitutions;
+      ei.blacksmith = Boolean(ei.blacksmith);
+      ei.blacksmithEstablishedDay = ei.blacksmithEstablishedDay ?? 0;
+      ei.blacksmithVacantSinceDay = ei.blacksmithVacantSinceDay ?? 0;
+      ei.blacksmithStationX = ei.blacksmithStationX ?? -1;
+      ei.blacksmithStationY = ei.blacksmithStationY ?? -1;
+      ei.alchemist = Boolean(ei.alchemist);
+      ei.alchemistEstablishedDay = ei.alchemistEstablishedDay ?? 0;
+      ei.alchemistVacantSinceDay = ei.alchemistVacantSinceDay ?? 0;
+      ei.alchemistStationX = ei.alchemistStationX ?? -1;
+      ei.alchemistStationY = ei.alchemistStationY ?? -1;
     }
     if (world.rebuildUnlockedTileGrid) world.rebuildUnlockedTileGrid();
     world.frontierGroundsVoucher = wData.frontierGroundsVoucher ?? 0;
@@ -734,6 +755,8 @@ window.Sim = window.Sim || {};
       n._benchUntil = nd._benchUntil ?? 0;
       n._parkChatDoneTick = nd._parkChatDoneTick ?? 0;
       n._comfortBuffDay = nd._comfortBuffDay ?? 0;
+      n.smithyAffinity = nd.smithyAffinity ?? 0;
+      n.alchemyAffinity = nd.alchemyAffinity ?? 0;
       n.inPillory = Boolean(nd.inPillory ?? false);
       n.pilloryX = nd.pilloryX ?? -1;
       n.pilloryY = nd.pilloryY ?? -1;
@@ -858,6 +881,18 @@ window.Sim = window.Sim || {};
     if (world.refreshDerelictEstateCount) world.refreshDerelictEstateCount();
     if (world.rebuildSeasonalDecorGrid) world.rebuildSeasonalDecorGrid();
     if (world.pruneOrphanedPlayerProps) world.pruneOrphanedPlayerProps(npcs);
+    // v2.9.3: Infer institutional memory on legacy saves that already have established Smithies or Apothecary desks
+    if (world.establishedInstitutions) {
+      const ei = world.establishedInstitutions;
+      if (!ei.blacksmith && ((world._bloomeries && world._bloomeries.length > 0) || (world._anvils && world._anvils.length > 0) || (world._forgeLedgers && world._forgeLedgers.length > 0))) {
+        ei.blacksmith = true;
+        if (!ei.blacksmithEstablishedDay) ei.blacksmithEstablishedDay = world.day || 1;
+      }
+      if (!ei.alchemist && ((world._alembics && world._alembics.length > 0) || (world._alchemyLedgers && world._alchemyLedgers.length > 0))) {
+        ei.alchemist = true;
+        if (!ei.alchemistEstablishedDay) ei.alchemistEstablishedDay = world.day || 1;
+      }
+    }
     world.funAuraDirty = true;
     if (world.recomputeFunAuraGrid) world.recomputeFunAuraGrid();
     world.terrainDirty = true;

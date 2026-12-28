@@ -1,5 +1,5 @@
 window.Sim = window.Sim || {};
-Sim.BUILD_VERSION = 'v2.9.2';
+Sim.BUILD_VERSION = 'v2.9.3';
 
 // v2.8.10: Module-level frozen bark pools (zero hot-loop allocations, zero Math.random())
 const NPC_BARKS_COLD = Object.freeze([
@@ -456,9 +456,11 @@ Sim.NPC = class NPC {
     this.cultivatorLessons = 0;
     this.cultivatorHarvests = 0;
     this.blacksmithLessons = 0;
+    this.smithyAffinity = 0;
     this.ingotsSmelted = 0;
     this.gearForged = 0;
     this.alchemistLessons = 0;
+    this.alchemyAffinity = 0;
     this.remediesDistilled = 0;
     this._frostwardUntil = 0;
     this._alchemyCraftPool = null;

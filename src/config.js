@@ -992,11 +992,13 @@ Sim.CONFIG.FRONTIER = Object.freeze({
   ])
 });
 
-// v2.9.2: Optional Civic Petitions (+15 to +30 Civic Marks)
+// v2.9.2 / v2.9.3: Optional Civic Petitions (+15 to +30 Civic Marks) & Safety Valves
+Sim.CONFIG.PETITION_EXPIRY_DAYS = 10;
 Sim.CONFIG.CIVIC_PETITIONS = Object.freeze([
   Object.freeze({ id: 'zone_craft',          title: 'Designate Craft District', desc: 'Paint at least 12 Craft Zone tiles to organize workshops.', reward: 15, target: 12, category: 'zoning' }),
   Object.freeze({ id: 'clear_forest',        title: 'Clear Timberland',         desc: 'Have villagers clear 10 trees or ironwood from the valley.', reward: 20, target: 10, category: 'growth' }),
-  Object.freeze({ id: 'build_smokehouse',    title: 'Raise a Smokehouse',       desc: 'Build an Industrial Smokehouse to cure meat and fish.',      reward: 30, target: 1,  category: 'growth' }),
+  Object.freeze({ id: 'build_smokehouse',    title: 'Raise a Smokehouse',       desc: 'Build an Industrial Smokehouse to cure meat and fish.',      reward: 30, target: 1,  category: 'growth', requiresTier2: true }),
+  Object.freeze({ id: 'build_storehouse',    title: 'Build a Storehouse',       desc: 'Construct an Industrial Storehouse to preserve town supplies.', reward: 30, target: 1, category: 'growth', requiresTier2: true }),
   Object.freeze({ id: 'decree_tavern_round', title: 'Host a Tavern Round',      desc: "Activate the 'Buy a Round at the Tavern' Town Decree.",      reward: 15, target: 1,  category: 'stewardship' }),
   Object.freeze({ id: 'decree_plaza_bell',   title: 'Call a Plaza Gathering',   desc: "Activate the 'Ring the Plaza Bell' Town Decree.",            reward: 15, target: 1,  category: 'stewardship' }),
   Object.freeze({ id: 'zero_starvation_5d',  title: 'Five Days of Plenty',      desc: 'Survive 5 consecutive days with zero starvation deaths.',    reward: 25, target: 5,  category: 'drama' }),
@@ -1013,8 +1015,17 @@ Sim.CONFIG.CIVIC_MILESTONES = Object.freeze([
   Object.freeze({ id: 'syndicate_dismantled',  title: 'Broken Underworld (Syndicate)',      reward: 30 })
 ]);
 
-// v2.9.2: Structured "What's New" patch notes for Main Menu & HUD modal
+// v2.9.3: Structured "What's New" patch notes for Main Menu & HUD modal
 Sim.PATCH_NOTES = Object.freeze([
+  Object.freeze({
+    version: 'v2.9.3',
+    title: 'Specialist Succession & Petition Safety Valves',
+    highlights: Object.freeze([
+      'Guaranteed Specialist Succession: Once a Blacksmith establishes a Smithy (or an Alchemist establishes a Formulary Desk), the town remembers the institution. If the specialist dies or is disgraced, an apprentice or top eligible adult claims the vacant station within 1–2 days.',
+      'Persistent Tier 2 Tools: Forged iron axes and blades carried by fallen villagers return to the nearest Armory Rack so Hardwood and Granite harvesting never stalls during handovers.',
+      'Civic Petition Safety Valves: Tier 2 Industrial petitions (Smokehouse, Storehouse) wait until Blacksmith/Hardwood/Granite prerequisites are met, a labeled Dismiss button drops unwanted petitions with zero penalty, and uncompleted petitions auto-expire after 10 days.'
+    ])
+  }),
   Object.freeze({
     version: 'v2.9.2',
     title: 'Frontier Land Expansion & Civic Petitions',

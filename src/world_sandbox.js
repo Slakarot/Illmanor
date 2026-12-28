@@ -2987,7 +2987,10 @@ window.Sim = window.Sim || {};
       const bName = (builderNpc && builderNpc.name) ? builderNpc.name : 'Town builders';
       emitLog(`INDUSTRIAL QUARTER: ${bName} built the ${ws.name} at (${ws.cx},${ws.cy})!`, 'build', { pos: [ws.cx, ws.cy], npcId: ws.builderId });
     }
-    if (kind === 'smokehouse' && this.evaluateCivicPetition) {
+    if (kind === 'foundry' && this.markInstitutionEstablished) {
+      this.markInstitutionEstablished('blacksmith', ws.cx, ws.cy);
+    }
+    if ((kind === 'smokehouse' || kind === 'storehouse') && this.evaluateCivicPetition) {
       this.evaluateCivicPetition(this._npcsRef, emitLog);
     }
     return ws;
@@ -3117,12 +3120,281 @@ window.Sim = window.Sim || {};
     return { ok: true, chunk: ch, cost, unlockedBounds: ub, marks: this.civicMarks };
   },
 
-  // --- v2.9.2: CIVIC PETITIONS & ONE-TIME MILESTONES ---
+  // --- v2.9.3: SPECIALIST SUCCESSION & INSTITUTIONAL MEMORY ---
+  ensureEstablishedInstitutions() {
+    if (!this.establishedInstitutions || typeof this.establishedInstitutions !== 'object') {
+      this.establishedInstitutions = {
+        blacksmith: false, blacksmithEstablishedDay: 0, blacksmithVacantSinceDay: 0, blacksmithStationX: -1, blacksmithStationY: -1,
+        alchemist: false, alchemistEstablishedDay: 0, alchemistVacantSinceDay: 0, alchemistStationX: -1, alchemistStationY: -1
+      };
+    }
+    return this.establishedInstitutions;
+  },
+
+  markInstitutionEstablished(kind, x = -1, y = -1) {
+    const ei = this.ensureEstablishedInstitutions();
+    const day = this.day || 1;
+    if (kind === 'blacksmith') {
+      ei.blacksmith = true;
+      if (!ei.blacksmithEstablishedDay) ei.blacksmithEstablishedDay = day;
+      ei.blacksmithVacantSinceDay = 0;
+      if (x >= 0 && y >= 0) { ei.blacksmithStationX = x | 0; ei.blacksmithStationY = y | 0; }
+    } else if (kind === 'alchemist') {
+      ei.alchemist = true;
+      if (!ei.alchemistEstablishedDay) ei.alchemistEstablishedDay = day;
+      ei.alchemistVacantSinceDay = 0;
+      if (x >= 0 && y >= 0) { ei.alchemistStationX = x | 0; ei.alchemistStationY = y | 0; }
+    }
+    return ei;
+  },
+
+  hasEstablishedBlacksmith(npcs = null) {
+    const ei = this.establishedInstitutions;
+    if (ei && ei.blacksmith) return true;
+    if ((this._bloomeries && this._bloomeries.length > 0) ||
+        (this._anvils && this._anvils.length > 0) ||
+        (this._forgeLedgers && this._forgeLedgers.length > 0)) {
+      return true;
+    }
+    const roster = npcs || this._npcsRef || [];
+    for (let i = 0; i < roster.length; i++) {
+      const n = roster[i];
+      if (n && n.alive && !n.isOffMap && n.geniusRole === 'Blacksmith') return true;
+    }
+    return false;
+  },
+
+  hasTier2ToolCapability(npcs = null) {
+    if (this.hasEstablishedBlacksmith(npcs)) return true;
+    if (this.stats && ((this.stats.storedHardwood || 0) > 0 || (this.stats.storedAshlar || 0) > 0)) return true;
+    const tools = (Sim.CONFIG && Sim.CONFIG.TOOLS) || {};
+    const roster = npcs || this._npcsRef || [];
+    for (let i = 0; i < roster.length; i++) {
+      const n = roster[i];
+      if (!n || !n.alive || n.isOffMap) continue;
+      const td = tools[n.tool];
+      if (td && td.canHarvestTier2) return true;
+      if (n.inventory && ((n.inventory.hardwood || 0) > 0 || (n.inventory.ashlar || 0) > 0)) return true;
+    }
+    if (this._armoryRacks) {
+      for (let i = 0; i < this._armoryRacks.length; i++) {
+        const p = this._armoryRacks[i];
+        const t = p && this.inBounds(p.x, p.y) ? this.grid[p.y][p.x] : null;
+        if (t && t.armory && (t.armory.ironAxes || 0) > 0) return true;
+      }
+    }
+    return false;
+  },
+
+  hasTier2PetitionPrereq(npcs = null) {
+    return this.hasTier2ToolCapability(npcs);
+  },
+
+  transferSpecialistStationsTo(kind, newOwnerNpc) {
+    if (!newOwnerNpc || !newOwnerNpc.alive) return 0;
+    const roster = this._npcsRef || [];
+    const isOwnerDead = (oid) => {
+      if (!oid || oid <= 0) return true;
+      const ref = roster[oid - 1];
+      return !ref || !ref.alive || ref.isOffMap || ref.isExiled || ref.isCondemned;
+    };
+    let transferred = 0;
+    if (kind === 'blacksmith') {
+      const regs = [this._bloomeries, this._anvils, this._armoryRacks, this._forgeLedgers];
+      for (let r = 0; r < regs.length; r++) {
+        const reg = regs[r];
+        if (!reg) continue;
+        for (let i = 0; i < reg.length; i++) {
+          const p = reg[i];
+          const t = p && this.inBounds(p.x, p.y) ? this.grid[p.y][p.x] : null;
+          if (!t) continue;
+          if (isOwnerDead(t.forgeOwnerId)) {
+            t.forgeOwnerId = newOwnerNpc.id;
+            t.forgeOwnerName = newOwnerNpc.name;
+            if (t.orphanedSinceTick) t.orphanedSinceTick = 0;
+            transferred++;
+          }
+          if (t.armory && isOwnerDead(t.armory.ownerId)) {
+            t.armory.ownerId = newOwnerNpc.id;
+          }
+          if (r === 3 && isOwnerDead(t.ledgerAuthorId)) {
+            t.ledgerAuthorId = newOwnerNpc.id;
+            t.ledgerAuthorName = newOwnerNpc.name;
+          }
+        }
+      }
+    } else if (kind === 'alchemist') {
+      const regs = [this._alembics, this._apothecaryShelves, this._alchemyLedgers];
+      for (let r = 0; r < regs.length; r++) {
+        const reg = regs[r];
+        if (!reg) continue;
+        for (let i = 0; i < reg.length; i++) {
+          const p = reg[i];
+          const t = p && this.inBounds(p.x, p.y) ? this.grid[p.y][p.x] : null;
+          if (!t) continue;
+          if (isOwnerDead(t.alchemyOwnerId)) {
+            t.alchemyOwnerId = newOwnerNpc.id;
+            t.alchemyOwnerName = newOwnerNpc.name;
+            if (t.orphanedSinceTick) t.orphanedSinceTick = 0;
+            transferred++;
+          }
+          if (t.apothecary && isOwnerDead(t.apothecary.ownerId)) {
+            t.apothecary.ownerId = newOwnerNpc.id;
+          }
+          if (r === 2 && isOwnerDead(t.ledgerAuthorId)) {
+            t.ledgerAuthorId = newOwnerNpc.id;
+            t.ledgerAuthorName = newOwnerNpc.name;
+          }
+        }
+      }
+    }
+    return transferred;
+  },
+
+  onSpecialistVacancyCheck(npcs = null, log = null) {
+    const ei = this.ensureEstablishedInstitutions();
+    const roster = npcs || this._npcsRef || [];
+    const emitLog = (typeof log === 'function') ? log : this.log;
+    let activeSmiths = 0;
+    let activeAlch = 0;
+    for (let i = 0; i < roster.length; i++) {
+      const n = roster[i];
+      if (!n || !n.alive || n.isOffMap || n.isExiled || n.isCondemned) continue;
+      if (n.geniusRole === 'Blacksmith') activeSmiths++;
+      else if (n.geniusRole === 'Alchemist') activeAlch++;
+    }
+    const hasSmithStation = Boolean(
+      (this._bloomeries && this._bloomeries.length > 0) ||
+      (this._anvils && this._anvils.length > 0) ||
+      (this._forgeLedgers && this._forgeLedgers.length > 0)
+    );
+    const hasAlchStation = Boolean(
+      (this._alembics && this._alembics.length > 0) ||
+      (this._apothecaryShelves && this._apothecaryShelves.length > 0) ||
+      (this._alchemyLedgers && this._alchemyLedgers.length > 0)
+    );
+    if (activeSmiths > 0) {
+      if (hasSmithStation && !ei.blacksmith) this.markInstitutionEstablished('blacksmith');
+      else ei.blacksmithVacantSinceDay = 0;
+    } else if (ei.blacksmith || hasSmithStation) {
+      if (!ei.blacksmith) this.markInstitutionEstablished('blacksmith');
+      if (!ei.blacksmithVacantSinceDay) {
+        ei.blacksmithVacantSinceDay = this.day || 1;
+        if (emitLog) emitLog('The Smithy stands silent — awaiting a Blacksmith successor.', 'build');
+      }
+    }
+    if (activeAlch > 0) {
+      if (hasAlchStation && !ei.alchemist) this.markInstitutionEstablished('alchemist');
+      else ei.alchemistVacantSinceDay = 0;
+    } else if (ei.alchemist && hasAlchStation) {
+      if (!ei.alchemistVacantSinceDay) {
+        ei.alchemistVacantSinceDay = this.day || 1;
+        if (emitLog) emitLog('The Apothecary stands silent — awaiting an Alchemist successor.', 'build');
+      }
+    }
+  },
+
+  _pickSpecialistSuccessor(kind, npcs) {
+    const roster = npcs || this._npcsRef || [];
+    const ei = this.ensureEstablishedInstitutions();
+    const day = this.day || 1;
+    const c = this.council;
+    const sx = kind === 'blacksmith' ? (ei.blacksmithStationX ?? -1) : (ei.alchemistStationX ?? -1);
+    const sy = kind === 'blacksmith' ? (ei.blacksmithStationY ?? -1) : (ei.alchemistStationY ?? -1);
+    const roleCounts = Object.create(null);
+    for (let i = 0; i < roster.length; i++) {
+      const o = roster[i];
+      if (!o || !o.alive || o.isOffMap || o.isExiled || o.isCondemned) continue;
+      const rk = o.calling || 'Villager';
+      roleCounts[rk] = (roleCounts[rk] || 0) + 1;
+    }
+    let best = null;
+    let bestScore = -1e9;
+    for (let i = 0; i < roster.length; i++) {
+      const n = roster[i];
+      if (!n || !n.alive || n.isOffMap || n.isExiled || n.isCondemned || n.isImprisoned || n.inPillory) continue;
+      if (n.geniusRole) continue;
+      if (n.getStage && n.getStage() === 'Child') continue;
+      if ((n.civicDisqualifiedUntilDay || 0) > day) continue;
+      let sc = 0;
+      const nearBonus = (sx >= 0 && sy >= 0 && (Math.abs((n.x || 0) - sx) + Math.abs((n.y || 0) - sy)) <= 10) ? 12 : 0;
+      if (kind === 'blacksmith') {
+        sc += (n.smithyAffinity || 0) * 18 + (n.blacksmithLessons || 0) * 25 + nearBonus + (n.tool === 'iron_axe' ? 10 : 0);
+        sc += (n.dna && typeof n.dna.industriousness === 'number' ? n.dna.industriousness * 20 : 10);
+        if (n.hasTrait && (n.hasTrait('workaholic') || n.hasTrait('master_mason') || n.hasTrait('diligent'))) sc += 10;
+        if (n.calling === 'Mason' || n.calling === 'Villager') sc += 8;
+      } else {
+        sc += (n.alchemyAffinity || 0) * 18 + (n.alchemistLessons || 0) * 25 + nearBonus;
+        sc += (n.dna && typeof n.dna.curiosity === 'number' ? n.dna.curiosity * 18 : 9);
+        sc += (n.dna && typeof n.dna.empathy === 'number' ? n.dna.empathy * 10 : 5);
+        if (n.calling === 'Healer' && (roleCounts.Healer || 0) > 1) sc += 12;
+      }
+      const isCouncil = Boolean(c && c.formed && (c.reeveId === n.id || c.wardenId === n.id || c.stewardId === n.id));
+      const isEssentialSole = (
+        (n.calling === 'Gravetender' && (roleCounts.Gravetender || 0) <= 1) ||
+        (n.calling === 'Healer' && (roleCounts.Healer || 0) <= 1) ||
+        (n.calling === 'Watchman' && (roleCounts.Watchman || 0) <= 1) ||
+        (n.calling === 'Tavernkeep' && (roleCounts.Tavernkeep || 0) <= 1)
+      );
+      if (isCouncil || isEssentialSole) sc -= 45;
+      if (sc > bestScore || (sc === bestScore && best && n.id < best.id)) {
+        bestScore = sc;
+        best = n;
+      }
+    }
+    return best;
+  },
+
+  evaluateSpecialistSuccession(npcs = null, log = null) {
+    const roster = npcs || this._npcsRef || [];
+    if (roster.length === 0) return false;
+    const ei = this.ensureEstablishedInstitutions();
+    const emitLog = (typeof log === 'function') ? log : this.log;
+    const day = this.day || 1;
+    this.onSpecialistVacancyCheck(roster, emitLog);
+    let promoted = false;
+
+    if (ei.blacksmith && ei.blacksmithVacantSinceDay > 0 && (day - ei.blacksmithVacantSinceDay) >= 1) {
+      const winner = this._pickSpecialistSuccessor('blacksmith', roster);
+      if (winner && winner.awakenGenius) {
+        winner.awakenGenius('Blacksmith', this, roster, 'Succeeded the vacant Smithy', emitLog);
+        const tools = (Sim.CONFIG && Sim.CONFIG.TOOLS) || {};
+        if (((tools[winner.tool] && tools[winner.tool].rank) || 0) < 3) winner.tool = 'iron_axe';
+        this.transferSpecialistStationsTo('blacksmith', winner);
+        ei.blacksmithVacantSinceDay = 0;
+        promoted = true;
+        if (emitLog) {
+          emitLog(`SUCCESSION! ${winner.name} claimed the vacant Smithy as the valley's new Blacksmith!`, 'build', { pos: [winner.x, winner.y], npcId: winner.id });
+        }
+      }
+    }
+
+    const hasAlchStation = Boolean(
+      (this._alembics && this._alembics.length > 0) ||
+      (this._apothecaryShelves && this._apothecaryShelves.length > 0) ||
+      (this._alchemyLedgers && this._alchemyLedgers.length > 0)
+    );
+    if (ei.alchemist && hasAlchStation && ei.alchemistVacantSinceDay > 0 && (day - ei.alchemistVacantSinceDay) >= 1) {
+      const winner = this._pickSpecialistSuccessor('alchemist', roster);
+      if (winner && winner.awakenGenius) {
+        winner.awakenGenius('Alchemist', this, roster, 'Succeeded the vacant Apothecary desk', emitLog);
+        this.transferSpecialistStationsTo('alchemist', winner);
+        ei.alchemistVacantSinceDay = 0;
+        promoted = true;
+        if (emitLog) {
+          emitLog(`SUCCESSION! ${winner.name} claimed the Apothecary desk as the valley's new Alchemist!`, 'build', { pos: [winner.x, winner.y], npcId: winner.id });
+        }
+      }
+    }
+    return promoted;
+  },
+
+  // --- v2.9.2 / v2.9.3: CIVIC PETITIONS & ONE-TIME MILESTONES ---
   createDefaultCivicPetition() {
     return {
       active: false, id: '', title: '', desc: '', reward: 0, category: '',
       startedDay: 0, startMetric: 0, progress: 0, target: 1, nextOfferDay: 2,
-      completedIds: [], dismissedCount: 0
+      completedIds: [], dismissedCount: 0, expiredCount: 0
     };
   },
 
@@ -3134,6 +3406,7 @@ window.Sim = window.Sim || {};
     }
     if (id === 'clear_forest') return st.treesCleared || 0;
     if (id === 'build_smokehouse') return this.countIndustrialWorkshops ? this.countIndustrialWorkshops('smokehouse') : 0;
+    if (id === 'build_storehouse') return this.countIndustrialWorkshops ? this.countIndustrialWorkshops('storehouse') : 0;
     if (id === 'decree_tavern_round') return st.tavernRoundsBought || 0;
     if (id === 'decree_plaza_bell') return st.plazaBellsRung || 0;
     if (id === 'zero_starvation_5d') {
@@ -3149,14 +3422,23 @@ window.Sim = window.Sim || {};
     const p = this.civicPetition;
     if (!p || !p.active || !p.id) return { progress: 0, target: 1, done: false };
     const cur = this._getPetitionMetric(p.id);
-    const prog = (p.id === 'zone_craft' || p.id === 'build_smokehouse' || p.id === 'zero_starvation_5d')
+    const prog = (p.id === 'zone_craft' || p.id === 'build_smokehouse' || p.id === 'build_storehouse' || p.id === 'zero_starvation_5d')
       ? cur
       : Math.max(0, cur - (p.startMetric || 0));
     const target = Math.max(1, p.target || 1);
     return { progress: Math.min(target, prog), target, done: prog >= target };
   },
 
-  offerNextCivicPetition(log = null) {
+  isPetitionEligible(cand, npcs = null) {
+    if (!cand) return false;
+    if (cand.requiresTier2 && !this.hasTier2PetitionPrereq(npcs)) return false;
+    if (cand.id === 'build_smokehouse' && this.countIndustrialWorkshops && this.countIndustrialWorkshops('smokehouse') > 0) return false;
+    if (cand.id === 'build_storehouse' && this.countIndustrialWorkshops && this.countIndustrialWorkshops('storehouse') > 0) return false;
+    if (cand.id === 'zone_craft' && this.getZoneCounts && (this.getZoneCounts().craft || 0) >= cand.target) return false;
+    return true;
+  },
+
+  offerNextCivicPetition(log = null, npcs = null) {
     const defs = (Sim.CONFIG && Sim.CONFIG.CIVIC_PETITIONS) || [];
     if (defs.length === 0) return null;
     if (!this.civicPetition) this.civicPetition = this.createDefaultCivicPetition();
@@ -3165,19 +3447,24 @@ window.Sim = window.Sim || {};
     if (!Array.isArray(p.completedIds)) p.completedIds = [];
 
     let picked = null;
-    const startIdx = ((this.day || 1) + p.completedIds.length + (p.dismissedCount || 0)) % defs.length;
+    const startIdx = ((this.day || 1) + p.completedIds.length + (p.dismissedCount || 0) + (p.expiredCount || 0)) % defs.length;
     for (let off = 0; off < defs.length; off++) {
       const cand = defs[(startIdx + off) % defs.length];
       if (p.completedIds.indexOf(cand.id) >= 0) continue;
-      if (cand.id === 'build_smokehouse' && this.countIndustrialWorkshops && this.countIndustrialWorkshops('smokehouse') > 0) continue;
-      if (cand.id === 'zone_craft' && this.getZoneCounts && (this.getZoneCounts().craft || 0) >= cand.target) continue;
+      if (!this.isPetitionEligible(cand, npcs)) continue;
       picked = cand;
       break;
     }
     if (!picked) {
-      // Allow repeatable petitions after exhausting pool once
-      picked = defs[startIdx];
+      // Allow repeatable eligible petitions after exhausting pool once
+      for (let off = 0; off < defs.length; off++) {
+        const cand = defs[(startIdx + off) % defs.length];
+        if (!this.isPetitionEligible(cand, npcs)) continue;
+        picked = cand;
+        break;
+      }
     }
+    if (!picked) return null;
     p.active = true;
     p.id = picked.id;
     p.title = picked.title;
@@ -3185,7 +3472,7 @@ window.Sim = window.Sim || {};
     p.reward = picked.reward;
     p.category = picked.category;
     p.startedDay = this.day || 1;
-    p.startMetric = (picked.id === 'zone_craft' || picked.id === 'build_smokehouse' || picked.id === 'zero_starvation_5d')
+    p.startMetric = (picked.id === 'zone_craft' || picked.id === 'build_smokehouse' || picked.id === 'build_storehouse' || picked.id === 'zero_starvation_5d')
       ? 0
       : this._getPetitionMetric(picked.id);
     p.progress = 0;
@@ -3197,43 +3484,60 @@ window.Sim = window.Sim || {};
     return p;
   },
 
-  dismissCivicPetition() {
+  dismissCivicPetition(log = null) {
     if (!this.civicPetition) this.civicPetition = this.createDefaultCivicPetition();
     const p = this.civicPetition;
     if (!p.active) return false;
+    const droppedTitle = p.title || 'Petition';
     p.active = false;
     p.id = '';
     p.dismissedCount = (p.dismissedCount || 0) + 1;
     p.nextOfferDay = (this.day || 1) + 2;
+    const emitLog = (typeof log === 'function') ? log : this.log;
+    if (emitLog) {
+      emitLog(`TOWN PETITION DISMISSED: Dropped "${droppedTitle}" with no penalty; a new petition will roll soon.`, 'build');
+    }
     return true;
   },
 
   evaluateCivicPetition(npcs = null, log = null) {
     if (!this.civicPetition) this.civicPetition = this.createDefaultCivicPetition();
     const p = this.civicPetition;
+    const emitLog = (typeof log === 'function') ? log : this.log;
     if (!p.active) {
       if ((this.day || 1) >= (p.nextOfferDay || 2)) {
-        this.offerNextCivicPetition(log);
+        this.offerNextCivicPetition(emitLog, npcs);
       }
       return false;
     }
     const status = this.getCivicPetitionProgress();
     p.progress = status.progress;
-    if (!status.done) return false;
-
-    const reward = p.reward || 15;
-    const title = p.title;
-    if (!Array.isArray(p.completedIds)) p.completedIds = [];
-    if (p.completedIds.indexOf(p.id) < 0) p.completedIds.push(p.id);
-    p.active = false;
-    p.id = '';
-    p.nextOfferDay = (this.day || 1) + 2;
-    this.awardCivicMarks(reward, 'petition', false);
-    const emitLog = (typeof log === 'function') ? log : this.log;
-    if (emitLog) {
-      emitLog(`PETITION COMPLETE! "${title}" fulfilled (+${reward} Civic Marks).`, 'life');
+    if (status.done) {
+      const reward = p.reward || 15;
+      const title = p.title;
+      if (!Array.isArray(p.completedIds)) p.completedIds = [];
+      if (p.completedIds.indexOf(p.id) < 0) p.completedIds.push(p.id);
+      p.active = false;
+      p.id = '';
+      p.nextOfferDay = (this.day || 1) + 2;
+      this.awardCivicMarks(reward, 'petition', false);
+      if (emitLog) {
+        emitLog(`PETITION COMPLETE! "${title}" fulfilled (+${reward} Civic Marks).`, 'life');
+      }
+      return true;
     }
-    return true;
+    const expiryDays = (Sim.CONFIG && Sim.CONFIG.PETITION_EXPIRY_DAYS) || 10;
+    if ((this.day || 1) - (p.startedDay || 1) >= expiryDays) {
+      const expiredTitle = p.title || 'Petition';
+      p.active = false;
+      p.id = '';
+      p.expiredCount = (p.expiredCount || 0) + 1;
+      p.nextOfferDay = (this.day || 1) + 1;
+      if (emitLog) {
+        emitLog(`TOWN PETITION EXPIRED: "${expiredTitle}" lapsed after ${expiryDays} days; a fresh petition will roll soon.`, 'build');
+      }
+    }
+    return false;
   },
 
   evaluateCivicMilestones(npcs = null, log = null) {

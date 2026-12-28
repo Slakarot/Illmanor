@@ -1066,6 +1066,7 @@ window.Sim = window.Sim || {};
             const bt = world.grid[ySpot.y][ySpot.x];
             bt.forgeOwnerId = this.id;
             bt.forgeEstateId = myEstId;
+            if (world.markInstitutionEstablished) world.markInstitutionEstablished('blacksmith', ySpot.x, ySpot.y);
             bt.fuel = 160;
             bt.temp = 280;
             bt.forgeStock = { ore: 0, wood: 0, ingot: 0, curedLeather: 0 };
@@ -1121,6 +1122,7 @@ window.Sim = window.Sim || {};
             const at = world.grid[ySpot.y][ySpot.x];
             at.forgeOwnerId = this.id;
             at.forgeEstateId = myEstId;
+            if (world.markInstitutionEstablished) world.markInstitutionEstablished('blacksmith', ySpot.x, ySpot.y);
             at.forgeStock = { ore: 0, wood: 0, ingot: 0, curedLeather: 0 };
             this.inventory.stone -= 2;
             this.inventory.ingot -= 1;
@@ -1173,6 +1175,7 @@ window.Sim = window.Sim || {};
             const ar = world.grid[ySpot.y][ySpot.x];
             ar.forgeOwnerId = this.id;
             ar.forgeEstateId = myEstId;
+            if (world.markInstitutionEstablished) world.markInstitutionEstablished('blacksmith', ySpot.x, ySpot.y);
             if (ar.armory) { ar.armory.ownerId = this.id; ar.armory.estateId = myEstId; }
             this.inventory.wood -= 2;
             this.inventory.ingot -= 1;
@@ -1423,6 +1426,7 @@ window.Sim = window.Sim || {};
             lt.ledgerEstateId = myEstId;
             lt.forgeOwnerId = this.id;
             lt.forgeEstateId = myEstId;
+            if (world.markInstitutionEstablished) world.markInstitutionEstablished('blacksmith', fSpot.x, fSpot.y);
             this.inventory.stone -= 1; this.inventory.wood -= 2;
             this.action = 'Built Forge Blueprint Desk!';
             this._didStationaryWork = true;
@@ -1500,10 +1504,12 @@ window.Sim = window.Sim || {};
             this.toolSabotaged = false;
           }
           this.tool = 'iron_blade';
+          this.smithyAffinity = Math.min(10, (this.smithyAffinity || 0) + 1);
           this.action = 'Equipped Iron Blade from Armory';
         } else if (canGetAxe) {
           ar.ironAxes--;
           this.tool = 'iron_axe';
+          this.smithyAffinity = Math.min(10, (this.smithyAffinity || 0) + 1);
           this.toolSabotaged = false;
           this.action = 'Equipped Iron Axe from Armory';
         }
@@ -2289,10 +2295,13 @@ window.Sim = window.Sim || {};
         }
       }
 
-      const stampAlchemyOwner = (tile, tp) => {
+      const stampAlchemyOwner = (tile, tp, sx = -1, sy = -1) => {
         tile.alchemyOwnerId = this.id;
         tile.alchemyOwnerName = this.name;
         tile.alchemyEstateId = myEstId;
+        if ((tp === T.ALCHEMY_LEDGER || tp === T.ALEMBIC) && world.markInstitutionEstablished) {
+          world.markInstitutionEstablished('alchemist', sx, sy);
+        }
         if (tp === T.ALCHEMY_LEDGER) {
           tile.ledgerDiscipline = 'Alchemist';
           tile.ledgerAuthorId = this.id;
@@ -2383,7 +2392,7 @@ window.Sim = window.Sim || {};
         if (d <= 1) {
           if (!this.canPlaceLedgerDeskAt(world, spot.x, spot.y, true)) return false;
           world.setTile(spot.x, spot.y, tp, null, this);
-          stampAlchemyOwner(world.grid[spot.y][spot.x], tp);
+          stampAlchemyOwner(world.grid[spot.y][spot.x], tp, spot.x, spot.y);
           this.inventory.stone = Math.max(0, (this.inventory.stone || 0) - needStone);
           this.inventory.wood = Math.max(0, (this.inventory.wood || 0) - needWood);
           if (tp === T.ALCHEMY_LEDGER) {
@@ -2440,7 +2449,7 @@ window.Sim = window.Sim || {};
             if (d <= 1) {
               if (this.canPlaceLedgerDeskAt(world, spot.x, spot.y, true)) {
                 world.setTile(spot.x, spot.y, T.ALEMBIC, null, this);
-                stampAlchemyOwner(world.grid[spot.y][spot.x], T.ALEMBIC);
+                stampAlchemyOwner(world.grid[spot.y][spot.x], T.ALEMBIC, spot.x, spot.y);
                 this.inventory.stone -= 2;
                 this.inventory.ingot -= 1;
                 if (shelf && ledger) this.setCd(Sim.CD.PROP_RELOCATE, world.tickCount + 2400);

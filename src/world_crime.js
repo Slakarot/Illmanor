@@ -4001,6 +4001,9 @@ window.Sim = window.Sim || {};
     if (this.evaluateCivicCallingVacancies) {
       this.evaluateCivicCallingVacancies(npcs || this._npcsRef || [], emitLog);
     }
+    if ((culprit.geniusRole === 'Blacksmith' || culprit.geniusRole === 'Alchemist') && this.onSpecialistVacancyCheck) {
+      this.onSpecialistVacancyCheck(npcs || this._npcsRef || [], emitLog);
+    }
     return true;
   },
 

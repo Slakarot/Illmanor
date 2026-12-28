@@ -244,9 +244,13 @@ Sim.World = class World {
     this.civicPetition = {
       active: false, id: '', title: '', desc: '', reward: 0, category: '',
       startedDay: 0, startMetric: 0, progress: 0, target: 1, nextOfferDay: 2,
-      completedIds: [], dismissedCount: 0
+      completedIds: [], dismissedCount: 0, expiredCount: 0
     };
     this.completedMilestones = Object.create(null);
+    this.establishedInstitutions = {
+      blacksmith: false, blacksmithEstablishedDay: 0, blacksmithVacantSinceDay: 0, blacksmithStationX: -1, blacksmithStationY: -1,
+      alchemist: false, alchemistEstablishedDay: 0, alchemistVacantSinceDay: 0, alchemistStationX: -1, alchemistStationY: -1
+    };
     this.frontierGroundsVoucher = 0;
     this._dailyCraftMarks = 0;
     this._dailyCraftMarksDay = 1;
@@ -824,6 +828,23 @@ Sim.World = class World {
     }
     const roster = npcs || this._npcsRef;
     const emitLog = (typeof log === 'function') ? log : (this.addLog ? this.addLog.bind(this) : null);
+    // v2.9.3: Return forged Tier 2 tools to nearest Armory Rack so improved tooling stays in circulation
+    if ((deadNpc.tool === 'iron_axe' || deadNpc.tool === 'iron_blade') && this._armoryRacks && this._armoryRacks.length > 0) {
+      let bestRack = null;
+      let bestRD = 1e9;
+      for (let ri = 0; ri < this._armoryRacks.length; ri++) {
+        const rp = this._armoryRacks[ri];
+        if (!rp || !this.inBounds(rp.x, rp.y)) continue;
+        const rt = this.grid[rp.y][rp.x];
+        if (!rt || !rt.armory || rt.onFire) continue;
+        const d = Math.abs(rp.x - (deadNpc.x || 0)) + Math.abs(rp.y - (deadNpc.y || 0));
+        if (d < bestRD) { bestRD = d; bestRack = rt.armory; }
+      }
+      if (bestRack) {
+        if (deadNpc.tool === 'iron_axe') bestRack.ironAxes = (bestRack.ironAxes || 0) + 1;
+        else bestRack.ironBlades = (bestRack.ironBlades || 0) + 1;
+      }
+    }
     const deadEid = (deadNpc.homeRoomId > 0 && this.getEstateIdForRoom) ? this.getEstateIdForRoom(deadNpc.homeRoomId) : 0;
     const deadEst = (deadEid > 0 && this.getEstateById) ? this.getEstateById(deadEid) : null;
     const isResidentialEst = Boolean(
@@ -1187,6 +1208,21 @@ Sim.World = class World {
         if (!t) continue;
         if (t.armory && t.armory.ownerId === npcId) t.armory.ownerId = replacementOwner;
         if (t.armoryOwnerId === npcId) t.armoryOwnerId = replacementOwner;
+        if (t.forgeOwnerId === npcId) t.forgeOwnerId = replacementOwner;
+      }
+    }
+    const forgeRegs = [this._bloomeries, this._anvils, this._forgeLedgers];
+    for (let r = 0; r < forgeRegs.length; r++) {
+      const reg = forgeRegs[r];
+      if (!reg) continue;
+      for (let i = 0; i < reg.length; i++) {
+        const p = reg[i];
+        const t = this.inBounds(p.x, p.y) ? this.grid[p.y][p.x] : null;
+        if (!t) continue;
+        if (t.forgeOwnerId === npcId) {
+          t.forgeOwnerId = replacementOwner;
+          if (!replacementOwner && r === 2 && !t.orphanedSinceTick) t.orphanedSinceTick = this.tickCount;
+        }
       }
     }
     const ledgerRegs = [this._caseLedgers, this._seedLedgers, this._forgeLedgers, this._alchemyLedgers];
@@ -1227,6 +1263,9 @@ Sim.World = class World {
           t.storage.ownerId = replacementOwner;
         }
       }
+    }
+    if (this.onSpecialistVacancyCheck) {
+      this.onSpecialistVacancyCheck(list, this.log);
     }
   }
 
@@ -3105,6 +3144,7 @@ Sim.World = class World {
       if (this.evaluateZoningOrdinanceProposal) this.evaluateZoningOrdinanceProposal(this._npcsRef, this.log);
       if (this.evaluateCivicPetition) this.evaluateCivicPetition(this._npcsRef, this.log);
       if (this.evaluateCivicMilestones) this.evaluateCivicMilestones(this._npcsRef, this.log);
+      if (this.evaluateSpecialistSuccession) this.evaluateSpecialistSuccession(this._npcsRef, this.log);
       if (Sim.Logger && this._npcsRef) {
         Sim.Logger.recordDailySnapshot(this, this._npcsRef);
       }

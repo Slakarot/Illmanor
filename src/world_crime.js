@@ -1132,8 +1132,28 @@ window.Sim = window.Sim || {};
     npc._lethalFightTargetId = 0;
     npc.fleeTarget = null;
     npc.journeyLock = null;
+    npc.homeProject = null;
     npc.squatEstateId = 0;
     npc.homeRoomId = 0;
+    if (Array.isArray(this.estates)) {
+      for (let ei = 0; ei < this.estates.length; ei++) {
+        const est = this.estates[ei];
+        if (!est) continue;
+        if (Array.isArray(est.owners)) est.owners = est.owners.filter((id) => id !== npc.id);
+        if (Array.isArray(est.residents)) {
+          est.residents = est.residents.filter((r) => ((r && typeof r === 'object') ? r.id : r) !== npc.id);
+        }
+        if (est.ownerId === npc.id) {
+          est.ownerId = (Array.isArray(est.owners) && est.owners.length > 0) ? est.owners[0] : 0;
+        }
+        const noOwners = (!est.ownerId || est.ownerId <= 0) && (!Array.isArray(est.owners) || est.owners.length === 0);
+        const noRes = !Array.isArray(est.residents) || est.residents.length === 0;
+        if (noOwners && noRes && !Sim.isCivicEstate(est)) {
+          est.isVacant = true;
+          if (!est.vacantSinceDay) est.vacantSinceDay = this.day || 1;
+        }
+      }
+    }
     if (npc.dropCarriedCorpse) npc.dropCarriedCorpse(this);
     npc._lastValleyEdgeX = lastX;
     npc._lastValleyEdgeY = lastY;

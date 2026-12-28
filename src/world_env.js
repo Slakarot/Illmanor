@@ -154,46 +154,6 @@ window.Sim = window.Sim || {};
     }
   },
 
-  scatterFringeClusters(tileDef, clusterCount, radiusCount) {
-    const T = Sim.CONFIG.TILES;
-    const midY = this.h * 0.5;
-    for (let c = 0; c < clusterCount; c++) {
-      let cx = Math.floor(Math.random() * this.w);
-      let cy = Math.floor(Math.random() * this.h);
-      for (let t = 0; t < 6; t++) {
-        const candX = 4 + Math.floor(Math.random() * (this.w - 8));
-        const candY = 4 + Math.floor(Math.random() * (this.h - 8));
-        if (Math.abs(candY - midY) >= this.h * 0.22 || candX < this.w * 0.22 || candX > this.w * 0.78) {
-          cx = candX;
-          cy = candY;
-          break;
-        }
-      }
-      for (let i = 0; i < radiusCount; i++) {
-        const tx = cx + Math.floor((Math.random() - 0.5) * 7);
-        const ty = cy + Math.floor((Math.random() - 0.5) * 7);
-        if (this.inBounds(tx, ty) && this.grid[ty][tx].type !== T.WATER) {
-          this.setTile(tx, ty, tileDef);
-        }
-      }
-    }
-  },
-
-  scatterClusters(tileDef, clusterCount, radiusCount) {
-    const T = Sim.CONFIG.TILES;
-    for (let c = 0; c < clusterCount; c++) {
-      const cx = Math.floor(Math.random() * this.w);
-      const cy = Math.floor(Math.random() * this.h);
-      for (let i = 0; i < radiusCount; i++) {
-        const tx = cx + Math.floor((Math.random() - 0.5) * 9);
-        const ty = cy + Math.floor((Math.random() - 0.5) * 9);
-        if (this.inBounds(tx, ty) && this.grid[ty][tx].type !== T.WATER) {
-          this.setTile(tx, ty, tileDef);
-        }
-      }
-    }
-  },
-
   isFireLit(tile) {
     if (!tile || tile.onFire) return false;
     const T = Sim.CONFIG.TILES;
@@ -219,10 +179,6 @@ window.Sim = window.Sim || {};
   getLightLevelAt(x, y) {
     if (!this.inBounds(x, y) || !this.lightGrid) return 0;
     return this.lightGrid[y * this.w + x];
-  },
-
-  isTileIlluminated(x, y, minLevel = 24) {
-    return this.getLightLevelAt(x, y) >= minLevel;
   },
 
   getPorchLanternEstateId(x, y, idx = -1) {
@@ -1342,14 +1298,6 @@ window.Sim = window.Sim || {};
     return this.igniteTile(x, y, 'arson', actor, npcs, log);
   },
 
-  igniteEmberFire(x, y) {
-    return this.igniteTile(x, y, 'ember', null);
-  },
-
-  igniteDroughtWildfire(x, y) {
-    return this.igniteTile(x, y, 'drought', null);
-  },
-
   stepDroughtWildfire() {
     if (this._droughtFireCooldown > 0) this._droughtFireCooldown--;
     // Strictly forbidden outside active Drought weather!
@@ -1757,7 +1705,8 @@ window.Sim = window.Sim || {};
         const isWoodenStruct = tile.type === T.WOOD_WALL || tile.type === T.WOOD_DOOR ||
                                tile.type === T.WOOD_BRIDGE || tile.type === T.WOOD_CRATE ||
                                tile.type === T.DRYING_RACK || tile.type === T.BED ||
-                               tile.type === T.WOOD_FLOOR || tile.type === T.TORCH_POST;
+                               tile.type === T.WOOD_FLOOR || tile.type === T.TORCH_POST ||
+                               (!tile.isIndoors && tile.type === T.LOFT_STAIRS);
         if (isWoodenStruct && !tile.onFire) {
           let rotRate = (tile.moisture > 0.52 ? (tile.moisture - 0.50) * 0.085 : 0) +
                         (this.windSpeed > 1.1 ? 0.01 : 0.002);
@@ -1773,17 +1722,25 @@ window.Sim = window.Sim || {};
             const rotEstId = (this.structureEstateGrid && this.structureEstateGrid[cellIdx]) ||
               (this.getEstateIdForRoom ? this.getEstateIdForRoom(tile.doorRoomId) : 0) ||
               (((x * 7 + y * 13) & 31) + 1);
+            const rotEstObj = (rotEstId > 0 && this._estateById) ? this._estateById[rotEstId] : null;
             const estHash = ((Math.imul(rotEstId, 2654435761) >>> 0) % 100) / 100;
             const wallGrain = (((x * 17 + y * 31) & 7) - 3.5) * 0.018;
             const wearMult = Math.max(0.55, Math.min(1.18, 0.58 + estHash * 0.56 + wallGrain));
             rotRate *= 0.10 * wearMult; // Framed front doorway sheltered under roof eaves (staggered per estate)
+            if (Sim.isCivicEstate(rotEstObj)) {
+              rotRate *= 0.45; // Heavy-timber sheltered civic eaves
+            }
           } else if (tile.type === T.WOOD_WALL && this.wallBordersIndoorRoom(x, y) > 0) {
             const rotEstId = (this.structureEstateGrid && this.structureEstateGrid[cellIdx]) ||
               (((x * 7 + y * 13) & 31) + 1);
+            const rotEstObj = (rotEstId > 0 && this._estateById) ? this._estateById[rotEstId] : null;
             const estHash = ((Math.imul(rotEstId, 2654435761) >>> 0) % 100) / 100;
             const wallGrain = (((x * 17 + y * 31) & 7) - 3.5) * 0.018;
             const wearMult = Math.max(0.55, Math.min(1.18, 0.58 + estHash * 0.56 + wallGrain));
             rotRate *= 0.11 * wearMult; // Roof eaves shield enclosed house walls (staggered per estate)
+            if (Sim.isCivicEstate(rotEstObj)) {
+              rotRate *= 0.45; // Heavy-timber sheltered civic eaves
+            }
           }
           tile.integrity -= rotRate;
           if (tile.integrity <= 0) {

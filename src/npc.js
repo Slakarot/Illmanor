@@ -1,5 +1,5 @@
 window.Sim = window.Sim || {};
-Sim.BUILD_VERSION = 'v2.9.0';
+Sim.BUILD_VERSION = 'v2.9.1';
 
 // v2.8.10: Module-level frozen bark pools (zero hot-loop allocations, zero Math.random())
 const NPC_BARKS_COLD = Object.freeze([
@@ -69,7 +69,10 @@ Sim.CD = Object.freeze({
   CHILD_SHELTER: 32,
   TASK_COMMIT: 33,
   MARKET_VISIT: 34,
-  COUNT: 35
+  BENCH_REST: 35,
+  MANOR_ENVY: 36,
+  RENOVATE: 37,
+  COUNT: 38
 });
 
 Sim.CD_LEGACY_KEYS = Object.freeze([
@@ -391,6 +394,12 @@ Sim.NPC = class NPC {
     this._traumaCombatDone = false;
     this._traumaFireDone = false;
     this._exileLogCd = 0;
+    this._benchPropId = 0;
+    this._benchX = -1;
+    this._benchY = -1;
+    this._benchUntil = 0;
+    this._parkChatDoneTick = 0;
+    this._comfortBuffDay = 0;
     this.homeX = (opts && opts.homeX !== undefined) ? opts.homeX : x;
     this.homeY = (opts && opts.homeY !== undefined) ? opts.homeY : y;
     this.houseX = (opts && opts.houseX !== undefined) ? opts.houseX : -1;
@@ -2105,14 +2114,6 @@ Sim.NPC = class NPC {
     return h >= startH || h < endH;
   }
 
-  isDaytimeWorkWindow(world) {
-    const h = world.hour;
-    if (this.hasTrait('night_owl')) {
-      return h >= 18.0 || h < 6.0;
-    }
-    return h >= 6.0 && h < 18.0;
-  }
-
   isDuskSocialWindow(world) {
     const h = world.hour;
     return h >= 18.0 && h < 22.0;
@@ -2677,6 +2678,10 @@ Sim.NPC = class NPC {
     const isStoic = this.hasTrait('stoic');
     const isRecluse = this.hasTrait('recluse');
     const pVal = this.psyche !== undefined ? this.psyche : 80;
+    const homeEst = (world && this.homeRoomId > 0 && world.getEstateByRoomId) ? world.getEstateByRoomId(this.homeRoomId) : null;
+    const homeRenTier = (homeEst && !Sim.isCivicEstate(homeEst))
+      ? (homeEst.renovationTier || 1)
+      : 1;
     if (this.hunger < 25 || this.warmth < 22 || this.hp < 35 || this.fleeTarget !== null) {
       this.mood = 'Desperate';
     } else if (this.geniusRole && !this.isBornCorruptGenius() && (pVal < 20 || (world && world.tickCount < (this._mentallyExhaustedUntil || 0)))) {
@@ -2689,9 +2694,11 @@ Sim.NPC = class NPC {
       this.mood = 'Anxious';
     } else if ((isRecluse && sit.nearbyPeers >= 2) || (this.dna.sociability < 0.35 && (sit.nearbyPeers >= 4 || this.crowdedTicks > 80))) {
       this.mood = 'Crowded';
-    } else if (!isRecluse && this.dna.sociability > 0.55 && sit.nearbyPeers === 0 && this.isolatedTicks > 130) {
+    } else if (!isRecluse && homeRenTier < 2 && this.dna.sociability > 0.55 && sit.nearbyPeers === 0 && this.isolatedTicks > 130) {
       this.mood = 'Lonely';
-    } else if (this.prideTimer > 0 || (sit.hasHome && sit.campFoodPerPerson >= 6.0 && this.hunger > 68 && this.warmth > 68)) {
+    } else if (this.prideTimer > 0 ||
+               (homeRenTier >= 3 && this.hunger > 55 && this.warmth > 55 && !sit.dangerNearby) ||
+               (sit.hasHome && sit.campFoodPerPerson >= 6.0 && this.hunger > 68 && this.warmth > 68)) {
       this.mood = 'Proud';
     } else {
       this.mood = 'Content';
@@ -3336,6 +3343,12 @@ Sim.NPC = class NPC {
     }
 
     const curTile = world.grid[this.y][this.x];
+    const curEstRen = (curTile.isIndoors && curTile.roomId > 0 && world.getEstateByRoomId)
+      ? world.getEstateByRoomId(curTile.roomId)
+      : null;
+    const renTier = (curEstRen && !Sim.isCivicEstate(curEstRen))
+      ? (curEstRen.renovationTier || 1)
+      : 1;
     const regenMult = this.hasTrait('iron_hide') ? 1.5 : 1.0;
     // Body-heat retention & indoor rest benefits inside enclosed roofed rooms (and extra Straw Bed comfort!)
     if (curTile.isIndoors && !Sim.isAnyDoorTile(curTile.type)) {
@@ -3351,6 +3364,9 @@ Sim.NPC = class NPC {
         if (sleepingOnBed && curTile.temp >= 9) {
           this.warmth = Math.min(100, this.warmth + 0.36);
         }
+        if (renTier >= 2 && curTile.temp >= 6) {
+          this.warmth = Math.min(100, this.warmth + 0.16);
+        }
       }
     } else if (this.hasTrait('iron_hide') && this.hp < this.maxHp && this.hunger > 55 && this.warmth > 55) {
       this.hp = Math.min(this.maxHp, this.hp + 0.03);
@@ -3361,7 +3377,8 @@ Sim.NPC = class NPC {
     if (curTile.temp < 14) {
       const isWetPrecip = (world.weather === 'Rain' || world.weather === 'Snow') && !curTile.isIndoors;
       const bedBlanketMod = sleepingOnBed ? 0.45 : 1.0;
-      const chillRate = (isWetPrecip ? 0.0082 : (curTile.isIndoors ? 0.0023 : 0.0058)) * bedBlanketMod;
+      const renWarmthMult = renTier >= 3 ? 0.60 : (renTier >= 2 ? 0.72 : 1.0);
+      const chillRate = (isWetPrecip ? 0.0082 : (curTile.isIndoors ? 0.0023 : 0.0058)) * bedBlanketMod * renWarmthMult;
       const coldTraitMult = this.hasTrait('frostborn') ? 0.55 : (this.hasTrait('cold_blooded') ? 1.40 : 1.0);
       const armorDef = (Sim.CONFIG.ARMOR && Sim.CONFIG.ARMOR[this.armor]) || { coldMult: 1.0 };
       const frostwardMult = (world.tickCount < (this._frostwardUntil || 0)) ? 0.55 : 1.0;
@@ -3516,6 +3533,45 @@ Sim.NPC = class NPC {
     }
     if (!this.isCommonfolk && this.alive && ((world.tickCount + this.id) % 40 === 0) && this.stepBondMaintenance) {
       this.stepBondMaintenance(world, npcs);
+    }
+    // v2.9.1: Daily Comfort buff for residents of renovated Tier 2/3 estates
+    if (this.homeRoomId > 0 && this._comfortBuffDay !== world.day && world.getEstateByRoomId) {
+      const homeEstBuff = world.getEstateByRoomId(this.homeRoomId);
+      const bTier = (homeEstBuff && !Sim.isCivicEstate(homeEstBuff))
+        ? (homeEstBuff.renovationTier || 1)
+        : 1;
+      if (bTier >= 2) {
+        this._comfortBuffDay = world.day;
+        if (this.adjustPsyche) this.adjustPsyche(bTier >= 3 ? 7 : 4, 'estate_comfort');
+        if (bTier >= 3) this.prideTimer = Math.max(this.prideTimer || 0, 180);
+      }
+    }
+    // v2.9.1: Wealth Envy tick when poorer/envious villagers pass a Tier 3 Gilded Manor
+    if (world._hasTier3Manor && !this.isSleeping && !this.isExiled && !this.isImprisoned && stage !== 'Child' &&
+        !this.onCd(Sim.CD.MANOR_ENVY, world.tickCount) && world.lotEstateGrid) {
+      const lotEid = world.lotEstateGrid[this.y * world.w + this.x];
+      if (lotEid > 0 && (this.homeRoomId <= 0 || (world.getEstateIdForRoom && world.getEstateIdForRoom(this.homeRoomId) !== lotEid))) {
+        const lotEst = world.getEstateById ? world.getEstateById(lotEid) : null;
+        if (lotEst && (lotEst.renovationTier || 1) >= 3 &&
+            !Sim.isCivicEstate(lotEst) &&
+            ((this.coins || 0) < 10 || this.hasTrait('covetous') || this.hasTrait('vengeful') || this.hasTrait('wrathful'))) {
+          if (this.adjustPsyche) this.adjustPsyche(-2.5, 'wealth_envy');
+          this.darkUrge = Math.min(1.0, (this.darkUrge || 0) + 0.025);
+          if (lotEst.ownerId > 0 && lotEst.ownerId !== this.id && this.adjustTrust) {
+            this.adjustTrust(lotEst.ownerId, -0.04);
+          }
+          this.setCd(Sim.CD.MANOR_ENVY, world.tickCount + 840);
+          if (this.thoughtCooldown <= 0) {
+            this.say(
+              (this.id + world.day) % 2 === 0
+                ? 'Must be nice living behind gilded granite...'
+                : 'Some folks have all the coin while the rest of us freeze.',
+              'thought',
+              false
+            );
+          }
+        }
+      }
     }
     if (stage !== 'Child' && this.isWorkObsessive()) {
       this.applyWorkObsessiveActionTag(this.hasTrait('workaholic') ? 'Workaholic' : 'Master Mason');
@@ -5130,9 +5186,24 @@ Sim.NPC = class NPC {
         this.tryPaveCobbleRoad && this.tryPaveCobbleRoad(world, npcs, log)) {
       return;
     }
+    // Committed player-marked Clear-zone trek continues cleanly until complete (strictly gated on _clearTileCount > 0)
+    if (dailyPhase === 'day' && world._clearTileCount > 0 && this._errandDomain === 'clear_marked' &&
+        this.hasActiveWorkErrand(world) && this.hunger >= 45 && this.warmth >= 42 &&
+        !this.homeProject && !this.bridgeTarget && this.stepClearMarkedTile &&
+        this.stepClearMarkedTile(world, npcs, log)) {
+      return;
+    }
     const arrivedForNonDutyHarvest = arrivedTag === 'field_harvest' || arrivedTag === 'home_furnish' || arrivedTag === 'clear_firebreak';
     if (!arrivedForNonDutyHarvest && this.calling && this.calling !== 'Villager' && this.calling !== 'Youth') {
       if (this.stepCallingDuty(world, npcs, log)) return;
+    }
+
+    // Player-marked Clear-zone tiles run even when !isSecure; any idle adult pitches in (lean food/winter no longer stalls clearing for weeks!)
+    if (dailyPhase === 'day' && world._clearTileCount > 0 && stage !== 'Child' &&
+        !this.isExiled && !this.isImprisoned && this.hunger >= 45 && this.warmth >= 42 &&
+        !this.homeProject && !this.bridgeTarget && !this.hasActiveWorkErrand(world) &&
+        this.stepClearMarkedTile && this.stepClearMarkedTile(world, npcs, log)) {
+      return;
     }
 
     // 6c. Settlement Sufficiency Throttle: only run non-dusk home furnishing/leisure when secure or allowed
@@ -5146,12 +5217,6 @@ Sim.NPC = class NPC {
           (this.calling === 'Mason' || this.geniusRole === 'Blacksmith' || this.calling === 'Provisioner' || (this.dna && this.dna.industriousness > 0.65)) &&
           ((world.stats && ((world.stats.storedHardwood || 0) + (this.inventory.hardwood || 0)) >= 2 && ((world.stats.storedAshlar || 0) + (this.inventory.ashlar || 0)) >= 2)) &&
           this.tryBuildIndustrialWorkshop(world, npcs, log)) {
-        return;
-      }
-      if (dailyPhase === 'day' && world._clearTileCount > 0 &&
-          this.stepClearMarkedTile &&
-          (this.hasTrait('salvager') || this.calling === 'Mason' || this.isCommonfolk || this.calling === 'Villager') &&
-          this.stepClearMarkedTile(world, npcs, log)) {
         return;
       }
       if (dailyPhase === 'day' &&
@@ -5817,6 +5882,10 @@ Sim.NPC = class NPC {
       }
       if (this.isErrandLockedToOther(world, 'village_masonry')) return false;
       if (this.stepLightMaintenance(world, log)) return true;
+      if (world._clearTileCount > 0 && this.hunger >= 45 && this.warmth >= 42 &&
+          this.stepClearMarkedTile && this.stepClearMarkedTile(world, npcs, log)) {
+        return true;
+      }
       if (this.trySalvageRuin(world, npcs, 'stone', log)) return true;
       if (this.homeRoomId > 0 && !this.isErrandLockedToOther(world, 'home_furnish') && this.maintainAndFurnishHome(world, npcs, log)) return true;
       if (!this.hasActiveWorkErrand(world) && !(this.shouldStaySheltered && this.shouldStaySheltered(world)) &&
@@ -5847,7 +5916,7 @@ Sim.NPC = class NPC {
       if (world.rooms && world.rooms.length > 0) {
         for (let ri = 0; ri < world.rooms.length; ri++) {
           const rm = world.rooms[ri];
-          if (!rm || rm.isGaolRoom) continue;
+          if (!rm || (world.isCustodyRoom ? world.isCustodyRoom(rm) : rm.isGaolRoom)) continue;
           if (rm.isTavernRoom && !canFortifyTavern) continue;
           const rmEst = world.getEstateIdForRoom ? world.getEstateIdForRoom(rm.id) : 0;
           const rmEstObj = (rmEst > 0 && world.getEstateById) ? world.getEstateById(rmEst) : null;
@@ -5940,7 +6009,7 @@ Sim.NPC = class NPC {
         if (world.rooms && world.rooms.length > 0) {
           for (let ri = 0; ri < world.rooms.length; ri++) {
             const rm = world.rooms[ri];
-            if (!rm || rm.isGaolRoom) continue;
+            if (!rm || (world.isCustodyRoom ? world.isCustodyRoom(rm) : rm.isGaolRoom)) continue;
             const rmEst = world.getEstateIdForRoom ? world.getEstateIdForRoom(rm.id) : 0;
             if (myMasonEst > 0 && rmEst > 0 && world.areEstatesFeuding && world.areEstatesFeuding(myMasonEst, rmEst)) continue;
             const ownBonus = (myMasonEst > 0 && rmEst === myMasonEst) ? -30 : 0;

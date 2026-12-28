@@ -172,6 +172,10 @@ window.Sim = window.Sim || {};
     return Sim.isResourceNodeTile(tileDef);
   },
 
+  isTileWalkable(t) {
+    return Boolean(t && t.type && t.type.walkable && !t.type.blocksMovement);
+  },
+
   canNpcPhysicallyClearNode(npc, tileDef) {
     const T = Sim.CONFIG.TILES;
     if (!tileDef) return true;
@@ -342,7 +346,7 @@ window.Sim = window.Sim || {};
     if (x > 1 && x < this.w - 2 && y > 1 && y < this.h - 2) return false;
     const T = Sim.CONFIG.TILES;
     const tile = this.grid[y][x];
-    if (!tile || !tile.type || !tile.type.walkable || tile.type === T.WATER ||
+    if (!this.isTileWalkable(tile) || tile.type === T.WATER ||
         tile.onFire || tile.isIndoors || this.isAnyDoorTile(tile.type) ||
         this.isHardNaturalObstacle(tile.type)) {
       return false;
@@ -358,7 +362,7 @@ window.Sim = window.Sim || {};
       const ny = y + (d === 2 ? 1 : (d === 3 ? -1 : 0));
       if (!this.inBounds(nx, ny)) continue;
       const nt = this.grid[ny][nx];
-      if (nt && nt.type && nt.type.walkable && nt.type !== T.WATER &&
+      if (this.isTileWalkable(nt) && nt.type !== T.WATER &&
           !nt.onFire && !nt.isIndoors && !this.isAnyDoorTile(nt.type) &&
           !this.isHardNaturalObstacle(nt.type)) {
         return true;
@@ -1011,7 +1015,7 @@ window.Sim = window.Sim || {};
       const candidates = [];
       for (let ei = 0; ei < this.estates.length; ei++) {
         const est = this.estates[ei];
-        if (!est || est.isMootHall || est.isTavern || est.isGaol || est.isBoardingHall) continue;
+        if (!est || Sim.isCivicEstate(est)) continue;
         const eKey = `est:${est.id}`;
         if (nowTick < (skipMap[eKey] || 0) || isTargetKeyClaimed(eKey)) continue;
         const dx = est.exitDoorX;
@@ -1277,7 +1281,7 @@ window.Sim = window.Sim || {};
             const ny = ay + dy;
             if (!this.inBounds(nx, ny)) continue;
             const nt = this.grid[ny][nx];
-            if (!nt || nt.isIndoors || nt.type.isDoor || !nt.type.walkable ||
+            if (!nt || nt.isIndoors || nt.type.isDoor || !this.isTileWalkable(nt) ||
                 nt.type === T.CAMPFIRE || nt.type === T.HEARTH || nt.onFire || nt.temp >= 120) {
               continue;
             }
@@ -1288,7 +1292,7 @@ window.Sim = window.Sim || {};
               const oy = ny + dirs4[k][1];
               if (!this.inBounds(ox, oy)) continue;
               const ot = this.grid[oy][ox];
-              if (ot && !ot.isIndoors && !ot.type.isDoor && ot.type.walkable && !ot.onFire && ot.temp < 120) {
+              if (ot && !ot.isIndoors && !ot.type.isDoor && this.isTileWalkable(ot) && !ot.onFire && ot.temp < 120) {
                 openOut++;
               }
             }
@@ -1908,15 +1912,6 @@ window.Sim = window.Sim || {};
       count++;
     }
     this._vipCount = count;
-  },
-
-  getVipThreatForNpc(npcId, npcs = null) {
-    if (!npcId) return 0;
-    this.refreshVipThreatCache(npcs);
-    for (let i = 0; i < this._vipCount; i++) {
-      if (this._vipIds[i] === npcId) return this._vipThreatLevel[i];
-    }
-    return 0;
   },
 
   findBestVipToGuard(guardNpc, npcs = null) {

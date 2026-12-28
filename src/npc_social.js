@@ -28,6 +28,33 @@
     'Living the dream. Well, a mildly damp dream.',
     'Same mud, different day.'
   ]);
+  // v2.9.1: Deterministic Living Park bark pools (zero Math.random())
+  const PARK_BARKS_BENCH = Object.freeze([
+    'Finally, a decent spot to rest my boots.',
+    'My back appreciates whoever built this bench.',
+    'Five minutes of peace. Just five.'
+  ]);
+  const PARK_BARKS_BENCH_CHAT = Object.freeze([
+    'Lovely spot for a breather, isn\'t it?',
+    'Better out here than listening to the council argue.',
+    'Quiet enough to hear the fountain today.'
+  ]);
+  const PARK_BARKS_FOUNTAIN = Object.freeze([
+    'Nice stonework on this fountain.',
+    'Cool mist—not bad for the valley.'
+  ]);
+  const PARK_BARKS_FOUNTAIN_WISH = Object.freeze([
+    'Tossed a coin for a mild winter.',
+    'Make a wish... maybe fewer brawls this week.'
+  ]);
+  const PARK_BARKS_STATUE = Object.freeze([
+    'Looks a bit taller in stone than I remember.',
+    'Makes the square feel like a real town.'
+  ]);
+  const PARK_BARKS_FLOWERS = Object.freeze([
+    'Someone actually kept the weeds out of these.',
+    'A bit of color does wonders around here.'
+  ]);
   const SOCIAL_BARKS_AWKWARD = Object.freeze([
     'Easy... just passing through.',
     'Pretend I didn\'t see that.'
@@ -127,7 +154,7 @@
       if (!n || n.homeRoomId <= 0) return false;
       const rm = world.getRoomById ? world.getRoomById(n.homeRoomId) : null;
       if (!rm) return !n.isCommonfolk;
-      return !rm.isBoardingHallRoom && !rm.isGaolRoom && !rm.isTavernRoom && !rm.isMootRoom;
+      return !rm.isBoardingHallRoom && !(world.isCustodyRoom ? world.isCustodyRoom(rm) : rm.isGaolRoom) && !rm.isTavernRoom && !rm.isMootRoom;
     };
     return checkOne(this) || checkOne(partner);
   },
@@ -170,7 +197,7 @@
     const cf = this.isCommonfolk ? this : partner;
     if (mc.homeRoomId <= 0) return false;
     const mcRm = world.getRoomById ? world.getRoomById(mc.homeRoomId) : null;
-    if (mcRm && (mcRm.isBoardingHallRoom || mcRm.isGaolRoom)) return false;
+    if (mcRm && (mcRm.isBoardingHallRoom || (world.isCustodyRoom ? world.isCustodyRoom(mcRm) : mcRm.isGaolRoom))) return false;
     if (cf.inLodging && cf.exitBoardingLodging) {
       cf.exitBoardingLodging(world, true);
     }
@@ -1588,7 +1615,7 @@
     if (this.homeRoomId <= 0 || mySpouse.homeRoomId <= 0) return false;
     const rmA = world.getRoomById ? world.getRoomById(this.homeRoomId) : null;
     const rmB = world.getRoomById ? world.getRoomById(mySpouse.homeRoomId) : null;
-    const isPrivateResRoom = (rm) => Boolean(rm && !rm.isBoardingHallRoom && !rm.isGaolRoom && !rm.isTavernRoom && !rm.isMootRoom);
+    const isPrivateResRoom = (rm) => Boolean(rm && !rm.isBoardingHallRoom && !(world.isCustodyRoom ? world.isCustodyRoom(rm) : rm.isGaolRoom) && !rm.isTavernRoom && !rm.isMootRoom);
     if (!isPrivateResRoom(rmA) || !isPrivateResRoom(rmB)) return false;
     const samePrivateHome = (this.homeRoomId === mySpouse.homeRoomId) ||
       Boolean(world.areRoomsInSameEstate && world.areRoomsInSameEstate(this.homeRoomId, mySpouse.homeRoomId));
@@ -2315,6 +2342,9 @@
     if (this.isOffMapOrOut(world)) return false;
     const T = Sim.CONFIG.TILES;
     const sit = this.situation;
+    if (this._benchPropId > 0 && this.stepBenchRestAndParkAdmire && this.stepBenchRestAndParkAdmire(world, npcs, log)) {
+      return true;
+    }
 
     // -1.5. v1.1.9: Caretaker / Peacemaker prisoner ration delivery & counseling at the Stone Gaol bars!
     if (world.gaolEstateId > 0 && !this.isExiled && !this.isCondemned && !this.isImprisoned) {
@@ -2609,6 +2639,9 @@
         return true;
       }
       if (((this.fun ?? 65) < 65 || world.hour >= 16.5) && this.stepEntertainmentPropVisit && this.stepEntertainmentPropVisit(world, npcs, log)) {
+        return true;
+      }
+      if (this.stepBenchRestAndParkAdmire && this.stepBenchRestAndParkAdmire(world, npcs, log)) {
         return true;
       }
       if (this.stepFestiveDecorating && this.stepFestiveDecorating(world, npcs, log)) {
@@ -3934,7 +3967,7 @@
     const isPublicWalkableTile = (tx, ty) => {
       if (!world.inBounds(tx, ty)) return false;
       const t = world.grid[ty][tx];
-      if (!t || t.isIndoors || !t.type || !t.type.walkable || t.type.isDoor || t.onFire) return false;
+      if (!t || t.isIndoors || !t.type || !(world.isTileWalkable ? world.isTileWalkable(t) : t.type.walkable) || t.type.isDoor || t.onFire) return false;
       const idx = ty * W + tx;
       if (world.roomGrid && world.roomGrid[idx] > 0) return false;
       const sEid = world.structureEstateGrid ? world.structureEstateGrid[idx] : 0;
@@ -4439,7 +4472,8 @@
     if (!this.alive || this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned || this.isCondemned) return false;
     if (this.getStage() === 'Child') return false;
     if (this.warmth >= 55) this._warmthRetreatLock = false;
-    if (this.warmth < 22) {
+    const mootMinWarmth = (world.ambientTemp < 0 || world.weather === 'Snow') ? 32 : 25;
+    if (this.warmth < mootMinWarmth) {
       if (this.homeRoomId > 0) this._warmthRetreatLock = true;
       return false;
     }
@@ -4572,7 +4606,7 @@
       }
       const onValidWaitSpot = !inHall && !onEntranceLane && !stacked &&
         this.y > doorY && this.y <= doorY + 3 && Math.abs(this.x - doorX) <= 3 &&
-        curT && curT.type && curT.type.walkable && curT.type !== T.WATER && !curT.onFire;
+        curT && (world.isTileWalkable ? world.isTileWalkable(curT) : (curT.type && curT.type.walkable)) && curT.type !== T.WATER && !curT.onFire;
       if (onValidWaitSpot) {
         this.facingX = 0;
         this.facingY = -1;
@@ -4592,7 +4626,7 @@
         const ty = doorY + off[1];
         if (!world.inBounds(tx, ty)) continue;
         const tt = world.grid[ty][tx];
-        if (!tt || !tt.type || !tt.type.walkable || tt.type === T.WATER || tt.onFire) continue;
+        if (!tt || !(world.isTileWalkable ? world.isTileWalkable(tt) : (tt.type && tt.type.walkable)) || tt.type === T.WATER || tt.onFire) continue;
         if (sess.roomId > 0 && tt.isIndoors && tt.roomId === sess.roomId) continue;
         if (fallbackX < 0) { fallbackX = tx; fallbackY = ty; }
         let taken = false;
@@ -5134,6 +5168,155 @@
     this.setCd(Sim.CD.FUN_PROP, world.tickCount + 160);
     clearEnt();
     return true;
+  },
+
+  stepBenchRestAndParkAdmire(world, npcs, log = null) {
+    if (!world || !world.playerProps || world.playerProps.length === 0) {
+      this._benchPropId = 0;
+      return false;
+    }
+    if (this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned || this.inPillory || this.isCondemned) {
+      this._benchPropId = 0;
+      return false;
+    }
+    const T = Sim.CONFIG.TILES;
+    const releaseBench = (cdTicks = 220) => {
+      this._benchPropId = 0;
+      this._benchX = -1;
+      this._benchY = -1;
+      this._benchUntil = 0;
+      if (this.setCd) this.setCd(Sim.CD.BENCH_REST, world.tickCount + cdTicks);
+    };
+
+    // 1. Continue active bench sit / walk-to-bench
+    if (this._benchPropId > 0) {
+      const bx = this._benchX;
+      const by = this._benchY;
+      const bt = world.inBounds(bx, by) ? world.grid[by][bx] : null;
+      if (!bt || bt.onFire || bt.type !== T.DECOR_BENCH ||
+          world.tickCount >= (this._benchUntil || 0) ||
+          this.hunger < 32 || this.warmth < 32) {
+        releaseBench(220);
+        return false;
+      }
+      if (this.x === bx && this.y === by) {
+        this.energy = Math.min(100, (this.energy || 0) + 0.55);
+        if (this.adjustPsyche) this.adjustPsyche(0.08, 'bench_rest');
+        if (this.adjustFun) this.adjustFun(0.25);
+        this.action = 'Resting on a park bench';
+        this._didStationaryWork = true;
+        this.moveCooldown = 4;
+        // Spark natural neighbor chat if another villager is seated within 2 tiles
+        if (npcs && world.tickCount >= (this._parkChatDoneTick || 0)) {
+          for (let i = 0; i < npcs.length; i++) {
+            const o = npcs[i];
+            if (!o || o === this || !o.alive || o.isOffMapOrOut(world) || !(o._benchPropId > 0)) continue;
+            if ((Math.abs(o.x - this.x) + Math.abs(o.y - this.y)) <= 2) {
+              this._parkChatDoneTick = world.tickCount + 120;
+              o._parkChatDoneTick = world.tickCount + 120;
+              if (this.adjustTrust) this.adjustTrust(o.id, 0.04);
+              if (o.adjustTrust) o.adjustTrust(this.id, 0.04);
+              if (this.adjustPsyche) this.adjustPsyche(1.2, 'park_chat');
+              if (o.adjustPsyche) o.adjustPsyche(1.2, 'park_chat');
+              const bLine = PARK_BARKS_BENCH_CHAT[(this.id + o.id + world.day) % PARK_BARKS_BENCH_CHAT.length];
+              this.say(bLine, 'social', false);
+              break;
+            }
+          }
+        }
+        return true;
+      }
+      if (!this.moveToward(world, bx, by)) {
+        releaseBench(240);
+        return false;
+      }
+      this.action = 'Heading to rest on a bench';
+      return true;
+    }
+
+    // 2. Claim an open unoccupied bench when tired or looking to unwind
+    const props = world.playerProps;
+    if ((this.energy < 80 || (this.fun ?? 65) < 72) && (!this.onCd || !this.onCd(Sim.CD.BENCH_REST, world.tickCount))) {
+      let best = null;
+      let bestD = 25;
+      for (let i = 0; i < props.length; i++) {
+        const p = props[i];
+        if (!p || p.kind !== 'decor_bench' || !world.inBounds(p.x0, p.y0)) continue;
+        const pt = world.grid[p.y0][p.x0];
+        if (!pt || pt.onFire || pt.type !== T.DECOR_BENCH) continue;
+        const d = Math.abs(p.x0 - this.x) + Math.abs(p.y0 - this.y);
+        if (d >= bestD) continue;
+        let occupied = false;
+        if (npcs) {
+          for (let j = 0; j < npcs.length; j++) {
+            const o = npcs[j];
+            if (!o || o === this || !o.alive || o.isOffMapOrOut(world)) continue;
+            if (o._benchPropId === p.id || (o.x === p.x0 && o.y === p.y0)) {
+              occupied = true;
+              break;
+            }
+          }
+        }
+        if (occupied) continue;
+        bestD = d;
+        best = p;
+      }
+      if (best) {
+        this._benchPropId = best.id;
+        this._benchX = best.x0;
+        this._benchY = best.y0;
+        this._benchUntil = world.tickCount + 36 + ((this.id + world.tickCount) % 24);
+        if (this.x === best.x0 && this.y === best.y0) {
+          this.say(PARK_BARKS_BENCH[(this.id + world.day) % PARK_BARKS_BENCH.length], 'thought', false);
+          this.action = 'Resting on a park bench';
+          this._didStationaryWork = true;
+          this.moveCooldown = 4;
+          return true;
+        }
+        if (!this.moveToward(world, best.x0, best.y0)) {
+          releaseBench(240);
+          return false;
+        }
+        this.action = 'Heading to rest on a bench';
+        return true;
+      }
+    }
+
+    // 3. Occasionally pause to admire nearby fountains, statues, or flowerbeds
+    if (!this.onCd || !this.onCd(Sim.CD.ADMIRE, world.tickCount)) {
+      for (let i = 0; i < props.length; i++) {
+        const p = props[i];
+        if (!p) continue;
+        const pk = p.kind;
+        if (pk !== 'decor_fountain' && pk !== 'founders_statue' && pk !== 'decor_flower_bed' && pk !== 'flower_trough') continue;
+        const d = Math.abs(p.x0 - this.x) + Math.abs(p.y0 - this.y);
+        if (d > 4) continue;
+        if (this.setCd) this.setCd(Sim.CD.ADMIRE, world.tickCount + 320);
+        if (this.adjustPsyche) this.adjustPsyche(2.5, 'park_admire');
+        if (this.adjustFun) this.adjustFun(3);
+        this._didStationaryWork = true;
+        this.moveCooldown = 8;
+        if (pk === 'decor_fountain') {
+          if ((this.coins || 0) >= 1 && ((this.id + world.day) % 3 === 0)) {
+            this.coins -= 1;
+            if (this.adjustPsyche) this.adjustPsyche(2, 'fountain_wish');
+            this.action = 'Making a wish at the fountain';
+            this.say(PARK_BARKS_FOUNTAIN_WISH[(this.id + world.day) % PARK_BARKS_FOUNTAIN_WISH.length], 'thought', false);
+          } else {
+            this.action = 'Admiring the fountain';
+            this.say(PARK_BARKS_FOUNTAIN[(this.id + world.day) % PARK_BARKS_FOUNTAIN.length], 'thought', false);
+          }
+        } else if (pk === 'founders_statue') {
+          this.action = 'Admiring the Founders Statue';
+          this.say(PARK_BARKS_STATUE[(this.id + world.day) % PARK_BARKS_STATUE.length], 'thought', false);
+        } else {
+          this.action = 'Admiring the flowerbeds';
+          this.say(PARK_BARKS_FLOWERS[(this.id + world.day) % PARK_BARKS_FLOWERS.length], 'thought', false);
+        }
+        return true;
+      }
+    }
+    return false;
   },
 
   stepEntertainmentPropVisit(world, npcs, log = null) {

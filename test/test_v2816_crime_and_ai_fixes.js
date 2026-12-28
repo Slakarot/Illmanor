@@ -7,27 +7,11 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const ROOT = path.resolve(__dirname, '..');
+const loadSim = require('./load_sim');
 
-function makeMockCtx() {
-  return {
-    imageSmoothingEnabled: true,
-    fillStyle: '#000',
-    strokeStyle: '#000',
-    globalAlpha: 1,
-    lineWidth: 1,
-    font: '10px monospace',
-    textAlign: 'left',
-    textBaseline: 'alphabetic',
-    save() {}, restore() {}, translate() {}, scale() {}, rotate() {}, clearRect() {},
-    createLinearGradient() { return { addColorStop() {} }; },
-    createRadialGradient() { return { addColorStop() {} }; },
-    beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, arc() {},
-    ellipse() {}, rect() {}, fill() {}, stroke() {}, clip() {},
-    measureText(s) { return { width: String(s || '').length * 6 }; },
-    fillText() {}, drawImage() {}, fillRect() {}, strokeRect() {}
-  };
-}
+const ROOT = loadSim.ROOT;
+
+function makeMockCtx() { return loadSim.makeDefaultMockCtx(); }
 
 global.window = global;
 global.performance = { now: () => 0 };
@@ -42,41 +26,12 @@ global.document = {
 global.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 
 // 1. Parse check all src/*.js files
-const allSrc = fs.readdirSync(path.join(ROOT, 'src')).filter(f => f.endsWith('.js')).sort();
-for (let i = 0; i < allSrc.length; i++) {
-  const f = allSrc[i];
-  new vm.Script(fs.readFileSync(path.join(ROOT, 'src', f), 'utf8'), { filename: f });
-}
+const allSrc = loadSim.verifyAllScriptsParse();
 console.log(`[PASS] 1. vm.Script syntax OK (${allSrc.length}/${allSrc.length} src/*.js)`);
 
-const LOAD_ORDER = [
-  'src/config.js',
-  'src/meta.js',
-  'src/logger.js',
-  'src/traits.js',
-  'src/appearances.js',
-  'src/stage_renderer.js',
-  'src/world.js',
-  'src/world_path.js',
-  'src/world_env.js',
-  'src/world_estates.js',
-  'src/world_politics.js',
-  'src/world_crime.js',
-  'src/npc.js',
-  'src/npc_movement.js',
-  'src/npc_survival.js',
-  'src/npc_estates.js',
-  'src/npc_social.js',
-  'src/npc_crime.js',
-  'src/save.js',
-  'src/dvr.js'
-];
-for (const rel of LOAD_ORDER) {
-  const full = path.join(ROOT, rel);
-  vm.runInThisContext(fs.readFileSync(full, 'utf8'), { filename: full });
-}
-
-const Sim = global.Sim;
+const { Sim } = loadSim.loadIntoGlobal({
+  exclude: [/^src\/(audio|renderer.*|ui.*|main)\.js$/]
+});
 const T = Sim.CONFIG.TILES;
 
 // 2. Version bump & index.html cache-busting check

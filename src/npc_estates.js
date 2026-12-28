@@ -2,6 +2,15 @@
 (() => {
   const { DIRS_4, DIRS_8 } = Sim.NPCHelpers;
 
+  function isSameHomeProject(a, b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+    return a.x0 === b.x0 && a.y0 === b.y0 && a.w === b.w && a.h === b.h &&
+           a.doorX === b.doorX && a.doorY === b.doorY &&
+           Boolean(a.isAnnex) === Boolean(b.isAnnex) &&
+           Boolean(a.isRepair) === Boolean(b.isRepair);
+  }
+
   const ESTATE_BARKS_BRIDGE_PATCH = Object.freeze([
     'Why am I always the one fixing this?',
     "Patching it up—again. You're welcome, everyone.",
@@ -519,7 +528,7 @@
     if (world.estates && world.estates.length > 0) {
       for (let e = 0; e < world.estates.length; e++) {
         const est = world.estates[e];
-        if (!est || est.isGaol || est.isMootHall || est.isTavern || est.isBoardingHall || !est.roomIds || est.roomIds.length === 0) continue;
+        if (!est || Sim.isCivicEstate(est) || !est.roomIds || est.roomIds.length === 0) continue;
         if (world.overlapsActiveCivicProject && world.overlapsActiveCivicProject(est)) continue;
         if (world.gaolEstateId > 0 && est.id === world.gaolEstateId) continue;
         if (world.tavernEstateId > 0 && est.id === world.tavernEstateId) continue;
@@ -820,7 +829,7 @@
               }
               const tp = t.type;
               if (tp === T.IRON_BAR_WALL || tp === T.CELL_DOOR || tp === T.BREWING_VAT || tp === T.TAVERN_TABLE || tp === T.BAR_COUNTER ||
-                  this.isTileInCivicGaolZone(world, x, y, 1) ||
+                  (world.isTileInGaolZone && world.isTileInGaolZone(x, y, 1)) ||
                   (world.isTileInTavernZone && world.isTileInTavernZone(x, y, 1)) ||
                   (world.isTileInMootHallZone && world.isTileInMootHallZone(x, y, 1, true)) ||
                   (world.isTileInCemeteryZone && world.isTileInCemeteryZone(x, y, true))) {
@@ -1427,34 +1436,9 @@
     return false;
   },
 
-  isTileInCivicGaolZone(world, tx, ty, buffer = 1) {
-    if (!world || !world.inBounds(tx, ty)) return false;
-    if (world.isTileInGaolZone && world.isTileInGaolZone(tx, ty, buffer)) return true;
-    const T = Sim.CONFIG.TILES;
-    // Fallback: any stray IRON_BAR_WALL / CELL_DOOR tile or historical Gaol ruin within `buffer`
-    const minY = Math.max(0, ty - buffer);
-    const maxY = Math.min(world.h - 1, ty + buffer);
-    const minX = Math.max(0, tx - buffer);
-    const maxX = Math.min(world.w - 1, tx + buffer);
-    for (let y = minY; y <= maxY; y++) {
-      const rOff = y * world.w;
-      for (let x = minX; x <= maxX; x++) {
-        const tp = world.grid[y][x].type;
-        if (tp === T.IRON_BAR_WALL || tp === T.CELL_DOOR) return true;
-        if (world.ruinEstateGrid && world.estateHistory) {
-          const rEid = world.ruinEstateGrid[rOff + x];
-          if (rEid > 0 && world.estateHistory[rEid] && (world.estateHistory[rEid].tierLabel === 'Town Jail' || world.estateHistory[rEid].tierLabel === 'Civic Stone Gaol')) {
-            return true;
-          }
-        }
-      }
-    }
-    return false;
-  },
-
   isTileInAnyHomeProject(npcs, tx, ty) {
     if (this._world) {
-      if (this.isTileInCivicGaolZone(this._world, tx, ty, 1)) return true;
+      if (this._world.isTileInGaolZone && this._world.isTileInGaolZone(tx, ty, 1)) return true;
       if (this._world.isTileInTavernZone && this._world.isTileInTavernZone(tx, ty, 1)) return true;
       if (this._world.isTileInMootHallZone && this._world.isTileInMootHallZone(tx, ty, 1, true)) return true;
       if (this._world.isTileInCemeteryZone && this._world.isTileInCemeteryZone(tx, ty, true)) return true;
@@ -1524,8 +1508,9 @@
           if (wantMat === 'stone' && t.type !== T.STONE_WALL) continue;
 
           // Never salvage walls belonging to the planned/active Civic Stone Gaol (+1-tile buffer), Civic Tavern (+1-tile buffer), Moot Hall (+1-tile buffer), Boarding Hall, Consecrated Cemetery (+1-tile border), an enclosed/recoverable estate, a damaged home awaiting repair, or an active home blueprint!
-          if (this.isTileInCivicGaolZone(world, x, y, 1)) continue;
+          if (world.isTileInGaolZone && world.isTileInGaolZone(x, y, 1)) continue;
           if (world.isTileInTavernZone && world.isTileInTavernZone(x, y, 1)) continue;
+          if (world.isBreachedTavernTile && world.isBreachedTavernTile(x, y, 1)) continue;
           if (world.isTileInMootHallZone && world.isTileInMootHallZone(x, y, 1, true)) continue;
           if (world.isTileInBoardingHallZone && world.isTileInBoardingHallZone(x, y, 2, 2)) continue;
           if (world.isTileInCemeteryZone && world.isTileInCemeteryZone(x, y, true)) continue;
@@ -1575,7 +1560,8 @@
               const fy = y + DIRS_4[di][1];
               if (!world.inBounds(fx, fy)) continue;
               const ftp = world.grid[fy][fx].type;
-              if (ftp.isFloor || ftp === T.BED || ftp === T.HEARTH || Sim.isHouseDoorTile(ftp) || ftp.isStorage) {
+              if (ftp.isFloor || ftp === T.BED || ftp === T.HEARTH || Sim.isHouseDoorTile(ftp) || ftp.isStorage ||
+                  ftp === T.BREWING_VAT || ftp === T.BAR_COUNTER || ftp === T.TAVERN_TABLE) {
                 touchesCabinRemnant = true;
                 break;
               }
@@ -1625,7 +1611,7 @@
     const hist = world.estateHistory && world.estateHistory[eid];
     if (!hist || !hist.derelictForSalvage || hist.condemnedForDemolition) return false;
     const est = world.getEstateById ? world.getEstateById(eid) : null;
-    if (est && (est.isGaol || est.isMootHall || est.isTavern || est.isBoardingHall || est.condemnedForDemolition)) return false;
+    if (est && (Sim.isCivicEstate(est) || est.condemnedForDemolition)) return false;
     const roster = npcs || world._npcsRef || [];
     for (let i = 0; i < roster.length; i++) {
       const n = roster[i];
@@ -1932,31 +1918,26 @@
     const isSalvager = Boolean(this.hasTrait && this.hasTrait('salvager'));
     const carriedStone = (this.inventory && this.inventory.stone) || 0;
     const carriedWood = (this.inventory && this.inventory.wood) || 0;
-    if (this.freeCarrySpace && this.freeCarrySpace() <= 0 && (carriedStone > 0 || carriedWood > 0) && this.depositMaterialToDepot) {
-      if (carriedStone >= carriedWood && carriedStone > 0 && this.depositMaterialToDepot(world, 'stone', 0, 24, 48)) return true;
-      if (carriedWood > 0 && this.depositMaterialToDepot(world, 'wood', 0, 24, 48)) return true;
-    }
 
-    const rad = isSalvager ? 44 : (this.calling === 'Mason' ? 32 : 24);
-    const minY = Math.max(0, this.y - rad);
-    const maxY = Math.min(world.h - 1, this.y + rad);
-    const minX = Math.max(0, this.x - rad);
-    const maxX = Math.min(world.w - 1, this.x + rad);
     const clearGrid = world.clearGrid;
     const W = world.w;
+    const H = world.h;
+    const hasBridge = world.hasAnyRiverBridge ? world.hasAnyRiverBridge() : true;
     let bestX = -1;
     let bestY = -1;
     let bestDist = 99999;
 
-    for (let y = minY; y <= maxY; y++) {
+    // Full-map scan of flat clearGrid when _clearTileCount > 0 (catches frontier exile walls 35-70+ tiles away)
+    for (let y = 0; y < H; y++) {
       const rOff = y * W;
-      for (let x = minX; x <= maxX; x++) {
+      for (let x = 0; x < W; x++) {
         if (clearGrid[rOff + x] !== 1) continue;
         if (!world.isTileClearable || !world.isTileClearable(x, y, npcs)) {
           if (world.clearSingleClearMark) world.clearSingleClearMark(x, y);
           continue;
         }
         if (this.isTargetBlacklisted && this.isTargetBlacklisted(world, x, y)) continue;
+        if (!hasBridge && world.isSameRiverBank && !world.isSameRiverBank(this.x, this.y, x, y)) continue;
         const d = Math.abs(x - this.x) + Math.abs(y - this.y);
         if (d < bestDist) {
           bestDist = d;
@@ -1966,7 +1947,19 @@
       }
     }
 
-    if (bestX < 0) return false;
+    if (bestX < 0) {
+      if (this._errandDomain === 'clear_marked' && this.clearWorkErrand) {
+        this.clearWorkErrand('clear_marked');
+      }
+      return false;
+    }
+    // Only haul materials back to a depot mid-clearing when the next marked tile is far (> 6 tiles away)
+    // so villagers finish clearing adjacent wall clusters in one sweep instead of bouncing across the map!
+    if (bestDist > 6 && this.freeCarrySpace && this.freeCarrySpace() <= 0 &&
+        (carriedStone > 0 || carriedWood > 0) && this.depositMaterialToDepot) {
+      if (carriedStone >= carriedWood && carriedStone > 0 && this.depositMaterialToDepot(world, 'stone', 0, 24, 48)) return true;
+      if (carriedWood > 0 && this.depositMaterialToDepot(world, 'wood', 0, 24, 48)) return true;
+    }
     const actLabel = isSalvager ? 'Clearing marked ruin [Salvager]' : 'Clearing marked site';
 
     if (bestDist <= 1) {
@@ -1982,7 +1975,7 @@
         } else if (tp === T.WOOD_WALL || tp === T.HARDWOOD_WALL || tp === T.WOOD_DOOR ||
                    tp === T.WOOD_FLOOR || tp === T.WOOD_CRATE || tp === T.TREE || tp === T.DRYING_RACK ||
                    tp === T.TORCH_POST || tp === T.MOOT_BENCH || tp === T.TAVERN_TABLE ||
-                   tp === T.BAR_COUNTER || tp === T.BED || tp === T.BREWING_VAT) {
+                   tp === T.BAR_COUNTER || tp === T.BED || tp === T.BREWING_VAT || tp === T.LOFT_STAIRS) {
           this.inventory.wood = Math.min(8, (this.inventory.wood || 0) + 1);
         }
       }
@@ -1991,6 +1984,8 @@
       }
       world.grid[bestY][bestX].isRoadDirt = false;
       world.grid[bestY][bestX].traffic = 0;
+      if (world.structureEstateGrid) world.structureEstateGrid[bIdx] = 0;
+      if (world.ruinEstateGrid) world.ruinEstateGrid[bIdx] = 0;
       world.setTile(bestX, bestY, T.GRASS);
       if (world.porchLanternGrid) world.porchLanternGrid[bIdx] = 0;
       if (world.roadGrid && world.roadGrid[bIdx] !== 0) {
@@ -2010,6 +2005,38 @@
         if (world._zoneCounts) world._zoneCounts.clear = Math.max(0, world._zoneCounts.clear - 1);
         world._zoneOverlayDirty = true;
       }
+      // Stay locked onto any remaining clear-marked tiles in the local ±10 cluster so villagers sweep the whole ruin
+      let nextX = -1;
+      let nextY = -1;
+      let nextBest = 999;
+      if ((world._clearTileCount || 0) > 0) {
+        const yMin = Math.max(0, bestY - 10);
+        const yMax = Math.min(H - 1, bestY + 10);
+        const xMin = Math.max(0, bestX - 10);
+        const xMax = Math.min(W - 1, bestX + 10);
+        for (let cy = yMin; cy <= yMax; cy++) {
+          const cOff = cy * W;
+          for (let cx = xMin; cx <= xMax; cx++) {
+            if (clearGrid[cOff + cx] !== 1) continue;
+            if (this.isTargetBlacklisted && this.isTargetBlacklisted(world, cx, cy)) continue;
+            if (!world.isTileClearable || !world.isTileClearable(cx, cy, npcs)) {
+              if (world.clearSingleClearMark) world.clearSingleClearMark(cx, cy);
+              continue;
+            }
+            const nd = Math.abs(cx - this.x) + Math.abs(cy - this.y);
+            if (nd < nextBest) {
+              nextBest = nd;
+              nextX = cx;
+              nextY = cy;
+            }
+          }
+        }
+      }
+      if (nextX >= 0 && this.commitWorkErrand) {
+        this.commitWorkErrand(world, 'clear_marked', 75, '', nextX, nextY);
+      } else if (this._errandDomain === 'clear_marked' && this.clearWorkErrand) {
+        this.clearWorkErrand('clear_marked');
+      }
       if (isSalvager && Sim.Meta) Sim.Meta.discoverTrait('salvager', { world });
       this.action = actLabel;
       this._didStationaryWork = true;
@@ -2021,9 +2048,38 @@
       return true;
     }
 
-    if (!this.moveAdjacentTo(world, bestX, bestY)) {
+    let moved = this.moveAdjacentTo(world, bestX, bestY);
+    if (!moved && bestDist > 22) {
+      // Intermediate ~18-tile waypoint when distant frontier walls exceed BFS 1400-node ceiling
+      const dx = bestX - this.x;
+      const dy = bestY - this.y;
+      const len = Math.max(1, Math.hypot(dx, dy));
+      const wx0 = Math.round(this.x + (dx / len) * 18);
+      const wy0 = Math.round(this.y + (dy / len) * 18);
+      let wpX = -1, wpY = -1, wpBest = 999;
+      for (let oy = -2; oy <= 2; oy++) {
+        for (let ox = -2; ox <= 2; ox++) {
+          const cx = wx0 + ox, cy = wy0 + oy;
+          if (!world.inBounds(cx, cy)) continue;
+          if (!this.isPassableForPath(world.grid[cy][cx])) continue;
+          if (!hasBridge && world.isSameRiverBank && !world.isSameRiverBank(this.x, this.y, cx, cy)) continue;
+          const od = Math.abs(ox) + Math.abs(oy);
+          if (od < wpBest) { wpBest = od; wpX = cx; wpY = cy; }
+        }
+      }
+      if (wpX >= 0) {
+        moved = this.moveToward(world, wpX, wpY);
+      }
+    }
+    if (!moved) {
+      if (this._errandDomain === 'clear_marked' && this.clearWorkErrand) {
+        this.clearWorkErrand('clear_marked');
+      }
       if (this.blacklistTarget) this.blacklistTarget(world, bestX, bestY, 120);
       return false;
+    }
+    if (this.commitWorkErrand) {
+      this.commitWorkErrand(world, 'clear_marked', 75, '', bestX, bestY);
     }
     this.action = isSalvager ? 'Heading to clear marked ruin [Salvager]' : 'Heading to clear marked site';
     return true;
@@ -2075,18 +2131,20 @@
           const t = world.grid[y][x];
           if (t.onFire) continue;
           if (this.isTargetBlacklisted(world, x, y)) continue;
-          if (this.isTileInCivicGaolZone(world, x, y, 1)) continue;
-          if (world.isTileInTavernZone && world.isTileInTavernZone(x, y, 1)) continue;
-          if (world.isTileInMootHallZone && world.isTileInMootHallZone(x, y, 1, true)) continue;
-          if (world.isTileInBoardingHallZone && world.isTileInBoardingHallZone(x, y, 2, 2)) continue;
           if (world.isTileInCemeteryZone && world.isTileInCemeteryZone(x, y, true)) continue;
+          const inCivicZone = Boolean(
+            (world.isTileInGaolZone && world.isTileInGaolZone(x, y, 1)) ||
+            (world.isTileInTavernZone && world.isTileInTavernZone(x, y, 1)) ||
+            (world.isTileInMootHallZone && world.isTileInMootHallZone(x, y, 1, true)) ||
+            (world.isTileInBoardingHallZone && world.isTileInBoardingHallZone(x, y, 2, 2))
+          );
 
           const tileEst = (world.structureEstateGrid && world.structureEstateGrid[rOff + x]) ||
             (world.lotEstateGrid && world.lotEstateGrid[rOff + x]) || 0;
           const ownBonus = (myEstId > 0 && tileEst === myEstId) ? -32 : 0;
 
           // Re-hang a rotted Wood Door OR re-seal a 1-tile rotted wall breach in an otherwise intact cottage/manor!
-          if ((t.type === T.DIRT || t.type === T.GRASS || t.type === T.ASH) && !t.isIndoors) {
+          if (!inCivicZone && (t.type === T.DIRT || t.type === T.GRASS || t.type === T.ASH) && !t.isIndoors) {
             const wN = world.grid[y - 1][x].type;
             const wS = world.grid[y + 1][x].type;
             const wW = world.grid[y][x - 1].type;
@@ -2161,9 +2219,9 @@
           const isMyWallOrDoor = (myEstId > 0 && tileEst === myEstId) ||
             (borderRm > 0 && this.isInMyEstate && this.isInMyEstate(world, borderRm)) ||
             (t.type === T.WOOD_DOOR && t.doorRoomId > 0 && this.isInMyEstate && this.isInMyEstate(world, t.doorRoomId));
-          const repairFrac = isMyWallOrDoor ? 0.88 : 0.84;
+          const repairFrac = inCivicZone ? 0.74 : (isMyWallOrDoor ? 0.88 : 0.84);
           if (t.integrity >= t.type.maxIntegrity * repairFrac) continue;
-          const sc = Math.abs(x - this.x) + Math.abs(y - this.y) + (isMyWallOrDoor ? -32 : 0);
+          const sc = Math.abs(x - this.x) + Math.abs(y - this.y) + (isMyWallOrDoor ? -32 : (inCivicZone ? -10 : 0));
           if (sc < bestScore) {
             bestScore = sc;
             bestX = x;
@@ -2430,7 +2488,7 @@
                 (world.isEnclosureBarrier ? world.isEnclosureBarrier(tp) : (tp === T.WOOD_WALL || tp === T.STONE_WALL || tp === T.IRON_BAR_WALL || tp === T.WOOD_DOOR || tp === T.CELL_DOOR)) ||
                 tp === T.CAMPFIRE || tp === T.HEARTH || tp === T.BLOOMERY || tp === T.MEMORIAL || tp.isStorage ||
                 tp === T.CROP_PLOT || tp === T.LIVESTOCK_PADDOCK ||
-                this.isTileInCivicGaolZone(world, bx, by, 1) ||
+                (world.isTileInGaolZone && world.isTileInGaolZone(bx, by, 1)) ||
                 (world.isTileInAnyCivicZone
                   ? world.isTileInAnyCivicZone(bx, by, '', 1, 1, 1, 3, 3, true)
                   : ((world.isTileInTavernZone && world.isTileInTavernZone(bx, by, 1)) ||
@@ -2653,7 +2711,7 @@
                   (world.isEnclosureBarrier ? world.isEnclosureBarrier(tp) : (tp === T.WOOD_WALL || tp === T.STONE_WALL || tp === T.IRON_BAR_WALL || tp === T.WOOD_DOOR || tp === T.CELL_DOOR)) ||
                   tp === T.CAMPFIRE || tp === T.HEARTH || tp === T.BLOOMERY || tp === T.MEMORIAL || tp.isStorage ||
                   tp === T.CROP_PLOT || tp === T.LIVESTOCK_PADDOCK ||
-                  this.isTileInCivicGaolZone(world, bx, by, 1) ||
+                  (world.isTileInGaolZone && world.isTileInGaolZone(bx, by, 1)) ||
                   (world.isTileInAnyCivicZone
                     ? world.isTileInAnyCivicZone(bx, by, '', 1, 1, 1, 3, 3, true)
                     : ((world.isTileInTavernZone && world.isTileInTavernZone(bx, by, 1)) ||
@@ -2848,7 +2906,7 @@
     const est = world.getEstateByRoomId ? world.getEstateByRoomId(this.homeRoomId) : null;
     const estRing = (est && world.getEstateRingInfo) ? world.getEstateRingInfo(est) : null;
     const ringMaxRooms = estRing ? estRing.maxRooms : 3;
-    if (!est || est.isBoardingHall || est.isMootHall || est.isTavern || est.isGaol ||
+    if (!est || Sim.isCivicEstate(est) ||
         est.roomCount >= (forceWorkshop ? Math.max(ringMaxRooms + 1, 4) : ringMaxRooms)) return false;
     // Yield wing-annexation to communal food stockpiling when village reserves are critically low
     const stFood = world.stats || {};
@@ -3007,6 +3065,7 @@
                   const inWingY = side === 0 ? sharedY - 1 : sharedY + 1;
                   const tBase = world.grid[inBaseY][tx];
                   const tWing = world.grid[inWingY][tx];
+                  if (tWing.isIndoors) continue;
                   if (!tBase.isIndoors || tBase.roomId !== baseRm.id || tBase.type === T.HEARTH || tBase.type === T.BED || tBase.type.isStorage) continue;
                   if (this.blocksAnyDoorway(world, tx, sharedY)) continue;
                   const wingHardObs = world.isHardNaturalObstacle ? world.isHardNaturalObstacle(tWing.type) : (tWing.type === T.STONE_NODE);
@@ -3036,6 +3095,7 @@
                   const inWingX = side === 2 ? sharedX - 1 : sharedX + 1;
                   const tBase = world.grid[ty][inBaseX];
                   const tWing = world.grid[ty][inWingX];
+                  if (tWing.isIndoors) continue;
                   if (!tBase.isIndoors || tBase.roomId !== baseRm.id || tBase.type === T.HEARTH || tBase.type === T.BED || tBase.type.isStorage) continue;
                   if (this.blocksAnyDoorway(world, sharedX, ty)) continue;
                   const wingHardObs = world.isHardNaturalObstacle ? world.isHardNaturalObstacle(tWing.type) : (tWing.type === T.STONE_NODE);
@@ -3062,6 +3122,11 @@
                     valid = false;
                     break;
                   }
+                  const inNewWingInterior = (cx > wx0 && cx < wx0 + ww - 1 && cy > wy0 && cy < wy0 + wh - 1);
+                  if (inNewWingInterior && (tt.isIndoors || Sim.isWallTile(tp) || Sim.isAnyDoorTile(tp))) {
+                    valid = false;
+                    break;
+                  }
                   // Skip tiles that already belong to OUR estate's existing rooms, walls, or doors!
                   const inOurExisting = (cx >= bx0 && cx <= bx1 && cy >= by0 && cy <= by1) ||
                                         (tt.isIndoors && this.isInMyEstate(world, tt.roomId)) ||
@@ -3075,7 +3140,7 @@
                   if (tt.onFire || tt.isIndoors || (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(cx, cy))) { valid = false; break; }
                   if (world.isTileInAnyCivicZone
                     ? world.isTileInAnyCivicZone(cx, cy, '', inNewWing ? 1 : 0, inNewWing ? 1 : 0, inNewWing ? 1 : 0, inNewWing ? 3 : 1, 3, true)
-                    : (this.isTileInCivicGaolZone(world, cx, cy, inNewWing ? 1 : 0) ||
+                    : ((world.isTileInGaolZone && world.isTileInGaolZone(cx, cy, inNewWing ? 1 : 0)) ||
                        (world.isTileInTavernZone && world.isTileInTavernZone(cx, cy, inNewWing ? 1 : 0)) ||
                        (world.isTileInMootHallZone && world.isTileInMootHallZone(cx, cy, inNewWing ? 1 : 0, true)) ||
                        (world.isTileInBoardingHallZone && world.isTileInBoardingHallZone(cx, cy, inNewWing ? 3 : 1, 3)) ||
@@ -3247,7 +3312,7 @@
       if (npcs) {
         for (let ci = 0; ci < npcs.length; ci++) {
           const hm = npcs[ci];
-          if (hm && hm.homeProject === p) hm.homeProject = null;
+          if (hm && isSameHomeProject(hm.homeProject, p)) hm.homeProject = null;
         }
       }
       this.homeProject = null;
@@ -3257,7 +3322,7 @@
 
     const isOwnUnclaimedNewShell = (estObj) => Boolean(
       estObj &&
-      !estObj.isGaol && !estObj.isMootHall && !estObj.isTavern && !estObj.isBoardingHall &&
+      !Sim.isCivicEstate(estObj) &&
       (!estObj.ownerIds || estObj.ownerIds.length === 0) &&
       estObj.minX >= p.x0 && estObj.maxX <= p.x0 + p.w - 1 &&
       estObj.minY >= p.y0 && estObj.maxY <= p.y0 + p.h - 1
@@ -3463,6 +3528,15 @@
 
     // 3. All non-door perimeter walls (including all 4 solid corners!) complete -> atomically hang entrance door, pave interior floors & enclose!
     if (targetX < 0) {
+      const inXPre = p.x0 + 1;
+      const inYPre = p.y0 + 1;
+      const annexAlreadyEnclosed = Boolean(
+        p.isAnnex && !p.isRepair &&
+        Sim.isHouseDoorTile(world.grid[p.doorY][p.doorX].type) &&
+        world.inBounds(inXPre, inYPre) &&
+        world.grid[inYPre][inXPre].isIndoors &&
+        world.grid[inYPre][inXPre].roomId > 0
+      );
       const doorTile = world.grid[p.doorY][p.doorX];
       if (!Sim.isHouseDoorTile(doorTile.type)) {
         const reusesWoodWall = doorTile.type === T.WOOD_WALL;
@@ -3546,10 +3620,10 @@
           for (let i = 0; i < npcs.length; i++) {
             const hm = npcs[i];
             if (!hm || hm.isOffMapOrOut(world) || hm === this) continue;
-            const sharedRepair = hm.homeProject === p ||
+            const sharedRepair = isSameHomeProject(hm.homeProject, p) ||
               (p.baseEstateId > 0 && hm.savedHomeShells && hm.savedHomeShells.some((hs) => hs.estateId === p.baseEstateId));
             if (sharedRepair) {
-              if (hm.homeProject === p) hm.homeProject = null;
+              if (isSameHomeProject(hm.homeProject, p)) hm.homeProject = null;
               if (hm.homeRoomId <= 0 && !hm.isExiled) {
                 hm.houseX = inX;
                 hm.houseY = inY;
@@ -3583,12 +3657,13 @@
           this.syncHomeRoom(world);
           for (let i = 0; i < npcs.length; i++) {
             const hm = npcs[i];
-            if (hm && hm !== this && hm.homeProject === p) hm.homeProject = null;
+            if (hm && hm !== this && isSameHomeProject(hm.homeProject, p)) hm.homeProject = null;
           }
           const parentTile = world.inBounds(p.parentRoomX, p.parentRoomY) ? world.grid[p.parentRoomY][p.parentRoomX] : null;
           const est = world.getEstateByRoomId ? world.getEstateByRoomId(interiorTile.roomId) : null;
           // v1.1.1: Strictly verify parent room remained enclosed & separated across the interior WOOD_DOOR (roomCount >= 2)!
-          if (est && est.roomCount >= 2 && (!parentTile || (parentTile.isIndoors && parentTile.roomId !== interiorTile.roomId))) {
+          // v2.9.0b: Skip duplicate rewards/logs if annex was already enclosed & door-hung before this tick (e.g. post-save/load co-builder copy)
+          if (!annexAlreadyEnclosed && est && est.roomCount >= 2 && (!parentTile || (parentTile.isIndoors && parentTile.roomId !== interiorTile.roomId))) {
             if (p.wingRole === 'bedchamber' && world.stampResidentialBedsInRoom) {
               world.stampResidentialBedsInRoom(interiorTile.roomId, 2, this);
             }
@@ -3660,7 +3735,7 @@
             if (!fam || fam.isOffMapOrOut(world) || fam.isExiled || fam === this) continue;
             const isMyChild = fam.getStage() === 'Child' && fam.parentIds &&
                               (fam.parentIds[0] === this.id || fam.parentIds[1] === this.id);
-            const isPartner = fam.homeProject === p || (fam.getStage() !== 'Child' && fam.homeRoomId === 0 && this.getTrust(fam.id) >= 0.38);
+            const isPartner = isSameHomeProject(fam.homeProject, p) || (fam.getStage() !== 'Child' && fam.homeRoomId === 0 && this.getTrust(fam.id) >= 0.38);
             if (isMyChild || isPartner) {
               if (fam.adjustFun) fam.adjustFun(3);
               const famPrevEst = (fam.homeRoomId > 0 && world.getEstateIdForRoom) ? world.getEstateIdForRoom(fam.homeRoomId) : 0;
@@ -3677,7 +3752,7 @@
               if (famPrevEst > 0 && famPrevEst !== newEstId && world.releaseVacatedEstateIfEmpty) {
                 world.releaseVacatedEstateIfEmpty(famPrevEst, npcs);
               }
-              if (fam.homeProject === p) fam.homeProject = null;
+              if (isSameHomeProject(fam.homeProject, p)) fam.homeProject = null;
             }
           }
 
@@ -3804,7 +3879,7 @@
     const T = Sim.CONFIG.TILES;
     if (this.isCommonfolk || this.isOffMapOrOut(world) || this.homeRoomId <= 0) return false;
     const _estGuard = world.getEstateByRoomId ? world.getEstateByRoomId(this.homeRoomId) : null;
-    if (_estGuard && (_estGuard.isBoardingHall || _estGuard.isMootHall || _estGuard.isTavern || _estGuard.isGaol)) return false;
+    if (_estGuard && Sim.isCivicEstate(_estGuard)) return false;
     // v1.1.5: If an attached wing of our multi-room homestead lost walls/door to fire or rot, rebuild that wing first!
     if (!this.homeProject && this.savedHomeShells && this.savedHomeShells.length > 1) {
       if (this.tryStartDamagedHomeRepair(world, npcs, log)) {
@@ -3815,6 +3890,10 @@
     const room = world.getRoomById(this.homeRoomId);
     if (!room) return false;
     const est = world.getEstateByRoomId ? world.getEstateByRoomId(this.homeRoomId) : null;
+    if (!this.homeProject && est && (this.coins || 0) >= 12 &&
+        this.tryRenovateHomeEstate && this.tryRenovateHomeEstate(world, npcs, log)) {
+      return true;
+    }
     const roomIds = (est && est.roomIds && est.roomIds.length > 0) ? est.roomIds : [this.homeRoomId];
 
     const canStoneEst = Boolean(est && (world.canEstateUseStoneWalls
@@ -4926,7 +5005,7 @@
         const sh = hist.shells[0];
         const inX = sh.x0 + (sh.w >> 1);
         const inY = sh.y0 + (sh.h >> 1);
-        if (!world.inBounds(inX, inY) || this.isTileInCivicGaolZone(world, inX, inY, 1) ||
+        if (!world.inBounds(inX, inY) || (world.isTileInGaolZone && world.isTileInGaolZone(inX, inY, 1)) ||
             (world.isTileInTavernZone && world.isTileInTavernZone(inX, inY, 1)) ||
             (world.isTileInCemeteryZone && world.isTileInCemeteryZone(inX, inY, true))) continue;
         const it = world.grid[inY][inX];
@@ -6143,7 +6222,7 @@
                     tp === T.CROP_PLOT || tp === T.LIVESTOCK_PADDOCK ||
                     (world.isTileInAnyCivicZone
                       ? world.isTileInAnyCivicZone(x, y, 'tavern', 1, 1, 1, 2, 3, true)
-                      : (this.isTileInCivicGaolZone(world, x, y, 0) ||
+                      : ((world.isTileInGaolZone && world.isTileInGaolZone(x, y, 0)) ||
                          (world.isTileInMootHallZone && world.isTileInMootHallZone(x, y, 1, true)) ||
                          (world.isTileInBoardingHallZone && world.isTileInBoardingHallZone(x, y, 3, 3)) ||
                          (world.isTileInCemeteryZone && world.isTileInCemeteryZone(x, y, true))))) {
@@ -6256,13 +6335,162 @@
     return null;
   },
 
+  findBreachedTavernRepairSite(world) {
+    if (!world || world.tavern) return null;
+    const T = Sim.CONFIG.TILES;
+    const buildRepairFromBox = (x0, y0, w, h) => {
+      if (w < 6 || h < 5 || x0 < 0 || y0 < 0 || x0 + w > world.w || y0 + h > world.h) return null;
+      const x1 = x0 + w - 1;
+      const y1 = y0 + h - 1;
+      let perimCount = 0;
+      for (let py = y0; py <= y1; py++) {
+        for (let px = x0; px <= x1; px++) {
+          const gt = world.grid[py][px];
+          if (!gt || gt.onFire) return null;
+          const onPerim = (px === x0 || px === x1 || py === y0 || py === y1);
+          if (onPerim) {
+            if (gt.type === T.WATER || gt.type === T.CLIFF) return null;
+            if (Sim.isWallTile(gt.type) || Sim.isAnyDoorTile(gt.type)) perimCount++;
+          }
+        }
+      }
+      if (perimCount < 4) return null;
+      let hearthX = -1, hearthY = -1;
+      let vatX = -1, vatY = -1;
+      const bars = [];
+      const tables = [];
+      let fixtureCount = 0;
+      for (let iy = y0 + 1; iy < y1; iy++) {
+        for (let ix = x0 + 1; ix < x1; ix++) {
+          const tp = world.grid[iy][ix].type;
+          if (tp === T.HEARTH && hearthX < 0) { hearthX = ix; hearthY = iy; }
+          else if (tp === T.BREWING_VAT) { fixtureCount++; if (vatX < 0) { vatX = ix; vatY = iy; } }
+          else if (tp === T.BAR_COUNTER) { fixtureCount++; bars.push([ix, iy]); }
+          else if (tp === T.TAVERN_TABLE) { fixtureCount++; tables.push([ix, iy]); }
+        }
+      }
+      if (fixtureCount < 1) return null;
+      // Detect existing south doorway(s), else fall back to centered 2-tile entrance
+      const foundDoors = [];
+      for (let px = x0 + 1; px < x1; px++) {
+        if (Sim.isHouseDoorTile(world.grid[y1][px].type)) foundDoors.push(px);
+      }
+      let doorX = foundDoors.length > 0 ? foundDoors[0] : (x0 + Math.floor(w / 2) - 1);
+      let doorX2 = foundDoors.length > 1 ? foundDoors[1] : (foundDoors.length === 1 ? doorX : doorX + 1);
+      const doorY = y1;
+      if (hearthX < 0) { hearthX = x0 + 1; hearthY = y0 + 1; }
+      if (vatX < 0) { vatX = x0 + w - 2; vatY = y0 + 1; }
+      if (bars.length === 0) {
+        if (w >= 12) { bars.push([x0 + 5, y0 + 1], [x0 + 6, y0 + 1], [x0 + 7, y0 + 1]); }
+        else { bars.push([x0 + 4, y0 + 1], [x0 + 5, y0 + 1]); }
+      }
+      if (tables.length === 0) {
+        tables.push([x0 + 1, Math.min(y1 - 1, y0 + 4)], [x0 + w - 2, Math.min(y1 - 1, y0 + 4)]);
+      }
+      return {
+        x0,
+        y0,
+        w,
+        h,
+        doorX,
+        doorX2,
+        doorY,
+        stoopX: doorX,
+        stoopX2: doorX2,
+        stoopY: Math.min(world.h - 1, doorY + 1),
+        hearthX,
+        hearthY,
+        vatX,
+        vatY,
+        bars,
+        tables,
+        isRepair: true,
+        ticksSpent: 0
+      };
+    };
+
+    if (world.estateHistory) {
+      for (const eidStr in world.estateHistory) {
+        const h = world.estateHistory[eidStr];
+        if (!h || !h.shells || h.shells.length === 0) continue;
+        let isTav = Boolean(h.isTavern);
+        if (!isTav) {
+          for (let si = 0; si < h.shells.length; si++) {
+            if (h.shells[si] && h.shells[si].role === 'tavern') { isTav = true; break; }
+          }
+        }
+        if (!isTav) continue;
+        for (let si = 0; si < h.shells.length; si++) {
+          const s = h.shells[si];
+          if (!s) continue;
+          const site = buildRepairFromBox(s.x0, s.y0, s.w, s.h);
+          if (site) return site;
+        }
+      }
+    }
+
+    // Legacy save fallback: scan for a surviving exposed T.BREWING_VAT and infer surrounding shell bounds
+    for (let y = 1; y < world.h - 1; y++) {
+      const row = world.grid[y];
+      for (let x = 1; x < world.w - 1; x++) {
+        const t = row[x];
+        if (!t || t.type !== T.BREWING_VAT || t.isIndoors) continue;
+        let minX = x, maxX = x, minY = y, maxY = y;
+        const scanX0 = Math.max(0, x - 11);
+        const scanX1 = Math.min(world.w - 1, x + 11);
+        const scanY0 = Math.max(0, y - 2);
+        const scanY1 = Math.min(world.h - 1, y + 7);
+        for (let sy = scanY0; sy <= scanY1; sy++) {
+          for (let sx = scanX0; sx <= scanX1; sx++) {
+            const stp = world.grid[sy][sx].type;
+            if (Sim.isWallTile(stp) || Sim.isHouseDoorTile(stp) || stp.isFloor ||
+                stp === T.BREWING_VAT || stp === T.BAR_COUNTER || stp === T.TAVERN_TABLE || stp === T.HEARTH) {
+              if (sx < minX) minX = sx;
+              if (sx > maxX) maxX = sx;
+              if (sy < minY) minY = sy;
+              if (sy > maxY) maxY = sy;
+            }
+          }
+        }
+        const bw = (maxX - minX) + 1;
+        const bh = (maxY - minY) + 1;
+        if (bw >= 6 && bw <= 14 && bh >= 5 && bh <= 10) {
+          const site = buildRepairFromBox(minX, minY, bw, bh);
+          if (site) return site;
+        }
+      }
+    }
+    return null;
+  },
+
   tryBuildCivicTavern(world, npcs, log = null) {
     if (!world || !npcs || !world.tavernCharterPassed || this.isOffMapOrOut(world)) return false;
     if (this.isExiled || this.isImprisoned || this.isCondemned || this.getStage() === 'Child') return false;
     if (this.hunger < 44 || this.warmth < 40) return false;
     if (world.tavernEstateId > 0 && world.tavern) {
+      const tpDone = world.tavernProject;
+      const wasRepairing = Boolean(tpDone && tpDone.isRepair);
       world.tavernProject = null;
       this.clearWorkErrand('civic_tavern');
+      if (wasRepairing) {
+        if (Sim.Logger) {
+          Sim.Logger.record('ESTATE_EXPAND', `${this.name} repaired the breached Civic Mead Hall (Estate #${world.tavernEstateId}, ${tpDone.w}x${tpDone.h}) at (${tpDone.x0},${tpDone.y0})`, {
+            subtype: 'civic_tavern_repaired',
+            builder: this.name,
+            builderId: this.id,
+            tavernEstateId: world.tavernEstateId,
+            x0: tpDone.x0,
+            y0: tpDone.y0,
+            w: tpDone.w,
+            h: tpDone.h,
+            doorPos: [tpDone.doorX, tpDone.doorY],
+            pos: [tpDone.doorX, tpDone.doorY]
+          }, world);
+        }
+        if (typeof log === 'function') {
+          log(`MEAD HALL REPAIRED! ${this.name} sealed the breach at (${tpDone.x0},${tpDone.y0}) — the tavern is open for business again!`, 'build', { pos: [tpDone.doorX, tpDone.doorY], npcId: this.id });
+        }
+      }
       return false;
     }
     const eligibleRole = this.calling === 'Mason' || this.calling === 'Provisioner' ||
@@ -6274,7 +6502,8 @@
 
     const T = Sim.CONFIG.TILES;
     if (!world.tavernProject) {
-      const site = this.planCivicTavernSite(world, npcs);
+      const site = (this.findBreachedTavernRepairSite && this.findBreachedTavernRepairSite(world)) ||
+                   this.planCivicTavernSite(world, npcs);
       if (!site) {
         this.setCd(Sim.CD.TAVERN_SCAN, world.tickCount + 85);
         return false;
@@ -6283,22 +6512,42 @@
       site.lastProgressTick = world.tickCount;
       world.tavernProject = site;
       this.commitWorkErrand(world, 'civic_tavern', 100);
-      this.say(`Staking out the ${site.w}x${site.h} Civic Mead Hall!`, 'eureka', false, 'Started building the Civic Mead Hall!');
-      if (Sim.Logger) {
-        Sim.Logger.record('ESTATE_EXPAND', `${this.name} (${this.getRoleLabel()}) staked ${site.w}x${site.h} Civic Mead Hall at (${site.x0},${site.y0}) [door (${site.doorX},${site.doorY})]`, {
-          subtype: 'civic_tavern_planned',
-          builder: this.name,
-          builderId: this.id,
-          x0: site.x0,
-          y0: site.y0,
-          w: site.w,
-          h: site.h,
-          doorPos: [site.doorX, site.doorY],
-          pos: [site.doorX, site.doorY]
-        }, world);
-      }
-      if (typeof log === 'function') {
-        log(`${this.name} staked out the ${site.w}x${site.h} Civic Mead Hall near (${site.doorX},${site.doorY})!`, 'build', { pos: [site.doorX, site.doorY], npcId: this.id });
+      if (site.isRepair) {
+        this.say('Re-sealing the breached Mead Hall!', 'eureka', false, 'Repairing the breached Mead Hall!');
+        if (Sim.Logger) {
+          Sim.Logger.record('ESTATE_EXPAND', `${this.name} (${this.getRoleLabel()}) began repairing breached ${site.w}x${site.h} Civic Mead Hall at (${site.x0},${site.y0})`, {
+            subtype: 'civic_tavern_repair_planned',
+            builder: this.name,
+            builderId: this.id,
+            x0: site.x0,
+            y0: site.y0,
+            w: site.w,
+            h: site.h,
+            doorPos: [site.doorX, site.doorY],
+            pos: [site.doorX, site.doorY]
+          }, world);
+        }
+        if (typeof log === 'function') {
+          log(`${this.name} began repairing the breached Civic Mead Hall at (${site.x0},${site.y0})!`, 'build', { pos: [site.doorX, site.doorY], npcId: this.id });
+        }
+      } else {
+        this.say(`Staking out the ${site.w}x${site.h} Civic Mead Hall!`, 'eureka', false, 'Started building the Civic Mead Hall!');
+        if (Sim.Logger) {
+          Sim.Logger.record('ESTATE_EXPAND', `${this.name} (${this.getRoleLabel()}) staked ${site.w}x${site.h} Civic Mead Hall at (${site.x0},${site.y0}) [door (${site.doorX},${site.doorY})]`, {
+            subtype: 'civic_tavern_planned',
+            builder: this.name,
+            builderId: this.id,
+            x0: site.x0,
+            y0: site.y0,
+            w: site.w,
+            h: site.h,
+            doorPos: [site.doorX, site.doorY],
+            pos: [site.doorX, site.doorY]
+          }, world);
+        }
+        if (typeof log === 'function') {
+          log(`${this.name} staked out the ${site.w}x${site.h} Civic Mead Hall near (${site.doorX},${site.doorY})!`, 'build', { pos: [site.doorX, site.doorY], npcId: this.id });
+        }
       }
     }
 
@@ -6371,7 +6620,11 @@
         if (!onPerim || (y === tp.doorY && (x === tp.doorX || x === doorX2))) continue;
         const isCorner = (x === tp.x0 || x === tp.x0 + tp.w - 1) && (y === tp.y0 || y === tp.y0 + tp.h - 1);
         const wantType = (y === tp.y0 || isCorner) ? T.STONE_WALL : T.WOOD_WALL;
-        if (world.grid[y][x].type !== wantType) {
+        const curWallType = world.grid[y][x].type;
+        const wallSatisfied = (wantType === T.STONE_WALL)
+          ? (curWallType === T.STONE_WALL || curWallType === T.ASHLAR_WALL)
+          : Sim.isSolidWallTile(curWallType);
+        if (!wallSatisfied) {
           const d = Math.abs(x - this.x) + Math.abs(y - this.y);
           if (d < bestWallD) {
             bestWallD = d;
@@ -6442,8 +6695,14 @@
       if (!nextFurn) {
         for (let y = tp.y0 + 1; y < tp.y0 + tp.h - 1 && !nextFurn; y++) {
           for (let x = tp.x0 + 1; x < tp.x0 + tp.w - 1; x++) {
-            const ft = world.grid[y][x].type;
-            if (ft !== T.HEARTH && ft !== T.BREWING_VAT && ft !== T.BAR_COUNTER && ft !== T.TAVERN_TABLE && ft !== T.WOOD_FLOOR) {
+            const tile = world.grid[y][x];
+            const ft = tile.type;
+            if (tp.isRepair) {
+              if (ft !== T.GRASS && ft !== T.DIRT && ft !== T.ASH) continue;
+              if (world.isPlayerPlacedPropTile && world.isPlayerPlacedPropTile(tile)) continue;
+            }
+            if (ft !== T.HEARTH && ft !== T.BREWING_VAT && ft !== T.BAR_COUNTER && ft !== T.TAVERN_TABLE &&
+                ft !== T.WOOD_FLOOR && ft !== T.STONE_FLOOR && ft !== T.DICE_TABLE && ft !== T.BARD_STAGE) {
               nextFurn = { x, y, wantType: T.WOOD_FLOOR, mat: 'wood', action: 'Laying Mead Hall floorboards' };
               break;
             }
@@ -6479,54 +6738,17 @@
       return false;
     }
 
-    // 4. Step outside & Hang Mead Hall Front Door + Mount Night Porch Lanterns
-    const insideSelf = (this.x >= tp.x0 && this.x < tp.x0 + tp.w && this.y >= tp.y0 && this.y < tp.y0 + tp.h);
-    if (insideSelf) {
-      if (this.stepOutsideGaolFootprint(world, tp, tp.doorX, tp.doorY)) {
-        this.commitWorkErrand(world, 'civic_tavern', 60);
-        if (this.x >= tp.x0 && this.x < tp.x0 + tp.w && this.y >= tp.y0 && this.y < tp.y0 + tp.h) {
-          this.action = 'Stepping outside Mead Hall';
-          return true;
-        }
-      } else {
-        return false;
-      }
-    }
-
-    if (this.inventory.wood < 1) {
-      return this.acquireCivicTavernMaterial(world, npcs, 'wood', log);
-    }
+    // 4. Step outside & Hang Mead Hall Front Door + Mount Night Porch Lanterns (skip door hanging if repair & doors already hung)
     const doorCols = (doorX2 !== tp.doorX) ? [tp.doorX, doorX2] : [tp.doorX];
     let pendingDoorX = -1;
     for (let di = 0; di < doorCols.length; di++) {
-      if (world.grid[tp.doorY][doorCols[di]].type !== T.WOOD_DOOR) {
+      if (!Sim.isHouseDoorTile(world.grid[tp.doorY][doorCols[di]].type)) {
         pendingDoorX = doorCols[di];
         break;
       }
     }
-    if (pendingDoorX < 0) pendingDoorX = tp.doorX;
-    const inDoorReach = Math.abs(pendingDoorX - this.x) <= 1 && Math.abs(tp.doorY - this.y) <= 1 &&
-                        !(this.x === pendingDoorX && this.y === tp.doorY) &&
-                        !(this.x >= tp.x0 && this.x < tp.x0 + tp.w && this.y >= tp.y0 && this.y < tp.y0 + tp.h);
-    if (inDoorReach) {
-      world.setTile(pendingDoorX, tp.doorY, T.WOOD_DOOR, null, this);
-      this.inventory.wood--;
-      // Check if any door leaf of the 2-tile entrance still remains unhung
-      let stillMissing = false;
-      for (let di = 0; di < doorCols.length; di++) {
-        if (world.grid[tp.doorY][doorCols[di]].type !== T.WOOD_DOOR) {
-          stillMissing = true;
-          break;
-        }
-      }
-      if (stillMissing) {
-        tp.lastProgressTick = world.tickCount;
-        this.commitWorkErrand(world, 'civic_tavern', 60);
-        this.action = 'Hanging Mead Hall double doors';
-        this._didStationaryWork = true;
-        this.moveCooldown = 2;
-        return true;
-      }
+
+    const finalizeTavern = (usedDoorAction) => {
       const leftDoorX = Math.min(tp.doorX, doorX2);
       const rightDoorX = Math.max(tp.doorX, doorX2);
       if (world.mountPorchLantern) {
@@ -6537,15 +6759,24 @@
       world.recalculateLightGrid();
       world.terrainDirty = true;
       world.tavernProject = null;
-      // v1.5.1: Seed newly completed Mead Hall with 12 starter Ale & staff Tavernkeep immediately
-      world.tavernAle = Math.max(world.tavernAle || 0, 12);
-      if (world.stats) world.stats.tavernAle = world.tavernAle;
+      const wasRepair = Boolean(tp.isRepair);
+      if (!wasRepair || !(world.tavernAle > 0)) {
+        world.tavernAle = Math.max(world.tavernAle || 0, 12);
+        if (world.stats) world.stats.tavernAle = world.tavernAle;
+      }
       this.clearWorkErrand('civic_tavern');
-      this.action = 'Completed Civic Mead Hall!';
-      this._didStationaryWork = true;
-      this.prideTimer = 240;
-      this.addJournal(world, 'Helped raise the Civic Mead Hall');
-      this.say('The Mead Hall doors stand open—fire, ale, and warm company!', 'eureka', true, 'Completed the Civic Mead Hall!');
+      this.action = wasRepair ? 'Repaired Civic Mead Hall!' : 'Completed Civic Mead Hall!';
+      this._didStationaryWork = usedDoorAction;
+      this.prideTimer = wasRepair ? 160 : 240;
+      this.addJournal(world, wasRepair ? 'Repaired the breached Civic Mead Hall' : 'Helped raise the Civic Mead Hall');
+      this.say(
+        wasRepair
+          ? 'The Mead Hall is sealed and warm again!'
+          : 'The Mead Hall doors stand open—fire, ale, and warm company!',
+        'eureka',
+        true,
+        wasRepair ? 'Repaired the Civic Mead Hall!' : 'Completed the Civic Mead Hall!'
+      );
 
       if (world.evaluateCivicCallingVacancies) {
         world.evaluateCivicCallingVacancies(npcs, log);
@@ -6565,25 +6796,83 @@
       }
 
       if (Sim.Logger) {
-        Sim.Logger.record('ESTATE_EXPAND', `${this.name} completed the Civic Mead Hall (Estate #${world.tavernEstateId}, ${tp.w}x${tp.h}) at (${tp.x0},${tp.y0}) [door (${tp.doorX},${tp.doorY})]`, {
-          subtype: 'civic_tavern_completed',
-          builder: this.name,
-          builderId: this.id,
-          tavernEstateId: world.tavernEstateId,
-          x0: tp.x0,
-          y0: tp.y0,
-          w: tp.w,
-          h: tp.h,
-          doorPos: [tp.doorX, tp.doorY],
-          pos: [tp.doorX, tp.doorY]
-        }, world);
+        Sim.Logger.record(
+          'ESTATE_EXPAND',
+          wasRepair
+            ? `${this.name} repaired the breached Civic Mead Hall (Estate #${world.tavernEstateId}, ${tp.w}x${tp.h}) at (${tp.x0},${tp.y0})`
+            : `${this.name} completed the Civic Mead Hall (Estate #${world.tavernEstateId}, ${tp.w}x${tp.h}) at (${tp.x0},${tp.y0}) [door (${tp.doorX},${tp.doorY})]`,
+          {
+            subtype: wasRepair ? 'civic_tavern_repaired' : 'civic_tavern_completed',
+            builder: this.name,
+            builderId: this.id,
+            tavernEstateId: world.tavernEstateId,
+            x0: tp.x0,
+            y0: tp.y0,
+            w: tp.w,
+            h: tp.h,
+            doorPos: [tp.doorX, tp.doorY],
+            pos: [tp.doorX, tp.doorY]
+          },
+          world
+        );
       }
-      if (Sim.Meta) Sim.Meta.discover('wonder_mead_hall', { world });
+      if (!wasRepair && Sim.Meta) Sim.Meta.discover('wonder_mead_hall', { world });
       if (typeof log === 'function') {
-        log(`CIVIC MEAD HALL OPENED! ${this.name} hung the lanterns at (${tp.doorX},${tp.doorY}) — safe brewing & evening fellowship begin!`, 'life', { pos: [tp.doorX, tp.doorY], npcId: this.id });
+        log(
+          wasRepair
+            ? `MEAD HALL REPAIRED! ${this.name} sealed the breach at (${tp.x0},${tp.y0}) — the tavern is open for business again!`
+            : `CIVIC MEAD HALL OPENED! ${this.name} hung the lanterns at (${tp.doorX},${tp.doorY}) — safe brewing & evening fellowship begin!`,
+          wasRepair ? 'build' : 'life',
+          { pos: [tp.doorX, tp.doorY], npcId: this.id }
+        );
       }
       this.moveCooldown = 4;
       return true;
+    };
+
+    if (pendingDoorX < 0) {
+      return finalizeTavern(false);
+    }
+
+    const insideSelf = (this.x >= tp.x0 && this.x < tp.x0 + tp.w && this.y >= tp.y0 && this.y < tp.y0 + tp.h);
+    if (insideSelf) {
+      if (this.stepOutsideGaolFootprint(world, tp, tp.doorX, tp.doorY)) {
+        this.commitWorkErrand(world, 'civic_tavern', 60);
+        if (this.x >= tp.x0 && this.x < tp.x0 + tp.w && this.y >= tp.y0 && this.y < tp.y0 + tp.h) {
+          this.action = 'Stepping outside Mead Hall';
+          return true;
+        }
+      } else {
+        return false;
+      }
+    }
+
+    if (this.inventory.wood < 1) {
+      return this.acquireCivicTavernMaterial(world, npcs, 'wood', log);
+    }
+    const inDoorReach = Math.abs(pendingDoorX - this.x) <= 1 && Math.abs(tp.doorY - this.y) <= 1 &&
+                        !(this.x === pendingDoorX && this.y === tp.doorY) &&
+                        !(this.x >= tp.x0 && this.x < tp.x0 + tp.w && this.y >= tp.y0 && this.y < tp.y0 + tp.h);
+    if (inDoorReach) {
+      world.setTile(pendingDoorX, tp.doorY, T.WOOD_DOOR, null, this);
+      this.inventory.wood--;
+      // Check if any door leaf of the 2-tile entrance still remains unhung
+      let stillMissing = false;
+      for (let di = 0; di < doorCols.length; di++) {
+        if (!Sim.isHouseDoorTile(world.grid[tp.doorY][doorCols[di]].type)) {
+          stillMissing = true;
+          break;
+        }
+      }
+      if (stillMissing) {
+        tp.lastProgressTick = world.tickCount;
+        this.commitWorkErrand(world, 'civic_tavern', 60);
+        this.action = 'Hanging Mead Hall double doors';
+        this._didStationaryWork = true;
+        this.moveCooldown = 2;
+        return true;
+      }
+      return finalizeTavern(true);
     }
 
     const doorStand = this.findGaolWorkStandTile(world, tp, tp.doorX, tp.doorY, true) || { x: tp.stoopX, y: tp.stoopY };
@@ -7692,7 +7981,7 @@
                   valid = false;
                   break;
                 }
-                if (this.isTileInCivicGaolZone(world, gx, gy, 1)) {
+                if (world.isTileInGaolZone && world.isTileInGaolZone(gx, gy, 1)) {
                   valid = false;
                   break;
                 }
@@ -7801,10 +8090,148 @@
       }
     },
 
-    // --- v1.5.0: MULTI-ROOM EUREKA LEDGER DESK PLACEMENT & PARTIAL PROGRESS LOCK ---
+    // --- v1.5.0 / v2.9.1: MULTI-ROOM EUREKA LEDGER DESK PLACEMENT, JAIL EXCLUSION & ESTATE RENOVATIONS ---
+    isRoomForbiddenForWorkstation(world, roomId, est = null, tx = -1, ty = -1) {
+      if (!world) return true;
+      if (tx >= 0 && ty >= 0 && world.isTileInGaolZone && world.isTileInGaolZone(tx, ty, 0)) return true;
+      if (roomId > 0) {
+        if (world.isCustodyRoom && world.isCustodyRoom(roomId)) return true;
+        const rm = world.getRoomById ? world.getRoomById(roomId) : null;
+        if (rm && (rm.isMootHallRoom || rm.isTavernRoom || rm.isBoardingHallRoom)) {
+          return true;
+        }
+        if (!est && world.getEstateByRoomId) est = world.getEstateByRoomId(roomId);
+      }
+      if (est && (Sim.isCivicEstate(est) ||
+                  (world.gaolEstateId > 0 && est.id === world.gaolEstateId))) {
+        return true;
+      }
+      return false;
+    },
+
+    isEligibleForTier3Manor(world) {
+      if (!world) return false;
+      const cfg = (Sim.CONFIG && Sim.CONFIG.ESTATE_RENOVATIONS && Sim.CONFIG.ESTATE_RENOVATIONS.tier3) || { wealthyCoins: 36 };
+      if ((this.coins || 0) >= (cfg.wealthyCoins || 36)) return true;
+      if (this.geniusRole || (this.hasTrait && this.hasTrait('master_mason'))) return true;
+      if (this.societyType === 'syndicate' && this.societyRole === 'leader') return true;
+      const c = world.council;
+      if (c && (c.reeveId === this.id || c.stewardId === this.id || c.wardenId === this.id)) return true;
+      return false;
+    },
+
+    tryRenovateHomeEstate(world, npcs, log = null) {
+      if (!world || this.isCommonfolk || this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned) return false;
+      if (this.getStage && this.getStage() === 'Child') return false;
+      if (this.homeRoomId <= 0 || !world.getEstateByRoomId) return false;
+      if (this.onCd && this.onCd(Sim.CD.RENOVATE, world.tickCount)) return false;
+      const est = world.getEstateByRoomId(this.homeRoomId);
+      if (!est || Sim.isCivicEstate(est)) return false;
+      const curTier = est.renovationTier || 1;
+      if (curTier >= 3) return false;
+      const renCfgAll = Sim.CONFIG && Sim.CONFIG.ESTATE_RENOVATIONS;
+      if (!renCfgAll) return false;
+      const targetTier = curTier === 1 ? 2 : 3;
+      const cfg = targetTier === 2 ? renCfgAll.tier2 : renCfgAll.tier3;
+      if (!cfg) return false;
+      if (targetTier === 3 && !this.isEligibleForTier3Manor(world)) return false;
+
+      const myCoins = this.coins || 0;
+      if (myCoins < cfg.coinCost) return false;
+      const pocketHw = (this.inventory && this.inventory.hardwood) || 0;
+      const pocketAsh = (this.inventory && this.inventory.ashlar) || 0;
+      const townHw = world.getVillageStockpileCount ? world.getVillageStockpileCount('hardwood') : 0;
+      const townAsh = world.getVillageStockpileCount ? world.getVillageStockpileCount('ashlar') : 0;
+      if ((pocketHw + townHw) < cfg.hardwoodCost || (pocketAsh + townAsh) < cfg.ashlarCost) return false;
+
+      // Pay personal coin + consume Hardwood & Granite (pockets first, then town stockpiles)
+      this.coins = myCoins - cfg.coinCost;
+      const takePocketHw = Math.min(pocketHw, cfg.hardwoodCost);
+      if (takePocketHw > 0 && this.inventory) this.inventory.hardwood -= takePocketHw;
+      if (cfg.hardwoodCost - takePocketHw > 0 && world.consumeVillageStockpile) {
+        world.consumeVillageStockpile('hardwood', cfg.hardwoodCost - takePocketHw);
+      }
+      const takePocketAsh = Math.min(pocketAsh, cfg.ashlarCost);
+      if (takePocketAsh > 0 && this.inventory) this.inventory.ashlar -= takePocketAsh;
+      if (cfg.ashlarCost - takePocketAsh > 0 && world.consumeVillageStockpile) {
+        world.consumeVillageStockpile('ashlar', cfg.ashlarCost - takePocketAsh);
+      }
+
+      const T = Sim.CONFIG.TILES;
+      const roomIds = est.roomIds || [this.homeRoomId];
+      for (let ri = 0; ri < roomIds.length; ri++) {
+        const rm = world.getRoomById ? world.getRoomById(roomIds[ri]) : null;
+        if (!rm) continue;
+        const bx0 = Math.max(0, rm.minX - 1);
+        const bx1 = Math.min(world.w - 1, rm.maxX + 1);
+        const by0 = Math.max(0, rm.minY - 1);
+        const by1 = Math.min(world.h - 1, rm.maxY + 1);
+        for (let y = by0; y <= by1; y++) {
+          for (let x = bx0; x <= bx1; x++) {
+            const tile = world.grid[y][x];
+            if (!tile || tile.onFire) continue;
+            const onEdge = (x === bx0 || x === bx1 || y === by0 || y === by1);
+            if (onEdge) {
+              if (tile.type === T.WOOD_WALL || tile.type === T.STONE_WALL || tile.type === T.HARDWOOD_WALL) {
+                world.setTile(x, y, T.ASHLAR_WALL, null, this);
+              }
+            } else if (tile.isIndoors && tile.roomId === rm.id) {
+              if (tile.type === T.GRASS || tile.type === T.DIRT || tile.type === T.ASH) {
+                world.setTile(x, y, T.WOOD_FLOOR, null, this);
+              }
+            }
+          }
+        }
+      }
+
+      // Update renovation tier & sync estateHistory BEFORE recalculateRooms() so recalculateRooms preserves it!
+      est.renovationTier = targetTier;
+      est.hasStoneChimney = true;
+      if (!world.estateHistory) world.estateHistory = Object.create(null);
+      const hist = world.estateHistory[est.id] || (world.estateHistory[est.id] = { id: est.id });
+      hist.renovationTier = targetTier;
+
+      if (targetTier >= 3 && world.mountPorchLantern && est.exitDoorX >= 0 && est.exitDoorY >= 0) {
+        if (world.inBounds(est.exitDoorX - 1, est.exitDoorY)) world.mountPorchLantern(est.exitDoorX - 1, est.exitDoorY, this);
+        if (world.inBounds(est.exitDoorX + 1, est.exitDoorY)) world.mountPorchLantern(est.exitDoorX + 1, est.exitDoorY, this);
+      }
+
+      if (world.recalculateRooms) world.recalculateRooms();
+      if (targetTier >= 3 && world.recalculateLightGrid) world.recalculateLightGrid();
+      world.terrainDirty = true;
+
+      this.prideTimer = Math.max(this.prideTimer || 0, targetTier >= 3 ? 420 : 320);
+      if (this.adjustPsyche) this.adjustPsyche(targetTier >= 3 ? 10 : 6, targetTier >= 3 ? 'gilded_manor' : 'estate_renovation');
+      if (this.setCd) this.setCd(Sim.CD.RENOVATE, world.tickCount + 840);
+      this._didStationaryWork = true;
+      this.moveCooldown = 4;
+      const estName = world.getEstateDisplayName ? world.getEstateDisplayName(est.id, npcs) : (est.houseName || `Estate #${est.id}`);
+      this.action = targetTier >= 3 ? `Renovated ${estName} into a Gilded Manor!` : `Renovated ${estName}!`;
+      this.addJournal(world, targetTier >= 3 ? `Upgraded ${estName} into a Tier 3 Gilded Manor` : `Renovated ${estName} with Granite & Hardwood`);
+      this.say(
+        targetTier >= 3 ? 'Cut granite, gilded trim—now THAT is a manor.' : 'Granite walls and hardwood floors—winter can try me now.',
+        'eureka',
+        true
+      );
+      const emitLog = (typeof log === 'function') ? log : world.log;
+      if (emitLog) {
+        emitLog(
+          targetTier >= 3
+            ? `GILDED MANOR! ${this.name} renovated ${estName} into a prestigious Tier 3 Gilded Manor!`
+            : `HOMESTEAD RENOVATED! ${this.name} upgraded ${estName} with cut granite walls, hardwood floors & a stone chimney.`,
+          'build',
+          { pos: [est.exitDoorX >= 0 ? est.exitDoorX : this.x, est.exitDoorY >= 0 ? est.exitDoorY : this.y], npcId: this.id }
+        );
+      }
+      return true;
+    },
+
     canPlaceLedgerDeskAt(world, tx, ty, allowCompact = false) {
+      if (!world || !world.inBounds(tx, ty)) return false;
+      const preT = world.grid[ty][tx];
+      if (this.isRoomForbiddenForWorkstation(world, preT ? preT.roomId : 0, null, tx, ty)) return false;
       if (this.canPlaceInteriorPropAt(world, tx, ty, false)) return true;
-      if (!allowCompact || !world || !world.inBounds(tx, ty)) return false;
+      if (!allowCompact) return false;
       if (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(tx, ty)) return false;
       const t = world.grid[ty][tx];
       if (!t || !t.isIndoors || t.roomId <= 0 || t.onFire) return false;
@@ -7834,6 +8261,7 @@
 
     findEstateLedgerFloorSpot(world, est, discipline) {
       if (!world || !est || !est.roomIds || est.roomIds.length === 0) return null;
+      if (this.isRoomForbiddenForWorkstation(world, 0, est)) return null;
       const T = Sim.CONFIG.TILES;
       const getStationDisc = (tp) => {
         if (tp === T.SEED_LEDGER) return 'Cultivator';
@@ -7849,7 +8277,7 @@
         const allowCompact = pass === 1;
         for (let ri = 0; ri < est.roomIds.length; ri++) {
           const rm = world.getRoomById(est.roomIds[ri]);
-          if (!rm) continue;
+          if (!rm || this.isRoomForbiddenForWorkstation(world, rm.id, est)) continue;
           let sameDiscCount = 0;
           let otherDiscCount = 0;
           const roomBeds = [];
@@ -8620,7 +9048,7 @@
           (world.mootHall && t.roomId === world.mootHall.roomId) ||
           (world.tavern && t.roomId === world.tavern.roomId) ||
           (world.gaol && t.roomId === world.gaol.roomId) ||
-          (est && (est.isMootHall || est.isTavern || est.isGaol || est.isBoardingHall))
+          Sim.isCivicEstate(est)
         );
         const isTavKeep = this.calling === 'Tavernkeep' && Boolean(world.tavern && t.roomId === world.tavern.roomId);
         if (!isMyCabin && !isGt && !(isWatch && isCivicHall) && !isTavKeep) continue;
@@ -9158,6 +9586,7 @@
             if (this.blocksAnyDoorway && this.blocksAnyDoorway(world, fx, fy)) continue;
             if (nearDoor(fx, fy)) continue;
             if (world.isTileInCemeteryZone && world.isTileInCemeteryZone(fx, fy, true)) continue;
+            if (world.isTileInGaolZone && world.isTileInGaolZone(fx, fy, 1)) continue;
             const touchesWood = adjWoodWall(fx, fy);
             if (zv === 3) {
               if (!touchesWood && d < bestCraftD) { bestCraftD = d; bestCraftX = fx; bestCraftY = fy; }
@@ -9198,6 +9627,7 @@
               if (nearDoor(fx, fy)) continue;
               if (!allowRough && adjWoodWall(fx, fy)) continue;
               if (world.isTileInCemeteryZone && world.isTileInCemeteryZone(fx, fy, true)) continue;
+              if (world.isTileInGaolZone && world.isTileInGaolZone(fx, fy, 1)) continue;
               return { x: fx, y: fy };
             }
           }
@@ -10581,9 +11011,10 @@
 
       const findCompactFallbackSpot = () => {
         if (!est || !est.roomIds || !world.getRoomById) return null;
+        if (this.isRoomForbiddenForWorkstation(world, 0, est)) return null;
         for (let ri = 0; ri < est.roomIds.length; ri++) {
           const rm = world.getRoomById(est.roomIds[ri]);
-          if (!rm) continue;
+          if (!rm || this.isRoomForbiddenForWorkstation(world, rm.id, est)) continue;
           if (this.countRoomBareFloors(world, rm.id) < 2) continue;
           for (let y = rm.minY; y <= rm.maxY; y++) {
             const row = world.grid[y];
@@ -11130,7 +11561,7 @@
                     tp === T.WOOD_BRIDGE || tp === T.STONE_BRIDGE ||
                     tp === T.WOOD_BRIDGE_H || tp === T.STONE_BRIDGE_H ||
                     tp === T.CROP_PLOT || tp === T.LIVESTOCK_PADDOCK ||
-                    (hasGaol && this.isTileInCivicGaolZone(world, x, y, 2)) ||
+                    (hasGaol && world.isTileInGaolZone && world.isTileInGaolZone(x, y, 2)) ||
                     (hasTavern && world.isTileInTavernZone && world.isTileInTavernZone(x, y, 2)) ||
                     (world.isTileInMootHallZone && world.isTileInMootHallZone(x, y, 2, true)) ||
                     (hasHalls && world.isTileInBoardingHallZone && world.isTileInBoardingHallZone(x, y, 3, 3)) ||
@@ -11164,7 +11595,7 @@
                     Sim.isWallTile(atp) || Sim.isAnyDoorTile(atp) ||
                     (world.isHardNaturalObstacle && world.isHardNaturalObstacle(atp)) ||
                     (world.lotEstateGrid && world.lotEstateGrid[ay * world.w + ax] > 0) ||
-                    (hasGaol && this.isTileInCivicGaolZone(world, ax, ay, 1)) ||
+                    (hasGaol && world.isTileInGaolZone && world.isTileInGaolZone(ax, ay, 1)) ||
                     (hasTavern && world.isTileInTavernZone && world.isTileInTavernZone(ax, ay, 1)) ||
                     (world.isTileInMootHallZone && world.isTileInMootHallZone(ax, ay, 2, true)) ||
                     (hasCem && world.isTileInCemeteryZone && world.isTileInCemeteryZone(ax, ay, true))) {

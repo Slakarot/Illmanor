@@ -359,6 +359,7 @@ window.Sim = window.Sim || {};
       if (!hObj) continue;
       hObj.isVacant = Boolean(hObj.isVacant);
       hObj.derelictForSalvage = Boolean(hObj.derelictForSalvage);
+      hObj.renovationTier = (typeof hObj.renovationTier === 'number' && hObj.renovationTier >= 1) ? Math.min(3, hObj.renovationTier | 0) : 1;
       hObj.vacantSinceDay = (typeof hObj.vacantSinceDay === 'number' && hObj.vacantSinceDay > 0)
         ? (hObj.vacantSinceDay | 0)
         : (hObj.isVacant ? (world.day || 1) : 0);
@@ -713,6 +714,12 @@ window.Sim = window.Sim || {};
       n.coins = (nd.coins !== undefined) ? (nd.coins | 0) : ((n.id * 7) % 9);
       n._marketDwellUntil = 0;
       n._marketTradeDone = false;
+      n._benchPropId = nd._benchPropId ?? 0;
+      n._benchX = nd._benchX ?? -1;
+      n._benchY = nd._benchY ?? -1;
+      n._benchUntil = nd._benchUntil ?? 0;
+      n._parkChatDoneTick = nd._parkChatDoneTick ?? 0;
+      n._comfortBuffDay = nd._comfortBuffDay ?? 0;
       n.inPillory = Boolean(nd.inPillory ?? false);
       n.pilloryX = nd.pilloryX ?? -1;
       n.pilloryY = nd.pilloryY ?? -1;

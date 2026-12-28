@@ -193,10 +193,6 @@ window.Sim = window.Sim || {};
   function segU(t, s, e) { return e <= s ? 1 : clamp01((t - s) / (e - s)); }
   function easeOutCubic(u) { const p = 1 - u; return 1 - p * p * p; }
   function easeInOutQuad(u) { return u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2; }
-  function easeOutBack(u) {
-    const c1 = 1.70158, c3 = c1 + 1;
-    return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
-  }
   function hashInt(n) {
     let x = (n | 0) ^ 0x9e3779b9;
     x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
@@ -759,11 +755,21 @@ window.Sim = window.Sim || {};
       px(c, 4, -2, propId === 'pry_dagger' ? 8 : 13, 1, '#f8fafc'); // edge shine
       px(c, propId === 'pry_dagger' ? 12 : 17, -1, 2, 1, '#f8fafc'); // tip
     } else if (propId === 'stone_axe' || propId === 'iron_axe') {
+      // Haft along +X; flat poll on -Y (back), flared blade + cutting edge on +Y (downward/forward chop)
       px(c, -1, -1, 14, 2, '#6b4226');
       const head = propId === 'iron_axe' ? '#cbd5e1' : '#78716c';
-      const edge = propId === 'iron_axe' ? '#f8fafc' : '#a8a29e';
-      px(c, 9, -5, 5, 7, head);
-      px(c, 13, -4, 1, 5, edge);
+      const edge = propId === 'iron_axe' ? '#f8fafc' : '#d6d3d1';
+      px(c, 9, -2, 3, 3, head);             // compact flat poll/socket on back (-Y)
+      px(c, 8, 1, 6, 3, head);              // flared blade cheek toward +Y (chopping side)
+      if (propId === 'iron_axe') {
+        px(c, 7, 3, 7, 2, head);            // bearded steel sweep
+        px(c, 7, 4, 7, 1, edge);            // gleaming cutting edge along +Y
+        px(c, 8, 5, 5, 1, edge);            // curved razor belly along +Y
+      } else {
+        px(c, 9, -1, 2, 2, '#92400e');      // leather haft lashing
+        px(c, 8, 3, 6, 1, edge);            // chipped flint cutting edge along +Y
+        px(c, 9, 4, 4, 1, edge);
+      }
     } else if (propId === 'wood_club' || propId === 'smith_hammer' || propId === 'mason_chisel') {
       if (propId === 'wood_club') {
         px(c, -1, -1, 8, 2, '#6b4226');
@@ -879,17 +885,6 @@ window.Sim = window.Sim || {};
     const lift = Math.round((1 - clampAmt) * 8);
     px(c, cx - 18, footY - 26 - lift, 36, 5, '#92542b');
     px(c, cx - 3, footY - 22, 6, 4, '#291a10');
-  }
-
-  function drawStageIronCellBars(c, cx, floorY, dropPct) {
-    const topY = 18;
-    const h = Math.round((floorY - topY) * clamp01(dropPct));
-    px(c, cx - 12, topY, 24, 4, '#334155');
-    for (let bx = cx - 10; bx <= cx + 10; bx += 5) {
-      px(c, bx, topY, 2, h, '#64748b');
-      px(c, bx, topY, 1, h, '#cbd5e1');
-    }
-    px(c, cx - 12, topY + h - 3, 24, 3, '#334155');
   }
 
   function drawStageMorgueSlab(c, cx, footY) {

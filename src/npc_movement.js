@@ -227,10 +227,6 @@
     return null;
   },
 
-  findShelterTile(world) {
-    return this.findHomeTile(world, 'shelter');
-  },
-
   // v1.1.0: Eliminate "Doorway Camping" — if an NPC ends a tick idle/stationary/sleeping on a WOOD_DOOR, nudge 1 orthogonal tile off!
   nudgeOffDoorwayIfIdle(world) {
     if (!this.alive || !world) return false;
@@ -490,6 +486,7 @@
     if (!tile) return false;
     const T = Sim.CONFIG.TILES;
     const tp = tile.type;
+    if (tp.blocksMovement) return false;
     if (tp === T.CELL_DOOR && this.isImprisoned && !this._canTraverseCellDoor) return false;
     return (tp.walkable || Boolean(tp.isDoor) || Boolean(tp.isBed)) &&
            !tile.onFire &&
@@ -1489,7 +1486,10 @@
   // v1.9.0a: O(1) private-property avoidance for ambient Commonfolk (keeps them on roads, bridges, riverbanks & commons)
   isPrivatePropertyForCommonfolk(world, gx, gy) {
     if (!this.isCommonfolk || !world || !world.inBounds(gx, gy)) return false;
-    if (this._actLockDomain === 'herb_delivery' && world.tickCount < (this._actLockUntil || 0)) return false;
+    if ((this._actLockDomain === 'herb_delivery' && world.tickCount < (this._actLockUntil || 0)) ||
+        (this._errandDomain === 'clear_marked' && world.tickCount < (this._errandUntil || 0))) {
+      return false;
+    }
     const idx = gy * world.w + gx;
     if (world.roadGrid && world.roadGrid[idx] > 0) return false;
     if (world._commonfolkPrivateGrid) {
@@ -1616,8 +1616,9 @@
     const lg = (requireLitNight && !startExiting) ? world.lightGrid : null;
     const rawLg = exileAvoidLight ? world.lightGrid : null;
     const rg = world.roadGrid;
-    const hasHerbDeliveryLock = this._actLockDomain === 'herb_delivery' && world.tickCount < (this._actLockUntil || 0);
-    const cfPrivG = (!hasHerbDeliveryLock && this.isCommonfolk && world._commonfolkPrivateGrid) ? world._commonfolkPrivateGrid : null;
+    const hasClearMarkedBypass = (this._actLockDomain === 'herb_delivery' && world.tickCount < (this._actLockUntil || 0)) ||
+                                 (this._errandDomain === 'clear_marked' && world.tickCount < (this._errandUntil || 0));
+    const cfPrivG = (!hasClearMarkedBypass && this.isCommonfolk && world._commonfolkPrivateGrid) ? world._commonfolkPrivateGrid : null;
     const snowG = hasDeepSnow ? world.snowGrid : null;
     const isFleet = this.hasTrait('fleet_footed');
     const hasAvoid = this.avoidTileX >= 0 && world.tickCount < (this.avoidUntilTick || 0);

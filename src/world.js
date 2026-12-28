@@ -801,7 +801,7 @@ Sim.World = class World {
     const deadEid = (deadNpc.homeRoomId > 0 && this.getEstateIdForRoom) ? this.getEstateIdForRoom(deadNpc.homeRoomId) : 0;
     const deadEst = (deadEid > 0 && this.getEstateById) ? this.getEstateById(deadEid) : null;
     const isResidentialEst = Boolean(
-      deadEst && (this.isResidentialEstate ? this.isResidentialEstate(deadEst) : (!deadEst.isGaol && !deadEst.isMootHall && !deadEst.isTavern && !deadEst.isBoardingHall))
+      deadEst && (this.isResidentialEstate ? this.isResidentialEstate(deadEst) : !Sim.isCivicEstate(deadEst))
     );
 
     let heir = null;
@@ -3737,10 +3737,6 @@ Sim.World = class World {
     return this.openCrossroadsEvent(roster, log);
   }
 
-  trySpawnWanderingHomesteaders(npcs = null, log = null) {
-    return this.evaluateCrossroadsArrival(npcs, log);
-  }
-
   getPopulationPyramid(npcs = null) {
     const roster = npcs || this._npcsRef || [];
     let alive = 0;
@@ -3757,10 +3753,6 @@ Sim.World = class World {
       }
     }
     return { alive, mainCastAdults, commonfolkCount };
-  }
-
-  trySpawnBoardingCommoners(npcs = null, log = null) {
-    return this.evaluateCrossroadsArrival(npcs, log);
   }
 
   evaluateCivicCallingVacancies(npcs, log = null) {

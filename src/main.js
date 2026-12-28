@@ -2943,5 +2943,6 @@ window.Sim = window.Sim || {};
   if (Sim.Audio && Sim.Audio.init) Sim.Audio.init();
   initSimulation({ mapArchetype: 'random', attractMode: true });
   refreshMainMenuUi();
+  if (Sim.UI && Sim.UI.checkAutoShowWhatsNew) Sim.UI.checkAutoShowWhatsNew();
   startMainLoop();
 })();

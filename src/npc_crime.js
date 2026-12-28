@@ -2182,11 +2182,6 @@
     return this.stepCombat(world, npcs, log);
   },
 
-  _rollFightLethality(enemy) {
-    // v1.1.6: ONLY Bloodthirsty, Cold-Blooded, Blood-Vendetta, or lawful Condemned Executions fight to kill a yielding opponent!
-    return this.canFinishYieldingOpponent(enemy);
-  },
-
   haltAllNonLethalAttackersOnYield(world, npcs, yieldedNpc) {
     if (!npcs || !yieldedNpc) return;
     let arrestingWatchman = null;
@@ -3823,10 +3818,31 @@
   tryCovetousPilfer(world, npcs, log) {
     if (this.isOffMapOrOut(world)) return false;
     const myHousing = this.getHousingTierInfo(world);
-    // v1.1.0 Housing Envy: poorly housed Covetous villagers preferentially target 2-3 Room Homesteads & Stone Manors!
+    // v1.1.0 / v2.9.1 Housing Envy: burglars & Covetous villagers prioritize renovated Tier 3/2 estates, then multi-room manors!
     let targetStore = null;
     let enviedManor = false;
-    if (myHousing.tierRank < 2) {
+    targetStore = this.findNearestReachableStorage(world, 28, (tile) => {
+      if (!tile.storage || tile.storage.ownerId === this.id) return false;
+      if (tile.roomId > 0 && this.isInMyEstate(world, tile.roomId)) return false;
+      const tEst = (tile.roomId > 0 && world.getEstateByRoomId) ? world.getEstateByRoomId(tile.roomId) : null;
+      if (!tEst || Sim.isCivicEstate(tEst)) return false;
+      if ((tEst.renovationTier || 1) < 3) return false;
+      const st = tile.storage;
+      return (Sim.NPCHelpers.countEdibleFood(st) + st.stone + st.wood + (st.hardwood || 0) + (st.ashlar || 0)) > 0;
+    });
+    if (!targetStore) {
+      targetStore = this.findNearestReachableStorage(world, 26, (tile) => {
+        if (!tile.storage || tile.storage.ownerId === this.id) return false;
+        if (tile.roomId > 0 && this.isInMyEstate(world, tile.roomId)) return false;
+        const tEst = (tile.roomId > 0 && world.getEstateByRoomId) ? world.getEstateByRoomId(tile.roomId) : null;
+        if (!tEst || Sim.isCivicEstate(tEst)) return false;
+        if ((tEst.renovationTier || 1) < 2) return false;
+        const st = tile.storage;
+        return (Sim.NPCHelpers.countEdibleFood(st) + st.stone + st.wood + (st.hardwood || 0) + (st.ashlar || 0)) > 0;
+      });
+    }
+    if (targetStore) enviedManor = true;
+    if (!targetStore && myHousing.tierRank < 2) {
       targetStore = this.findNearestReachableStorage(world, 24, (tile) => {
         if (!tile.storage || tile.storage.ownerId === this.id) return false;
         if (tile.roomId > 0 && this.isInMyEstate(world, tile.roomId)) return false;
@@ -5142,7 +5158,7 @@
     if (m.type === 'squat') {
       const est = world.getEstateById ? world.getEstateById(m.estateId) : null;
       const res = (est && world.getEstateResidentsInfo) ? world.getEstateResidentsInfo(est.id, npcs) : null;
-      if (!est || est.isMootHall || est.isGaol || est.isTavern || est.isBoardingHall || !res || !res.isAbandoned) {
+      if (!est || Sim.isCivicEstate(est) || !res || !res.isAbandoned) {
         m.completed = true;
         this.fleeingToOutlands = true;
         return true;
@@ -7172,15 +7188,44 @@
     if ((soc.lastExtortDay || 0) < world.day && !this.inLodging &&
         !(world.isNearBoardingHallZone && world.isNearBoardingHallZone(this.x, this.y, 3))) {
       let victim = null;
-      for (let i = 0; i < npcs.length; i++) {
-        const o = npcs[i];
-        if (!o || o === this || !o.alive || o.isOffMapOrOut(world) || o.isImprisoned || o.isSleeping || o.inLodging) continue;
-        if (world.isNearBoardingHallZone && world.isNearBoardingHallZone(o.x, o.y, 3)) continue;
-        if (o.onCd(Sim.CD.EXTORTED, world.tickCount)) continue;
-        if (o.societyId === soc.id || o.getStage() === 'Child') continue;
-        if (o.calling !== 'Provisioner' && o.calling !== 'Tavernkeep' && !o.isCommonfolk) continue;
-        const d = Math.abs(o.x - this.x) + Math.abs(o.y - this.y);
-        if (d <= 5) { victim = o; break; }
+      let hasAnyRenovatedEstate = Boolean(world._hasTier3Manor);
+      if (!hasAnyRenovatedEstate && world.estates) {
+        for (let ei = 0; ei < world.estates.length; ei++) {
+          const eChk = world.estates[ei];
+          if (eChk && !Sim.isCivicEstate(eChk) && (eChk.renovationTier || 1) >= 2) {
+            hasAnyRenovatedEstate = true;
+            break;
+          }
+        }
+      }
+      if (hasAnyRenovatedEstate) {
+        let bestScore = -9999;
+        for (let i = 0; i < npcs.length; i++) {
+          const o = npcs[i];
+          if (!o || o === this || !o.alive || o.isOffMapOrOut(world) || o.isImprisoned || o.isSleeping || o.inLodging) continue;
+          if (world.isNearBoardingHallZone && world.isNearBoardingHallZone(o.x, o.y, 3)) continue;
+          if (o.onCd(Sim.CD.EXTORTED, world.tickCount)) continue;
+          if (o.societyId === soc.id || o.getStage() === 'Child') continue;
+          const oEst = (o.homeRoomId > 0 && world.getEstateByRoomId) ? world.getEstateByRoomId(o.homeRoomId) : null;
+          const oRenTier = (oEst && !Sim.isCivicEstate(oEst)) ? (oEst.renovationTier || 1) : 1;
+          const isStdTarget = o.calling === 'Provisioner' || o.calling === 'Tavernkeep' || o.isCommonfolk;
+          if (!isStdTarget && oRenTier < 2) continue;
+          const d = Math.abs(o.x - this.x) + Math.abs(o.y - this.y);
+          if (d > (oRenTier >= 2 ? 7 : 5)) continue;
+          const sc = (oRenTier >= 3 ? 30 : (oRenTier >= 2 ? 15 : 0)) - d;
+          if (sc > bestScore) { bestScore = sc; victim = o; }
+        }
+      } else {
+        for (let i = 0; i < npcs.length; i++) {
+          const o = npcs[i];
+          if (!o || o === this || !o.alive || o.isOffMapOrOut(world) || o.isImprisoned || o.isSleeping || o.inLodging) continue;
+          if (world.isNearBoardingHallZone && world.isNearBoardingHallZone(o.x, o.y, 3)) continue;
+          if (o.onCd(Sim.CD.EXTORTED, world.tickCount)) continue;
+          if (o.societyId === soc.id || o.getStage() === 'Child') continue;
+          if (o.calling !== 'Provisioner' && o.calling !== 'Tavernkeep' && !o.isCommonfolk) continue;
+          const d = Math.abs(o.x - this.x) + Math.abs(o.y - this.y);
+          if (d <= 5) { victim = o; break; }
+        }
       }
       if (victim) {
         soc.lastExtortDay = world.day;

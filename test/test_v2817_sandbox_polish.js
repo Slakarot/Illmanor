@@ -13,46 +13,12 @@ const assert = require('assert');
 //   5. Smart Clear-zone Xs: Sim.isTileClearable / world.isTileClearable + paint filter + auto-pruning stale Xs
 //   6. Civic Disgrace: >= 2 stocks stints strips official post, applies 12-day disqualification, logs DISGRACED!, saves cleanly
 
-const ROOT = path.resolve(__dirname, '..');
-const SRC_ORDER = [
-  'src/config.js', 'src/meta.js', 'src/logger.js', 'src/audio.js', 'src/traits.js',
-  'src/appearances.js', 'src/stage_renderer.js', 'src/world.js', 'src/world_path.js',
-  'src/world_env.js', 'src/world_estates.js', 'src/world_politics.js', 'src/world_crime.js',
-  'src/npc.js', 'src/npc_movement.js', 'src/npc_survival.js', 'src/npc_estates.js',
-  'src/npc_social.js', 'src/npc_crime.js', 'src/save.js', 'src/dvr.js', 'src/renderer.js',
-  'src/ui_tips.js', 'src/ui.js', 'src/main.js'
-];
+const loadSim = require('./load_sim');
+const ROOT = loadSim.ROOT;
+const SRC_ORDER = loadSim.getScriptOrder();
 
 function createSimContext(seed = 101) {
-  let s = seed >>> 0;
-  const seededRandom = () => {
-    s = (s + 0x6D2B79F5) | 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  const seededMath = Object.create(Math);
-  seededMath.random = seededRandom;
-
-  const ctx = {
-    console, Math: seededMath, Date, JSON, Object, Array, Number, String, Boolean, RegExp, Error,
-    Map, Set, Int8Array, Uint8Array, Int16Array, Uint16Array, Int32Array, Uint32Array,
-    Float32Array, Float64Array,
-    btoa: (str) => Buffer.from(str, 'binary').toString('base64'),
-    atob: (str) => Buffer.from(str, 'base64').toString('binary'),
-    performance: { now: () => 1000 },
-    setTimeout: () => 0, clearTimeout: () => {},
-    requestAnimationFrame: () => 0
-  };
-  ctx.window = ctx;
-  ctx.globalThis = ctx;
-  vm.createContext(ctx);
-  for (let i = 0; i < SRC_ORDER.length - 3; i++) {
-    const code = fs.readFileSync(path.join(ROOT, SRC_ORDER[i]), 'utf8');
-    new vm.Script(code, { filename: SRC_ORDER[i] });
-    vm.runInContext(code, ctx, { filename: SRC_ORDER[i] });
-  }
-  return ctx;
+  return loadSim.createSimContext(seed, { exclude: [/^src\/(renderer.*|ui.*|main)\.js$/] }).ctx;
 }
 
 function clearFlatPatch(world, x0, y0, x1, y1) {

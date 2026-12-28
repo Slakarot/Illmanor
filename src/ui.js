@@ -418,10 +418,6 @@ window.Sim = window.Sim || {};
     };
   }
 
-  function renderDangerForecastBanner() {
-    return buildDangerForecastSection(null).html;
-  }
-
   function isChronicleEntryVisible(entry) {
     if (!entry) return false;
     if (App.chronicleShowAll) return true;
@@ -1833,16 +1829,24 @@ window.Sim = window.Sim || {};
 
     const isHeated = Boolean(est && (App.world.estateHasActiveHeat ? App.world.estateHasActiveHeat(eid) : hearthLit));
     const estTier = est ? (est.tier || 1) : 0;
-    const isCivicBadge = Boolean(est && (est.isGaol || est.isMootHall || est.isTavern || est.isBoardingHall));
+    const isCivicBadge = Sim.isCivicEstate(est);
     const tierBadgeMap = {
       1: 'Tier 1 • Timber Hut',
       2: 'Tier 2 • Framed Homestead',
       3: 'Tier 3 • Multi-Room Estate',
       4: 'Tier 4 • Stone Manor'
     };
+    const renTier = (est && !isCivicBadge) ? (est.renovationTier || 1) : 1;
     const tierBadgeText = est
-      ? (isCivicBadge ? tierLabel : (tierBadgeMap[estTier] || tierLabel))
+      ? (isCivicBadge
+        ? tierLabel
+        : (renTier >= 3
+          ? 'Tier 3 • Gilded Manor'
+          : (renTier === 2 ? 'Tier 2 • Granite & Hardwood Homestead' : (tierBadgeMap[estTier] || tierLabel))))
       : 'Breached Ruin';
+    const renBuffHtml = (est && !isCivicBadge && renTier >= 2)
+      ? `<span class="estate-comfort-pill" style="border-color:#f59e0b; color:#fde68a;" title="Permanent Winter Warmth & Daily Comfort Buff">${renTier >= 3 ? 'Warmth +40% &bull; +7 Daily Comfort' : 'Warmth +28% &bull; +4 Daily Comfort'}</span>`
+      : '';
     const heatPillClass = isHeated ? 'estate-heat-pill is-heated' : 'estate-heat-pill is-unheated';
     const heatPillText = isHeated ? 'HEATED' : 'UNHEATED';
     live.texts['deed-heat-pill'] = heatPillText;
@@ -1861,6 +1865,7 @@ window.Sim = window.Sim || {};
       <div class="estate-status-strip">
         <span class="estate-tier-badge tier-${estTier}">${escapeLogHtml(tierBadgeText)}</span>
         ${est ? `<span class="estate-comfort-pill" data-stat="deed-comfort-val">Comfort ${est.comfort || 0}/100</span>` : ''}
+        ${renBuffHtml}
         ${est ? `<span class="${heatPillClass}" data-stat="deed-heat-pill">${heatPillText}</span>` : ''}
       </div>
       <div class="npc-action" data-stat="deed-action">${deedActionStr}</div>
@@ -2507,7 +2512,7 @@ window.Sim = window.Sim || {};
     const idx = an.y * w.w + an.x;
     const eid = (w.structureEstateGrid && w.structureEstateGrid[idx]) || (w.lotEstateGrid && w.lotEstateGrid[idx]) || 0;
     const est = (eid > 0 && w.getEstateById) ? w.getEstateById(eid) : null;
-    const isPrivYard = Boolean(eid > 0 && (!est || (!est.isGaol && !est.isMootHall && !est.isTavern && !est.isBoardingHall)));
+    const isPrivYard = Boolean(eid > 0 && !Sim.isCivicEstate(est));
     const turfHtml = isPrivYard
       ? `<span style="color:#fca5a5">${escapeLogHtml(w.getEstateDisplayName ? w.getEstateDisplayName(eid, App.npcs) : `Estate #${eid}`)} Private Yard (Poaching Risk!)</span>`
       : '<span style="color:#86efac">Wild Valley Commons (Legal Game)</span>';
@@ -2717,12 +2722,6 @@ window.Sim = window.Sim || {};
     if (entry.pos && entry.pos.length >= 2) return true;
     if (entry.npcId > 0 && App.npcs[entry.npcId - 1] && App.npcs[entry.npcId - 1].alive && !App.npcs[entry.npcId - 1].isOffMap) return true;
     return false;
-  }
-
-  function isReplayableEntry(entry) {
-    if (!entry) return false;
-    if (entry.category === 'crime' || entry.category === 'drama') return true;
-    return /\b(DISGRACED|MURDER|ARSON|THEFT|PILFER|STOLE|EXTORT|SHAKEDOWN|INTIMIDAT|BRAWL|SKIRMISH|TRIBUNAL|TRIAL|VERDICT|CONVICT|EXECUTED|EXECUTION|JUSTICE DROPPED|ANVIL|UNMASKED|WARRANT|SLEUTH|BREAKTHROUGH|AUTOPSY|CORONER|COLLAPSE|TYRANT|RITUAL|POISON|EXILE|WILDFIRE|SYNDICATE|CULT|EUREKA|ELECTION|CHARTER|REFERENDUM|MOOT HALL|MOOT SUMMONS|TOWN HALL|TOWN SUMMONS|TOWN JAIL|STOCKS|MAYOR|SHERIFF|TREASURER|BEDROOM|PANTRY)\b/i.test(entry.text || '');
   }
 
   function formatChronicleInnerHtml(entry) {
@@ -6779,7 +6778,8 @@ window.Sim = window.Sim || {};
       ['#help-popover', '#help-popover .help-pop-head'],
       ['#custom-names-modal .custom-names-dialog', '#custom-names-modal .custom-names-head'],
       ['#save-load-modal .custom-names-dialog', '#save-load-modal .custom-names-head'],
-      ['#codex-modal .custom-names-dialog', '#codex-modal .custom-names-head']
+      ['#codex-modal .custom-names-dialog', '#codex-modal .custom-names-head'],
+      ['#whats-new-dialog', '#whats-new-dialog .whats-new-head']
     ];
     for (let i = 0; i < pairs.length; i++) {
       const pEl = document.querySelector(pairs[i][0]);
@@ -6787,11 +6787,120 @@ window.Sim = window.Sim || {};
       if (pEl && hEl) makeDraggable(pEl, hEl);
     }
   }
+  // --- v2.9.1: "What's New" Patch Notes Modal ---
+  const WHATS_NEW_KEY = 'illmanor_last_seen_version';
+
+  function renderWhatsNewContent() {
+    if (typeof document === 'undefined') return;
+    const bodyEl = document.getElementById('whats-new-body');
+    if (!bodyEl) return;
+    const notes = Array.isArray(Sim.PATCH_NOTES) ? Sim.PATCH_NOTES : [];
+    const curVer = Sim.BUILD_VERSION || 'v2.9.1';
+    let html = '';
+    for (let i = 0; i < notes.length; i++) {
+      const entry = notes[i];
+      if (!entry) continue;
+      const isCur = entry.version === curVer;
+      const items = Array.isArray(entry.highlights) ? entry.highlights : [];
+      html += `<section class="whats-new-version-card${isCur ? ' is-current' : ''}">` +
+        `<div class="whats-new-ver-row">` +
+        `<span class="whats-new-ver-pill">${escapeLogHtml(entry.version)}</span>` +
+        `<span class="whats-new-ver-title">${escapeLogHtml(entry.title || '')}</span>` +
+        (isCur ? '<span class="whats-new-new-badge">CURRENT</span>' : '') +
+        `</div>` +
+        `<ul class="whats-new-list">${items.map((txt) => `<li>${escapeLogHtml(txt)}</li>`).join('')}</ul>` +
+        `</section>`;
+    }
+    bodyEl.innerHTML = html;
+  }
+
+  function openWhatsNewModal() {
+    if (typeof document === 'undefined') return false;
+    const modal = document.getElementById('whats-new-modal');
+    if (!modal) return false;
+    renderWhatsNewContent();
+    modal.classList.remove('hidden');
+    return true;
+  }
+
+  function closeWhatsNewModal() {
+    if (typeof document === 'undefined') return false;
+    const modal = document.getElementById('whats-new-modal');
+    if (modal) modal.classList.add('hidden');
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage && Sim.BUILD_VERSION) {
+        localStorage.setItem(WHATS_NEW_KEY, Sim.BUILD_VERSION);
+      }
+    } catch (_) {}
+    return true;
+  }
+
+  function checkAutoShowWhatsNew() {
+    if (typeof document === 'undefined' || typeof localStorage === 'undefined') return false;
+    let lastSeen = '';
+    try {
+      lastSeen = localStorage.getItem(WHATS_NEW_KEY) || '';
+    } catch (_) {
+      return false;
+    }
+    const shouldShow = Sim.shouldAutoShowPatchNotes
+      ? Sim.shouldAutoShowPatchNotes(Sim.BUILD_VERSION, lastSeen)
+      : (Boolean(Sim.BUILD_VERSION) && Sim.BUILD_VERSION !== lastSeen);
+    if (shouldShow) return openWhatsNewModal();
+    return false;
+  }
+
+  function wireWhatsNewEvents() {
+    if (typeof document === 'undefined') return;
+    const modal = document.getElementById('whats-new-modal');
+    const closeBtn = document.getElementById('btn-whats-new-close');
+    const okBtn = document.getElementById('btn-whats-new-ok');
+    if (closeBtn && !closeBtn._wnBound) {
+      closeBtn._wnBound = true;
+      closeBtn.addEventListener('click', closeWhatsNewModal);
+    }
+    if (okBtn && !okBtn._wnBound) {
+      okBtn._wnBound = true;
+      okBtn.addEventListener('click', closeWhatsNewModal);
+    }
+    if (modal && !modal._wnBound) {
+      modal._wnBound = true;
+      modal.addEventListener('click', (e) => {
+        if (e && e.target === modal) closeWhatsNewModal();
+      });
+    }
+    if (!document._wnKeyBound) {
+      document._wnKeyBound = true;
+      document.addEventListener('keydown', (e) => {
+        if (e && e.key === 'Escape' && modal && !modal.classList.contains('hidden')) {
+          closeWhatsNewModal();
+        }
+      });
+    }
+    const bindBadge = (id) => {
+      const el = document.getElementById(id);
+      if (!el || el._wnBound) return;
+      el._wnBound = true;
+      el.addEventListener('click', () => openWhatsNewModal());
+      el.addEventListener('keydown', (e) => {
+        if (e && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          openWhatsNewModal();
+        }
+      });
+    };
+    bindBadge('ui-version');
+    bindBadge('menu-version-badge');
+  }
+
   Sim.makeDraggable = makeDraggable;
 
   Sim.UI = {
       PROP_INSPECTORS,
       Tutorial,
+      openWhatsNewModal,
+      closeWhatsNewModal,
+      checkAutoShowWhatsNew,
       toggleDecorDrawer,
       toggleZoneOverlay,
       openHelpPopover,
@@ -6860,6 +6969,7 @@ window.Sim = window.Sim || {};
     Object.assign(App, Sim.UI);
     if (typeof App.showZoneOverlay !== 'boolean') App.showZoneOverlay = false;
     wireDefaultDraggables();
+    wireWhatsNewEvents();
     Object.defineProperty(Sim.UI, 'showZoneOverlay', {
       enumerable: true,
       configurable: true,

@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Illmanor — v2.9.0</title>
-  <link rel="stylesheet" href="style.css?v=308" />
+  <title>Illmanor — v2.9.1</title>
+  <link rel="stylesheet" href="style.css?v=311" />
   <style>
     .rename-inline-btn { background:transparent; border:1px solid #334155; color:#94a3b8; border-radius:4px; font-size:10px; padding:1px 5px; cursor:pointer; line-height:1.2; margin-left:4px; }
     .rename-inline-btn:hover { color:#fde68a; border-color:#f59e0b; background:#1e293b; }
@@ -39,7 +39,7 @@
 </head>
 <body class="in-main-menu">
   <header class="topbar">
-    <div class="brand">ILLMANOR<span id="ui-version">loading...</span></div>
+    <div class="brand">ILLMANOR<span id="ui-version" class="version-badge-clickable" role="button" tabindex="0" title="What's New — View Patch Notes">loading...</span></div>
     <div class="telemetry">
       <div class="stat"><span class="label">TIME</span> <span id="ui-time">Y1 Spring (D1), 08:00</span> <span id="ui-season" class="season-badge season-spring">Spring</span></div>
       <div class="stat"><span class="label">AMBIENT</span> <span id="ui-temp">11.0°C</span></div>
@@ -327,7 +327,7 @@
       <div class="main-menu-header">
         <div class="main-menu-title-row">
           <h1 class="main-menu-title">ILLMANOR</h1>
-          <span id="menu-version-badge" class="menu-version-badge">v2.5.2</span>
+          <span id="menu-version-badge" class="menu-version-badge version-badge-clickable" role="button" tabindex="0" title="What's New — View Patch Notes">v2.9.1</span>
         </div>
         <p class="main-menu-tagline">An Autonomous Medieval Society Sandbox</p>
       </div>
@@ -519,30 +519,44 @@
     </div>
   </div>
 
-  <script src="src/config.js?v=308"></script>
-  <script src="src/meta.js?v=308"></script>
-  <script src="src/logger.js?v=308"></script>
-  <script src="src/audio.js?v=308"></script>
-  <script src="src/traits.js?v=308"></script>
-  <script src="src/appearances.js?v=308"></script>
-  <script src="src/stage_renderer.js?v=308"></script>
-  <script src="src/world.js?v=308"></script>
-  <script src="src/world_path.js?v=308"></script>
-  <script src="src/world_env.js?v=308"></script>
-  <script src="src/world_estates.js?v=308"></script>
-  <script src="src/world_politics.js?v=308"></script>
-  <script src="src/world_crime.js?v=308"></script>
-  <script src="src/npc.js?v=308"></script>
-  <script src="src/npc_movement.js?v=308"></script>
-  <script src="src/npc_survival.js?v=308"></script>
-  <script src="src/npc_estates.js?v=308"></script>
-  <script src="src/npc_social.js?v=308"></script>
-  <script src="src/npc_crime.js?v=308"></script>
-  <script src="src/save.js?v=308"></script>
-  <script src="src/dvr.js?v=308"></script>
-  <script src="src/renderer.js?v=308"></script>
-  <script src="src/ui_tips.js?v=308"></script>
-  <script src="src/ui.js?v=308"></script>
-  <script src="src/main.js?v=308"></script>
+  <div id="whats-new-modal" class="custom-names-modal hidden" role="dialog" aria-modal="true" aria-label="What's New in Illmanor">
+    <div id="whats-new-dialog" class="whats-new-dialog">
+      <div class="whats-new-head is-draggable-handle">
+        <span>&#10024; What's New in Illmanor</span>
+        <button type="button" id="btn-whats-new-close" class="whats-new-close-btn" aria-label="Close Patch Notes">&times;</button>
+      </div>
+      <div id="whats-new-body" class="whats-new-body"></div>
+      <div class="whats-new-footer">
+        <span class="whats-new-hint">Click the version badge anytime to reopen.</span>
+        <button type="button" id="btn-whats-new-ok" class="whats-new-ok-btn">Got it</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="src/config.js?v=311"></script>
+  <script src="src/meta.js?v=311"></script>
+  <script src="src/logger.js?v=311"></script>
+  <script src="src/audio.js?v=311"></script>
+  <script src="src/traits.js?v=311"></script>
+  <script src="src/appearances.js?v=311"></script>
+  <script src="src/stage_renderer.js?v=311"></script>
+  <script src="src/world.js?v=311"></script>
+  <script src="src/world_path.js?v=311"></script>
+  <script src="src/world_env.js?v=311"></script>
+  <script src="src/world_estates.js?v=311"></script>
+  <script src="src/world_politics.js?v=311"></script>
+  <script src="src/world_crime.js?v=311"></script>
+  <script src="src/npc.js?v=311"></script>
+  <script src="src/npc_movement.js?v=311"></script>
+  <script src="src/npc_survival.js?v=311"></script>
+  <script src="src/npc_estates.js?v=311"></script>
+  <script src="src/npc_social.js?v=311"></script>
+  <script src="src/npc_crime.js?v=311"></script>
+  <script src="src/save.js?v=311"></script>
+  <script src="src/dvr.js?v=311"></script>
+  <script src="src/renderer.js?v=311"></script>
+  <script src="src/ui_tips.js?v=311"></script>
+  <script src="src/ui.js?v=311"></script>
+  <script src="src/main.js?v=311"></script>
 </body>
 </html>

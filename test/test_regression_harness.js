@@ -10,7 +10,9 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const ROOT = path.resolve(__dirname, '..');
+const loadSim = require('./load_sim');
+
+const ROOT = loadSim.ROOT;
 const BASELINE_PATH = path.join(__dirname, 'regression_baseline.json');
 const SEEDS = [101, 202, 303];
 const TOTAL_TICKS = 5000;
@@ -18,43 +20,7 @@ const CHECKPOINT_STEP = 100;
 const WRITE_BASELINE = process.argv.includes('--write-baseline');
 
 // Load headless simulation modules in exact index.html order (native V8 realm for speed)
-global.window = global;
-global.performance = { now: () => 0 };
-global.document = {
-  getElementById: () => null,
-  createElement: () => ({ width: 0, height: 0, getContext: () => null })
-};
-global.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-
-const LOAD_ORDER = [
-  'src/config.js',
-  'src/logger.js',
-  'src/traits.js',
-  'src/appearances.js',
-  'src/stage_renderer.js',
-  'src/world.js',
-  'src/world_path.js',
-  'src/world_env.js',
-  'src/world_estates.js',
-  'src/world_politics.js',
-  'src/world_crime.js',
-  'src/npc.js',
-  'src/npc_movement.js',
-  'src/npc_survival.js',
-  'src/npc_estates.js',
-  'src/npc_social.js',
-  'src/npc_crime.js',
-  'src/save.js',
-  'src/dvr.js'
-];
-
-for (const rel of LOAD_ORDER) {
-  const full = path.join(ROOT, rel);
-  const code = fs.readFileSync(full, 'utf8');
-  vm.runInThisContext(code, { filename: full });
-}
-
-const Sim = global.Sim;
+const { Sim } = loadSim.loadIntoGlobal({ headless: true });
 
 function createMulberry32(seed) {
   let a = seed >>> 0;

@@ -167,7 +167,7 @@ Sim.CONFIG = {
     DECOR_HEDGE:          { id: 71, name: 'Trimmed Hedge',          color: '#15803d', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: true,  isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'decor_hedge', cost: 0 },
     DECOR_FOUNTAIN:       { id: 72, name: 'Stone Fountain',         color: '#38bdf8', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: false, isAnimatedDecor: true, isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'decor_fountain', cost: 0 },
     DECOR_BENCH:          { id: 73, name: 'Wooden Bench',           color: '#92400e', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: true,  isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'decor_bench', cost: 0 },
-    DECOR_FENCE:          { id: 74, name: 'Timber Fence',           color: '#78350f', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: true,  isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'decor_fence', cost: 0 },
+    DECOR_FENCE:          { id: 74, name: 'Timber Fence',           color: '#78350f', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: false, blocksMovement: true, isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'decor_fence', cost: 0 },
     DECOR_SIGNPOST:       { id: 75, name: 'Wooden Signpost',        color: '#a16207', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: true,  isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'decor_signpost', cost: 0 },
     DECOR_BARREL_CLUSTER: { id: 76, name: 'Barrel & Crate Cluster', color: '#b45309', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: true,  isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'decor_barrel_cluster', cost: 0 },
     // v2.9.0: Tier 2 Industrial Quarter core tiles (built from Hardwood + Granite)
@@ -182,6 +182,11 @@ Sim.CONFIG = {
     storehouse:  { kind: 'storehouse',  name: 'Storehouse',      tileKey: 'STOREHOUSE',      w: 3, h: 3, hardwoodCost: 5, ashlarCost: 5, maxCount: 2, desc: 'Granite-and-timber warehouse (220 cap, 0.18x spoilage, suppresses small granaries).' },
     foundry:     { kind: 'foundry',     name: 'Granite Foundry', tileKey: 'GRANITE_FOUNDRY', w: 3, h: 3, hardwoodCost: 4, ashlarCost: 5, maxCount: 1, desc: 'Upgraded walled granite furnace & timber awning forge.' },
     masons_yard: { kind: 'masons_yard', name: "Mason's Yard",    tileKey: 'MASONS_YARD',     w: 3, h: 3, hardwoodCost: 4, ashlarCost: 4, maxCount: 1, desc: 'Timber-and-granite production yard (-25% build cooldown, -1 mat discount on workshops).' }
+  },
+
+  ESTATE_RENOVATIONS: {
+    tier2: { tier: 2, name: 'Granite & Hardwood Homestead', coinCost: 12, hardwoodCost: 4, ashlarCost: 4, winterChillMult: 0.72, dailyPsyche: 4 },
+    tier3: { tier: 3, name: 'Gilded Manor',                 coinCost: 24, hardwoodCost: 5, ashlarCost: 6, wealthyCoins: 36, winterChillMult: 0.60, dailyPsyche: 7 }
   },
 
   PLACEABLES: [
@@ -201,7 +206,7 @@ Sim.CONFIG = {
     { id: 'decor_hedge',          category: 'decor', name: 'Trimmed Hedge',          shortName: 'Hedge',       icon: '\uD83C\uDF3F',       w: 1, h: 1, cost: 0, maxCount: 0, tileKey: 'DECOR_HEDGE',          funAura: 0, funRadius: 0, walkable: true,  allowTavernIndoor: false, desc: 'Walkable manicured shrub tile for lining manor yards, paths & plazas.' },
     { id: 'decor_fountain',       category: 'decor', name: 'Stone Fountain',         shortName: 'Fountain',    icon: '\u26F2',             w: 1, h: 1, cost: 0, maxCount: 0, tileKey: 'DECOR_FOUNTAIN',       funAura: 0, funRadius: 0, walkable: false, allowTavernIndoor: false, desc: 'Plaza centerpiece with subtle animated water shimmer & spout crest.' },
     { id: 'decor_bench',          category: 'decor', name: 'Wooden Bench',           shortName: 'Bench',       icon: '\uD83E\uDE91',       w: 1, h: 1, cost: 0, maxCount: 0, tileKey: 'DECOR_BENCH',          funAura: 0, funRadius: 0, walkable: true,  allowTavernIndoor: false, desc: 'Cozy walkable roadside or plaza wooden bench.' },
-    { id: 'decor_fence',          category: 'decor', name: 'Timber Fence',           shortName: 'Fence',       icon: '\uD83E\uDEB5',       w: 1, h: 1, cost: 0, maxCount: 0, tileKey: 'DECOR_FENCE',          funAura: 0, funRadius: 0, walkable: true,  allowTavernIndoor: false, desc: 'Walkable rustic post-and-rail fence for framing gardens & cottages.' },
+    { id: 'decor_fence',          category: 'decor', name: 'Timber Fence',           shortName: 'Fence',       icon: '\uD83E\uDEB5',       w: 1, h: 1, cost: 0, maxCount: 0, tileKey: 'DECOR_FENCE',          funAura: 0, funRadius: 0, walkable: false, blocksMovement: true, allowTavernIndoor: false, desc: 'Solid auto-snapping rustic fence for shaping walkways, courtyards & park entrances.' },
     { id: 'decor_signpost',       category: 'decor', name: 'Wooden Signpost',        shortName: 'Signpost',    icon: '\uD83E\uDEA7',       w: 1, h: 1, cost: 0, maxCount: 0, tileKey: 'DECOR_SIGNPOST',       funAura: 0, funRadius: 0, walkable: true,  allowTavernIndoor: false, desc: 'Classic walkable crossroads directional signpost.' },
     { id: 'decor_barrel_cluster', category: 'decor', name: 'Barrel & Crate Cluster', shortName: 'Barrels',     icon: '\uD83D\uDEE2\uFE0F', w: 1, h: 1, cost: 0, maxCount: 0, tileKey: 'DECOR_BARREL_CLUSTER', funAura: 0, funRadius: 0, walkable: true,  allowTavernIndoor: false, desc: 'Walkable lived-in barrels & crates for Craft yards, Granaries & alleys.' }
   ],
@@ -964,3 +969,77 @@ Sim.AMBIENT_CLUTTER_KEYS = Object.freeze([
   'amb_milestone',
   'amb_wildflower_clump'
 ]);
+
+// v2.9.1: Structured "What's New" patch notes for Main Menu & HUD modal
+Sim.PATCH_NOTES = Object.freeze([
+  Object.freeze({
+    version: 'v2.9.1',
+    title: 'Estate Renovations, Solid Fences, Parks & Patch Notes',
+    highlights: Object.freeze([
+      'Estate Renovations: Homeowners with coin, Hardwood & Granite can upgrade homes into Tier 2 Granite & Hardwood Homesteads (stone chimney, warmth & daily comfort buffs) and Tier 3 Gilded Manors (slate cornice, gilded trim, rugs, porch lanterns & wealth-envy / burglary drama).',
+      'Solid Fences & Park Life: Timber Fences now block movement to shape walkways and courtyards, while benches, lamps, and flowerbeds stay walkable. Off-duty villagers sit on benches to rest & chat with neighbors, and admire fountains, statues & flowerbeds.',
+      'Jail-Desk Fix: Workstations and desks (Seed Ledger, Case Ledger, Alchemy, Forge) strictly exclude jail and custody cell rooms.',
+      'Chronicle Stage & Clear Fixes: Fixed backwards axe blades in stage animations, allowed clearing orphaned Boarding Loft Stairs, improved far-right ruin cluster sweeps, and fixed tavern rot/breach recovery & duplicate wing annexes.'
+    ])
+  }),
+  Object.freeze({
+    version: 'v2.9.0',
+    title: 'The Industrial Quarter & Draggable Windows',
+    highlights: Object.freeze([
+      'Tier 2 Industrial Workshops: Smokehouse (3x faster weatherproof curing, retires rack spam), Storehouse (220 cap, low spoilage), Granite Foundry, and Mason\'s Yard built from Hardwood & Granite with cobble aprons.',
+      'Draggable Windows: Slide modals, Gate Arrivals, Inspector, Chronicle, Replay Stage, Tips, and Settings windows anywhere inside the viewport with automatic resize clamping.'
+    ])
+  }),
+  Object.freeze({
+    version: 'v2.8.18',
+    title: 'Divine Smite, Map Pokes & Town Decrees',
+    highlights: Object.freeze([
+      'Divine Smite: Rare 15-day lightning strike (non-murder) with scorch marks, witness reactions, rival schadenfreude, and Chronicle Stage replay.',
+      'Tactile Interactions: Toss coins, throw tomatoes at villagers in the stocks, stoke hearths, and shake berry bushes.',
+      'Town Decrees: Independent 4-day levers to buy a round at the Tavern, ring the Plaza Bell, or surge Guard patrols.'
+    ])
+  }),
+  Object.freeze({
+    version: 'v2.8.17',
+    title: 'Free Decor, Park Protection & Civic Disgrace',
+    highlights: Object.freeze([
+      'Cosmetic decor props are now free with unlimited count, and building footprints never bulldoze player-placed parks.',
+      'Drying racks respect a town-wide cap and 2-tile spacing, and Clear-zone Xs automatically prune ineligible tiles.',
+      'Repeat-offender officials sent to the stocks twice are stripped of their post and disqualified for 12 days.'
+    ])
+  }),
+  Object.freeze({
+    version: 'v2.8.16',
+    title: 'Crime Fixes & AI Priority Polish',
+    highlights: Object.freeze([
+      'Killing a Syndicate Kingpin dismantles the syndicate cleanly, dead NPCs never draw warrants, and Omerta rumors no longer self-shield.',
+      'Forensic proof strictly matches the accused on trial, hearth building beats dice tables, and Alchemists prioritize installing their Formulary Desk.'
+    ])
+  })
+]);
+
+Sim.parseBuildVersion = function parseBuildVersion(verStr) {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)([a-z]?)$/i.exec(String(verStr || '').trim());
+  if (!m) return null;
+  const patchLetter = m[4] ? (m[4].toLowerCase().charCodeAt(0) - 96) : 0;
+  return [Number(m[1]), Number(m[2]), Number(m[3]), patchLetter];
+};
+
+Sim.shouldAutoShowPatchNotes = function shouldAutoShowPatchNotes(currentVer, lastSeenVer) {
+  const cur = String(currentVer || '').trim();
+  if (!cur) return false;
+  const last = String(lastSeenVer || '').trim();
+  if (!last) return true;
+  if (cur === last) return false;
+  const a = Sim.parseBuildVersion(cur);
+  const b = Sim.parseBuildVersion(last);
+  if (!a || !b) return cur !== last;
+  for (let i = 0; i < 4; i++) {
+    if (a[i] !== b[i]) return a[i] > b[i];
+  }
+  return false;
+};
+
+Sim.isCivicEstate = function isCivicEstate(est) {
+  return Boolean(est && (est.isGaol || est.isMootHall || est.isTavern || est.isBoardingHall));
+};

@@ -173,7 +173,7 @@ window.Sim = window.Sim || {};
     }
 
     function isPrivateResidentialEstate(est) {
-      return Boolean(est && est.id > 0 && !est.isGaol && !est.isMootHall && !est.isTavern && !est.isBoardingHall);
+      return Boolean(est && est.id > 0 && !Sim.isCivicEstate(est));
     }
 
     function _recordNpcDollhouseSig(n, out) {
@@ -2219,9 +2219,21 @@ window.Sim = window.Sim || {};
             ? (App.world.getEstateById ? App.world.getEstateById(rmObj.estateId) : (App.world.estates && App.world.estates[rmObj.estateId - 1]))
             : null;
           const useStoneFloor = tp === T.STONE_FLOOR || tp === T.HALL_CARPET || rmRole === 'larder' ||
-            Boolean(estObj && (estObj.isStoneManor || estObj.isAllStone || estObj.isGaol || estObj.isMootHall));
+            Boolean(estObj && (estObj.isStoneManor || estObj.isAllStone || estObj.isGaol || estObj.isMootHall) && (estObj.renovationTier || 1) < 2);
           const floorRow = useStoneFloor ? ATLAS_ROW.INDOOR_STONE : ATLAS_ROW.INDOOR_PLANKS;
           tctx.drawImage(atlasCanvas, variant * S, floorRow * S, S, S, px, py, S, S);
+          // v2.9.1: Tier 2/3 polished Hardwood flooring glaze + crisp plank seams
+          if (tile.isIndoors && estObj && !Sim.isCivicEstate(estObj) &&
+              (estObj.renovationTier || 1) >= 2 && tp === T.WOOD_FLOOR) {
+            tctx.fillStyle = 'rgba(120, 53, 15, 0.24)';
+            tctx.fillRect(px, py, S, S);
+            tctx.fillStyle = 'rgba(251, 191, 36, 0.08)';
+            tctx.fillRect(px, py + 1, S, 1);
+            tctx.fillRect(px, py + 9, S, 1);
+            tctx.fillStyle = 'rgba(42, 21, 8, 0.28)';
+            tctx.fillRect(px, py + 7, S, 1);
+            tctx.fillRect(px, py + 15, S, 1);
+          }
 
           // v2.4.0c: Readable room-role interior flooring (integer-pixel, zero-GC)
           if (tile.isIndoors && rmObj) {
@@ -2262,6 +2274,24 @@ window.Sim = window.Sim || {};
                 tctx.fillStyle = '#64748b';
                 tctx.fillRect(px + 1, py + 1, S - 2, 1);
                 tctx.fillRect(px + 1, py + S - 2, S - 2, 1);
+                // v2.9.1: Tier 2/3 dressed granite chimney stack lip
+                if (estObj && (estObj.renovationTier || 1) >= 2) {
+                  tctx.fillStyle = '#475569';
+                  tctx.fillRect(px + 2, py, S - 4, 6);
+                  tctx.fillStyle = '#94a3b8';
+                  tctx.fillRect(px + 2, py, S - 4, 1);
+                  tctx.fillStyle = '#1e293b';
+                  tctx.fillRect(px + 5, py + 2, S - 10, 3);
+                }
+              } else if (estObj && (estObj.renovationTier || 1) >= 3 && tp === T.WOOD_FLOOR &&
+                         x > rmObj.minX && x < rmObj.maxX && y > rmObj.minY && y < rmObj.maxY) {
+                // v2.9.1: Tier 3 Gilded Manor woven hearth-room carpet w/ subtle gold corner threads
+                drawSeamlessBedchamberRug(tctx, px, py, S, (estObj.id || 0), 0);
+                tctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
+                tctx.fillRect(px + 2, py + 2, 1, 1);
+                tctx.fillRect(px + S - 3, py + 2, 1, 1);
+                tctx.fillRect(px + 2, py + S - 3, 1, 1);
+                tctx.fillRect(px + S - 3, py + S - 3, 1, 1);
               } else if (y > 0 && !Sim.isAnyDoorTile(tp) && !Sim.isWallTile(tp)) {
                 const ntH = App.world.grid[y - 1][x];
                 if (ntH && ntH.roomId === rmObj.id && ntH.type === T.HEARTH) {
@@ -2699,7 +2729,7 @@ window.Sim = window.Sim || {};
           // v2.4.0c: 4 visually distinct residential exterior wall tiers (integer-pixel, zero-GC)
           const wEid = App.world.structureEstateGrid ? App.world.structureEstateGrid[rowOff + x] : 0;
           const wEst = (wEid > 0 && App.world.getEstateById) ? App.world.getEstateById(wEid) : null;
-          if (wEst && !wEst.isGaol && !wEst.isMootHall && !wEst.isTavern && !wEst.isBoardingHall) {
+          if (wEst && !Sim.isCivicEstate(wEst)) {
             const eTier = wEst.tier || 1;
             const isTimberWall = (tp === T.WOOD_WALL || tp === T.HARDWOOD_WALL);
             const isCorner = (mask === 3 || mask === 6 || mask === 12 || mask === 9) ||
@@ -2740,7 +2770,7 @@ window.Sim = window.Sim || {};
                 tctx.fillRect(px, py + S - 3, 2, 2);
                 tctx.fillRect(px + S - 2, py + S - 3, 2, 2);
               }
-            } else if (eTier >= 4) {
+            } else if (eTier >= 4 || (wEst.renovationTier || 1) >= 3) {
               // Dressed grey ashlar stone masonry + crisp mortar highlights + heavy corner quoins
               tctx.fillStyle = '#cbd5e1';
               tctx.fillRect(px + 1, py + 1, S - 2, 1);
@@ -2760,6 +2790,27 @@ window.Sim = window.Sim || {};
                 tctx.fillStyle = '#64748b';
                 tctx.fillRect(px, py + 2, 3, 2);
                 tctx.fillRect(px + S - 3, py + 2, 3, 2);
+              }
+              // v2.9.1: Tier 3 Gilded Manor slate cornice, gilded corner trim & exterior door banner pennant
+              if ((wEst.renovationTier || 1) >= 3) {
+                tctx.fillStyle = '#334155';
+                tctx.fillRect(px, py, S, 2);
+                tctx.fillStyle = '#f59e0b';
+                tctx.fillRect(px, py + 2, S, 1);
+                if (isCorner) {
+                  tctx.fillStyle = '#fde68a';
+                  tctx.fillRect(px + 1, py + 1, 2, 2);
+                  tctx.fillRect(px + S - 3, py + 1, 2, 2);
+                }
+                if (wEst.exitDoorX >= 0 && y === wEst.exitDoorY && Math.abs(x - wEst.exitDoorX) === 1) {
+                  tctx.fillStyle = '#78350f';
+                  tctx.fillRect(px + 7, py + 3, 2, 10);
+                  tctx.fillStyle = '#b91c1c';
+                  tctx.fillRect(px + 5, py + 4, 6, 5);
+                  tctx.fillStyle = '#fbbf24';
+                  tctx.fillRect(px + 7, py + 2, 2, 2);
+                  tctx.fillRect(px + 5, py + 9, 6, 1);
+                }
               }
             }
           }
@@ -2975,7 +3026,7 @@ window.Sim = window.Sim || {};
           tctx.drawImage(atlasCanvas, dCol * S, ATLAS_ROW.PROPS * S, S, S, px, py, S, S);
           const dEid = App.world.structureEstateGrid ? App.world.structureEstateGrid[rowOff + x] : 0;
           const dEst = (dEid > 0 && App.world.getEstateById) ? App.world.getEstateById(dEid) : null;
-          if (dEst && (dEst.tier || 1) >= 4 && !dEst.isMootHall && !dEst.isGaol && !dEst.isTavern && !dEst.isBoardingHall) {
+          if (dEst && (dEst.tier || 1) >= 4 && !Sim.isCivicEstate(dEst)) {
             // Reinforced Tier 4 Stone Manor doorway framing
             tctx.fillStyle = '#64748b';
             tctx.fillRect(px, py, 2, S);
@@ -3693,217 +3744,6 @@ window.Sim = window.Sim || {};
     App.lastTerrainBakeMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
     App.lastTerrainSeason = season;
     App.lastTerrainShoreIce = showShoreIce;
-  }
-
-  function drawDvrWorldOverlay(S, view, activeEvent) {
-    if (!view || !view.npcs) return;
-    const camZ = App.camera;
-    const isZoomed = Boolean(camZ && camZ.zoom > 1.0001);
-    const vMinX = isZoomed ? camZ.x * S : 0;
-    const vMaxX = isZoomed ? (camZ.x + camZ.w) * S : canvas.width;
-    const vMinY = isZoomed ? camZ.y * S : 0;
-    const vMaxY = isZoomed ? (camZ.y + camZ.h) * S : canvas.height;
-    const centerTileX = isZoomed ? (camZ.x + camZ.w * 0.5) : (canvas.width * 0.5) / S;
-    const centerTileY = isZoomed ? (camZ.y + camZ.h * 0.5) : (canvas.height * 0.5) / S;
-    const nearRadius = isZoomed ? 14 : 8;
-    const pulse = 0.5 + Math.sin(App.frameCounter * 0.14) * 0.5;
-
-    // Subtle pulsing reticle on event coordinates
-    if (activeEvent && activeEvent.posX >= 0 && activeEvent.posY >= 0) {
-      const ex = activeEvent.posX * S + S * 0.5;
-      const ey = activeEvent.posY * S + S * 0.5;
-      ctx.save();
-      ctx.strokeStyle = activeEvent.color || '#ef4444';
-      ctx.globalAlpha = 0.35 + pulse * 0.45;
-      ctx.lineWidth = 1.6;
-      const r = 10 + pulse * 5;
-      ctx.beginPath();
-      ctx.arc(ex, ey, r, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([3, 3]);
-      ctx.globalAlpha = 0.65;
-      ctx.strokeRect(activeEvent.posX * S + 1, activeEvent.posY * S + 1, S - 2, S - 2);
-      ctx.restore();
-    }
-
-    const selId = App.dvrSelectedNpcId || 0;
-    const hoverId = App.dvrHoverNpcId || 0;
-    const followId = (camZ && camZ.followNpcId) ? camZ.followNpcId : 0;
-    const actorId = (activeEvent && activeEvent.actorId) ? activeEvent.actorId : 0;
-    const victimId = (activeEvent && activeEvent.victimId) ? activeEvent.victimId : 0;
-
-    let ambientPills = 0;
-    ctx.save();
-    ctx.font = '700 9.5px "Segoe UI", system-ui, sans-serif';
-    ctx.textBaseline = 'middle';
-
-    for (let i = 0; i < view.npcCount; i++) {
-      const n = view.npcs[i];
-      if (!n || !n.alive || n.inLodging) continue;
-      const cx = n.rx * S + S * 0.5;
-      const cy = n.ry * S + S * 0.5;
-      if (cx < vMinX - S || cx > vMaxX + S || cy < vMinY - S || cy > vMaxY + S) continue;
-
-      const isActor = actorId > 0 && n.id === actorId;
-      const isVictim = victimId > 0 && n.id === victimId;
-      const isSel = selId > 0 && n.id === selId;
-      const isHover = hoverId > 0 && n.id === hoverId;
-      const isFollow = followId > 0 && n.id === followId;
-
-      // Spotlight rings
-      if (isActor) {
-        ctx.save();
-        ctx.strokeStyle = '#ef4444';
-        ctx.globalAlpha = 0.40 + (1 - pulse) * 0.35;
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.arc(cx, cy - 0.5, 11.5 + pulse * 3.5, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.globalAlpha = 0.96;
-        ctx.lineWidth = 2.2;
-        const ir = 9.0 + pulse * 0.8;
-        ctx.beginPath();
-        ctx.arc(cx, cy - 0.5, ir, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(cx - ir - 3, cy - 0.5); ctx.lineTo(cx - ir + 1, cy - 0.5);
-        ctx.moveTo(cx + ir - 1, cy - 0.5); ctx.lineTo(cx + ir + 3, cy - 0.5);
-        ctx.moveTo(cx, cy - 0.5 - ir - 3); ctx.lineTo(cx, cy - 0.5 - ir + 1);
-        ctx.moveTo(cx, cy - 0.5 + ir - 1); ctx.lineTo(cx, cy - 0.5 + ir + 3);
-        ctx.stroke();
-        ctx.restore();
-      } else if (isVictim) {
-        ctx.save();
-        ctx.strokeStyle = '#f59e0b';
-        ctx.globalAlpha = 0.38 + (1 - pulse) * 0.32;
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.arc(cx, cy - 0.5, 11.0 + pulse * 3.0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.globalAlpha = 0.94;
-        ctx.lineWidth = 2.0;
-        ctx.beginPath();
-        ctx.arc(cx, cy - 0.5, 8.8, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      if (isSel || isFollow) {
-        ctx.save();
-        ctx.strokeStyle = '#38bdf8';
-        ctx.globalAlpha = 0.95;
-        ctx.lineWidth = 1.9;
-        ctx.beginPath();
-        ctx.arc(cx, cy - 0.5, isActor || isVictim ? 13.5 : 9.4, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      // Floating Name + Action Pill
-      const isPriority = isActor || isVictim || isSel || isHover || isFollow;
-      let drawPill = isPriority;
-      if (!drawPill && !n.isCommonfolk && ambientPills < 6) {
-        const distCenter = Math.hypot(n.rx - centerTileX, n.ry - centerTileY);
-        if (distCenter <= nearRadius) {
-          drawPill = true;
-          ambientPills++;
-        }
-      }
-      if (!drawPill) continue;
-
-      const rawAct = n.action || (n.isSleeping ? 'Sleeping' : 'Idle');
-      const shortAct = rawAct.length > 30 ? `${rawAct.slice(0, 28)}..` : rawAct;
-      const label = `${n.name} \u2022 "${shortAct}"`;
-      const tw = ctx.measureText(label).width + 10;
-      const th = 14.5;
-      const px = Math.max(vMinX + 3, Math.min(vMaxX - tw - 3, cx - tw * 0.5));
-      const py = Math.max(vMinY + 3, n.ry * S - th - (isActor || isVictim || isSel ? 9 : 5));
-      const borderColor = isActor ? '#ef4444' : (isVictim ? '#f59e0b' : (isSel || isFollow ? '#38bdf8' : 'rgba(148,163,184,0.65)'));
-      const textColor = isActor ? '#fecaca' : (isVictim ? '#fde68a' : (isSel || isFollow ? '#bae6fd' : '#e2e8f0'));
-
-      ctx.globalAlpha = isPriority ? 0.95 : 0.80;
-      ctx.fillStyle = '#090e1a';
-      ctx.strokeStyle = borderColor;
-      ctx.lineWidth = isPriority ? 1.3 : 0.9;
-      drawRoundedRect(px, py, tw, th, 4);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.globalAlpha = isPriority ? 1.0 : 0.90;
-      ctx.fillStyle = textColor;
-      ctx.fillText(label, px + 5, py + th * 0.5 + 0.3);
-    }
-    ctx.restore();
-  }
-
-  function drawDvrScreenOverlay(view, activeEvent) {
-    if (!view) return;
-    const cw = canvas.width;
-    const ch = canvas.height;
-    ctx.save();
-
-    // Subtle cinematic amber-dark edge vignette & inner replay frame border
-    const edgeAlpha = 0.24;
-    const topGrad = ctx.createLinearGradient(0, 0, 0, 56);
-    topGrad.addColorStop(0, `rgba(2, 6, 23, ${edgeAlpha})`);
-    topGrad.addColorStop(1, 'rgba(2, 6, 23, 0)');
-    ctx.fillStyle = topGrad;
-    ctx.fillRect(0, 0, cw, 56);
-    const botGrad = ctx.createLinearGradient(0, ch, 0, ch - 56);
-    botGrad.addColorStop(0, `rgba(2, 6, 23, ${edgeAlpha})`);
-    botGrad.addColorStop(1, 'rgba(2, 6, 23, 0)');
-    ctx.fillStyle = botGrad;
-    ctx.fillRect(0, ch - 56, cw, 56);
-    const leftGrad = ctx.createLinearGradient(0, 0, 48, 0);
-    leftGrad.addColorStop(0, `rgba(2, 6, 23, ${edgeAlpha * 0.7})`);
-    leftGrad.addColorStop(1, 'rgba(2, 6, 23, 0)');
-    ctx.fillStyle = leftGrad;
-    ctx.fillRect(0, 0, 48, ch);
-    const rightGrad = ctx.createLinearGradient(cw, 0, cw - 48, 0);
-    rightGrad.addColorStop(0, `rgba(2, 6, 23, ${edgeAlpha * 0.7})`);
-    rightGrad.addColorStop(1, 'rgba(2, 6, 23, 0)');
-    ctx.fillStyle = rightGrad;
-    ctx.fillRect(cw - 48, 0, 48, ch);
-
-    ctx.strokeStyle = 'rgba(245, 158, 11, 0.55)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(1, 1, cw - 2, ch - 2);
-
-    // Top-center Replay Event Banner when within ±60 ticks of a major event
-    // (Top-left clock badge + clickable Return to LIVE button now live in #dvr-top-banner)
-    if (activeEvent) {
-      const ehh = String(Math.floor(activeEvent.hour || 0)).padStart(2, '0');
-      const emm = String(Math.floor(((activeEvent.hour || 0) % 1) * 60)).padStart(2, '0');
-      const iconStr = activeEvent.icon ? `${activeEvent.icon} ` : '';
-      const evText = `[D${activeEvent.day} ${ehh}:${emm}] ${iconStr}${activeEvent.label}`;
-      ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
-      ctx.textBaseline = 'middle';
-      const maxBannerW = cw - 520;
-      let displayStr = evText;
-      let ew = ctx.measureText(displayStr).width + 28;
-      if (maxBannerW > 180 && ew > maxBannerW) {
-        while (displayStr.length > 24 && ew > maxBannerW) {
-          displayStr = `${displayStr.slice(0, -4)}...`;
-          ew = ctx.measureText(displayStr).width + 28;
-        }
-      }
-      const bx = Math.max(410, Math.round((cw - ew) * 0.5));
-      const by = 12;
-      const bh = 28;
-      ctx.fillStyle = 'rgba(9, 14, 26, 0.94)';
-      ctx.strokeStyle = activeEvent.color || '#f59e0b';
-      ctx.lineWidth = 1.5;
-      drawRoundedRect(bx, by, ew, bh, 6);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = activeEvent.color || '#f59e0b';
-      ctx.fillRect(bx, by + 2, 4, bh - 4);
-      ctx.fillStyle = '#f8fafc';
-      ctx.fillText(displayStr, bx + 14, by + bh * 0.5 + 0.5);
-    }
-
-    ctx.restore();
   }
 
   function drawActiveVignetteFocus(S) {

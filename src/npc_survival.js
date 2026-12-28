@@ -1284,7 +1284,7 @@ Object.assign(Sim.NPC.prototype, {
     if (world.roadGrid && world.roadGrid[ty * world.w + tx] > 0) return false;
     if (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(tx, ty)) return false;
     if (world.isTileInCemeteryZone && world.isTileInCemeteryZone(tx, ty, true)) return false;
-    if (this.isTileInCivicGaolZone && this.isTileInCivicGaolZone(world, tx, ty, 1)) return false;
+    if (world.isTileInGaolZone && world.isTileInGaolZone(tx, ty, 1)) return false;
     if (world.isTileInMootHallZone && world.isTileInMootHallZone(tx, ty, 1, true)) return false;
     if (world.ruinEstateGrid && world.ruinEstateGrid[ty * world.w + tx] > 0) return false;
     if (world.overlapsAnyPlannedProject && world.overlapsAnyPlannedProject(tx, ty, 1, 1, 0, null, npcs || this._npcs)) return false;
@@ -1782,7 +1782,11 @@ Object.assign(Sim.NPC.prototype, {
       if (ownSpot && world.inBounds(ownSpot.x, ownSpot.y)) {
         const ownTile = world.grid[ownSpot.y][ownSpot.x];
         const ownRm = (ownTile && ownTile.roomId > 0) ? ownTile.roomId : this.homeRoomId;
-        if (this.roomHasActiveHeat(world, ownRm) && this.canReachTileBFS(world, ownSpot.x, ownSpot.y, 44)) {
+        const ownLit = this.roomHasActiveHeat(world, ownRm);
+        const canLightOwn = !ownLit && this.inventory.wood >= 1 && Boolean(
+          this.findNearestReachableTile(world, T.HEARTH, 44, (t) => t.roomId === ownRm && !t.onFire && t.fuel < 110)
+        );
+        if ((ownLit || canLightOwn) && this.canReachTileBFS(world, ownSpot.x, ownSpot.y, 44)) {
           return ownSpot;
         }
       }
@@ -1793,7 +1797,7 @@ Object.assign(Sim.NPC.prototype, {
     if (world.rooms) {
       for (let i = 0; i < world.rooms.length; i++) {
         const rm = world.rooms[i];
-        if (!rm || rm.isGaolRoom || (rm.isBoardingHallRoom && !this.isCommonfolk)) continue;
+        if (!rm || (world.isCustodyRoom ? world.isCustodyRoom(rm) : rm.isGaolRoom) || (rm.isBoardingHallRoom && !this.isCommonfolk)) continue;
         const estId = world.getEstateIdForRoom ? world.getEstateIdForRoom(rm.id) : 0;
         if (estId > 0 && myEst > 0 && world.areEstatesFeuding && world.areEstatesFeuding(myEst, estId)) continue;
         const res = estId > 0 && world.getEstateResidentsInfo ? world.getEstateResidentsInfo(estId, npcs) : null;
@@ -1809,7 +1813,7 @@ Object.assign(Sim.NPC.prototype, {
             const t = world.grid[y][x];
             if (!t.isIndoors || t.roomId !== rm.id || Sim.isAnyDoorTile(t.type) || t.type === T.HEARTH) continue;
             if (!this.isPassableForPath(t)) continue;
-            if (isLitRm || t.temp >= 14) {
+            if (isLitRm || (this.warmth >= 35 && t.temp >= 14)) {
               pick = { x, y };
               break;
             }
@@ -1885,7 +1889,7 @@ Object.assign(Sim.NPC.prototype, {
     }
     if (this.isRoomBloodiedForMe && this.isRoomBloodiedForMe(world, tile.roomId)) return false;
     const rm = world.rooms && world.rooms[tile.roomId - 1];
-    if (rm && rm.isGaolRoom && !this.isImprisoned) return false;
+    if (rm && (world.isCustodyRoom ? world.isCustodyRoom(rm) : rm.isGaolRoom) && !this.isImprisoned) return false;
     if (rm && rm.isBoardingHallRoom && !this.isCommonfolk) return false;
     if (this.isInMyEstate && this.isInMyEstate(world, tile.roomId)) {
       return (fx >= 0 && fy >= 0) ? Boolean(this.findWalkableFireNeighbor(world, fx, fy)) : true;
@@ -2052,7 +2056,67 @@ Object.assign(Sim.NPC.prototype, {
         return false;
       }
       const roomLit = this.roomHasActiveHeat(world, destTile.roomId);
+      const tryHandoffToUnlitHearth = () => {
+        if (this.inventory.wood < 1 || !world.getRoomById) return false;
+        const rm = world.getRoomById(destTile.roomId);
+        if (!rm) return false;
+        let hx = -1, hy = -1, ht = null;
+        for (let ry = rm.minY; ry <= rm.maxY && hx < 0; ry++) {
+          for (let rx = rm.minX; rx <= rm.maxX; rx++) {
+            const rt = world.grid[ry][rx];
+            if (rt && rt.type === T.HEARTH && !rt.onFire && rt.fuel < 110) {
+              hx = rx; hy = ry; ht = rt;
+              break;
+            }
+          }
+        }
+        if (hx < 0 || !ht) return false;
+        const isMyEst = Boolean(this.homeRoomId > 0 && this.isInMyEstate && this.isInMyEstate(world, destTile.roomId));
+        if (!isMyEst && this.canAccessFireTile && !this.canAccessFireTile(world, npcs, ht, hx, hy)) return false;
+        const hd = Math.abs(hx - this.x) + Math.abs(hy - this.y);
+        const insideDest = cur.isIndoors && !Sim.isAnyDoorTile(cur.type) && cur.roomId === destTile.roomId;
+        if (isMyEst) {
+          this._warmingTarget = { kind: 'home_hearth', x: wt.x, y: wt.y, fireX: hx, fireY: hy, roomId: destTile.roomId };
+          if (hd <= 1 && insideDest) {
+            this.inventory.wood--;
+            ht.fuel += 145;
+            ht.temp = 240;
+            this._wasWarmingAction = false;
+            this.action = 'Lighting home stone hearth';
+            this.say('Warming our cabin by the stone hearth!', 'social');
+            this._didStationaryWork = true;
+            this.moveCooldown = 4;
+            return true;
+          }
+          if (this.moveAdjacentTo(world, hx, hy)) {
+            this._wasWarmingAction = true;
+            this._activeIntentTag = 'warming';
+            this.action = 'Hurrying to light home hearth';
+            return true;
+          }
+          return false;
+        }
+        if (hd <= 1) {
+          this.inventory.wood--;
+          ht.fuel = 180;
+          ht.temp = 240;
+          this._warmingTarget = { kind: 'fire', x: this.x, y: this.y, fireX: hx, fireY: hy, roomId: destTile.roomId };
+          this._wasWarmingAction = false;
+          this.action = 'Relit stone hearth!';
+          this._didStationaryWork = true;
+          this.moveCooldown = 4;
+          return true;
+        }
+        if (this.moveAdjacentTo(world, hx, hy)) {
+          this._wasWarmingAction = true;
+          this._activeIntentTag = 'warming';
+          this.action = 'Heading to relight hearth';
+          return true;
+        }
+        return false;
+      };
       if (!roomLit && (destTile.temp < 14 || this.warmth < 35)) {
+        if (tryHandoffToUnlitHearth()) return true;
         if (this.homeRoomId > 0 && this.isInMyEstate && this.isInMyEstate(world, destTile.roomId)) {
           this.setCd(Sim.CD.UNHEATED_HOME, (world.tickCount || 0) + 55);
           this._shelteringIndoors = false;
@@ -2064,6 +2128,7 @@ Object.assign(Sim.NPC.prototype, {
       }
       if (cur.isIndoors && !Sim.isAnyDoorTile(cur.type) && cur.roomId === destTile.roomId) {
         if (!roomLit && (cur.temp < 14 || this.warmth < 35 || this.warmth <= (this._prevWarmth || this.warmth))) {
+          if (tryHandoffToUnlitHearth()) return true;
           if (this.homeRoomId > 0 && this.isInMyEstate && this.isInMyEstate(world, destTile.roomId)) {
             this.setCd(Sim.CD.UNHEATED_HOME, (world.tickCount || 0) + 55);
             this._shelteringIndoors = false;
@@ -2234,7 +2299,7 @@ Object.assign(Sim.NPC.prototype, {
         const hd = Math.abs(homeHearth.x - this.x) + Math.abs(homeHearth.y - this.y);
         const ht = world.grid[homeHearth.y][homeHearth.x];
 
-        if (ht.fuel > 0 || (this.inventory.wood >= 1 && (!isEmergencyFreeze || hd <= 8))) {
+        if (ht.fuel > 0 || (this.inventory.wood >= 1 && (!isEmergencyFreeze || hd <= 20))) {
           const warmSpot = this.findHomeTile(world, 'hearth') || { x: this.houseX, y: this.houseY };
           this._warmingTarget = {
             kind: 'home_hearth',
@@ -2252,7 +2317,7 @@ Object.assign(Sim.NPC.prototype, {
              this.findNearestReachableTile(world, T.CAMPFIRE, 28, (t, tx, ty) => (world.isFireLit ? world.isFireLit(t) : t.fuel > 0) && this.canAccessFireTile(world, npcs, t, tx, ty)))
           : null;
 
-        if (!nearbyLitFire) {
+        if (!nearbyLitFire && this.inventory.wood < 1) {
           if (this.freeCarrySpace() < 1) {
             if (this.inventory.stone > 0) this.inventory.stone--;
             else if (this.inventory.berries > 0) this.inventory.berries--;
@@ -2294,15 +2359,19 @@ Object.assign(Sim.NPC.prototype, {
     if (curStart && !curStart.isIndoors && (this.warmth < 35 || (world.ambientTemp < 0 && this.warmth <= (this._prevWarmth || this.warmth) && this.warmth < 44))) {
       const indoorRetreat = this.findWarmIndoorRetreatTile(world, npcs);
       if (indoorRetreat) {
-        this._warmingTarget = {
-          kind: 'indoor',
-          x: indoorRetreat.x,
-          y: indoorRetreat.y,
-          fireX: -1,
-          fireY: -1,
-          roomId: world.grid[indoorRetreat.y][indoorRetreat.x].roomId
-        };
-        if (this.stepLockedWarmingTarget(world, npcs, log)) return true;
+        const retDist = Math.abs(indoorRetreat.x - this.x) + Math.abs(indoorRetreat.y - this.y);
+        const preferEmergencyFire = this.warmth < 20 && this.inventory.wood >= 2 && retDist > 14;
+        if (!preferEmergencyFire) {
+          this._warmingTarget = {
+            kind: 'indoor',
+            x: indoorRetreat.x,
+            y: indoorRetreat.y,
+            fireX: -1,
+            fireY: -1,
+            roomId: world.grid[indoorRetreat.y][indoorRetreat.x].roomId
+          };
+          if (this.stepLockedWarmingTarget(world, npcs, log)) return true;
+        }
       }
     }
 

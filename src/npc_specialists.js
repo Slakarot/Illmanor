@@ -820,6 +820,33 @@ window.Sim = window.Sim || {};
       return best;
     },
 
+    findSmithyWorkshopSlot(world, slotKind) {
+      if (!world || !Array.isArray(world.industrialWorkshops) || world.industrialWorkshops.length === 0) return null;
+      const T = Sim.CONFIG.TILES;
+      const list = world.industrialWorkshops;
+      for (let i = 0; i < list.length; i++) {
+        const ws = list[i];
+        if (!ws || (ws.kind !== 'smithy' && ws.kind !== 'foundry')) continue;
+        const cands = slotKind === 'anvil'
+          ? (ws.w >= 4 ? [[ws.x0 + 2, ws.y0 + 1], [ws.x0, ws.y0 + 2], [ws.x0 + ws.w - 1, ws.y0 + 2]] : [[ws.x0, ws.y0 + 2], [ws.x0 + ws.w - 1, ws.y0 + 2]])
+          : (slotKind === 'armory'
+            ? [[ws.x0, ws.y0 + 2], [ws.x0 + ws.w - 1, ws.y0 + 2]]
+            : [[ws.x0 + ws.w - 1, ws.y0 + 2], [ws.x0, ws.y0 + 2]]);
+        for (let ci = 0; ci < cands.length; ci++) {
+          const sx = cands[ci][0];
+          const sy = cands[ci][1];
+          if (!world.inBounds(sx, sy)) continue;
+          if (world.isTileUnlocked && !world.isTileUnlocked(sx, sy)) continue;
+          const st = world.grid[sy][sx];
+          if (!st || st.onFire) continue;
+          if (st.type === T.STONE_FLOOR || st.type === T.GRASS || st.type === T.DIRT || st.type === T.COBBLE_ROAD) {
+            return { x: sx, y: sy, wsId: ws.id, wsKind: ws.kind };
+          }
+        }
+      }
+      return null;
+    },
+
     findOutdoorForgeYardSpot(world, maxRad = 6) {
       if (!world) return null;
       const T = Sim.CONFIG.TILES;
@@ -1042,8 +1069,42 @@ window.Sim = window.Sim || {};
       const anvilStock = anvil ? ensureStock(anvil.tile) : null;
       const availIngots = (this.inventory.ingot || 0) + (bloomStock ? (bloomStock.ingot || 0) : 0) + (anvilStock ? (anvilStock.ingot || 0) : 0);
 
-      // 1. Construct Stone Bloomery if none exists
+      // 1. Construct Basic 4x3 Blacksmith's Smithy workshop in Craft Zone (unzoned fallback; bare bloomery if no 4x3 fits)
       if (!bloomery) {
+        const smithySite = (world.planIndustrialWorkshopSite && world.completeIndustrialWorkshop)
+          ? world.planIndustrialWorkshopSite('smithy', npcs, this)
+          : null;
+        if (smithySite) {
+          if ((this.inventory.stone || 0) < 4) {
+            if (needsPreHaulMealBreak()) return true;
+            if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'stone', 4 - (this.inventory.stone || 0), 24)) return true;
+            freeSlotForForge({ stone: 1, wood: 1 });
+            if (this.seekAndHarvest(world, T.STONE_NODE, 'Quarrying stone for Smithy workshop', emitLog, false, 36)) return true;
+            return false;
+          }
+          if ((this.inventory.wood || 0) < 2) {
+            if (needsPreHaulMealBreak()) return true;
+            if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'wood', 2 - (this.inventory.wood || 0), 24)) return true;
+            freeSlotForForge({ stone: 1, wood: 1 });
+            if (this.seekAndHarvest(world, T.TREE, 'Cutting timber for Smithy roof', emitLog, false, 36)) return true;
+            return false;
+          }
+          if (Math.abs(smithySite.cx - this.x) + Math.abs(smithySite.cy - this.y) <= 2) {
+            this.inventory.stone -= 4;
+            this.inventory.wood -= 2;
+            world.completeIndustrialWorkshop('smithy', smithySite.x0, smithySite.y0, this, emitLog);
+            this.action = "Built Blacksmith's Smithy!";
+            this.say('My smithy is raised—time to forge iron for the valley!', 'eureka', true);
+            this._didStationaryWork = true;
+            this.moveCooldown = 5;
+            return true;
+          }
+          if (this.moveAdjacentTo(world, smithySite.cx, smithySite.cy) || this.moveToward(world, smithySite.cx, smithySite.cy)) {
+            this.action = 'Heading to Craft Zone to build Smithy';
+            return true;
+          }
+          return false;
+        }
         const ySpot = this.findOutdoorForgeYardSpot(world, 8);
         if (ySpot) {
           if ((this.inventory.stone || 0) < 3) {
@@ -1107,7 +1168,7 @@ window.Sim = window.Sim || {};
             return true;
           }
         }
-        const ySpot = this.findOutdoorForgeYardSpot(world, 6);
+        const ySpot = this.findSmithyWorkshopSlot(world, 'anvil') || this.findOutdoorForgeYardSpot(world, 6);
         if (!ySpot && this.homeRoomId > 0 && this.tryAnnexWorkshopForMissingStation(world, npcs, emitLog)) return true;
         if (ySpot && (this.inventory.ingot || 0) >= 1) {
           if ((this.inventory.stone || 0) < 2) {
@@ -1121,7 +1182,8 @@ window.Sim = window.Sim || {};
             world.setTile(ySpot.x, ySpot.y, T.ANVIL, null, this);
             const at = world.grid[ySpot.y][ySpot.x];
             at.forgeOwnerId = this.id;
-            at.forgeEstateId = myEstId;
+            at.forgeEstateId = ySpot.wsId > 0 ? 0 : myEstId;
+            if (ySpot.wsId > 0) { at.industrialWorkshopId = ySpot.wsId; at.industrialWorkshopKind = ySpot.wsKind; }
             if (world.markInstitutionEstablished) world.markInstitutionEstablished('blacksmith', ySpot.x, ySpot.y);
             at.forgeStock = { ore: 0, wood: 0, ingot: 0, curedLeather: 0 };
             this.inventory.stone -= 2;
@@ -1160,7 +1222,7 @@ window.Sim = window.Sim || {};
             }
           }
         }
-        const ySpot = this.findOutdoorForgeYardSpot(world, 6);
+        const ySpot = this.findSmithyWorkshopSlot(world, 'armory') || this.findOutdoorForgeYardSpot(world, 6);
         if (!ySpot && this.homeRoomId > 0 && this.tryAnnexWorkshopForMissingStation(world, npcs, emitLog)) return true;
         if (ySpot && (this.inventory.ingot || 0) >= 1) {
           if ((this.inventory.wood || 0) < 2) {
@@ -1174,9 +1236,10 @@ window.Sim = window.Sim || {};
             world.setTile(ySpot.x, ySpot.y, T.ARMORY_RACK, null, this);
             const ar = world.grid[ySpot.y][ySpot.x];
             ar.forgeOwnerId = this.id;
-            ar.forgeEstateId = myEstId;
+            ar.forgeEstateId = ySpot.wsId > 0 ? 0 : myEstId;
+            if (ySpot.wsId > 0) { ar.industrialWorkshopId = ySpot.wsId; ar.industrialWorkshopKind = ySpot.wsKind; }
             if (world.markInstitutionEstablished) world.markInstitutionEstablished('blacksmith', ySpot.x, ySpot.y);
-            if (ar.armory) { ar.armory.ownerId = this.id; ar.armory.estateId = myEstId; }
+            if (ar.armory) { ar.armory.ownerId = this.id; ar.armory.estateId = ySpot.wsId > 0 ? 0 : myEstId; }
             this.inventory.wood -= 2;
             this.inventory.ingot -= 1;
             this.action = 'Built Armory Rack!';
@@ -1396,12 +1459,13 @@ window.Sim = window.Sim || {};
         return true;
       }
 
-      // 6. Craft indoor FORGE_LEDGER (annex workshop wing if housemate filled indoor rooms; yard fallback otherwise!)
+      // 6. Craft FORGE_LEDGER (prefer dedicated Smithy workshop slot; fallback to home indoor / annex / yard)
       if (!forgeLedger) {
+        const smithyLedgerSlot = this.findSmithyWorkshopSlot(world, 'ledger');
         const est = (this.homeRoomId > 0 && myEstId > 0 && world.getEstateById) ? world.getEstateById(myEstId) : null;
-        const indoorFSpot = est ? this.findEstateLedgerFloorSpot(world, est, 'Blacksmith') : null;
-        if (est && !indoorFSpot && this.tryAnnexWorkshopForMissingStation(world, npcs, emitLog)) return true;
-        const fSpot = indoorFSpot || this.findOutdoorForgeYardSpot(world, 8);
+        const indoorFSpot = (!smithyLedgerSlot && est) ? this.findEstateLedgerFloorSpot(world, est, 'Blacksmith') : null;
+        if (!smithyLedgerSlot && est && !indoorFSpot && this.tryAnnexWorkshopForMissingStation(world, npcs, emitLog)) return true;
+        const fSpot = smithyLedgerSlot || indoorFSpot || this.findOutdoorForgeYardSpot(world, 8);
         if (fSpot) {
           if ((this.inventory.stone || 0) < 1) {
             if (needsPreHaulMealBreak()) return true;
@@ -1420,12 +1484,14 @@ window.Sim = window.Sim || {};
           if (Math.abs(fSpot.x - this.x) + Math.abs(fSpot.y - this.y) <= 1) {
             world.setTile(fSpot.x, fSpot.y, T.FORGE_LEDGER, null, this);
             const lt = world.grid[fSpot.y][fSpot.x];
+            const wsEstId = fSpot.wsId > 0 ? 0 : myEstId;
             lt.ledgerDiscipline = 'Blacksmith';
             lt.ledgerAuthorId = this.id;
             lt.ledgerAuthorName = this.name;
-            lt.ledgerEstateId = myEstId;
+            lt.ledgerEstateId = wsEstId;
             lt.forgeOwnerId = this.id;
-            lt.forgeEstateId = myEstId;
+            lt.forgeEstateId = wsEstId;
+            if (fSpot.wsId > 0) { lt.industrialWorkshopId = fSpot.wsId; lt.industrialWorkshopKind = fSpot.wsKind; }
             if (world.markInstitutionEstablished) world.markInstitutionEstablished('blacksmith', fSpot.x, fSpot.y);
             this.inventory.stone -= 1; this.inventory.wood -= 2;
             this.action = 'Built Forge Blueprint Desk!';

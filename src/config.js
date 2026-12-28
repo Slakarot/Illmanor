@@ -180,6 +180,7 @@ Sim.CONFIG = {
   },
 
   INDUSTRIAL_WORKSHOPS: {
+    smithy:      { kind: 'smithy',      name: "Blacksmith's Smithy", tileKey: 'BLOOMERY',        w: 4, h: 3, stoneCost: 4, woodCost: 2, hardwoodCost: 0, ashlarCost: 0, tier: 1, maxCount: 1, desc: 'Basic stone-walled forge workshop built in the Craft Zone when a Blacksmith arises.' },
     smokehouse:  { kind: 'smokehouse',  name: 'Smokehouse',      tileKey: 'SMOKEHOUSE',      w: 3, h: 3, hardwoodCost: 4, ashlarCost: 4, maxCount: 2, desc: 'Roofed stone-and-hardwood smokehouse (3x curing speed, 96 cap, retires drying rack spam).' },
     storehouse:  { kind: 'storehouse',  name: 'Storehouse',      tileKey: 'STOREHOUSE',      w: 3, h: 3, hardwoodCost: 5, ashlarCost: 5, maxCount: 2, desc: 'Granite-and-timber warehouse (220 cap, 0.18x spoilage, suppresses small granaries).' },
     foundry:     { kind: 'foundry',     name: 'Granite Foundry', tileKey: 'GRANITE_FOUNDRY', w: 3, h: 3, hardwoodCost: 4, ashlarCost: 5, maxCount: 1, desc: 'Upgraded walled granite furnace & timber awning forge.' },

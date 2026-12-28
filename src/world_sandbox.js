@@ -2859,7 +2859,7 @@ window.Sim = window.Sim || {};
     return taken;
   },
 
-  planIndustrialWorkshopSite(kind, npcs = null) {
+  planIndustrialWorkshopSite(kind, npcs = null, builderNpc = null) {
     const T = Sim.CONFIG.TILES;
     const defs = Sim.CONFIG && Sim.CONFIG.INDUSTRIAL_WORKSHOPS;
     const def = defs && defs[kind];
@@ -2868,6 +2868,7 @@ window.Sim = window.Sim || {};
     const h = def.h || 3;
     const hasZones = Boolean(this._zonedTileCount > 0 && this.zoneGrid && this.scoreFootprintForZone);
     const vc = (this.getVillageCenter && this.getVillageCenter()) || { x: Math.floor(this.w / 2), y: Math.floor(this.h / 2) };
+    const needSameBank = Boolean(builderNpc && this.isSameRiverBank && (!this.hasAnyRiverBridge || !this.hasAnyRiverBridge()));
     const tiers = hasZones ? ['craft', 'unzoned'] : ['unzoned'];
     for (let ti = 0; ti < tiers.length; ti++) {
       const tier = tiers[ti];
@@ -2875,14 +2876,16 @@ window.Sim = window.Sim || {};
       let bestScore = -99999;
       for (let y0 = 2; y0 + h + 2 < this.h; y0++) {
         for (let x0 = 2; x0 + w + 2 < this.w; x0++) {
+          let zs = null;
           if (hasZones) {
-            const zs = this.scoreFootprintForZone(x0, y0, w, h, 'craft');
+            zs = this.scoreFootprintForZone(x0, y0, w, h, 'craft');
             if (zs.restricted) continue;
             if (tier === 'craft' && zs.craft <= 0) continue;
           }
+          if (needSameBank && !this.isSameRiverBank(builderNpc.x, builderNpc.y, x0 + 1, y0 + 1)) continue;
           // Strict v2.8.17 Park/Decor footprint + apron protection
           if (this.hasPlayerPropInFootprint(x0 - 1, y0 - 1, w + 2, h + 2)) continue;
-          // Clean lane spacing between Tier 2 workshops
+          // Clean lane spacing between workshops
           let nearWorkshop = false;
           for (let wy = y0; wy < y0 + h && !nearWorkshop; wy++) {
             for (let wx = x0; wx < x0 + w; wx++) {
@@ -2893,7 +2896,10 @@ window.Sim = window.Sim || {};
           if (!this.isFootprintClear(x0, y0, w, h, { alleyPad: 1, allowTreesAndBushes: true, npcs })) continue;
           const dist = Math.abs((x0 + 1) - vc.x) + Math.abs((y0 + 1) - vc.y);
           let sc = 100 - dist * 1.1;
-          if (tier === 'craft') sc += 80;
+          if (tier === 'craft') {
+            sc += 80 + zs.craft * 30;
+            if (zs.craft === zs.total) sc += 200;
+          }
           if (sc > bestScore) {
             bestScore = sc;
             best = { x0, y0, w, h, cx: x0 + 1, cy: y0 + 1, kind };
@@ -2937,17 +2943,33 @@ window.Sim = window.Sim || {};
         const tx = x0 + dx;
         const ty = y0 + dy;
         let td = T.STONE_FLOOR;
-        if (dy === 0) td = T.ASHLAR_WALL;
-        else if (dy === 1 && dx === 1) td = coreTileDef;
-        else if (dy === 1) td = sideWallDef;
-        else if (dy === 2 && dx === 1) td = T.STONE_FLOOR;
-        else td = southCornerDef;
+        if (kind === 'smithy') {
+          if (dy === 0) td = T.STONE_WALL;
+          else if (dy === 1 && (dx === 0 || dx === w - 1)) td = T.STONE_WALL;
+          else if (dy === 1 && dx === 1) td = T.BLOOMERY;
+          else td = T.STONE_FLOOR;
+        } else {
+          if (dy === 0) td = T.ASHLAR_WALL;
+          else if (dy === 1 && dx === 1) td = coreTileDef;
+          else if (dy === 1) td = sideWallDef;
+          else if (dy === 2 && dx === 1) td = T.STONE_FLOOR;
+          else td = southCornerDef;
+        }
         this.setTile(tx, ty, td, null, builderNpc, true);
         const t = this.grid[ty][tx];
         t.industrialWorkshopId = wsId;
         t.industrialWorkshopKind = kind;
         if (dx === 1 && dy === 1) {
-          if (kind === 'foundry') {
+          if (kind === 'smithy') {
+            t.fuel = 160; t.temp = 280;
+            t.forgeStock = t.forgeStock || { ore: 0, wood: 0, ingot: 0, curedLeather: 0 };
+            if (builderNpc && builderNpc.id) {
+              t.forgeOwnerId = builderNpc.id;
+              t.forgeOwnerName = builderNpc.name || '';
+            }
+            t.forgeEstateId = 0;
+            if (this.markInstitutionEstablished) this.markInstitutionEstablished('blacksmith', tx, ty);
+          } else if (kind === 'foundry') {
             t.fuel = 300; t.temp = 300;
             t.forgeStock = t.forgeStock || { ore: 0, wood: 0, ingot: 0, curedLeather: 0 };
             if (builderNpc && builderNpc.id) t.forgeOwnerId = builderNpc.id;
@@ -2985,7 +3007,11 @@ window.Sim = window.Sim || {};
     const emitLog = (typeof log === 'function') ? log : this.log;
     if (emitLog) {
       const bName = (builderNpc && builderNpc.name) ? builderNpc.name : 'Town builders';
-      emitLog(`INDUSTRIAL QUARTER: ${bName} built the ${ws.name} at (${ws.cx},${ws.cy})!`, 'build', { pos: [ws.cx, ws.cy], npcId: ws.builderId });
+      if (kind === 'smithy') {
+        emitLog(`[EUREKA] \u2726 Blacksmith ${bName} raised a Blacksmith's Smithy workshop at (${ws.cx},${ws.cy})!`, 'build', { pos: [ws.cx, ws.cy], npcId: ws.builderId });
+      } else {
+        emitLog(`INDUSTRIAL QUARTER: ${bName} built the ${ws.name} at (${ws.cx},${ws.cy})!`, 'build', { pos: [ws.cx, ws.cy], npcId: ws.builderId });
+      }
     }
     if (kind === 'foundry' && this.markInstitutionEstablished) {
       this.markInstitutionEstablished('blacksmith', ws.cx, ws.cy);

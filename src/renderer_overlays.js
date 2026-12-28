@@ -2108,7 +2108,26 @@ window.Sim = window.Sim || {};
       ctx.fillStyle = 'rgba(0,0,0,0.28)';
       ctx.fillRect(x + 2, y + 2, pw, ph * 0.72);
 
-      if (ws.kind === 'smokehouse') {
+      if (ws.kind === 'smithy') {
+        // Rustic dark-timber lean-to roof leaving the Bloomery/Anvil/Armory/Ledger bay clearly visible below
+        const roofH = ph * 0.44;
+        ctx.fillStyle = '#3b2618';
+        ctx.fillRect(x, y, pw, roofH);
+        ctx.fillStyle = '#5c3c24';
+        ctx.fillRect(x + 1, y + 1, pw - 2, roofH * 0.48);
+        ctx.fillStyle = '#271a11';
+        ctx.fillRect(x, y + roofH * 0.50, pw, 2);
+        // Stone forge chimney stack above the Bloomery bay + warm hearth vent glow
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(x + S * 1.15, y - 3, S * 0.72, S * 0.78);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(x + S * 1.15 + 1, y - 2, S * 0.72 - 2, 3);
+        ctx.fillStyle = `rgba(249, 115, 22, ${0.46 + pulse * 0.28})`;
+        ctx.fillRect(x + S * 1.24, y + roofH - 2, S * 0.54, S * 0.24);
+        if (frameMod === ((i * 9 + 3) & 31)) {
+          spawnParticle(1, x + S * 1.50, y - 3, 0.12, -0.45, 44, 3.0, 0);
+        }
+      } else if (ws.kind === 'smokehouse') {
         // Pitched slate-and-hardwood smokehouse roof + stone chimney + rising smoke
         ctx.fillStyle = '#3f2e24';
         ctx.fillRect(x, y, pw, ph * 0.62);
@@ -2176,9 +2195,10 @@ window.Sim = window.Sim || {};
       }
 
       // Crisp 1px slate roof outline
+      const outlineH = ws.kind === 'smithy' ? ph * 0.44 : (ws.kind === 'masons_yard' ? ph * 0.46 : ph * 0.62);
       ctx.strokeStyle = 'rgba(15, 23, 42, 0.82)';
       ctx.lineWidth = 1;
-      ctx.strokeRect(x + 0.5, y + 0.5, pw - 1, ph * 0.62);
+      ctx.strokeRect(x + 0.5, y + 0.5, pw - 1, outlineH);
       ctx.restore();
     }
   }

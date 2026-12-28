@@ -2632,13 +2632,15 @@ window.Sim = window.Sim || {};
     }
     if (App.world.grid && App.world.grid[gy] && App.world.grid[gy][gx] && App.world.grid[gy][gx].industrialWorkshopId > 0) {
       const wsKind = App.world.grid[gy][gx].industrialWorkshopKind || '';
-      const wsLabel = wsKind === 'smokehouse'
-        ? 'Smokehouse \u2022 3x Curing, 96 Cap (Tier 2)'
-        : (wsKind === 'storehouse'
-          ? 'Storehouse \u2022 220 Cap, Low Spoilage (Tier 2)'
-          : (wsKind === 'foundry'
-            ? 'Granite Foundry \u2022 Upgraded Forge (Tier 2)'
-            : "Mason's Yard \u2022 -25% Build CD, -1 Mat (Tier 2)"));
+      const wsLabel = wsKind === 'smithy'
+        ? "Blacksmith's Smithy \u2022 Craft Workshop (Forge, Anvil & Armory)"
+        : (wsKind === 'smokehouse'
+          ? 'Smokehouse \u2022 3x Curing, 96 Cap (Tier 2)'
+          : (wsKind === 'storehouse'
+            ? 'Storehouse \u2022 220 Cap, Low Spoilage (Tier 2)'
+            : (wsKind === 'foundry'
+              ? 'Granite Foundry \u2022 Upgraded Forge (Tier 2)'
+              : "Mason's Yard \u2022 -25% Build CD, -1 Mat (Tier 2)")));
       html += `<div class="tht-tag" style="color:#fbbf24">${escapeLogHtml(wsLabel)}</div>`;
     }
     if (info.tags && info.tags.length > 0) {

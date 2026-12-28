@@ -18,7 +18,7 @@ function test(name, fn) {
   console.log(`PASS: ${name}`);
 }
 
-test('1. All 32 src/*.js parse, BUILD_VERSION=v2.9.3, index.html ?v=317 & Dismiss UI, PATCH_NOTES[0]=v2.9.3', () => {
+test('1. All 32 src/*.js parse, BUILD_VERSION=v2.9.3, index.html ?v=318 & Dismiss UI, PATCH_NOTES[0]=v2.9.3', () => {
   const parsed = loadSim.verifyAllScriptsParse();
   assert.strictEqual(parsed.length, 32, `expected 32 src/*.js files, got ${parsed.length}`);
   const ctx = createSimContext(930);
@@ -26,9 +26,9 @@ test('1. All 32 src/*.js parse, BUILD_VERSION=v2.9.3, index.html ?v=317 & Dismis
   assert.strictEqual(ctx.Sim.PATCH_NOTES[0].version, 'v2.9.3');
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.ok(html.includes('<title>Illmanor — v2.9.3</title>'), 'index.html title must show v2.9.3');
-  const v317 = html.match(/\?v=317/g) || [];
-  assert.ok(v317.length >= 33, `expected >= 33 ?v=317 tags, got ${v317.length}`);
-  assert.strictEqual((html.match(/\?v=316/g) || []).length, 0, 'no stale ?v=316 tags should remain');
+  const v318 = html.match(/\?v=318/g) || [];
+  assert.ok(v318.length >= 33, `expected >= 33 ?v=318 tags, got ${v318.length}`);
+  assert.strictEqual((html.match(/\?v=317/g) || []).length, 0, 'no stale ?v=317 tags should remain');
   assert.ok(html.includes('id="btn-petition-dismiss"') && html.includes('>Dismiss</button>'), 'must have labeled Dismiss button');
   assert.ok(html.includes('id="petition-expiry"'), 'must have #petition-expiry countdown');
 });
@@ -243,4 +243,89 @@ test('7. establishedInstitutions and civicPetition.expiredCount survive Sim.Save
   assert.strictEqual(loaded.world.civicPetition.expiredCount, 2);
 });
 
-console.log(`\nALL ${passed}/7 v2.9.3 SUCCESSION & PETITIONS TESTS PASSED!`);
+test("8. Newly awakened Blacksmith builds 4x3 Craft-Zone Smithy workshop & slots Anvil/Armory/Ledger inside it", () => {
+  const ctx = createSimContext(937);
+  const { Sim } = ctx;
+  const T = Sim.CONFIG.TILES;
+  const world = new Sim.World(null, { mapArchetype: 'classic_valley' });
+  world.day = 5;
+  world.tickCount = 4200;
+  // Clear a flat open patch inside the starter valley and paint it Craft Zone
+  for (let y = 50; y <= 62; y++) {
+    for (let x = 74; x <= 90; x++) {
+      world.setTile(x, y, T.GRASS);
+      const t = world.grid[y][x];
+      t.isIndoors = false; t.roomId = 0; t.onFire = false; t.temp = 15;
+    }
+  }
+  const painted = world.paintZoneRect(76, 52, 86, 60, 'craft');
+  assert.ok(painted > 0, 'Craft zone must paint cleanly');
+
+  const smith = new Sim.NPC(1, 'Garth', 80, 56, { ageDays: 30 });
+  smith.alive = true; smith.geniusRole = 'Blacksmith'; smith.calling = 'Blacksmith';
+  smith.tool = 'stone_axe'; smith.hunger = 90; smith.warmth = 90;
+  smith.inventory.stone = 4; smith.inventory.wood = 2;
+  world._npcsRef = [smith];
+  smith._world = world; smith._npcs = [smith];
+
+  // Plan & build via stepBlacksmithDuty
+  const site = world.planIndustrialWorkshopSite('smithy', [smith], smith);
+  assert.ok(site && site.w === 4 && site.h === 3, 'Should find a 4x3 Craft-Zone Smithy site');
+  assert.strictEqual(world.zoneGrid[site.cy * world.w + site.cx], 3, 'Smithy site must lie inside Craft Zone');
+  smith.x = site.cx; smith.y = site.cy + 1;
+  const built = smith.stepBlacksmithDuty(world, [smith], null);
+  assert.strictEqual(built, true);
+  assert.strictEqual(world.countIndustrialWorkshops('smithy'), 1, 'Should register 1 smithy workshop');
+  const ws = world.industrialWorkshops[0];
+  assert.strictEqual(world.grid[ws.y0][ws.x0].type, T.STONE_WALL, 'North wall must be fireproof STONE_WALL');
+  assert.strictEqual(world.grid[ws.y0 + 1][ws.x0 + 1].type, T.BLOOMERY, 'Core tile must be BLOOMERY');
+  assert.strictEqual(world.establishedInstitutions.blacksmith, true, 'Smithy must mark blacksmith institution established');
+  assert.strictEqual(world.grid[ws.y0 - 1][ws.x0].type, T.COBBLE_ROAD, 'Should stamp cobble apron around Smithy');
+
+  // Verify Anvil, Armory & Forge Ledger slots resolve inside the Smithy workshop
+  const anvilSlot = smith.findSmithyWorkshopSlot(world, 'anvil');
+  const armorySlot = smith.findSmithyWorkshopSlot(world, 'armory');
+  const ledgerSlot = smith.findSmithyWorkshopSlot(world, 'ledger');
+  assert.ok(anvilSlot && anvilSlot.wsId === ws.id, 'Anvil slot must live in Smithy');
+  assert.ok(armorySlot && armorySlot.wsId === ws.id, 'Armory slot must live in Smithy');
+  assert.ok(ledgerSlot && ledgerSlot.wsId === ws.id, 'Ledger slot must live in Smithy');
+  assert.notStrictEqual(`${anvilSlot.x},${anvilSlot.y}`, `${armorySlot.x},${armorySlot.y}`);
+  assert.notStrictEqual(`${armorySlot.x},${armorySlot.y}`, `${ledgerSlot.x},${ledgerSlot.y}`);
+
+  // Fallback when no Craft Zone exists
+  const ctx2 = loadSim.createSimContext(938, { exclude: [/^src\/(ui.*|main)\.js$/] }).ctx;
+  const w2 = new ctx2.Sim.World(null, { mapArchetype: 'classic_valley' });
+  const fbSite = w2.planIndustrialWorkshopSite('smithy', [], null);
+  assert.ok(fbSite && fbSite.w === 4 && fbSite.h === 3, 'Unzoned fallback must still find a 4x3 Smithy site');
+
+  // Renderer smoke test for drawIndustrialWorkshops with 'smithy'
+  const mockCtx2d = {
+    font: '', textAlign: '', textBaseline: '', fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1,
+    save() {}, restore() {}, fillRect() {}, strokeRect() {}, beginPath() {}, closePath() {},
+    moveTo() {}, lineTo() {}, arc() {}, arcTo() {}, quadraticCurveTo() {}, bezierCurveTo() {}, ellipse() {},
+    scale() {}, translate() {}, rotate() {}, rect() {}, clip() {},
+    fill() {}, stroke() {}, setLineDash() {}, fillText() {}, clearRect() {}, drawImage() {},
+    measureText(s) { return { width: String(s || '').length * 6 }; },
+    createRadialGradient() { return { addColorStop() {} }; },
+    createLinearGradient() { return { addColorStop() {} }; },
+    createImageData(w, h) { return { data: new Uint8ClampedArray(w * h * 4) }; },
+    putImageData() {}
+  };
+  const makeCanvas = (w, h) => ({ width: w, height: h, getContext: () => mockCtx2d });
+  ctx2.document = { createElement: () => makeCanvas(64, 64) };
+  w2.completeIndustrialWorkshop('smithy', fbSite.x0, fbSite.y0, null, null);
+  const r2 = ctx2.Sim.initRenderer({
+    cfg: ctx2.Sim.CONFIG, T: ctx2.Sim.CONFIG.TILES, world: w2, npcs: [], viewMode: 'normal', showBubbles: false,
+    simSpeed: 1, frameCounter: 3, frameDt: 1 / 60, TILE_SIZE: 16, S0: 16, ATLAS_ROW: {}, PROP_COL: {},
+    canvas: makeCanvas(1792, 1088), ctx: mockCtx2d, atlasCanvas: makeCanvas(64, 64), snowAtlasCanvas: makeCanvas(64, 64),
+    winterTreeCanvas: makeCanvas(64, 64), terrainCacheCanvas: makeCanvas(2816, 1856), tctx: mockCtx2d,
+    lightCanvas: makeCanvas(1792, 1088), lightCtx: mockCtx2d, cutoutGlowSprite: makeCanvas(32, 32),
+    warmGlowSprite: makeCanvas(32, 32), wildfireGlowSprite: makeCanvas(32, 32), amberLanternGlowSprite: makeCanvas(32, 32),
+    goldenTorchGlowSprite: makeCanvas(32, 32), SNOW_LUT_BASE: [], SNOW_LUT_HI: [], SNOW_LUT_SHAD: [], W_TREE_CELL: 32,
+    MAX_LIGHTS: 64, _lightX: new Float32Array(64), _lightY: new Float32Array(64), _lightR: new Float32Array(64), _lightKind: new Uint8Array(64),
+    particles: Array.from({ length: 16 }, () => ({ active: false, kind: 0, x: 0, y: 0, vx: 0, vy: 0, life: 0, maxLife: 1, size: 1, colorIdx: 0 })), MAX_PARTICLES: 16
+  });
+  r2.drawIndustrialWorkshops(16);
+});
+
+console.log(`\nALL ${passed}/8 v2.9.3 SUCCESSION & PETITIONS TESTS PASSED!`);

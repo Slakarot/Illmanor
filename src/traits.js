@@ -742,8 +742,17 @@ Sim.evaluateCalling = function evaluateCalling(npc, world, npcs) {
   let bestCalling = 'Villager';
   let bestScore = 1.65; // Baseline threshold to beat generalist 'Villager'
 
+  const CIVIC_DISQUALIFY_ROLES = {
+    'Gravetender': 1, 'Watchman': 1, 'Healer': 1, 'Tavernkeep': 1,
+    'Hearth Priest': 1, 'Mason': 1, 'Grove Tender': 1
+  };
+  const isCivicDisqualified = Boolean(world && (world.day || 1) < (npc.civicDisqualifiedUntilDay || 0));
+
   for (let i = 0; i < Sim.CALLING_ORDER.length - 1; i++) {
     const cid = Sim.CALLING_ORDER[i];
+    if (isCivicDisqualified && CIVIC_DISQUALIFY_ROLES[cid]) {
+      continue;
+    }
     // v1.0.5: Known thieves or Drifters can never take authority roles (Watchman / Hearth Priest)
     if ((cid === 'Watchman' || cid === 'Hearth Priest') &&
         ((npc.witnessedThefts && npc.witnessedThefts > 0) || npc.calling === 'Drifter' || npc.isExiled)) {

@@ -1,5 +1,5 @@
 window.Sim = window.Sim || {};
-Sim.BUILD_VERSION = 'v2.8.15';
+Sim.BUILD_VERSION = 'v2.8.17';
 
 // v2.8.10: Module-level frozen bark pools (zero hot-loop allocations, zero Math.random())
 const NPC_BARKS_COLD = Object.freeze([
@@ -287,6 +287,8 @@ Sim.NPC = class NPC {
     this.pilloryUntilTick = 0;
     this.pilloryReason = '';
     this.pilloryTomatoesHit = 0;
+    this.pilloryCount = 0;
+    this.civicDisqualifiedUntilDay = 0;
     this.pendingPillory = false;
     this.pendingPilloryReason = '';
     this.pendingPilloryUntilTick = 0;
@@ -4258,6 +4260,12 @@ Sim.NPC = class NPC {
     } else if (activeTaskCommit === 'market_browse' || activeTaskCommit === 'browse_merchant') {
       if (this.stepMarketDayVisit && this.stepMarketDayVisit(world, npcs, log)) return;
       this.clearTaskCommit(activeTaskCommit);
+    } else if (activeTaskCommit === 'build_hearth') {
+      if (this.homeRoomId > 0 && this.maintainAndFurnishHome && this.maintainAndFurnishHome(world, npcs, log)) return;
+      this.clearTaskCommit('build_hearth');
+    } else if (activeTaskCommit === 'install_formulary_desk') {
+      if (this.geniusRole === 'Alchemist' && this.stepAlchemistDuty && this.stepAlchemistDuty(world, npcs, log)) return;
+      this.clearTaskCommit('install_formulary_desk');
     } else if (activeTaskCommit === 'bloomery_stage') {
       if (this.geniusRole === 'Blacksmith' && this.stepBlacksmithDuty && this.stepBlacksmithDuty(world, npcs, log)) return;
       this.clearTaskCommit('bloomery_stage');
@@ -4580,11 +4588,17 @@ Sim.NPC = class NPC {
       if (this.workOnHomeProject(world, npcs, log)) return;
     }
 
-    // 3f. v1.5.0 Priority Eureka Ledger Desk crafting (above harvest_haul & routine stocking!)
+    // 3f. v1.5.0 / v2.8.16 Priority Eureka Ledger Desk crafting (above harvest_haul, leisure & routine stocking!)
     if (stage !== 'Child' && !this.isExiled && !this.isImprisoned && !sit.dangerNearby &&
         this.hunger > 35 && this.warmth > 35 && this.homeRoomId > 0 &&
         (this.geniusRole === 'Sleuth' || (this.geniusRole === 'Cultivator' && (this.cultivatorHarvests || 0) >= 2)) &&
         this.tryCraftEurekaLedgerDesk && this.tryCraftEurekaLedgerDesk(world, npcs, log)) {
+      return;
+    }
+    if (stage !== 'Child' && !this.isExiled && !this.isImprisoned && !sit.dangerNearby &&
+        this.hunger > 35 && this.warmth > 35 && this.homeRoomId > 0 &&
+        this.geniusRole === 'Alchemist' && this.needsAlchemistFormularyDesk && this.needsAlchemistFormularyDesk(world, npcs) &&
+        this.stepAlchemistDuty && this.stepAlchemistDuty(world, npcs, log)) {
       return;
     }
 
@@ -5110,7 +5124,8 @@ Sim.NPC = class NPC {
 
     // 6c. Settlement Sufficiency Throttle: only run non-dusk home furnishing/leisure when secure or allowed
     if (isSecure && !arrivedForNonDutyHarvest) {
-      if (sit.hasHome && !this.isErrandLockedToOther(world, 'home_furnish') && (dailyPhase === 'day' || duskWorksLate || arrivedForHome) && (arrivedForHome || Math.random() < 0.42)) {
+      const activeHomeErrand = this._errandDomain === 'home_furnish' && this.hasActiveWorkErrand(world);
+      if (sit.hasHome && !this.isErrandLockedToOther(world, 'home_furnish') && (dailyPhase === 'day' || duskWorksLate || arrivedForHome || activeHomeErrand) && (arrivedForHome || activeHomeErrand || Math.random() < 0.42)) {
         if (this.maintainAndFurnishHome(world, npcs, log)) return;
       }
       if (dailyPhase === 'day' && world._clearTileCount > 0 &&

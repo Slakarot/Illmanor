@@ -11,7 +11,7 @@ Sim.classifyChronicleCategory = function classifyChronicleCategory(text, rawCate
       rawCategory === 'season' || rawCategory === 'build') {
     return rawCategory;
   }
-  if (/\b(SENTENCE CARRIED OUT|JUSTICE DROPPED|WRONGFUL EXECUTION|TYRANT OVERTHROWN|REEVE'S PARDON|MAYOR'S PARDON|CORRUPT COMMUTATION|CORRUPT PARDON|CORRUPT SENTENCING|MURDER|CRIME SCENE|EYEWITNESS|TRIBUNAL|TRIAL|JUSTICE|SALEM TRAGEDY|COLD CASE|ARSON|IMPRISONED|GAOL|TOWN JAIL|JAIL|PILLORY|STOCKS|ALERT|EXILE SPOTTED|Outcast|Outlands|raided|mugged|burgling|pilfer|drive off)\b/i.test(s)) {
+  if (/\b(DISGRACED|SENTENCE CARRIED OUT|JUSTICE DROPPED|WRONGFUL EXECUTION|TYRANT OVERTHROWN|REEVE'S PARDON|MAYOR'S PARDON|CORRUPT COMMUTATION|CORRUPT PARDON|CORRUPT SENTENCING|MURDER|CRIME SCENE|EYEWITNESS|TRIBUNAL|TRIAL|JUSTICE|SALEM TRAGEDY|COLD CASE|ARSON|IMPRISONED|GAOL|TOWN JAIL|JAIL|PILLORY|STOCKS|ALERT|EXILE SPOTTED|Outcast|Outlands|raided|mugged|burgling|pilfer|drive off)\b/i.test(s)) {
     return 'crime';
   }
   if (/\b(HEARTH ELECTION|BY-ELECTION|COUNCIL|HEARTH TITHE|TRAUMA AWAKENED|BETRAYAL|STRAY EMBER|DROUGHT WILDFIRE|STRUCTURE FIRE|has caught fire|caught fire at|extinguished the major|beat out the major|burned out near|burned to death in the blaze|TERRITORY FEUD|confronted|skirmish|brawl|slain in combat|combat wounds|desecrated|ENGINE ERROR)\b/i.test(s)) {
@@ -2285,14 +2285,6 @@ Sim.World = class World {
          (prev && prev.onFire && tileDef === T.ASH))) {
       if (this.removeSeasonalDecorAt) this.removeSeasonalDecorAt(x, y);
     }
-    if (this.clearGrid && this._clearTileCount > 0 &&
-        (tileDef === T.GRASS || tileDef === T.DIRT || tileDef === T.ASH) &&
-        this.clearGrid[dCellIdx] !== 0) {
-      this.clearGrid[dCellIdx] = 0;
-      this._clearTileCount = Math.max(0, this._clearTileCount - 1);
-      if (this._zoneCounts) this._zoneCounts.clear = Math.max(0, this._zoneCounts.clear - 1);
-      this._zoneOverlayDirty = true;
-    }
     if (this.ambientClutterGrid && this.ambientClutterGrid[dCellIdx] !== 0 &&
         tileDef !== T.GRASS && tileDef !== T.DIRT) {
       this.ambientClutterGrid[dCellIdx] = 0;
@@ -2482,6 +2474,17 @@ Sim.World = class World {
       tile.storage.ownerId = builderNpc.id;
     }
     this.grid[y][x] = tile;
+    if (this.clearGrid && this._clearTileCount > 0 && this.clearGrid[cellIdx] === 1 &&
+        this.isTileClearable && !this.isTileClearable(x, y, this._npcsRef)) {
+      if (this.clearSingleClearMark) {
+        this.clearSingleClearMark(x, y);
+      } else {
+        this.clearGrid[cellIdx] = 0;
+        this._clearTileCount = Math.max(0, this._clearTileCount - 1);
+        if (this._zoneCounts) this._zoneCounts.clear = Math.max(0, this._zoneCounts.clear - 1);
+        this._zoneOverlayDirty = true;
+      }
+    }
     if (Sim.DVR && Sim.DVR.onTileChange && !this._generatingMap) {
       Sim.DVR.onTileChange(this.tickCount, cellIdx, tileDef.id);
     }
@@ -3737,6 +3740,7 @@ Sim.World = class World {
         const n = npcs[i];
         if (!n || !n.alive || n.isOffMap || n.isExiled || n.isCondemned || n.isImprisoned) continue;
         if (n.getStage && n.getStage() === 'Child') continue;
+        if ((this.day || 1) < (n.civicDisqualifiedUntilDay || 0)) continue;
         if (this.tickCount < (n._callingRetentionUntil || 0)) continue;
         if (isProtected(n)) continue;
         const curRole = n.calling || 'Villager';

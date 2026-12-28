@@ -1952,8 +1952,11 @@
       const rOff = y * W;
       for (let x = minX; x <= maxX; x++) {
         if (clearGrid[rOff + x] !== 1) continue;
+        if (!world.isTileClearable || !world.isTileClearable(x, y, npcs)) {
+          if (world.clearSingleClearMark) world.clearSingleClearMark(x, y);
+          continue;
+        }
         if (this.isTargetBlacklisted && this.isTargetBlacklisted(world, x, y)) continue;
-        if (!world.isClearableTargetTile(x, y, npcs)) continue;
         const d = Math.abs(x - this.x) + Math.abs(y - this.y);
         if (d < bestDist) {
           bestDist = d;
@@ -2436,6 +2439,7 @@
                      (world.isTileInCemeteryZone && world.isTileInCemeteryZone(bx, by, true))))) return -1e9;
             const inFootprint = (bx >= cx && bx < cx + candW && by >= cy && by < cy + candH);
             if (inFootprint) {
+              if (world.isPlayerPlacedPropTile && world.isPlayerPlacedPropTile(tt)) return -1e9;
               if (world.isTileInCultivatorPlotZone && world.isTileInCultivatorPlotZone(bx, by, 1)) return -1e9;
               if ((world.isHardNaturalObstacle ? world.isHardNaturalObstacle(tp) : tp === T.STONE_NODE) ||
                   (world.isSpecialistPropTile && world.isSpecialistPropTile(tp)) ||
@@ -2661,6 +2665,10 @@
               }
               const inFootprint = (bx >= cx && bx < cx + candW && by >= cy && by < cy + candH);
               if (inFootprint) {
+                if (world.isPlayerPlacedPropTile && world.isPlayerPlacedPropTile(tt)) {
+                  valid = false;
+                  break;
+                }
                 if (world.isTileInCultivatorPlotZone && world.isTileInCultivatorPlotZone(bx, by, 1)) {
                   valid = false;
                   break;
@@ -3088,6 +3096,7 @@
                       world.canNpcPhysicallyClearNode && world.canNpcPhysicallyClearNode(this, tp);
                     if (tp === T.WATER || tp === T.CLIFF || tp === T.WOOD_BRIDGE || tp === T.STONE_BRIDGE ||
                         tp === T.WOOD_BRIDGE_H || tp === T.STONE_BRIDGE_H || tp === T.COBBLE_ROAD ||
+                        (world.isPlayerPlacedPropTile && world.isPlayerPlacedPropTile(tt)) ||
                         (world.isEnclosureBarrier ? world.isEnclosureBarrier(tp) : (tp === T.WOOD_WALL || tp === T.STONE_WALL || tp === T.IRON_BAR_WALL || tp === T.WOOD_DOOR || tp === T.CELL_DOOR)) ||
                         tp === T.CAMPFIRE || tp === T.HEARTH || tp === T.BLOOMERY || tp === T.ANVIL || tp === T.ARMORY_RACK || tp === T.FORGE_LEDGER ||
                         (world.isSpecialistPropTile && world.isSpecialistPropTile(tp)) ||
@@ -4002,6 +4011,7 @@
           this.inventory.stone -= 2;
           this.inventory.wood -= 1;
           this.clearWorkErrand('home_furnish');
+          if (this.clearTaskCommit) this.clearTaskCommit('build_hearth');
           this.action = 'Built indoor Stone Hearth!';
           if (!this.milestones.hearth) {
             this.milestones.hearth = true;
@@ -4022,7 +4032,8 @@
           this.blacklistTarget(world, furnishSpot.x, furnishSpot.y, 24 * Sim.CONFIG.TICKS_PER_HOUR);
           return false;
         }
-        this.commitWorkErrand(world, 'home_furnish', 90);
+        this.commitWorkErrand(world, 'home_furnish', 90, 'build_hearth', furnishSpot.x, furnishSpot.y);
+        if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'build_hearth', 75, 'Heading home to build hearth');
         this.action = 'Heading home to build hearth';
         return true;
       }
@@ -5354,8 +5365,9 @@
                     treePenalty += 0.5;
                   }
                 } else {
-                  // Inside actual Gaol footprint: never overwrite boulders, Tier-2 veins/ironwood, cobble roads, storage, hearths, lamps, memorials, specialist props, or plot access buffers
-                  if ((world.isHardNaturalObstacle ? world.isHardNaturalObstacle(tp) : tp === T.STONE_NODE) ||
+                  // Inside actual Gaol footprint: never overwrite boulders, Tier-2 veins/ironwood, cobble roads, storage, hearths, lamps, memorials, specialist props, player decor, or plot access buffers
+                  if ((world.isPlayerPlacedPropTile && world.isPlayerPlacedPropTile(tile)) ||
+                      (world.isHardNaturalObstacle ? world.isHardNaturalObstacle(tp) : tp === T.STONE_NODE) ||
                       (world.isSpecialistPropTile && world.isSpecialistPropTile(tp)) ||
                       tp === T.COBBLE_ROAD || tp.isStorage || tp.isFloor ||
                       tp === T.HEARTH || tp === T.CAMPFIRE || tp === T.BLOOMERY || tp === T.ANVIL || tp === T.ARMORY_RACK || tp === T.FORGE_LEDGER ||
@@ -6145,7 +6157,8 @@
                   }
                   if (world.roadGrid && world.roadGrid[rOff + x] > 0) roadBonus += 1.5;
                 } else {
-                  if ((world.isHardNaturalObstacle ? world.isHardNaturalObstacle(tp) : tp === T.STONE_NODE) ||
+                  if ((world.isPlayerPlacedPropTile && world.isPlayerPlacedPropTile(tile)) ||
+                      (world.isHardNaturalObstacle ? world.isHardNaturalObstacle(tp) : tp === T.STONE_NODE) ||
                       (world.isSpecialistPropTile && world.isSpecialistPropTile(tp)) ||
                       tp === T.COBBLE_ROAD || tp.isStorage || tp.isFloor ||
                       tp === T.HEARTH || tp === T.CAMPFIRE || tp === T.BLOOMERY || tp === T.ANVIL || tp === T.ARMORY_RACK || tp === T.FORGE_LEDGER ||
@@ -9139,6 +9152,7 @@
               if (d >= bestFbD) continue;
             }
             if (world.isSameRiverBank && !world.isSameRiverBank(this.x, this.y, fx, fy)) continue;
+            if (world.isPlayerPlacedPropTile && world.isPlayerPlacedPropTile(ft)) continue;
             if (world.roadGrid && world.roadGrid[rOff + fx] > 0) continue;
             if (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(fx, fy)) continue;
             if (this.blocksAnyDoorway && this.blocksAnyDoorway(world, fx, fy)) continue;
@@ -9177,6 +9191,7 @@
               if (!ft || ft.isIndoors || ft.onFire) continue;
               const okType = (ft.type === T.GRASS || ft.type === T.DIRT) || (allowRough && (ft.type === T.ASH || ft.type === T.BERRY_BUSH));
               if (!okType) continue;
+              if (world.isPlayerPlacedPropTile && world.isPlayerPlacedPropTile(ft)) continue;
               if (world.roadGrid && world.roadGrid[fy * world.w + fx] > 0) continue;
               if (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(fx, fy)) continue;
               if (this.blocksAnyDoorway && this.blocksAnyDoorway(world, fx, fy)) continue;
@@ -10487,13 +10502,23 @@
       return world.findAccessibleSpecialistProp(this, tileType, npcs);
     },
 
+    needsAlchemistFormularyDesk(world, npcs) {
+      if (!world || this.geniusRole !== 'Alchemist' || this.homeRoomId <= 0 || this.isExiled || this.isImprisoned) return false;
+      const T = Sim.CONFIG.TILES;
+      const alembic = this.findAlchemistStation(world, T.ALEMBIC, npcs);
+      const shelf = this.findAlchemistStation(world, T.APOTHECARY_SHELF, npcs);
+      const ledger = this.findAlchemistStation(world, T.ALCHEMY_LEDGER, npcs);
+      return Boolean(alembic && shelf && !ledger);
+    },
+
     stepAlchemistDuty(world, npcs, log = null, opts = null) {
       if (!world || this.geniusRole !== 'Alchemist' || this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned) return false;
       if (this._actLockDomain === 'poison_deal' && world.tickCount < (this._actLockUntil || 0) && this._poisonBuyerId > 0) return false;
       const allowLedgerFallback = !opts || opts.allowLedgerFallback !== false;
       const T = Sim.CONFIG.TILES;
       const emitLog = typeof log === 'function' ? log : world.log;
-      const mealFloor = this.getMealBreakFloor ? this.getMealBreakFloor(world, npcs, 'genius_duty') : 42;
+      const priorityDesk = this.needsAlchemistFormularyDesk(world, npcs);
+      const mealFloor = priorityDesk ? 35 : (this.getMealBreakFloor ? this.getMealBreakFloor(world, npcs, 'genius_duty') : 42);
       if (this.hunger < mealFloor) return false;
       const needsPreHaulMealBreak = () => {
         const preFloor = this.getMealBreakFloor ? this.getMealBreakFloor(world, npcs, 'genius_prehaul') : 48;
@@ -10607,6 +10632,10 @@
         if (!spot) return false;
         if ((this.inventory.stone || 0) < needStone) {
           if (needsPreHaulMealBreak()) return false;
+          if (tp === T.ALCHEMY_LEDGER) {
+            if (this.commitWorkErrand) this.commitWorkErrand(world, 'eureka_ledger', 90);
+            if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'install_formulary_desk', 80, `Installing ${label}`);
+          }
           makeCarryRoomForStation('stone', needStone, needWood);
           if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'stone', needStone - (this.inventory.stone || 0), 80)) return true;
           if (this.trySalvageRuin && this.trySalvageRuin(world, npcs, 'stone', emitLog)) return true;
@@ -10614,6 +10643,10 @@
         }
         if ((this.inventory.wood || 0) < needWood) {
           if (needsPreHaulMealBreak()) return false;
+          if (tp === T.ALCHEMY_LEDGER) {
+            if (this.commitWorkErrand) this.commitWorkErrand(world, 'eureka_ledger', 90);
+            if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'install_formulary_desk', 80, `Installing ${label}`);
+          }
           makeCarryRoomForStation('wood', needStone, needWood);
           if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'wood', needWood - (this.inventory.wood || 0), 80)) return true;
           if (this.trySalvageRuin && this.trySalvageRuin(world, npcs, 'wood', emitLog)) return true;
@@ -10626,6 +10659,10 @@
           stampAlchemyOwner(world.grid[spot.y][spot.x], tp);
           this.inventory.stone = Math.max(0, (this.inventory.stone || 0) - needStone);
           this.inventory.wood = Math.max(0, (this.inventory.wood || 0) - needWood);
+          if (tp === T.ALCHEMY_LEDGER) {
+            if (this.clearWorkErrand) this.clearWorkErrand('eureka_ledger');
+            if (this.clearTaskCommit) this.clearTaskCommit('install_formulary_desk');
+          }
           const allBuilt = Boolean(
             (tp === T.ALEMBIC || alembic) &&
             (tp === T.APOTHECARY_SHELF || shelf) &&
@@ -10652,6 +10689,10 @@
           return true;
         }
         if (this.moveAdjacentTo(world, spot.x, spot.y) || this.moveToward(world, spot.x, spot.y)) {
+          if (tp === T.ALCHEMY_LEDGER) {
+            if (this.commitWorkErrand) this.commitWorkErrand(world, 'eureka_ledger', 90);
+            if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'install_formulary_desk', 80, `Installing ${label}`);
+          }
           this.action = `Installing ${label}`;
           return true;
         }
@@ -11097,6 +11138,7 @@
                   valid = false; break;
                 }
                 if (!onMargin) {
+                  if (world.isPlayerPlacedPropTile && world.isPlayerPlacedPropTile(t)) { valid = false; break; }
                   if (world.isHardNaturalObstacle && world.isHardNaturalObstacle(tp)) { valid = false; break; }
                   const idx = y * world.w + x;
                   if (world.lotEstateGrid && world.lotEstateGrid[idx] > 0) { valid = false; break; }
@@ -11116,6 +11158,7 @@
                 const at = world.grid[ay][ax];
                 const atp = at.type;
                 if (at.isIndoors || at.onFire || atp === T.WATER || atp === T.CLIFF ||
+                    (world.isPlayerPlacedPropTile && world.isPlayerPlacedPropTile(at)) ||
                     (world.roomGrid && world.roomGrid[ay * world.w + ax] > 0) ||
                     (world.structureEstateGrid && world.structureEstateGrid[ay * world.w + ax] > 0) ||
                     Sim.isWallTile(atp) || Sim.isAnyDoorTile(atp) ||

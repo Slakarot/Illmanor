@@ -2876,7 +2876,7 @@
       let protectedMate = null;
       for (let mi = 0; mi < npcs.length; mi++) {
         const m = npcs[mi];
-        if (!m || !m.alive || m === listener || m.societyId !== this.societyId) continue;
+        if (!m || !m.alive || m === this || m.id === this.id || m === listener || m.societyId !== this.societyId) continue;
         if (m.id === c.topSuspectId || m.id === c.killerId || listener.getSuspicion(c.id, m.id) >= 0.20) {
           protectedMate = m;
           break;
@@ -5138,6 +5138,12 @@
   stepEntertainmentPropVisit(world, npcs, log = null) {
     if (!world || this.onCd(Sim.CD.FUN_PROP, world.tickCount)) return false;
     if (this.entPropId > 0) return false;
+    const activeCommit = this.getActiveTaskCommit ? this.getActiveTaskCommit(world) : '';
+    if (activeCommit === 'build_hearth' || activeCommit === 'install_formulary_desk') return false;
+    if (this.hasActiveWorkErrand && this.hasActiveWorkErrand(world) &&
+        (this._errandDomain === 'home_furnish' || this._errandDomain === 'eureka_ledger')) {
+      return false;
+    }
     if (this.hasActiveWatchPriority && this.hasActiveWatchPriority(world)) return false;
     const isPrimaryShooter = this.calling === 'Hunter' || this.calling === 'Watchman';
     const isArcheryKeen = isPrimaryShooter || this.calling === 'Blacksmith' || this.geniusRole === 'Sleuth' ||

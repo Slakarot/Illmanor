@@ -469,7 +469,7 @@ window.Sim = window.Sim || {};
       App.spawnPlacementBurst(placed.x0, placed.y0, w, h);
     }
     if (App.spawnFloatingLabel) {
-      const label = spent > 0 ? `-${spent} Marks` : 'Free (0 Marks)';
+      const label = spent > 0 ? `-${spent} Marks` : 'Free';
       App.spawnFloatingLabel(placed.x0 + w * 0.5, placed.y0 + 0.15, label, '#fde68a', 1100);
     }
     if (Sim.Audio && Sim.Audio.playUiSfx) {

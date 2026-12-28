@@ -1081,7 +1081,9 @@ Object.assign(Sim.NPC.prototype, {
       const maxLocalRacks = totalRawStored > 100 ? 5 : 3;
       const needEarlyCommunalRack = world.day >= 2 && rackCount < 2 &&
         (localRawBerries >= 4 || (this.inventory.berries || 0) >= 3 || (world.stats && world.stats.lifetimeRotted > 0));
-      if (rackCount === 0 || needEarlyCommunalRack || (rackCount < maxLocalRacks && (allRacksBusy || totalRawStored > 100) && (localRawBerries > 10 || totalRawStored > 100))) {
+      const rackCapInfo = world.getDryingRackCapInfo ? world.getDryingRackCapInfo(this._npcs, this.id) : null;
+      const underRackCap = !rackCapInfo || !rackCapInfo.atCap;
+      if (underRackCap && (rackCount === 0 || needEarlyCommunalRack || (rackCount < maxLocalRacks && (allRacksBusy || totalRawStored > 100) && (localRawBerries > 10 || totalRawStored > 100)))) {
         const activeRackBuilders = this.countConcurrentStructureBuilders(world, this._npcs, T.DRYING_RACK.name, rackCamp.x, rackCamp.y);
         const maxRackBuilders = (rackCount === 0 && localRawBerries >= 22) ? 2 : 1;
         if (activeRackBuilders < maxRackBuilders) {
@@ -1243,16 +1245,18 @@ Object.assign(Sim.NPC.prototype, {
     };
   },
 
-  canPlaceOutdoorCommunalStorageAt(world, tx, ty, structType, skipBfs = false) {
+  canPlaceOutdoorCommunalStorageAt(world, tx, ty, structType, skipBfs = false, npcs = null) {
     if (!world.inBounds(tx, ty)) return false;
     const T = Sim.CONFIG.TILES;
+    const tile = world.grid[ty][tx];
+    if (world.isPlayerPlacedPropTile && world.isPlayerPlacedPropTile(tile)) return false;
     if (world.roadGrid && world.roadGrid[ty * world.w + tx] > 0) return false;
     if (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(tx, ty)) return false;
     if (world.isTileInCemeteryZone && world.isTileInCemeteryZone(tx, ty, true)) return false;
     if (this.isTileInCivicGaolZone && this.isTileInCivicGaolZone(world, tx, ty, 1)) return false;
     if (world.isTileInMootHallZone && world.isTileInMootHallZone(tx, ty, 1, true)) return false;
     if (world.ruinEstateGrid && world.ruinEstateGrid[ty * world.w + tx] > 0) return false;
-    if (world.overlapsAnyPlannedProject && world.overlapsAnyPlannedProject(tx, ty, 1, 1, 0, null, this._npcs)) return false;
+    if (world.overlapsAnyPlannedProject && world.overlapsAnyPlannedProject(tx, ty, 1, 1, 0, null, npcs || this._npcs)) return false;
 
     if (structType === T.DRYING_RACK) {
       if (world.roomGrid && world.roomGrid[ty * world.w + tx] > 0) return false;
@@ -1264,6 +1268,19 @@ Object.assign(Sim.NPC.prototype, {
           if (!world.inBounds(rnx, rny)) continue;
           const rntp = world.grid[rny][rnx].type;
           if (Sim.isAnyDoorTile(rntp) || rntp === T.WOOD_WALL || rntp === T.HARDWOOD_WALL) return false;
+          // Minimum 2-tile spacing between drying racks (reject distance < 2, i.e., |dx| <= 1 && |dy| <= 1)
+          if (rntp === T.DRYING_RACK && Math.max(Math.abs(rdx), Math.abs(rdy)) < 2) return false;
+        }
+      }
+      const roster = npcs || this._npcs || world._npcsRef || [];
+      for (let i = 0; i < roster.length; i++) {
+        const o = roster[i];
+        if (!o || !o.alive || o === this || o.isExiled || o.isOffMap) continue;
+        if (o._errandDomain === 'camp_storage' && o._errandStruct === T.DRYING_RACK.name &&
+            world.tickCount < (o._errandUntil || 0) &&
+            o._errandSpotX >= 0 && o._errandSpotY >= 0 &&
+            Math.max(Math.abs(o._errandSpotX - tx), Math.abs(o._errandSpotY - ty)) < 2) {
+          return false;
         }
       }
       return true;
@@ -1310,6 +1327,15 @@ Object.assign(Sim.NPC.prototype, {
       return false;
     }
     const T = Sim.CONFIG.TILES;
+    if (structType === T.DRYING_RACK && world.getDryingRackCapInfo) {
+      const capInfo = world.getDryingRackCapInfo(this._npcs, this.id);
+      if (capInfo && capInfo.atCap) {
+        if (this._errandDomain === 'camp_storage' && this._errandStruct === T.DRYING_RACK.name) {
+          this.clearWorkErrand('camp_storage');
+        }
+        return false;
+      }
+    }
     const hasZones = Boolean(world._zonedTileCount > 0 && world.zoneGrid && world.scoreFootprintForZone);
     const craftCnt = hasZones
       ? (world._zoneCounts ? world._zoneCounts.craft : (world.getZoneCounts ? world.getZoneCounts().craft : 0))
@@ -1332,7 +1358,7 @@ Object.assign(Sim.NPC.prototype, {
       if (validReuse && (!prevT.isIndoors || prevT.type === T.WOOD_CRATE || this.canPlaceInteriorPropAt(world, this._errandSpotX, this._errandSpotY, false)) &&
           (prevT.isIndoors || !(world.isTileInCultivatorPlotZone && world.isTileInCultivatorPlotZone(this._errandSpotX, this._errandSpotY, 1))) &&
           !(world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(this._errandSpotX, this._errandSpotY)) &&
-          (prevT.isIndoors || upgradingCrate || this.canPlaceOutdoorCommunalStorageAt(world, this._errandSpotX, this._errandSpotY, structType)) &&
+          (prevT.isIndoors || upgradingCrate || this.canPlaceOutdoorCommunalStorageAt(world, this._errandSpotX, this._errandSpotY, structType, false, this._npcs)) &&
           !this.blocksAnyDoorway(world, this._errandSpotX, this._errandSpotY)) {
         spot = { x: this._errandSpotX, y: this._errandSpotY };
       }
@@ -1367,7 +1393,7 @@ Object.assign(Sim.NPC.prototype, {
         if (tile.isIndoors && !this.canPlaceInteriorPropAt(world, tx, ty, false)) return false;
         if (!tile.isIndoors && world.isTileInCultivatorPlotZone && world.isTileInCultivatorPlotZone(tx, ty, 1)) return false;
         if (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(tx, ty)) return false;
-        if (!tile.isIndoors && !this.canPlaceOutdoorCommunalStorageAt(world, tx, ty, structType, skipBfs)) return false;
+        if (!tile.isIndoors && !this.canPlaceOutdoorCommunalStorageAt(world, tx, ty, structType, skipBfs, this._npcs)) return false;
         if (this.blocksAnyDoorway(world, tx, ty)) return false;
         const validGround = tile.type === T.GRASS || tile.type === T.DIRT || tile.type === T.ASH ||
           (tile.isIndoors && structType !== T.DRYING_RACK && (tile.type === T.WOOD_FLOOR || tile.type === T.STONE_FLOOR));

@@ -2708,7 +2708,7 @@ window.Sim = window.Sim || {};
   function isReplayableEntry(entry) {
     if (!entry) return false;
     if (entry.category === 'crime' || entry.category === 'drama') return true;
-    return /\b(MURDER|ARSON|THEFT|PILFER|STOLE|EXTORT|SHAKEDOWN|INTIMIDAT|BRAWL|SKIRMISH|TRIBUNAL|TRIAL|VERDICT|CONVICT|EXECUTED|EXECUTION|JUSTICE DROPPED|ANVIL|UNMASKED|WARRANT|SLEUTH|BREAKTHROUGH|AUTOPSY|CORONER|COLLAPSE|TYRANT|RITUAL|POISON|EXILE|WILDFIRE|SYNDICATE|CULT|EUREKA|ELECTION|CHARTER|REFERENDUM|MOOT HALL|MOOT SUMMONS|TOWN HALL|TOWN SUMMONS|TOWN JAIL|STOCKS|MAYOR|SHERIFF|TREASURER|BEDROOM|PANTRY)\b/i.test(entry.text || '');
+    return /\b(DISGRACED|MURDER|ARSON|THEFT|PILFER|STOLE|EXTORT|SHAKEDOWN|INTIMIDAT|BRAWL|SKIRMISH|TRIBUNAL|TRIAL|VERDICT|CONVICT|EXECUTED|EXECUTION|JUSTICE DROPPED|ANVIL|UNMASKED|WARRANT|SLEUTH|BREAKTHROUGH|AUTOPSY|CORONER|COLLAPSE|TYRANT|RITUAL|POISON|EXILE|WILDFIRE|SYNDICATE|CULT|EUREKA|ELECTION|CHARTER|REFERENDUM|MOOT HALL|MOOT SUMMONS|TOWN HALL|TOWN SUMMONS|TOWN JAIL|STOCKS|MAYOR|SHERIFF|TREASURER|BEDROOM|PANTRY)\b/i.test(entry.text || '');
   }
 
   function formatChronicleInnerHtml(entry) {
@@ -4885,16 +4885,16 @@ window.Sim = window.Sim || {};
       `<span class="cpb-count">0/${p.maxCount || '\u221e'}</span><span class="cpb-cost">&#129689;${p.cost}</span>` +
       `</button>`
     )).join('') +
-    `<button type="button" id="btn-decor-drawer" class="civic-place-btn is-decor-toggle" aria-expanded="false" title="Town Decorations Drawer&#10;Toggle ${decorPlaceables.length} cosmetic props (2–8 Civic Marks each).">` +
+    `<button type="button" id="btn-decor-drawer" class="civic-place-btn is-decor-toggle" aria-expanded="false" title="Town Decorations Drawer&#10;Toggle ${decorPlaceables.length} free cosmetic props (0 Civic Marks).">` +
     `<span class="cpb-icon">&#127807;</span><span class="cpb-name">Decor</span><span class="cpb-caret">&#9652;</span>` +
     `</button>` +
     `<button type="button" class="civic-place-btn is-move" data-place-kind="move" title="Move Prop — Free (0 Civic Marks)&#10;Relocate any player-placed civic or fun prop with zero cost."><span class="cpb-icon">&#9995;</span><span class="cpb-name">Move</span><span class="cpb-cost">Free</span></button>` +
     `<button type="button" class="civic-place-btn is-demolish" data-place-kind="demolish" title="Refund / Demolish — +50% Civic Marks&#10;Remove a player-placed civic or fun prop and recover half its cost."><span class="cpb-icon">&#128296;</span><span class="cpb-name">Refund</span><span class="cpb-cost">50%</span></button>`;
     if (decorListEl) {
       decorListEl.innerHTML = decorPlaceables.map((p) => (
-        `<button type="button" class="civic-place-btn is-decor-item" data-place-kind="${p.id}" title="${escapeLogHtml(p.name)} — ${p.cost} Civic Marks&#10;${escapeLogHtml(p.desc)}">` +
+        `<button type="button" class="civic-place-btn is-decor-item" data-place-kind="${p.id}" title="${escapeLogHtml(p.name)} — ${p.cost === 0 ? 'Free' : `${p.cost} Civic Marks`}&#10;${escapeLogHtml(p.desc)}">` +
         `<span class="cpb-icon">${p.icon}</span><span class="cpb-name">${escapeLogHtml(p.shortName)}</span>` +
-        `<span class="cpb-count">0</span><span class="cpb-cost">&#129689;${p.cost}</span>` +
+        `<span class="cpb-count">0</span><span class="cpb-cost">${p.cost === 0 ? 'Free' : `&#129689;${p.cost}`}</span>` +
         `</button>`
       )).join('');
     }
@@ -4950,15 +4950,15 @@ window.Sim = window.Sim || {};
         const cntEl = btn.querySelector('.cpb-count');
         if (cntEl) cntEl.textContent = max > 0 ? `${cur}/${max}` : `${cur}`;
         const costEl = btn.querySelector('.cpb-cost');
-        if (costEl) costEl.textContent = effCost === 0 ? 'FREE' : `\uD83E\uDE99${effCost}`;
+        if (costEl) costEl.textContent = effCost === 0 ? 'Free' : `\uD83E\uDE99${effCost}`;
         const nextTitle = def.category === 'decor'
-          ? `${def.name} — ${effCost} Civic Marks\n${def.desc} (${def.walkable ? 'Walkable' : 'Solid'} • Placed: ${cur})${unaff ? ` [Need ${effCost - marks} more Marks]` : ''}`
+          ? `${def.name} — ${effCost === 0 ? 'Free' : `${effCost} Civic Marks`}\n${def.desc} (${def.walkable ? 'Walkable' : 'Solid'} • Placed: ${cur})${unaff ? ` [Need ${effCost - marks} more Marks]` : ''}`
           : (() => {
             const auraNote = def.funAura > 0 ? ' • 35%/0% aura within 6 tiles of same type' : '';
             const statusNote = atCap
               ? ' [LIMIT REACHED — Refund one to relocate]'
               : (unaff ? ` [Need ${effCost - marks} more Marks]` : (effCost === 0 ? ' [FREE — Frontier Grounds perk!]' : ''));
-            return `${def.name} — ${effCost === 0 ? 'FREE' : `${effCost} Civic Marks`}\n${def.desc} (${def.w}\u00d7${def.h} • Placed: ${max > 0 ? `${cur}/${max}` : cur}${auraNote})${statusNote}`;
+            return `${def.name} — ${effCost === 0 ? 'Free' : `${effCost} Civic Marks`}\n${def.desc} (${def.w}\u00d7${def.h} • Placed: ${max > 0 ? `${cur}/${max}` : cur}${auraNote})${statusNote}`;
           })();
         if (btn.dataset && btn.dataset._nativeTitle !== undefined) {
           btn.dataset._nativeTitle = nextTitle;

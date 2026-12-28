@@ -1150,6 +1150,9 @@ window.Sim = window.Sim || {};
     if (this.ejectAllIndoorWildlife) {
       this.ejectAllIndoorWildlife();
     }
+    if (this._clearTileCount > 0 && this.pruneStaleClearMarks) {
+      this.pruneStaleClearMarks(this._npcsRef);
+    }
   },
 
   wallBordersSpecificRoom(x, y, rId) {
@@ -4883,7 +4886,7 @@ window.Sim = window.Sim || {};
         const isOwnMovingProp = ignorePropId > 0 && gt.playerPropId === ignorePropId;
         if (gt.onFire || gt.isIndoors || (this.roomGrid && this.roomGrid[idx] > 0) ||
             (this.structureEstateGrid && this.structureEstateGrid[idx] > 0 && this.structureEstateGrid[idx] !== allowOwnEstateId) ||
-            (!isOwnMovingProp && (gt.playerPropId > 0 || tp.isPlayerPlaceable)) ||
+            this.isPlayerPlacedPropTile(gt, ignorePropId) ||
             tp === T.WATER || tp === T.CLIFF || this.isWallTile(tp) || this.isAnyDoorTile(tp) ||
             tp === T.WOOD_BRIDGE || tp === T.STONE_BRIDGE || tp === T.WOOD_BRIDGE_H || tp === T.STONE_BRIDGE_H ||
             tp === T.CROP_PLOT || tp === T.LIVESTOCK_PADDOCK ||
@@ -5103,7 +5106,8 @@ window.Sim = window.Sim || {};
                       if (this.isTileInAnyCivicZone(x, y, 'moot', 0, 0, 0, 1, 2, true)) { valid = false; break; }
                       if (this.roadGrid && this.roadGrid[idx] > 0) roadBonus += 1.5;
                     } else {
-                      if ((this.isHardNaturalObstacle ? this.isHardNaturalObstacle(tp) : tp === T.STONE_NODE) ||
+                      if (this.isPlayerPlacedPropTile(gt) ||
+                          (this.isHardNaturalObstacle ? this.isHardNaturalObstacle(tp) : tp === T.STONE_NODE) ||
                           (inBox && tp === T.COBBLE_ROAD) || tp.isStorage || tp.isFloor ||
                           tp === T.HEARTH || tp === T.CAMPFIRE || tp === T.MEMORIAL || tp.isLamp ||
                           (this.isSpecialistPropTile && this.isSpecialistPropTile(tp)) ||
@@ -5168,7 +5172,8 @@ window.Sim = window.Sim || {};
                     if (this.isTileInAnyCivicZone(x, y, 'moot', 0, 0, 0, 1, 2, true)) { valid = false; break; }
                     if (this.roadGrid && this.roadGrid[idx] > 0) roadBonus += 1.5;
                   } else {
-                    if ((this.isHardNaturalObstacle ? this.isHardNaturalObstacle(tp) : tp === T.STONE_NODE) ||
+                    if (this.isPlayerPlacedPropTile(gt) ||
+                        (this.isHardNaturalObstacle ? this.isHardNaturalObstacle(tp) : tp === T.STONE_NODE) ||
                         (inBox && tp === T.COBBLE_ROAD) || tp.isStorage || tp.isFloor ||
                         tp === T.HEARTH || tp === T.CAMPFIRE || tp === T.MEMORIAL || tp.isLamp ||
                         (this.isSpecialistPropTile && this.isSpecialistPropTile(tp)) ||
@@ -5284,7 +5289,8 @@ window.Sim = window.Sim || {};
                   }
                   if (this.roadGrid && this.roadGrid[idx] > 0) roadBonus += 1.5;
                 } else {
-                  if ((this.isHardNaturalObstacle ? this.isHardNaturalObstacle(tp) : tp === T.STONE_NODE) ||
+                  if (this.isPlayerPlacedPropTile(gt) ||
+                      (this.isHardNaturalObstacle ? this.isHardNaturalObstacle(tp) : tp === T.STONE_NODE) ||
                       (inBox && tp === T.COBBLE_ROAD) || tp.isStorage || tp.isFloor ||
                       tp === T.HEARTH || tp === T.CAMPFIRE || tp === T.MEMORIAL || tp.isLamp ||
                       (this.isSpecialistPropTile && this.isSpecialistPropTile(tp)) ||
@@ -5796,7 +5802,7 @@ window.Sim = window.Sim || {};
           const t = this.grid[y][x];
           const tp = t.type;
           if (t.isIndoors || t.onFire) return false;
-          if (t.playerPropId > 0 || t.arenaId > 0 || (tp && (tp.isPlayerPlaceable || tp.isArenaFloor))) {
+          if (this.isPlayerPlacedPropTile(t) || t.arenaId > 0 || (tp && tp.isArenaFloor)) {
             return false;
           }
           if (tp === T.WATER || tp === T.CLIFF || tp === T.WOOD_BRIDGE || tp === T.STONE_BRIDGE ||
@@ -7286,7 +7292,10 @@ window.Sim = window.Sim || {};
     this.terrainDirty = true;
     const emitLog = typeof log === 'function' ? log : this.log;
     if (emitLog) {
-      emitLog(`Demolished ${prop.name} at (${prop.x0},${prop.y0}) (+${refund} Marks refunded).`, 'build', { pos: [prop.cx, prop.cy] });
+      const msg = refund > 0
+        ? `Demolished ${prop.name} at (${prop.x0},${prop.y0}) (+${refund} Marks refunded).`
+        : `Removed ${prop.name} at (${prop.x0},${prop.y0}).`;
+      emitLog(msg, 'build', { pos: [prop.cx, prop.cy] });
     }
     return refund;
   },
@@ -8773,8 +8782,7 @@ window.Sim = window.Sim || {};
             if (prevZ === 0) changed++;
           }
         } else if (mode === 'clear') {
-          const t = row && row[x];
-          if (!t || t.type === T.WATER || t.type === T.CLIFF) continue;
+          if (!this.isTileClearable(x, y, this._npcsRef)) continue;
           if (this.clearGrid[idx] !== 1) {
             this.clearGrid[idx] = 1;
             this._clearTileCount++;
@@ -8948,17 +8956,107 @@ window.Sim = window.Sim || {};
     return false;
   },
 
-  isClearableTargetTile(x, y, npcs = null) {
-    if (!this.inBounds(x, y) || !this.clearGrid) return false;
+  isPlayerPlacedPropTile(tile, ignorePropId = 0) {
+    if (!tile) return false;
+    if (ignorePropId > 0 && tile.playerPropId === ignorePropId) return false;
+    if (tile.playerPropId > 0) return true;
+    const tp = tile.type;
+    return Boolean(tp && (tp.isPlayerPlaceable || tp.isDecorProp));
+  },
+
+  hasPlayerPropInFootprint(x0, y0, w, h, ignorePropId = 0) {
+    for (let y = y0; y < y0 + h; y++) {
+      for (let x = x0; x < x0 + w; x++) {
+        if (!this.inBounds(x, y)) continue;
+        if (this.isPlayerPlacedPropTile(this.grid[y][x], ignorePropId)) return true;
+      }
+    }
+    return false;
+  },
+
+  getDryingRackCapInfo(npcs = null, excludeNpcId = 0) {
+    const T = Sim.CONFIG.TILES;
+    const roster = npcs || this._npcsRef || [];
+    let completed = 0;
+    if (this._storageTiles && this._storageTiles.length > 0) {
+      for (let i = 0; i < this._storageTiles.length; i++) {
+        const ref = this._storageTiles[i];
+        if (!ref || !this.inBounds(ref.x, ref.y)) continue;
+        const t = this.grid[ref.y][ref.x];
+        if (t && t.type === T.DRYING_RACK && !t.onFire) completed++;
+      }
+    } else if (this.grid) {
+      for (let y = 0; y < this.h; y++) {
+        const row = this.grid[y];
+        for (let x = 0; x < this.w; x++) {
+          const t = row[x];
+          if (t && t.type === T.DRYING_RACK && !t.onFire) completed++;
+        }
+      }
+    }
+    let alivePop = 0;
+    let planned = 0;
+    for (let i = 0; i < roster.length; i++) {
+      const o = roster[i];
+      if (!o || !o.alive || o.isOffMap || o.isExiled) continue;
+      alivePop++;
+      if (o.id !== excludeNpcId &&
+          o._errandDomain === 'camp_storage' &&
+          o._errandStruct === T.DRYING_RACK.name &&
+          this.tickCount < (o._errandUntil || 0)) {
+        planned++;
+      }
+    }
+    if (alivePop < 1) alivePop = 1;
+    const cap = Math.max(4, Math.ceil(alivePop / 4));
+    const count = completed + planned;
+    return { count, completed, planned, alivePop, cap, atCap: count >= cap };
+  },
+
+  clearSingleClearMark(x, y) {
+    if (!this.clearGrid || !this.inBounds(x, y)) return false;
     const idx = (y | 0) * this.w + (x | 0);
     if (this.clearGrid[idx] !== 1) return false;
+    this.clearGrid[idx] = 0;
+    this._clearTileCount = Math.max(0, (this._clearTileCount || 0) - 1);
+    if (this._zoneCounts) this._zoneCounts.clear = Math.max(0, (this._zoneCounts.clear || 0) - 1);
+    this._zoneOverlayDirty = true;
+    return true;
+  },
+
+  pruneStaleClearMarks(npcs = null) {
+    if (!this.clearGrid || (this._clearTileCount || 0) <= 0) return 0;
+    const roster = npcs || this._npcsRef || null;
+    const W = this.w;
+    const H = this.h;
+    let pruned = 0;
+    for (let y = 0; y < H; y++) {
+      const rOff = y * W;
+      for (let x = 0; x < W; x++) {
+        if (this.clearGrid[rOff + x] !== 1) continue;
+        if (!this.isTileClearable(x, y, roster)) {
+          this.clearSingleClearMark(x, y);
+          pruned++;
+        }
+      }
+    }
+    return pruned;
+  },
+
+  isTileClearable(x, y, npcs = null) {
+    if (!this.inBounds(x, y)) return false;
+    const idx = (y | 0) * this.w + (x | 0);
     const t = this.grid[y][x];
     if (!t || t.onFire) return false;
     const T = Sim.CONFIG.TILES;
     const tp = t.type;
-    if (!tp || tp === T.WATER || tp === T.CLIFF ||
+    if (!tp) return false;
+
+    // Hard-reject terrain, water, bridges, food groves, grass/ash, and bare non-road dirt
+    if (tp === T.WATER || tp === T.CLIFF ||
         tp === T.WOOD_BRIDGE || tp === T.STONE_BRIDGE ||
-        tp === T.WOOD_BRIDGE_H || tp === T.STONE_BRIDGE_H) {
+        tp === T.WOOD_BRIDGE_H || tp === T.STONE_BRIDGE_H ||
+        tp === T.BERRY_BUSH || tp === T.HERB_PATCH) {
       return false;
     }
     const hasSeasonalDecor = Boolean(this.seasonalDecorGrid && this.seasonalDecorGrid[idx] > 0);
@@ -8968,38 +9066,55 @@ window.Sim = window.Sim || {};
     if ((tp === T.GRASS || tp === T.ASH) && !hasSeasonalDecor) return false;
     if (tp === T.DIRT && !isRoadTile && !hasSeasonalDecor) return false;
 
-    // v2.8.3a: Allow clearing outdoor torches, braziers, seasonal decor, & stray outdoor props blocking streets/doors/yards
-    const isOutdoorLamp = (tp === T.TORCH_POST || tp === T.STONE_BRAZIER) && !t.isIndoors;
+    // Protect player-placed props/decor, arenas, crime scenes, cemeteries, civic landmarks & specialist props
+    if (this.isPlayerPlacedPropTile(t) || t.arenaId > 0 || (tp && tp.isArenaFloor)) return false;
+    if (this.hasProtectedCorpseOrCrimeScene && this.hasProtectedCorpseOrCrimeScene(x, y)) return false;
+    if (tp === T.MEMORIAL || tp === T.CROP_PLOT || tp === T.LIVESTOCK_PADDOCK ||
+        tp === T.FISHING_DOCK || tp === T.FISH_TRAP || Boolean(t.fishTrap)) {
+      return false;
+    }
+    if (this.cemeteryGrid && this.cemeteryGrid[idx] > 0) return false;
+    if (this.isTileInAnyCivicZone && this.isTileInAnyCivicZone(x, y, '', 0, 0, 0, 0, 0, true)) return false;
+
     const isStrayOutdoorProp = !t.isIndoors &&
       (!this.roomGrid || this.roomGrid[idx] === 0) &&
       (!this.structureEstateGrid || this.structureEstateGrid[idx] === 0) &&
       (tp === T.MOOT_BENCH || tp === T.TAVERN_TABLE || tp === T.BAR_COUNTER ||
        tp === T.BED || tp === T.HEARTH || tp === T.BREWING_VAT || tp === T.HALL_CARPET);
+    if (!isStrayOutdoorProp && this.isSpecialistPropTile && this.isSpecialistPropTile(tp)) return false;
+    if (tp === T.ANVIL || tp === T.BLOOMERY || tp === T.ARMORY_RACK || tp === T.FORGE_LEDGER) return false;
+
+    const isOutdoorLamp = (tp === T.TORCH_POST || tp === T.STONE_BRAZIER) && !t.isIndoors;
     if (hasSeasonalDecor || isOutdoorLamp || isStrayOutdoorProp) {
-      if (t.playerPropId > 0 || t.arenaId > 0 || (tp && (tp.isPlayerPlaceable || tp.isArenaFloor))) return false;
-      if (this.hasProtectedCorpseOrCrimeScene && this.hasProtectedCorpseOrCrimeScene(x, y)) return false;
-      if (tp === T.CROP_PLOT || tp === T.LIVESTOCK_PADDOCK || tp === T.MEMORIAL ||
-          tp === T.FISHING_DOCK || tp === T.FISH_TRAP ||
-          (!isStrayOutdoorProp && this.isSpecialistPropTile && this.isSpecialistPropTile(tp)) ||
-          tp === T.ANVIL || tp === T.BLOOMERY || tp === T.ARMORY_RACK || tp === T.FORGE_LEDGER) {
-        return false;
-      }
       if ((this.roomGrid && this.roomGrid[idx] > 0) || (this.structureEstateGrid && this.structureEstateGrid[idx] > 0)) {
         return false;
       }
-      if (this.isTileInAnyCivicZone && this.isTileInAnyCivicZone(x, y, '', 0, 0, 0, 0, 0, true)) return false;
       return true;
     }
 
+    // Reject all claimed/occupied structures, active buildings, and active home/civic projects
     if (this.isTileOwnedOrOccupied(x, y, npcs)) return false;
 
-    const isRuin = (tp === T.WOOD_WALL || tp === T.HARDWOOD_WALL || tp === T.STONE_WALL ||
+    // Only accept genuinely removable objects: trees, rocks/ore, stumps, unclaimed ruins/debris, unwanted roads
+    const isNaturalClearable = (tp === T.TREE || tp === T.IRONWOOD_TREE ||
+      tp === T.STONE_NODE || tp === T.IRON_ORE ||
+      (T.STUMP && tp === T.STUMP) || Boolean(t.hadTreeStump && isRoadTile));
+    const isRuin = (Sim.isWallTile(tp) || Sim.isAnyDoorTile(tp) ||
+      tp === T.WOOD_WALL || tp === T.HARDWOOD_WALL || tp === T.STONE_WALL ||
       tp === T.ASHLAR_WALL || tp === T.WOOD_DOOR || tp === T.WOOD_FLOOR || tp === T.STONE_FLOOR ||
-      tp === T.WOOD_CRATE || tp === T.DRYING_RACK || tp === T.STONE_GRANARY);
-    const isClutter = (tp === T.TREE || tp === T.BERRY_BUSH || tp === T.HERB_PATCH ||
-      tp === T.STONE_NODE || tp === T.IRON_ORE || tp === T.CAMPFIRE ||
-      Boolean(tp.isResourceNode));
-    return isRoadTile || isRuin || isClutter;
+      tp === T.WOOD_CRATE || tp === T.DRYING_RACK || tp === T.STONE_GRANARY ||
+      tp === T.HEARTH || tp === T.BED || tp === T.CAMPFIRE);
+    return isNaturalClearable || isRuin || isRoadTile;
+  },
+
+  isClearableTargetTile(x, y, npcs = null) {
+    if (!this.inBounds(x, y) || !this.clearGrid) return false;
+    const idx = (y | 0) * this.w + (x | 0);
+    if (this.clearGrid[idx] !== 1) return false;
+    return this.isTileClearable(x, y, npcs);
   }
   });
+  Sim.isTileClearable = function isTileClearable(world, x, y, npcs = null) {
+    return Boolean(world && world.isTileClearable && world.isTileClearable(x, y, npcs));
+  };
 })();

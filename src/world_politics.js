@@ -536,6 +536,7 @@ window.Sim = window.Sim || {};
         npc.isCondemned || npc.isImprisoned || npc.inPillory || npc.pendingPillory) {
       return false;
     }
+    if ((this.day || 1) < (npc.civicDisqualifiedUntilDay || 0)) return false;
     if (npc.convictedCriminal || (npc.priorMurderConvictions || 0) > 0) return false;
     if ((npc.detainedById || 0) > 0 || (npc.remandCaseId || 0) > 0 || (npc._pendingJailDays || 0) > 0) return false;
     if ((npc.arrestWantedUntil || 0) > (this.tickCount || 0)) return false;

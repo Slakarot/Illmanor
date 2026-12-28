@@ -368,6 +368,10 @@ window.Sim = window.Sim || {};
       if (soft.indexOf(reason) === -1) soft.push(reason);
       return false;
     }
+    if (reason === 'sleuth_forensic_anchor') {
+      if (c.sleuthSuspectId > 0 && c.sleuthSuspectId !== suspectId) return false;
+      if (!c.sleuthSuspectId) c.sleuthSuspectId = suspectId;
+    }
     let list = c.anchors[suspectId];
     if (!list) {
       list = [];
@@ -402,14 +406,18 @@ window.Sim = window.Sim || {};
   hasCaseAnchor(caseId, suspectId) {
     const c = this.getCaseById(caseId);
     if (!c) return false;
-    const list = c.anchors[suspectId];
+    const list = this.getCaseAnchors(caseId, suspectId);
     return Boolean(list && list.length > 0);
   },
 
   getCaseAnchors(caseId, suspectId) {
     const c = this.getCaseById(caseId);
     if (!c || !c.anchors[suspectId]) return [];
-    return c.anchors[suspectId];
+    const raw = c.anchors[suspectId];
+    if (c.sleuthSuspectId > 0 && c.sleuthSuspectId !== suspectId && raw.indexOf('sleuth_forensic_anchor') >= 0) {
+      return raw.filter((r) => r !== 'sleuth_forensic_anchor');
+    }
+    return raw;
   },
 
   getCaseSoftClues(caseId, suspectId) {
@@ -2326,7 +2334,10 @@ window.Sim = window.Sim || {};
         }
         this.archiveClosedCase(c, isExecution ? 'Executed' : (isImprisonment ? 'Imprisoned' : 'Exiled'), bestSuspect, wasGuilty);
         const trueKillerObj = npcs[c.killerId - 1];
-        const anchorReasons = this.getCaseAnchors(c.id, bestSuspect.id);
+        const rawAnchorReasons = this.getCaseAnchors(c.id, bestSuspect.id);
+        const anchorReasons = (c.sleuthSuspectId > 0 && c.sleuthSuspectId !== bestSuspect.id)
+          ? rawAnchorReasons.filter((r) => r !== 'sleuth_forensic_anchor')
+          : rawAnchorReasons;
         const softClues = this.getCaseSoftClues(c.id, bestSuspect.id);
         const crimeDesc = c.crimeType === 'racketeering'
           ? `racketeering for ${c.victimName}`
@@ -3326,13 +3337,15 @@ window.Sim = window.Sim || {};
   unmaskSocietyRingleader(soc, investigator, npcs, log) {
     if (!soc || soc.dismantled || soc.warrantIssued) return false;
     const roster = npcs || this._npcsRef || [];
+    const leader = soc.leaderId > 0 ? roster[soc.leaderId - 1] : null;
+    if (!leader || !leader.alive || leader.isExiled) {
+      this.dismantleSociety(soc, 'leader_lost', leader, roster, log);
+      return false;
+    }
     soc.exposedLeader = true;
     soc.warrantIssued = true;
-    const leader = soc.leaderId > 0 ? roster[soc.leaderId - 1] : null;
-    if (leader && leader.alive) {
-      leader.societyExposed = true;
-      if (soc.exposedMemberIds.indexOf(leader.id) < 0) soc.exposedMemberIds.push(leader.id);
-    }
+    leader.societyExposed = true;
+    if (soc.exposedMemberIds.indexOf(leader.id) < 0) soc.exposedMemberIds.push(leader.id);
     this.stats.ringleadersUnmasked = (this.stats.ringleadersUnmasked || 0) + 1;
     const isSynd = soc.type === 'syndicate';
     const wCase = leader ? this.openMurderCase({
@@ -3627,9 +3640,18 @@ window.Sim = window.Sim || {};
   },
 
   handleSocietyMemberLoss(npc, npcs, log) {
-    if (!npc || npc.societyId <= 0) return;
-    const soc = this.getSocietyById(npc.societyId);
-    if (!soc) return;
+    if (!npc) return;
+    let soc = npc.societyId > 0 ? this.getSocietyById(npc.societyId) : null;
+    if (!soc && this.societies) {
+      for (let i = 0; i < this.societies.length; i++) {
+        const cand = this.societies[i];
+        if (cand && cand.active && !cand.dismantled && cand.leaderId === npc.id) {
+          soc = cand;
+          break;
+        }
+      }
+    }
+    if (!soc || soc.dismantled) return;
     const idx = soc.memberIds.indexOf(npc.id);
     if (idx >= 0) soc.memberIds.splice(idx, 1);
     const exIdx = soc.exposedMemberIds.indexOf(npc.id);
@@ -3648,10 +3670,21 @@ window.Sim = window.Sim || {};
   stepSocieties(npcs, log) {
     if (!npcs || npcs.length === 0) return;
 
-    // 1. Prune dead/exiled entries cleanly
+    // 1. Prune dead/exiled entries cleanly & dismantle any society whose leader died or was exiled
     for (let si = 0; si < this.societies.length; si++) {
       const soc = this.societies[si];
       if (!soc || !soc.active || soc.dismantled) continue;
+      const leader = soc.leaderId > 0 ? npcs[soc.leaderId - 1] : null;
+      if (!leader || !leader.alive || leader.isExiled) {
+        this.dismantleSociety(soc, 'leader_lost', leader, npcs, log);
+        continue;
+      }
+      for (let mi = soc.memberIds.length - 1; mi >= 0; mi--) {
+        const mem = npcs[soc.memberIds[mi] - 1];
+        if (!mem || !mem.alive || mem.isExiled) {
+          soc.memberIds.splice(mi, 1);
+        }
+      }
       if (soc.memberIds.length === 0) {
         soc.active = false;
         continue;
@@ -3878,6 +3911,61 @@ window.Sim = window.Sim || {};
     }
     if (emitLog) {
       emitLog(`STOCKS! ${officer ? `${officer.name} locked ` : ''}${culprit.name} in the Stocks (${culprit.pilloryReason})! Townsfolk may pelt them with rotten tomatoes.`, 'crime', { pos: [pil.x, pil.y], npcId: culprit.id, vignetteId: pilVigId });
+    }
+    culprit.pilloryCount = (culprit.pilloryCount || 0) + 1;
+    this.applyCivicDisgraceIfEligible(culprit, roster, emitLog);
+    return true;
+  },
+
+  applyCivicDisgraceIfEligible(culprit, npcs = null, log = null) {
+    if (!culprit || !culprit.alive || (culprit.pilloryCount || 0) < 2) return false;
+    const CIVIC_CALLINGS = {
+      'Gravetender': 1, 'Watchman': 1, 'Healer': 1, 'Tavernkeep': 1,
+      'Hearth Priest': 1, 'Mason': 1, 'Grove Tender': 1
+    };
+    let heldSeatKey = '';
+    if (this.council && this.council.formed) {
+      if (this.council.reeveId === culprit.id) heldSeatKey = 'Reeve';
+      else if (this.council.wardenId === culprit.id) heldSeatKey = 'Warden';
+      else if (this.council.stewardId === culprit.id) heldSeatKey = 'Steward';
+    }
+    const heldCalling = (culprit.calling && CIVIC_CALLINGS[culprit.calling]) ? culprit.calling : '';
+    if (!heldSeatKey && !heldCalling) return false;
+
+    const roleDisplay = heldSeatKey
+      ? (Sim.getCouncilTitleDisplayName ? Sim.getCouncilTitleDisplayName(heldSeatKey) : heldSeatKey)
+      : (Sim.getCallingDisplayName ? Sim.getCallingDisplayName(heldCalling) : heldCalling);
+
+    if (this.council && this.council.formed) {
+      if (this.council.reeveId === culprit.id) this.council.reeveId = 0;
+      if (this.council.wardenId === culprit.id) this.council.wardenId = 0;
+      if (this.council.stewardId === culprit.id) this.council.stewardId = 0;
+    }
+    if (heldCalling) {
+      culprit.formerCalling = heldCalling;
+      culprit.calling = 'Villager';
+      culprit.callingLocked = false;
+      culprit._callingRetentionUntil = 0;
+    }
+    culprit.civicDisqualifiedUntilDay = (this.day || 1) + 12;
+    if (culprit.adjustPsyche) culprit.adjustPsyche(-12, 'personal');
+    culprit.mood = Math.max(0, (culprit.mood || 50) - 10);
+    if (typeof culprit.darkUrge === 'number') culprit.darkUrge = Math.min(100, culprit.darkUrge + 12);
+    if (culprit.addJournal) {
+      culprit.addJournal(this, `Disgraced and stripped of post as ${roleDisplay} after repeated stints in the stocks.`);
+    }
+
+    const emitLog = typeof log === 'function' ? log : this.log;
+    if (emitLog) {
+      emitLog(`DISGRACED! ${culprit.name} was stripped of their post as ${roleDisplay} after repeated stints in the stocks.`, 'crime', { pos: [culprit.x, culprit.y], npcId: culprit.id });
+    }
+    if (Sim.Logger) {
+      Sim.Logger.record('CRIME', `DISGRACED! ${culprit.name} stripped of ${roleDisplay} (pilloryCount=${culprit.pilloryCount}, cooldownDay=${culprit.civicDisqualifiedUntilDay})`, {
+        subtype: 'civic_disgrace', npcId: culprit.id, role: roleDisplay, prevCalling: heldCalling, seat: heldSeatKey, pos: [culprit.x, culprit.y]
+      }, this);
+    }
+    if (this.evaluateCivicCallingVacancies) {
+      this.evaluateCivicCallingVacancies(npcs || this._npcsRef || [], emitLog);
     }
     return true;
   },

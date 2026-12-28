@@ -3383,7 +3383,11 @@
       const killerObj = aud.killerId > 0 ? npcs[aud.killerId - 1] : null;
       const reasonKey = this.geniusRole === 'Sleuth' ? 'sleuth_forensic_anchor' : 'falsified_autopsy';
       if (aud.caseId > 0) {
-        if (aud.killerId > 0) {
+        if (aud.killerId > 0 && aud.killerId !== this.id) {
+          if (reasonKey === 'sleuth_forensic_anchor' && world.getCaseById) {
+            const acRef = world.getCaseById(aud.caseId);
+            if (acRef && (!acRef.sleuthSuspectId || acRef.sleuthSuspectId === aud.killerId)) acRef.sleuthSuspectId = aud.killerId;
+          }
           this.setDirectSuspicion(aud.caseId, aud.killerId, 0.90, reasonKey);
           if (world.recordCaseAnchor) world.recordCaseAnchor(aud.caseId, aud.killerId, reasonKey);
           if (this.geniusRole === 'Sleuth') this.sleuthCasesAnchored = (this.sleuthCasesAnchored || 0) + 1;
@@ -3667,6 +3671,9 @@
     if (this.geniusRole === 'Sleuth' && (!this.isBornCorruptGenius || !this.isBornCorruptGenius()) && targetCase.killerId > 0) {
       const killerObj = npcs[targetCase.killerId - 1];
       if (killerObj && !killerObj.isOffMapOrOut(world)) {
+        if (!targetCase.sleuthSuspectId || targetCase.sleuthSuspectId === killerObj.id) {
+          targetCase.sleuthSuspectId = killerObj.id;
+        }
         this.setDirectSuspicion(targetCase.id, killerObj.id, Math.max(0.84, this.getSuspicion(targetCase.id, killerObj.id)), 'sleuth_forensic_anchor');
         this.sleuthCasesAnchored = (this.sleuthCasesAnchored || 0) + 1;
         if (Sim.DVR && Sim.DVR.recordVignette) {
@@ -6021,8 +6028,11 @@
       this._didStationaryWork = true;
       this.moveCooldown = 6;
       if (activeCase && !isCorruptFixer) {
-        const sid = activeCase.killerId || activeCase.topSuspectId || 0;
+        const sid = activeCase.killerId || 0;
         if (sid > 0 && sid !== this.id) {
+          if (!activeCase.sleuthSuspectId || activeCase.sleuthSuspectId === sid) {
+            activeCase.sleuthSuspectId = sid;
+          }
           const curS = this.getSuspicion(activeCase.id, sid);
           this.setDirectSuspicion(activeCase.id, sid, Math.min(0.88, curS + 0.16), 'sleuth_forensic_anchor');
         }
@@ -6164,7 +6174,8 @@
         if (witness) {
           const wd = Math.abs(witness.x - this.x) + Math.abs(witness.y - this.y);
           if (wd <= 2) {
-            witness.setDirectSuspicion(activeCase.id, suspectId, Math.max(0.76, mySusp), 'sleuth_forensic_anchor');
+            const matchReason = (activeCase.sleuthSuspectId > 0 && activeCase.sleuthSuspectId === suspectId) ? 'sleuth_forensic_anchor' : null;
+            witness.setDirectSuspicion(activeCase.id, suspectId, Math.max(0.76, mySusp), matchReason);
             this.action = 'Questioning witnesses';
             this._didStationaryWork = true;
             this.moveCooldown = 4;
@@ -6183,8 +6194,13 @@
             const hasPhysicalCarry = suspect.bloodiedTimer > 0 || suspect.washedBloodTimer > 0 ||
               suspect.sootHandsTimer > 0 || (suspect.snuffedLampTimer || 0) > 0 ||
               (suspect.exposedDarkTraits && suspect.exposedDarkTraits.length > 0);
-            if (hasPhysicalCarry || suspect.id === activeCase.killerId) {
+            if (suspect.id === activeCase.killerId) {
+              if (!activeCase.sleuthSuspectId || activeCase.sleuthSuspectId === suspect.id) {
+                activeCase.sleuthSuspectId = suspect.id;
+              }
               this.setDirectSuspicion(activeCase.id, suspect.id, 0.88, 'sleuth_forensic_anchor');
+            } else if (hasPhysicalCarry) {
+              this.setDirectSuspicion(activeCase.id, suspect.id, 0.88, suspect.bloodiedTimer > 0 ? 'bloodied_cloak' : null);
             }
             this.action = `Shadowing ${suspect.name}`;
             this._didStationaryWork = true;

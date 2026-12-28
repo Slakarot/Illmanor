@@ -1,5 +1,5 @@
 window.Sim = window.Sim || {};
-Sim.BUILD_VERSION = 'v2.8.17';
+Sim.BUILD_VERSION = 'v2.9.0';
 
 // v2.8.10: Module-level frozen bark pools (zero hot-loop allocations, zero Math.random())
 const NPC_BARKS_COLD = Object.freeze([
@@ -4289,6 +4289,19 @@ Sim.NPC = class NPC {
         !this.onCd(Sim.CD.MARKET_VISIT, world.tickCount)) {
       if (this.stepMarketDayVisit && this.stepMarketDayVisit(world, npcs, log)) return;
     }
+    // v2.8.18: Strictly gated player-triggered Shiny Coin pickup & Town Decree nudges (ZERO cost when inactive!)
+    if ((world._activeDroppedCoinCount || 0) > 0 &&
+        stage !== 'Child' && !this.isExiled && !this.isImprisoned && !this.inPillory && !this.isCondemned &&
+        !sit.dangerNearby && !activeTaskCommit && !this.hasActiveWorkErrand(world) && !this.homeProject && !this.bridgeTarget &&
+        this.hunger >= 40 && this.warmth >= 38 && this.hp >= 50) {
+      if (this.stepDroppedCoinSeek && this.stepDroppedCoinSeek(world, npcs, log)) return;
+    }
+    if (world.playerDecrees && (world.tickCount < (world.playerDecrees.tavernRoundUntil || 0) || world.tickCount < (world.playerDecrees.plazaBellUntil || 0)) &&
+        stage !== 'Child' && !this.isExiled && !this.isImprisoned && !this.inPillory && !this.isCondemned &&
+        !sit.dangerNearby && !activeTaskCommit && !this.hasActiveWorkErrand(world) && !this.homeProject && !this.bridgeTarget &&
+        this.hunger >= 42 && this.warmth >= 38 && this.hp >= 55) {
+      if (this.stepPlayerDecreeNudge && this.stepPlayerDecreeNudge(world, npcs, log)) return;
+    }
     const guardsPerimeter = !this.hasTrait('pacifist') && !this.hasTrait('coward') &&
       (this.calling === 'Watchman' || this.hasTrait('paranoid') || this.homeRoomId > 0 || this.dna.aggression > 0.45 || world.activeCases.length > 0 || world.stats.exiles > 0);
     if (stage === 'Adult' && !this.isExiled && this.hp > 50 && guardsPerimeter) {
@@ -5128,6 +5141,13 @@ Sim.NPC = class NPC {
       if (sit.hasHome && !this.isErrandLockedToOther(world, 'home_furnish') && (dailyPhase === 'day' || duskWorksLate || arrivedForHome || activeHomeErrand) && (arrivedForHome || activeHomeErrand || Math.random() < 0.42)) {
         if (this.maintainAndFurnishHome(world, npcs, log)) return;
       }
+      if (dailyPhase === 'day' &&
+          this.tryBuildIndustrialWorkshop &&
+          (this.calling === 'Mason' || this.geniusRole === 'Blacksmith' || this.calling === 'Provisioner' || (this.dna && this.dna.industriousness > 0.65)) &&
+          ((world.stats && ((world.stats.storedHardwood || 0) + (this.inventory.hardwood || 0)) >= 2 && ((world.stats.storedAshlar || 0) + (this.inventory.ashlar || 0)) >= 2)) &&
+          this.tryBuildIndustrialWorkshop(world, npcs, log)) {
+        return;
+      }
       if (dailyPhase === 'day' && world._clearTileCount > 0 &&
           this.stepClearMarkedTile &&
           (this.hasTrait('salvager') || this.calling === 'Mason' || this.isCommonfolk || this.calling === 'Villager') &&
@@ -5444,6 +5464,27 @@ Sim.NPC = class NPC {
       const shelteredWm = Boolean(this.shouldStaySheltered && this.shouldStaySheltered(world));
       if (shelteredWm && world.tavern && world.tavern.hearthX >= 0) {
         return this.stepWorkplaceAnchor(world, world.tavern.hearthX + 1, world.tavern.hearthY, 'Heading indoors for storm watch', 'Guarding Mead Hall interior', 45, false);
+      }
+      // v2.8.18: Player-triggered Guard Patrol Surge (strictly gated on active decree timer)
+      if (world.playerDecrees && world.tickCount < (world.playerDecrees.patrolSurgeUntil || 0) &&
+          world.inBounds(world.playerDecrees.patrolSurgeX, world.playerDecrees.patrolSurgeY)) {
+        const psx = world.playerDecrees.patrolSurgeX;
+        const psy = world.playerDecrees.patrolSurgeY;
+        const dSurge = Math.abs(psx - this.x) + Math.abs(psy - this.y);
+        if (dSurge > 5) {
+          this.patrolTarget = { x: psx, y: psy, ticks: 26, surgeZone: true };
+          if (this.moveToward(world, psx, psy)) {
+            this.action = 'Patrolling surge zone';
+            return true;
+          }
+        } else {
+          const offIdx = (((world.tickCount / 20) | 0) + this.id) & 3;
+          const ox = Math.max(1, Math.min(world.w - 2, psx + (offIdx === 0 ? 3 : (offIdx === 1 ? -3 : 0))));
+          const oy = Math.max(1, Math.min(world.h - 2, psy + (offIdx === 2 ? 3 : (offIdx === 3 ? -3 : 0))));
+          this.action = 'Patrolling surge zone';
+          this.moveToward(world, ox, oy);
+          return true;
+        }
       }
       // v1.6.0 Alternate stationary guard posts (45-60t) with short beat patrols (20-25t)
       if (!this.patrolTarget && world.hour >= 6.0 && world.hour < 17.5 && world.tickCount >= (this._watchPatrolUntil || 0)) {
@@ -6543,6 +6584,7 @@ Sim.NPC = class NPC {
         const isParentOfDead = this.parentIds && (this.parentIds[0] === o.id || this.parentIds[1] === o.id);
         const isChildOfDead = o.parentIds && (o.parentIds[0] === this.id || o.parentIds[1] === this.id);
         const tr = o.getTrust(this.id);
+        if (causeKey === 'divine_smite' && (tr < -0.15 || o.vendettaTargetId === this.id)) continue;
         const dist = w.inBounds(this.x, this.y) ? (Math.abs(o.x - this.x) + Math.abs(o.y - this.y)) : 999;
         const isCloseFriend = tr > 0.60;
         const isWitness = dist <= 7 && tr >= 0;
@@ -6599,7 +6641,7 @@ Sim.NPC = class NPC {
 
     const deathCat = (wasCondemned || causeKey === 'execution' || (causeKey === 'fire' && this._killedByArson))
       ? 'crime'
-      : ((causeKey === 'combat' || causeKey === 'fire') ? 'drama' : 'life');
+      : ((causeKey === 'combat' || causeKey === 'fire' || causeKey === 'divine_smite') ? 'drama' : 'life');
     if (typeof log === 'function') {
       log(message, deathCat, { pos: [this.x, this.y], vignetteId: (extraMeta && extraMeta.vignetteId) ? extraMeta.vignetteId : 0 });
     }

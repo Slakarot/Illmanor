@@ -831,6 +831,18 @@ window.Sim = window.Sim || {};
     let _seenMarketWorldRef = null;
     let _seenMarketTradeTick = -1;
 
+    // v2.8.18: Pre-allocated 4-slot Divine Smite lightning VFX pool (zero GC)
+    const MAX_SMITE_FX = 4;
+    const smiteFx = new Array(MAX_SMITE_FX);
+    for (let i = 0; i < MAX_SMITE_FX; i++) {
+      smiteFx[i] = { active: false, gx: 0, gy: 0, elapsed: 0, boltDur: 0.45, flashDur: 0.18, sparksDone: false };
+    }
+    let smiteFxHead = 0;
+    let _seenSmiteWorldRef = null;
+    const _seenSmiteTick = new Int32Array(MAX_SMITE_FX);
+    _seenSmiteTick.fill(-1);
+    const _seenSmiteVictim = new Int32Array(MAX_SMITE_FX);
+
   function spawnEurekaRing(gx, gy, npcId = 0) {
     if (!eurekaRings || !MAX_EUREKA_RINGS) return;
     const r = eurekaRings[eurekaRingHead];
@@ -4514,8 +4526,13 @@ window.Sim = window.Sim || {};
     drawConversationLinks(S);
     drawVillagerPawns(S);
     drawMarketDay(S, frameDt);
+    drawIndustrialWorkshops(S);
+    drawScorchMarks(S);
+    drawDroppedCoins(S);
+    drawPatrolSurgeOverlay(S);
     drawTomatoThrows(S, frameDt);
     drawAnvilDrops(S, frameDt);
+    drawSmiteStrikes(S, frameDt);
     drawActivePlaceableAnims(S);
 
     // --- PASS 3: SMOKE, TUMBLING LEAVES, SNOWFLAKES, RAIN RIPPLES & WEATHER ATMOSPHERE ---
@@ -7509,6 +7526,283 @@ window.Sim = window.Sim || {};
     }
   }
 
+  function clearSmiteFx() {
+    for (let i = 0; i < MAX_SMITE_FX; i++) {
+      smiteFx[i].active = false;
+      _seenSmiteTick[i] = -1;
+      _seenSmiteVictim[i] = 0;
+    }
+    smiteFxHead = 0;
+  }
+
+  function spawnSmiteFx(gx, gy) {
+    const fx = smiteFx[smiteFxHead];
+    smiteFxHead = (smiteFxHead + 1) % MAX_SMITE_FX;
+    fx.active = true;
+    fx.gx = gx;
+    fx.gy = gy;
+    fx.elapsed = 0;
+    fx.boltDur = 0.45;
+    fx.flashDur = 0.18;
+    fx.sparksDone = false;
+    return fx;
+  }
+
+  function syncSmiteFxFromWorld(w) {
+    if (!w || !w.smiteStrikes) return;
+    if (_seenSmiteWorldRef !== w) {
+      clearSmiteFx();
+      _seenSmiteWorldRef = w;
+    }
+    const count = Math.min(w.smiteStrikes.length, MAX_SMITE_FX);
+    const nowTick = w.tickCount || 0;
+    for (let i = 0; i < count; i++) {
+      const sm = w.smiteStrikes[i];
+      if (!sm || !sm.active) {
+        _seenSmiteTick[i] = -1;
+        _seenSmiteVictim[i] = 0;
+        continue;
+      }
+      const vicId = sm.victimId || 0;
+      if (_seenSmiteTick[i] === sm.startTick && _seenSmiteVictim[i] === vicId) continue;
+      _seenSmiteTick[i] = sm.startTick;
+      _seenSmiteVictim[i] = vicId;
+      if (nowTick - sm.startTick <= 5) {
+        spawnSmiteFx(sm.x, sm.y);
+      }
+    }
+  }
+
+  function drawScorchMarks(S) {
+    const w = App.world;
+    if (!w || !w.scorchMarks) return;
+    const now = w.tickCount || 0;
+    for (let i = 0; i < w.scorchMarks.length; i++) {
+      const sc = w.scorchMarks[i];
+      if (!sc || !sc.active || now >= sc.endTick) continue;
+      const span = Math.max(1, sc.endTick - sc.startTick);
+      const frac = Math.max(0, Math.min(1, (sc.endTick - now) / span));
+      const cx = (sc.x + 0.5) * S;
+      const cy = (sc.y + 0.58) * S;
+      ctx.save();
+      ctx.globalAlpha = frac * 0.72;
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, S * 0.62, S * 0.36, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#44403c';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, S * 0.36, S * 0.20, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawDroppedCoins(S) {
+    const w = App.world;
+    if (!w || !w.droppedCoins || (w._activeDroppedCoinCount || 0) <= 0) return;
+    const pulse = 0.5 + 0.5 * Math.sin(((typeof performance !== 'undefined' && performance.now) ? performance.now() : 0) * 0.008);
+    for (let i = 0; i < w.droppedCoins.length; i++) {
+      const c = w.droppedCoins[i];
+      if (!c || !c.active) continue;
+      const cx = (c.x + 0.5) * S;
+      const cy = (c.y + 0.55) * S - pulse * 1.6;
+      ctx.save();
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.26)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4.5 + pulse * 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#a16207';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 3.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fef9c3';
+      ctx.fillRect(cx - 1.0, cy - 1.2, 1.3, 1.1);
+      ctx.restore();
+    }
+  }
+
+  function drawPatrolSurgeOverlay(S) {
+    const w = App.world;
+    if (!w || !w.playerDecrees) return;
+    const d = w.playerDecrees;
+    if ((w.tickCount || 0) >= (d.patrolSurgeUntil || 0) || !w.inBounds(d.patrolSurgeX, d.patrolSurgeY)) return;
+    const cx = (d.patrolSurgeX + 0.5) * S;
+    const cy = (d.patrolSurgeY + 0.5) * S;
+    const rad = (d.patrolSurgeRadius || 10) * S;
+    const pulse = 0.5 + 0.5 * Math.sin(((typeof performance !== 'undefined' && performance.now) ? performance.now() : 0) * 0.004);
+    ctx.save();
+    ctx.strokeStyle = `rgba(96, 165, 250, ${0.32 + pulse * 0.28})`;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  function drawSmiteStrikes(S, frameDt) {
+    syncSmiteFxFromWorld(App.world);
+    const dt = (typeof frameDt === 'number' && frameDt > 0) ? Math.min(0.05, frameDt) : (App.frameDt > 0 ? Math.min(0.05, App.frameDt) : (1 / 60));
+    const camY = (App.camera && Number.isFinite(App.camera.y)) ? App.camera.y * S : 0;
+    for (let i = 0; i < MAX_SMITE_FX; i++) {
+      const fx = smiteFx[i];
+      if (!fx || !fx.active) continue;
+      fx.elapsed += dt;
+      if (fx.elapsed >= fx.boltDur) {
+        fx.active = false;
+        continue;
+      }
+      const cx = (fx.gx + 0.5) * S;
+      const gy = (fx.gy + 0.58) * S;
+      if (!fx.sparksDone) {
+        fx.sparksDone = true;
+        for (let k = 0; k < 10; k++) {
+          const ang = k * 0.6283185;
+          const spd = 0.9 + (k % 3) * 0.45;
+          spawnParticle(6, cx, gy, Math.cos(ang) * spd, Math.sin(ang) * spd - 0.8, 18 + (k & 3) * 3, 2.1, k & 3);
+        }
+      }
+      const u = fx.elapsed / fx.boltDur;
+      const topY = Math.min(camY - 24, gy - S * 18);
+      const segs = 6;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - u);
+      ctx.lineCap = 'round';
+      for (let pass = 0; pass < 2; pass++) {
+        ctx.strokeStyle = pass === 0 ? '#38bdf8' : '#ffffff';
+        ctx.lineWidth = pass === 0 ? 5.5 : 2.2;
+        ctx.beginPath();
+        ctx.moveTo(cx - 4, topY);
+        for (let si = 1; si < segs; si++) {
+          const f = si / segs;
+          const jitter = ((si & 1) ? 1 : -1) * (8 + (si % 3) * 3);
+          ctx.lineTo(cx + jitter, topY + (gy - topY) * f);
+        }
+        ctx.lineTo(cx, gy);
+        ctx.stroke();
+      }
+      // Expanding shock ring
+      ctx.strokeStyle = '#bae6fd';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(cx, gy, 8 + u * 28, 4 + u * 12, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Brief white viewport flash
+      if (fx.elapsed < fx.flashDur && App.camera) {
+        const fu = 1 - fx.elapsed / fx.flashDur;
+        ctx.save();
+        ctx.globalAlpha = fu * 0.55;
+        ctx.fillStyle = '#f0f9ff';
+        ctx.fillRect(App.camera.x * S - 8, App.camera.y * S - 8, App.camera.w * S + 16, App.camera.h * S + 16);
+        ctx.restore();
+      }
+    }
+  }
+
+  // v2.9.0: Cohesive 3x3 roofed Tier 2 Industrial Quarter workshops + chimney smoke
+  function drawIndustrialWorkshops(S) {
+    const w = App.world;
+    if (!w || !Array.isArray(w.industrialWorkshops) || w.industrialWorkshops.length === 0) return;
+    const nowMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
+    const pulse = 0.5 + 0.5 * Math.sin(nowMs * 0.005);
+    const frameMod = (App.frameCounter || 0) & 31;
+
+    for (let i = 0; i < w.industrialWorkshops.length; i++) {
+      const ws = w.industrialWorkshops[i];
+      if (!ws) continue;
+      const x = ws.x0 * S;
+      const y = ws.y0 * S;
+      const pw = (ws.w || 3) * S;
+      const ph = (ws.h || 3) * S;
+
+      ctx.save();
+      // Subtle eave shadow along north/side footprint
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.fillRect(x + 2, y + 2, pw, ph * 0.72);
+
+      if (ws.kind === 'smokehouse') {
+        // Pitched slate-and-hardwood smokehouse roof + stone chimney + rising smoke
+        ctx.fillStyle = '#3f2e24';
+        ctx.fillRect(x, y, pw, ph * 0.62);
+        ctx.fillStyle = '#5c4033';
+        ctx.fillRect(x + 1, y + 1, pw - 2, ph * 0.30);
+        ctx.fillStyle = '#2c201a';
+        ctx.fillRect(x, y + ph * 0.30, pw, 2);
+        // Stone ridge trim & chimney stack
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(x + pw * 0.62, y - 3, S * 0.65, S * 0.85);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(x + pw * 0.62 + 1, y - 2, S * 0.65 - 2, 3);
+        // Warm glowing firebox doorway
+        ctx.fillStyle = `rgba(251, 146, 60, ${0.42 + pulse * 0.25})`;
+        ctx.fillRect(x + S * 1.15, y + ph * 0.62 - 2, S * 0.7, S * 0.45);
+        if (frameMod === ((i * 7) & 31)) {
+          spawnParticle(0, x + pw * 0.62 + S * 0.32, y - 3, 0.14, -0.42, 48, 3.2, 0);
+        }
+      } else if (ws.kind === 'storehouse') {
+        // Timber-and-granite warehouse roof with exterior crates
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(x, y, pw, ph * 0.66);
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(x + 1, y + 1, pw - 2, ph * 0.32);
+        ctx.fillStyle = '#4a2b18';
+        ctx.fillRect(x, y + ph * 0.31, pw, 2);
+        ctx.fillRect(x + pw * 0.5 - 1, y, 2, ph * 0.66);
+        // Exterior stacked wooden crates along south eaves
+        ctx.fillStyle = '#92400e';
+        ctx.fillRect(x + 2, y + ph * 0.66, S * 0.55, S * 0.50);
+        ctx.fillRect(x + pw - S * 0.62, y + ph * 0.66, S * 0.55, S * 0.50);
+        ctx.fillStyle = '#b45309';
+        ctx.fillRect(x + 3, y + ph * 0.66 + 1, S * 0.55 - 2, 2);
+        ctx.fillRect(x + pw - S * 0.62 + 1, y + ph * 0.66 + 1, S * 0.55 - 2, 2);
+      } else if (ws.kind === 'foundry') {
+        // Granite furnace hood, pulsing fiery orange glow & timber awning
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(x, y, pw, ph * 0.64);
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(x + 1, y + 1, pw - 2, ph * 0.28);
+        ctx.fillStyle = '#7c2d12';
+        ctx.fillRect(x + S * 0.2, y + ph * 0.60, pw - S * 0.4, 3);
+        ctx.fillStyle = `rgba(249, 115, 22, ${0.58 + pulse * 0.30})`;
+        ctx.beginPath();
+        ctx.arc(x + pw * 0.5, y + ph * 0.52, S * 0.42 + pulse * 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        if (frameMod === ((i * 11 + 5) & 31)) {
+          spawnParticle(0, x + pw * 0.5, y + 1, 0.08, -0.5, 42, 2.8, 0);
+        }
+      } else if (ws.kind === 'masons_yard') {
+        // Open timber-truss sawmill roof over hardwood beams & granite blocks
+        ctx.fillStyle = '#57361f';
+        ctx.fillRect(x, y, pw, ph * 0.46);
+        ctx.fillStyle = '#784828';
+        ctx.fillRect(x + 1, y + 1, pw - 2, ph * 0.20);
+        // Stacked dressed granite ashlar blocks (east) & hardwood timbers (west)
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(x + pw - S * 0.85, y + ph * 0.56, S * 0.72, S * 0.55);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(x + pw - S * 0.80, y + ph * 0.56 + 1, S * 0.62, 2);
+        ctx.fillStyle = '#4a2b18';
+        ctx.fillRect(x + 2, y + ph * 0.58, S * 0.78, S * 0.48);
+        ctx.fillStyle = '#92400e';
+        ctx.fillRect(x + 3, y + ph * 0.58 + 1, S * 0.72, 2);
+      }
+
+      // Crisp 1px slate roof outline
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.82)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, pw - 1, ph * 0.62);
+      ctx.restore();
+    }
+  }
+
   function drawAnvilDrops(S, frameDt) {
     syncAnvilFxFromWorld(App.world);
     const dt = (typeof frameDt === 'number' && frameDt > 0) ? Math.min(0.05, frameDt) : (App.frameDt > 0 ? Math.min(0.05, App.frameDt) : (1 / 60));
@@ -8275,8 +8569,16 @@ window.Sim = window.Sim || {};
       clearAnvilFx,
       spawnAnvilFx,
       drawAnvilDrops,
+      clearSmiteFx,
+      spawnSmiteFx,
+      drawSmiteStrikes,
+      drawScorchMarks,
+      drawDroppedCoins,
+      drawPatrolSurgeOverlay,
+      drawIndustrialWorkshops,
       drawMarketDay,
       _anvilFxPool: anvilFx,
+      _smiteFxPool: smiteFx,
       drawRoundedRect,
       isHorizontalBridgeTile,
       bakeTerrainCache,

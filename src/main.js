@@ -408,6 +408,22 @@ window.Sim = window.Sim || {};
   App._lastNonZeroSpeed = 1;
   App._tutCamNotified = false;
   App.zoningTool = '';
+  App.playerActionTool = '';
+  App.lastPlayerTomatoMs = 0;
+  App.lastPlayerStokeMs = 0;
+  App.executeDivineSmiteOnNpc = function executeDivineSmiteOnNpc(target) {
+    if (!target || !App.world || !App.world.triggerDivineSmite) return { ok: false };
+    const res = App.world.triggerDivineSmite(target, App.npcs, App.addLog);
+    if (res && res.ok) {
+      if (App.spawnFloatingLabel) App.spawnFloatingLabel(res.x + 0.5, res.y - 0.15, 'SMITTEN!', '#bae6fd', 1400, '#0c4a6e');
+      if (Sim.Audio && Sim.Audio.playUiSfx) Sim.Audio.playUiSfx('smite_thunder');
+      App.playerActionTool = '';
+      if (App.syncDecreesToolbarUi) App.syncDecreesToolbarUi();
+      if (App.renderInspector) App.renderInspector();
+      updateCanvasCursor();
+    }
+    return res;
+  };
   App.zoningBarOpen = false;
   App.showZoneOverlay = false;
   App._surveyPendingOpts = null;
@@ -495,7 +511,7 @@ window.Sim = window.Sim || {};
   function updateCanvasCursor() {
     if (dragState.active) {
       canvas.style.cursor = 'grabbing';
-    } else if (App.zoningTool) {
+    } else if (App.zoningTool || App.playerActionTool) {
       canvas.style.cursor = 'crosshair';
     } else if (App.legendHovered || App.hoverIsProp) {
       canvas.style.cursor = 'pointer';
@@ -1676,6 +1692,22 @@ window.Sim = window.Sim || {};
     }
     if (Sim.Logger) Sim.Logger.recordDailySnapshot(App.world, App.npcs);
     App.zoningTool = '';
+  App.playerActionTool = '';
+  App.lastPlayerTomatoMs = 0;
+  App.lastPlayerStokeMs = 0;
+  App.executeDivineSmiteOnNpc = function executeDivineSmiteOnNpc(target) {
+    if (!target || !App.world || !App.world.triggerDivineSmite) return { ok: false };
+    const res = App.world.triggerDivineSmite(target, App.npcs, App.addLog);
+    if (res && res.ok) {
+      if (App.spawnFloatingLabel) App.spawnFloatingLabel(res.x + 0.5, res.y - 0.15, 'SMITTEN!', '#bae6fd', 1400, '#0c4a6e');
+      if (Sim.Audio && Sim.Audio.playUiSfx) Sim.Audio.playUiSfx('smite_thunder');
+      App.playerActionTool = '';
+      if (App.syncDecreesToolbarUi) App.syncDecreesToolbarUi();
+      if (App.renderInspector) App.renderInspector();
+      updateCanvasCursor();
+    }
+    return res;
+  };
     App.simSpeed = getDefaultSimSpeed();
     syncLiveSpeedButtons();
     if (App.syncZoningToolbarUi) App.syncZoningToolbarUi();
@@ -1728,6 +1760,22 @@ window.Sim = window.Sim || {};
     if (App.updateVignettePillUi) App.updateVignettePillUi();
     if (App.renderCrossroadsOverlay) App.renderCrossroadsOverlay(true);
     App.zoningTool = '';
+  App.playerActionTool = '';
+  App.lastPlayerTomatoMs = 0;
+  App.lastPlayerStokeMs = 0;
+  App.executeDivineSmiteOnNpc = function executeDivineSmiteOnNpc(target) {
+    if (!target || !App.world || !App.world.triggerDivineSmite) return { ok: false };
+    const res = App.world.triggerDivineSmite(target, App.npcs, App.addLog);
+    if (res && res.ok) {
+      if (App.spawnFloatingLabel) App.spawnFloatingLabel(res.x + 0.5, res.y - 0.15, 'SMITTEN!', '#bae6fd', 1400, '#0c4a6e');
+      if (Sim.Audio && Sim.Audio.playUiSfx) Sim.Audio.playUiSfx('smite_thunder');
+      App.playerActionTool = '';
+      if (App.syncDecreesToolbarUi) App.syncDecreesToolbarUi();
+      if (App.renderInspector) App.renderInspector();
+      updateCanvasCursor();
+    }
+    return res;
+  };
     if (App.world && App.world.surveyMode) {
       App.simSpeed = 0;
       syncLiveSpeedButtons();
@@ -2134,6 +2182,40 @@ window.Sim = window.Sim || {};
       return;
     }
 
+    // 0c. v2.8.18: Player-triggered targeting tools (Divine Smite, Toss Coin, Guard Patrol Surge)
+    if (App.playerActionTool && !App.dvrMode && App.world) {
+      if (App.playerActionTool === 'smite') {
+        let hitTarget = null;
+        let bestD = 1.75;
+        for (let i = 0; i < App.npcs.length; i++) {
+          const n = App.npcs[i];
+          if (!n || !n.alive || n.isOffMap || n.inLodging) continue;
+          const d = Math.hypot((n.rx + 0.5) - gx, (n.ry + 0.5) - gy);
+          if (d < bestD) { bestD = d; hitTarget = n; }
+        }
+        if (hitTarget) App.executeDivineSmiteOnNpc(hitTarget);
+      } else if (App.playerActionTool === 'coin' && App.world.tossShinyCoin) {
+        const res = App.world.tossShinyCoin(tx, ty, App.npcs, App.addLog);
+        if (res && res.ok) {
+          if (App.spawnPlacementBurst) App.spawnPlacementBurst(tx, ty, 1, 1);
+          if (App.spawnFloatingLabel) App.spawnFloatingLabel(tx + 0.5, ty - 0.1, 'Coin!', '#fde047', 1000);
+          if (Sim.Audio && Sim.Audio.playUiSfx) Sim.Audio.playUiSfx('coin_toss');
+          App.playerActionTool = '';
+          updateCanvasCursor();
+        }
+      } else if (App.playerActionTool === 'patrol_surge' && App.world.enactPatrolSurgeDecree) {
+        const res = App.world.enactPatrolSurgeDecree(tx, ty, App.npcs, App.addLog);
+        if (res && res.ok) {
+          if (App.spawnFloatingLabel) App.spawnFloatingLabel(tx + 0.5, ty - 0.15, 'Patrol Surge (2d)', '#93c5fd', 1200, '#1e3a8a');
+          if (Sim.Audio && Sim.Audio.playUiSfx) Sim.Audio.playUiSfx('patrol_horn');
+          App.playerActionTool = '';
+          updateCanvasCursor();
+        }
+      }
+      if (App.syncDecreesToolbarUi) App.syncDecreesToolbarUi();
+      return;
+    }
+
     // 1. Direct hit on an NPC (tight radius)
     let closest = null;
     let bestDist = 1.35;
@@ -2148,8 +2230,46 @@ window.Sim = window.Sim || {};
     }
 
     if (closest) {
+      if (closest.inPillory && App.world && App.world.throwPlayerTomato) {
+        const nowMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+        if (nowMs - (App.lastPlayerTomatoMs || 0) >= 500) {
+          App.lastPlayerTomatoMs = nowMs;
+          App.world.throwPlayerTomato(closest, App.npcs, App.addLog);
+          if (Sim.Audio && Sim.Audio.playUiSfx) Sim.Audio.playUiSfx('tomato_splat');
+        }
+      }
       selectNpcById(closest.id, true);
       return;
+    }
+
+    // 1a. v2.8.18: Tactile "Poke the Glass" clicks on lit Hearth/Campfire or wild Berry Bush
+    if (App.world && App.world.inBounds(tx, ty)) {
+      const ct = App.world.grid[ty][tx];
+      const T = cfg.TILES;
+      if (ct && (ct.type === T.HEARTH || ct.type === T.CAMPFIRE) && (ct.fuel > 0 || ct.temp >= 30) && !ct.onFire) {
+        const nowMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+        if (nowMs - (App.lastPlayerStokeMs || 0) >= 450 && App.world.stokeFireAt) {
+          App.lastPlayerStokeMs = nowMs;
+          const sr = App.world.stokeFireAt(tx, ty, App.npcs, App.addLog);
+          if (sr && sr.ok) {
+            if (App.spawnPlacementBurst) App.spawnPlacementBurst(tx, ty, 1, 1);
+            if (App.spawnFloatingLabel) App.spawnFloatingLabel(tx + 0.5, ty - 0.1, 'Stoked!', '#fdba74', 900, '#7c2d12');
+            if (Sim.Audio && Sim.Audio.playUiSfx) Sim.Audio.playUiSfx('fire_stoke');
+          }
+        }
+        return;
+      }
+      if (ct && ct.type === T.BERRY_BUSH && App.world.shakeBerryBushAt) {
+        const br = App.world.shakeBerryBushAt(tx, ty, App.npcs, App.addLog);
+        if (br && br.ok) {
+          if (App.spawnPlacementBurst) App.spawnPlacementBurst(tx, ty, 1, 1);
+          if (App.spawnFloatingLabel) App.spawnFloatingLabel(tx + 0.5, ty - 0.1, `+${br.berries} Berries`, '#f9a8d4', 1000, '#831843');
+          if (Sim.Audio && Sim.Audio.playUiSfx) Sim.Audio.playUiSfx('bush_shake');
+        } else if (br && br.reason === 'cooldown') {
+          if (App.spawnFloatingLabel) App.spawnFloatingLabel(tx + 0.5, ty - 0.1, 'Shaken', '#94a3b8', 750, '#1e293b');
+        }
+        return;
+      }
     }
 
     // 1b. Direct hit on roaming Wild Game (deer / boar)
@@ -2305,6 +2425,12 @@ window.Sim = window.Sim || {};
           App.closeVignetteModal();
           return;
         }
+        if (App.playerActionTool) {
+          App.playerActionTool = '';
+          if (App.syncDecreesToolbarUi) App.syncDecreesToolbarUi();
+          updateCanvasCursor();
+          return;
+        }
         if (App.placementTool) {
           App.placementTool = '';
           App.movingPropId = 0;
@@ -2320,6 +2446,22 @@ window.Sim = window.Sim || {};
         }
         if (App.zoningTool) {
           App.zoningTool = '';
+  App.playerActionTool = '';
+  App.lastPlayerTomatoMs = 0;
+  App.lastPlayerStokeMs = 0;
+  App.executeDivineSmiteOnNpc = function executeDivineSmiteOnNpc(target) {
+    if (!target || !App.world || !App.world.triggerDivineSmite) return { ok: false };
+    const res = App.world.triggerDivineSmite(target, App.npcs, App.addLog);
+    if (res && res.ok) {
+      if (App.spawnFloatingLabel) App.spawnFloatingLabel(res.x + 0.5, res.y - 0.15, 'SMITTEN!', '#bae6fd', 1400, '#0c4a6e');
+      if (Sim.Audio && Sim.Audio.playUiSfx) Sim.Audio.playUiSfx('smite_thunder');
+      App.playerActionTool = '';
+      if (App.syncDecreesToolbarUi) App.syncDecreesToolbarUi();
+      if (App.renderInspector) App.renderInspector();
+      updateCanvasCursor();
+    }
+    return res;
+  };
           if (App.syncZoningToolbarUi) App.syncZoningToolbarUi();
           updateCanvasCursor();
           return;

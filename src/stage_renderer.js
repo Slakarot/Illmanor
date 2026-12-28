@@ -2347,6 +2347,80 @@ window.Sim = window.Sim || {};
         tel.bannerText = 'JUSTICE DROPPED!';
         tel.useTwoWayHUD = false;
       }
+    } else if (cat === 'divine_smite') {
+      // v2.8.18: 150-frame Divine Smite lightning bolt storyboard (non-combat Act of God)
+      const f = Math.round(t * 150);
+      const sx = 128;
+      const isHitstop = (f >= 50 && f <= 54);
+      const isFlash = (f >= 50 && f <= 53);
+      shakeY = isHitstop ? ((f & 1) ? 2 : -2) : 0;
+
+      sc.save();
+      if (shakeY) sc.translate(0, shakeY);
+      drawStageBackdrop(sc, STAGE_W, STAGE_H, vig, t, tel);
+
+      if (f <= 68) {
+        const pose = f <= 45 ? 'idle_guard' : 'hit_recoil';
+        drawStageFigure(sc, sx, BASE_FOOT_Y, 1, aSnap, { pose, stepIdx: 0 }, { facing: 1 });
+      }
+      if (f >= 20 && f <= 36) drawQuestionMark(sc, sx, BASE_FOOT_Y - 46);
+      else if (f >= 37 && f <= 49) drawShockBang(sc, sx, BASE_FOOT_Y - 46);
+
+      // Jagged sky-to-ground pixel lightning bolt
+      if (f >= 46 && f <= 68) {
+        const bx = [sx - 6, sx + 8, sx - 10, sx + 6, sx - 4, sx];
+        const by = [0, 22, 46, 70, 94, BASE_FOOT_Y + 1];
+        for (let bi = 0; bi < bx.length - 1; bi++) {
+          pxLine(sc, bx[bi], by[bi], bx[bi + 1], by[bi + 1], '#38bdf8', 5);
+          pxLine(sc, bx[bi], by[bi], bx[bi + 1], by[bi + 1], '#e0f2fe', 3);
+          pxLine(sc, bx[bi], by[bi], bx[bi + 1], by[bi + 1], '#ffffff', 1);
+        }
+        const ringR = Math.round(6 + segU(f, 48, 68) * 34);
+        sc.strokeStyle = 'rgba(186, 230, 253, 0.85)';
+        sc.lineWidth = 2;
+        sc.beginPath();
+        sc.ellipse(sx, BASE_FOOT_Y + 1, ringR, Math.max(2, Math.round(ringR * 0.3)), 0, 0, Math.PI * 2);
+        sc.stroke();
+      }
+      // Charred scorch crater & rising smoke wisps
+      if (f >= 52) {
+        sc.fillStyle = 'rgba(15, 15, 18, 0.82)';
+        sc.beginPath();
+        sc.ellipse(sx, BASE_FOOT_Y + 1, 18, 5, 0, 0, Math.PI * 2);
+        sc.fill();
+        sc.fillStyle = 'rgba(68, 64, 60, 0.65)';
+        sc.beginPath();
+        sc.ellipse(sx, BASE_FOOT_Y + 1, 11, 3, 0, 0, Math.PI * 2);
+        sc.fill();
+        for (let wi = 0; wi < 4; wi++) {
+          const wu = ((f - 52 + wi * 11) % 44) / 44;
+          const wy = Math.round(BASE_FOOT_Y - 4 - wu * 34);
+          const wx = Math.round(sx + Math.sin(wu * 5 + wi) * 7);
+          sc.globalAlpha = Math.max(0, (1 - wu) * 0.55);
+          sc.fillStyle = '#94a3b8';
+          sc.fillRect(wx - 2, wy - 2, 4 + (wi & 1), 4);
+        }
+        sc.globalAlpha = 1.0;
+      }
+      if (isFlash) {
+        sc.save();
+        sc.globalAlpha = f === 50 ? 0.78 : 0.42;
+        px(sc, 0, 0, STAGE_W, STAGE_H, '#f0f9ff');
+        sc.restore();
+      }
+      sc.restore();
+
+      if (f >= 72) {
+        drawStageRimBanner(sc, 'SMITTEN!', 'rgba(12,74,110,0.95)', '#38bdf8', '#f0f9ff');
+      }
+      if (tel) {
+        tel.activePhase = f <= 45 ? 'smite_wait' : (f <= 68 ? 'smite_bolt' : 'smite_scorch');
+        tel.actorX = sx;
+        tel.hitstopActive = isHitstop;
+        tel.cameraShake = Math.abs(shakeY);
+        tel.bannerText = 'SMITTEN!';
+        tel.useTwoWayHUD = false;
+      }
     } else if (isMurderCutscene && tSnap) {
       // Town of Salem Theatrical Shadow Ambush / Execution / Crime of Passion (155 frames, 4-frame creep & sprint!)
       useTwoWayHUD = true;
@@ -3655,6 +3729,8 @@ window.Sim = window.Sim || {};
         tel.cameraShake = Math.abs(shakeY);
         tel.bannerText = 'CONTRABAND';
       }
+    } else if (cat === 'divine_smite') {
+      drawStageNameplate(ctx, 142, 8, 228, aSnap, aSnap.hpAfter, aSnap.hpAfter, { ...npBase, side: 'left', statusLabel: '\u26A1 Act of God', statusColor: '#0284c7' });
     } else if (cat === 'execution') {
       drawStageNameplate(ctx, 10, 8, 228, aSnap, aSnap.hpAfter, aSnap.hpAfter, { ...npBase, side: 'left', statusLabel: '\u2696 Official Sentence', statusColor: '#1d4ed8' });
       if (tSnap) {
@@ -3771,6 +3847,8 @@ window.Sim = window.Sim || {};
     if (useTwoWayHUD) {
       drawStageNameplate(ctx, 10, 8, 228, aSnap, aDispHp, aTrailHp, { ...npBase, side: 'left', propId: aPropHUD });
       if (tSnap) drawStageNameplate(ctx, 274, 8, 228, tSnap, dispHp, trailHp, { ...npBase, side: 'right', propId: tPropHUD });
+    } else if (cat === 'divine_smite') {
+      drawStageNameplate(ctx, 142, 8, 228, aSnap, aSnap.hpAfter, aSnap.hpAfter, { ...npBase, side: 'left', statusLabel: '\u26A1 Act of God', statusColor: '#0284c7' });
     } else if (cat === 'execution') {
       drawStageNameplate(ctx, 10, 8, 228, aSnap, aSnap.hpAfter, aSnap.hpAfter, { ...npBase, side: 'left', statusLabel: '\u2696 Official Sentence', statusColor: '#1d4ed8' });
       if (tSnap) {

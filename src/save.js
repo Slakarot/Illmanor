@@ -121,7 +121,9 @@ window.Sim = window.Sim || {};
     'yearFestivalMask', 'festivalMaskYear', '_clanFoundCooldownUntilDay', '_nextMarriageTick', '_nextBetrothalTick',
     '_nextAbandonedSiteId',
     'zoningOrdinanceActive', 'zoningOrdinanceCooldownUntilDay', 'surveyMode',
-    'mootQuenchFlasks'
+    'mootQuenchFlasks',
+    'smiteCooldownUntil', 'coinTossCooldownUntil', '_nextDroppedCoinId', '_activeDroppedCoinCount',
+    '_nextIndustrialWorkshopId'
   ];
 
   const WORLD_STRUCTS = [
@@ -135,7 +137,9 @@ window.Sim = window.Sim || {};
     'wildlife', 'fishShoals', 'clans', '_knowledgeLostEstates', 'recentDeathsByName', 'pinnedIds',
     '_pinColorSlot', 'stats', 'societies', 'storyMarkers',
     'playerProps', 'arenas', 'activeArenaBout', 'tomatoThrows', 'seasonalDecor', 'marketDay', 'crossroads',
-    'lastZoningVote'
+    'lastZoningVote',
+    'smiteStrikes', 'scorchMarks', 'droppedCoins', 'bushShakeCooldowns', 'playerDecrees',
+    'industrialWorkshops'
   ];
 
   function extractTileExtras(t) {
@@ -216,6 +220,8 @@ window.Sim = window.Sim || {};
     if (t.arenaId) put('arenaId', t.arenaId);
     if (t.arenaLocalX) put('arenaLocalX', t.arenaLocalX);
     if (t.arenaLocalY) put('arenaLocalY', t.arenaLocalY);
+    if (t.industrialWorkshopId) put('industrialWorkshopId', t.industrialWorkshopId);
+    if (t.industrialWorkshopKind) put('industrialWorkshopKind', t.industrialWorkshopKind);
     return e;
   }
 
@@ -437,6 +443,44 @@ window.Sim = window.Sim || {};
         world.tomatoThrows[ti] = { active: false, fromX: 0, fromY: 0, toX: 0, toY: 0, startTick: 0, durationTicks: 14, throwerId: 0, targetId: 0 };
       }
     }
+    world.smiteCooldownUntil = world.smiteCooldownUntil ?? 0;
+    world.coinTossCooldownUntil = world.coinTossCooldownUntil ?? 0;
+    world._nextDroppedCoinId = world._nextDroppedCoinId ?? 1;
+    if (!Array.isArray(world.smiteStrikes)) {
+      world.smiteStrikes = new Array(world.MAX_SMITE_FX || 4);
+      for (let si = 0; si < world.smiteStrikes.length; si++) {
+        world.smiteStrikes[si] = { active: false, x: 0, y: 0, startTick: 0, victimId: 0 };
+      }
+    }
+    if (!Array.isArray(world.scorchMarks)) {
+      world.scorchMarks = new Array(world.MAX_SCORCH_MARKS || 8);
+      for (let mi = 0; mi < world.scorchMarks.length; mi++) {
+        world.scorchMarks[mi] = { active: false, x: 0, y: 0, startTick: 0, endTick: 0 };
+      }
+    }
+    if (!Array.isArray(world.droppedCoins)) {
+      world.droppedCoins = new Array(world.MAX_DROPPED_COINS || 6);
+      for (let ci = 0; ci < world.droppedCoins.length; ci++) {
+        world.droppedCoins[ci] = { active: false, id: 0, x: 0, y: 0, startTick: 0, expireTick: 0, claimedById: 0 };
+      }
+      world._activeDroppedCoinCount = 0;
+    } else {
+      let ac = 0;
+      for (let ci = 0; ci < world.droppedCoins.length; ci++) {
+        if (world.droppedCoins[ci] && world.droppedCoins[ci].active) ac++;
+      }
+      world._activeDroppedCoinCount = ac;
+    }
+    if (!world.bushShakeCooldowns) world.bushShakeCooldowns = Object.create(null);
+    if (!world.playerDecrees || typeof world.playerDecrees !== 'object') {
+      world.playerDecrees = {
+        tavernRoundCooldownUntil: 0, tavernRoundUntil: 0,
+        plazaBellCooldownUntil: 0, plazaBellUntil: 0, plazaBellX: -1, plazaBellY: -1,
+        patrolSurgeCooldownUntil: 0, patrolSurgeUntil: 0, patrolSurgeX: -1, patrolSurgeY: -1, patrolSurgeRadius: 10
+      };
+    }
+    if (!Array.isArray(world.industrialWorkshops)) world.industrialWorkshops = [];
+    world._nextIndustrialWorkshopId = world._nextIndustrialWorkshopId ?? 1;
     if (!world.feudPairs) world.feudPairs = Object.create(null);
     if (!world.brawlTruceUntil) world.brawlTruceUntil = Object.create(null);
     if (!world._estateFireAlertTick) world._estateFireAlertTick = Object.create(null);

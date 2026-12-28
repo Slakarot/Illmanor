@@ -2298,6 +2298,102 @@ button.danger:hover {
   overflow-x: auto;
 }
 .zoning-bar.hidden { display: none; }
+/* v2.8.18: Town Decrees, Coin Toss & Divine Smite bar */
+.decrees-pill {
+  position: absolute;
+  left: 244px;
+  bottom: 10px;
+  z-index: 26;
+  background: rgba(15, 23, 42, 0.92);
+  color: #fde68a;
+  border: 1px solid #d97706;
+  border-radius: 99px;
+  padding: 4px 11px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+.decrees-pill:hover { background: #272013; border-color: #f59e0b; }
+.decrees-pill.active { background: #78350f; color: #fef3c7; border-color: #fde68a; }
+.decrees-bar {
+  position: absolute;
+  left: 10px;
+  bottom: 40px;
+  z-index: 29;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid #475569;
+  border-radius: 8px;
+  padding: 5px 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  max-width: calc(100% - 20px);
+  overflow-x: auto;
+}
+.decrees-bar.hidden { display: none; }
+.decree-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #1e293b;
+  color: #e2e8f0;
+  border: 1px solid #334155;
+  border-radius: 5px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.decree-btn:hover:not(:disabled) { border-color: #f59e0b; color: #fef3c7; background: #272013; }
+.decree-btn.active { background: #b45309; color: #fef3c7; border-color: #fde68a; }
+.decree-btn.is-smite:hover:not(:disabled) { border-color: #38bdf8; color: #e0f2fe; background: #0c2944; }
+.decree-btn.is-smite.active { background: #0369a1; color: #f0f9ff; border-color: #7dd3fc; }
+.decree-btn:disabled { opacity: 0.48; cursor: not-allowed; }
+.decree-cd { font-size: 10px; color: #94a3b8; font-weight: 600; }
+.inspector-smite-btn {
+  background: #0c2944;
+  color: #7dd3fc;
+  border: 1px solid #0284c7;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+.inspector-smite-btn:hover:not(:disabled) { background: #0369a1; color: #f0f9ff; border-color: #bae6fd; }
+.inspector-smite-btn:disabled { opacity: 0.48; cursor: not-allowed; }
+
+/* v2.9.0: Draggable modal & docked window handles */
+.is-draggable-handle {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.is-draggable-handle::before {
+  content: '\22EE\22EE';
+  color: #475569;
+  font-size: 10px;
+  letter-spacing: -2px;
+  margin-right: 5px;
+  vertical-align: middle;
+  flex-shrink: 0;
+  transition: color 0.12s;
+}
+.is-draggable-handle:hover::before {
+  color: #fbbf24;
+}
+.is-dragging {
+  cursor: grabbing !important;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.75) !important;
+  border-color: #f59e0b !important;
+  z-index: 950 !important;
+}
+.is-dragging .is-draggable-handle {
+  cursor: grabbing;
+}
 .zone-btn, .zone-size-btn {
   display: inline-flex;
   align-items: center;
@@ -2682,6 +2778,8 @@ body.in-main-menu #civic-fun-pill,
 body.in-main-menu #civic-fun-bar,
 body.in-main-menu #zoning-pill,
 body.in-main-menu #zoning-bar,
+body.in-main-menu #decrees-pill,
+body.in-main-menu #decrees-bar,
 body.in-main-menu #survey-banner,
 body.in-main-menu #vignette-pill,
 body.in-main-menu #tile-hover-tooltip,

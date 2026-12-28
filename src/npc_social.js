@@ -3756,7 +3756,8 @@
       else this._tavernVisitUntil = 0;
       return false;
     }
-    if (world.hour < 17.5 || world.hour >= 23.0) {
+    const tavernRoundActive = Boolean(world.playerDecrees && world.tickCount < (world.playerDecrees.tavernRoundUntil || 0));
+    if (!tavernRoundActive && (world.hour < 17.5 || world.hour >= 23.0)) {
       if (this._actLockDomain === 'tavern' && this.clearActivityLock) this.clearActivityLock('tavern');
       return false;
     }
@@ -5452,6 +5453,137 @@
     }
     this.setCd(Sim.CD.FESTIVE, world.tickCount + 55);
     clearFestive();
+    return false;
+  },
+
+  // --- v2.8.18: PLAYER-TRIGGERED SHINY COIN PICKUP & DECREE NUDGES ---
+
+  stepDroppedCoinSeek(world, npcs, log = null) {
+    if (!world || !world.droppedCoins || (world._activeDroppedCoinCount || 0) <= 0) return false;
+    let bestCoin = null;
+    let bestDist = 19;
+    for (let i = 0; i < world.droppedCoins.length; i++) {
+      const c = world.droppedCoins[i];
+      if (!c || !c.active) continue;
+      const d = Math.abs(c.x - this.x) + Math.abs(c.y - this.y);
+      if (d < bestDist) {
+        bestDist = d;
+        bestCoin = c;
+      }
+    }
+    if (!bestCoin) return false;
+    if (bestDist <= 1) {
+      bestCoin.active = false;
+      bestCoin.claimedById = this.id;
+      world._activeDroppedCoinCount = Math.max(0, (world._activeDroppedCoinCount || 0) - 1);
+      this.coins = (this.coins || 0) + 1;
+      const pickBarks = ['Ooh, a shiny coin!', 'Finders keepers!', 'Lucky day!', "Don't mind if I do."];
+      if (this.say) this.say(pickBarks[((world.tickCount + this.id) >>> 0) % pickBarks.length], 'happy', true);
+      if (Sim.Renderer && Sim.Renderer.spawnFloatingLabel) {
+        Sim.Renderer.spawnFloatingLabel(bestCoin.x + 0.5, bestCoin.y - 0.1, '+1c', '#fde047', 1000);
+      }
+      // Deterministic scuffle check if another greedy/brawler/rival villager is right on the coin
+      const roster = npcs || this._npcs || [];
+      for (let i = 0; i < roster.length; i++) {
+        const o = roster[i];
+        if (!o || !o.alive || o === this || o.isOffMap || o.isExiled || o.isImprisoned || o.inPillory) continue;
+        if (o.getStage && o.getStage() === 'Child') continue;
+        if (Math.abs(o.x - bestCoin.x) + Math.abs(o.y - bestCoin.y) > 2) continue;
+        const myTr = this.getTrust ? this.getTrust(o.id) : 0;
+        const oTr = o.getTrust ? o.getTrust(this.id) : 0;
+        const contested = (this.hasTrait && (this.hasTrait('covetous') || this.hasTrait('brawler'))) ||
+          (o.hasTrait && (o.hasTrait('covetous') || o.hasTrait('brawler'))) ||
+          myTr < -0.15 || oTr < -0.15;
+        if (!contested) continue;
+        if (this.adjustTrust) this.adjustTrust(o.id, -0.18);
+        if (o.adjustTrust) o.adjustTrust(this.id, -0.18);
+        if (o.say) o.say('I saw it first!', 'alarm', true);
+        if (this.say) this.say("Drop it, that's mine!", 'alarm', true);
+        const startBrawl = (this.hasTrait && (this.hasTrait('brawler') || this.hasTrait('vengeful') || this.hasTrait('bloodthirsty'))) ||
+          (o.hasTrait && (o.hasTrait('brawler') || o.hasTrait('vengeful') || o.hasTrait('bloodthirsty'))) ||
+          myTr < -0.35 || oTr < -0.35;
+        if (startBrawl) {
+          this.combatTargetId = o.id;
+          this.combatTimer = 35;
+          this.combatLethal = false;
+          o.combatTargetId = this.id;
+          o.combatTimer = 35;
+          o.combatLethal = false;
+          const emitLog = (typeof log === 'function') ? log : world.log;
+          if (emitLog) {
+            emitLog(`COIN SCUFFLE! ${this.name} and ${o.name} came to blows over a shiny coin!`, 'drama', { pos: [bestCoin.x, bestCoin.y], npcId: this.id });
+          }
+        }
+        break;
+      }
+      this.action = 'Picked up a shiny coin!';
+      this._didStationaryWork = true;
+      this.moveCooldown = 2;
+      return true;
+    }
+    if (this.moveToward(world, bestCoin.x, bestCoin.y)) {
+      this.action = 'Chasing a shiny coin!';
+      return true;
+    }
+    return false;
+  },
+
+  stepPlayerDecreeNudge(world, npcs, log = null) {
+    if (!world || !world.playerDecrees) return false;
+    const d = world.playerDecrees;
+    const now = world.tickCount || 0;
+    if (now < (d.tavernRoundUntil || 0)) {
+      if (this._lastTavernRoundTick !== d.tavernRoundUntil) {
+        if (world.tavern && world.tavernEstateId > 0) {
+          if (world.isInsideTavern && world.isInsideTavern(this.x, this.y)) {
+            this._lastTavernRoundTick = d.tavernRoundUntil;
+            this.mood = Math.min(100, (this.mood || 50) + 10);
+            if (this.adjustPsyche) this.adjustPsyche(6, 'personal');
+            if (this.say) this.say('Cheers to whoever bought this round!', 'happy', true);
+            this.action = 'Enjoying free round at Tavern';
+            return true;
+          }
+          if (this.stepTavernPatronage && this.stepTavernPatronage(world, npcs, log)) return true;
+        } else {
+          const vc = (world.getVillageCenter && world.getVillageCenter()) || { x: Math.floor(world.w / 2), y: Math.floor(world.h / 2) };
+          if (Math.abs(this.x - vc.x) + Math.abs(this.y - vc.y) <= 3) {
+            this._lastTavernRoundTick = d.tavernRoundUntil;
+            this.mood = Math.min(100, (this.mood || 50) + 8);
+            if (this.say) this.say('Free ale in the square! Best day ever.', 'happy', true);
+            this.action = 'Toasting in the square';
+            return true;
+          }
+          if (this.moveToward(world, vc.x, vc.y)) {
+            this.action = 'Heading to free ale round';
+            return true;
+          }
+        }
+      }
+    }
+    if (now < (d.plazaBellUntil || 0) && world.inBounds(d.plazaBellX, d.plazaBellY)) {
+      const dist = Math.abs(this.x - d.plazaBellX) + Math.abs(this.y - d.plazaBellY);
+      if (dist <= 3) {
+        if (this._lastPlazaBellTick !== d.plazaBellUntil) {
+          this._lastPlazaBellTick = d.plazaBellUntil;
+          const roster = npcs || this._npcs || [];
+          for (let i = 0; i < roster.length; i++) {
+            const o = roster[i];
+            if (!o || !o.alive || o === this) continue;
+            if (Math.abs(o.x - this.x) + Math.abs(o.y - this.y) <= 2 && this.getTrust && this.getTrust(o.id) < -0.20) {
+              if (this.say) this.say("Oh, great. You're here too.", 'thought', true);
+              break;
+            }
+          }
+        }
+        this.action = 'Gathering at the Plaza';
+        this.moveCooldown = 4;
+        return true;
+      }
+      if (this.moveToward(world, d.plazaBellX, d.plazaBellY)) {
+        this.action = 'Gathering at the Plaza';
+        return true;
+      }
+    }
     return false;
   }
   });

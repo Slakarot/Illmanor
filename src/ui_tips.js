@@ -64,6 +64,11 @@ window.Sim = window.Sim || {};
       id: 'audio_controls',
       title: 'Sound & Ambience',
       body: 'Balance the soundtrack against live spatial weather, river, and hearth audio.'
+    }),
+    player_decrees_smite: Object.freeze({
+      id: 'player_decrees_smite',
+      title: 'Decrees, Coin Toss & Smite',
+      body: 'Use Town Decrees, Shiny Coins, and Divine Smite to gently nudge the valley—or stir up fresh drama—without overriding villager autonomy.'
     })
   });
 
@@ -244,6 +249,8 @@ window.Sim = window.Sim || {};
     if (speedBtn) return { id: 'speed_controls', el: speedBtn };
     const audioGrp = target.closest('#audio-control-group');
     if (audioGrp) return { id: 'audio_controls', el: audioGrp };
+    const decBtn = target.closest('#decrees-pill, [data-action="divine-smite"]');
+    if (decBtn) return { id: 'player_decrees_smite', el: decBtn };
     return null;
   }
 

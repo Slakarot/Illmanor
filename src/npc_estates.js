@@ -11411,6 +11411,55 @@
         }
       }
       return true;
+    },
+
+    // v2.9.0: Autonomous Tier 2 Industrial Quarter builder (emerges strictly from harvested Hardwood + Granite!)
+    tryBuildIndustrialWorkshop(world, npcs, log = null) {
+      if (!world || !world.stats || !world.planIndustrialWorkshopSite || !world.completeIndustrialWorkshop) return false;
+      const hwQuick = (world.stats.storedHardwood || 0) + ((this.inventory && this.inventory.hardwood) || 0);
+      const grQuick = (world.stats.storedAshlar || 0) + ((this.inventory && this.inventory.ashlar) || 0);
+      if (hwQuick < 2 || grQuick < 2) return false; // O(1) zero-cost early-game fast-exit
+
+      const defs = Sim.CONFIG && Sim.CONFIG.INDUSTRIAL_WORKSHOPS;
+      if (!defs) return false;
+      const order = ['masons_yard', 'smokehouse', 'storehouse', 'foundry'];
+      const availHw = world.getVillageMaterialAvailable('hardwood', this);
+      const availGr = world.getVillageMaterialAvailable('ashlar', this);
+      let pickKind = '';
+      for (let i = 0; i < order.length; i++) {
+        const k = order[i];
+        const def = defs[k];
+        if (!def) continue;
+        if (world.countIndustrialWorkshops(k) >= (def.maxCount || 1)) continue;
+        if (k === 'foundry' && (!world._bloomeries || world._bloomeries.length === 0)) continue;
+        const cost = world.getIndustrialWorkshopCost(k);
+        if (!cost || availHw < cost.hardwood || availGr < cost.ashlar) continue;
+        pickKind = k;
+        break;
+      }
+      if (!pickKind) return false;
+      const cost = world.getIndustrialWorkshopCost(pickKind);
+      const site = world.planIndustrialWorkshopSite(pickKind, npcs);
+      if (!site) return false;
+
+      const dist = Math.abs(site.cx - this.x) + Math.abs(site.cy - this.y);
+      if (dist <= 2) {
+        const takenHw = world.consumeVillageMaterial('hardwood', cost.hardwood, this);
+        const takenGr = world.consumeVillageMaterial('ashlar', cost.ashlar, this);
+        if (takenHw < cost.hardwood || takenGr < cost.ashlar) return false;
+        const ws = world.completeIndustrialWorkshop(pickKind, site.x0, site.y0, this, log);
+        if (!ws) return false;
+        const eff = world.getIndustrialEfficiencyBonus ? world.getIndustrialEfficiencyBonus() : { buildCooldownMult: 1.0 };
+        this.moveCooldown = Math.max(2, Math.round(6 * (eff.buildCooldownMult || 1.0)));
+        this.action = `Built ${ws.name}`;
+        if (this.say) this.say(`${ws.name} is open for business!`, 'eureka', true);
+        return true;
+      }
+      if (this.moveToward(world, site.cx, site.cy)) {
+        this.action = `Heading to build ${defs[pickKind].name}`;
+        return true;
+      }
+      return false;
     }
   });
 })();

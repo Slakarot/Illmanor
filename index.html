@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Illmanor — v2.8.17</title>
-  <link rel="stylesheet" href="style.css?v=306" />
+  <title>Illmanor — v2.9.0</title>
+  <link rel="stylesheet" href="style.css?v=308" />
   <style>
     .rename-inline-btn { background:transparent; border:1px solid #334155; color:#94a3b8; border-radius:4px; font-size:10px; padding:1px 5px; cursor:pointer; line-height:1.2; margin-left:4px; }
     .rename-inline-btn:hover { color:#fde68a; border-color:#f59e0b; background:#1e293b; }
@@ -119,6 +119,18 @@
       <button type="button" id="zoning-pill" class="zoning-pill" title="Open District Zoning Town-Planning Brush">
         &#128506; Zoning
       </button>
+      <button type="button" id="decrees-pill" class="decrees-pill" title="Open Town Decrees, Coin Toss &amp; Divine Smite">
+        &#9878; Decrees
+      </button>
+      <div id="decrees-bar" class="decrees-bar hidden" aria-label="Town Decrees and Actions">
+        <button type="button" id="btn-decree-tavern" class="decree-btn" title="Buy a Round at the Tavern (4d CD)&#10;Pulls off-duty villagers to the Tavern for morale and bar drama.">&#127866; Buy Round <span class="decree-cd" id="cd-decree-tavern"></span></button>
+        <button type="button" id="btn-decree-bell" class="decree-btn" title="Ring the Plaza Bell (4d CD)&#10;Calls villagers to gather in the Plaza or at an open merchant stall.">&#128276; Plaza Bell <span class="decree-cd" id="cd-decree-bell"></span></button>
+        <button type="button" id="btn-decree-patrol" class="decree-btn" title="Guard Patrol Surge (4d CD)&#10;Click a tile to tighten Guard/Sheriff patrols around it for 2 days.">&#128737; Patrol Surge <span class="decree-cd" id="cd-decree-patrol"></span></button>
+        <span class="zone-sep" aria-hidden="true"></span>
+        <button type="button" id="btn-action-coin" class="decree-btn is-coin" title="Toss a Shiny Coin (1d CD)&#10;Drop a gleaming coin on any walkable tile to lure idle villagers.">&#129689; Toss Coin <span class="decree-cd" id="cd-action-coin"></span></button>
+        <button type="button" id="btn-action-smite" class="decree-btn is-smite" title="Divine Smite (15d CD)&#10;Click a living villager to strike them down with a bolt from a clear sky.">&#9889; Divine Smite <span class="decree-cd" id="cd-action-smite"></span></button>
+        <button type="button" id="btn-decrees-hide" class="dvr-btn" title="Close Decrees bar (Esc)">&times;</button>
+      </div>
       <div id="zoning-bar" class="zoning-bar hidden" aria-label="District Zoning Town-Planning">
         <button type="button" class="zone-btn" data-zone-tool="1" title="Revelry / Plaza (1): Mead Hall, Market Stalls, Arena, Bard Stage, Archery Butt, Festival Decor.&#10;Left-drag: Paint &bull; Right-drag: Erase active layer &bull; Esc: Cancel"><span class="zone-dot" style="background:#f59e0b"></span>Plaza</button>
         <button type="button" class="zone-btn" data-zone-tool="2" title="Estates (2): Private cottages and multi-room stone manors.&#10;Left-drag: Paint &bull; Right-drag: Erase active layer &bull; Esc: Cancel"><span class="zone-dot" style="background:#38bdf8"></span>Estates</button>
@@ -507,30 +519,30 @@
     </div>
   </div>
 
-  <script src="src/config.js?v=306"></script>
-  <script src="src/meta.js?v=306"></script>
-  <script src="src/logger.js?v=306"></script>
-  <script src="src/audio.js?v=306"></script>
-  <script src="src/traits.js?v=306"></script>
-  <script src="src/appearances.js?v=306"></script>
-  <script src="src/stage_renderer.js?v=306"></script>
-  <script src="src/world.js?v=306"></script>
-  <script src="src/world_path.js?v=306"></script>
-  <script src="src/world_env.js?v=306"></script>
-  <script src="src/world_estates.js?v=306"></script>
-  <script src="src/world_politics.js?v=306"></script>
-  <script src="src/world_crime.js?v=306"></script>
-  <script src="src/npc.js?v=306"></script>
-  <script src="src/npc_movement.js?v=306"></script>
-  <script src="src/npc_survival.js?v=306"></script>
-  <script src="src/npc_estates.js?v=306"></script>
-  <script src="src/npc_social.js?v=306"></script>
-  <script src="src/npc_crime.js?v=306"></script>
-  <script src="src/save.js?v=306"></script>
-  <script src="src/dvr.js?v=306"></script>
-  <script src="src/renderer.js?v=306"></script>
-  <script src="src/ui_tips.js?v=306"></script>
-  <script src="src/ui.js?v=306"></script>
-  <script src="src/main.js?v=306"></script>
+  <script src="src/config.js?v=308"></script>
+  <script src="src/meta.js?v=308"></script>
+  <script src="src/logger.js?v=308"></script>
+  <script src="src/audio.js?v=308"></script>
+  <script src="src/traits.js?v=308"></script>
+  <script src="src/appearances.js?v=308"></script>
+  <script src="src/stage_renderer.js?v=308"></script>
+  <script src="src/world.js?v=308"></script>
+  <script src="src/world_path.js?v=308"></script>
+  <script src="src/world_env.js?v=308"></script>
+  <script src="src/world_estates.js?v=308"></script>
+  <script src="src/world_politics.js?v=308"></script>
+  <script src="src/world_crime.js?v=308"></script>
+  <script src="src/npc.js?v=308"></script>
+  <script src="src/npc_movement.js?v=308"></script>
+  <script src="src/npc_survival.js?v=308"></script>
+  <script src="src/npc_estates.js?v=308"></script>
+  <script src="src/npc_social.js?v=308"></script>
+  <script src="src/npc_crime.js?v=308"></script>
+  <script src="src/save.js?v=308"></script>
+  <script src="src/dvr.js?v=308"></script>
+  <script src="src/renderer.js?v=308"></script>
+  <script src="src/ui_tips.js?v=308"></script>
+  <script src="src/ui.js?v=308"></script>
+  <script src="src/main.js?v=308"></script>
 </body>
 </html>

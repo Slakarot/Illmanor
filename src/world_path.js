@@ -27,6 +27,7 @@ window.Sim = window.Sim || {};
     this._diceTables = [];
     this._bardStages = [];
     this._archeryButts = [];
+    this._masonsYards = [];
     if (!this._regSlotGrid || this._regSlotGrid.length !== this.w * this.h) {
       this._regSlotGrid = new Int16Array(this.w * this.h);
     }
@@ -38,6 +39,7 @@ window.Sim = window.Sim || {};
     }
     this._tileRegistryById[T.MORGUE_SLAB.id] = this._morgueSlabs;
     this._tileRegistryById[T.BLOOMERY.id] = this._bloomeries;
+    if (T.GRANITE_FOUNDRY) this._tileRegistryById[T.GRANITE_FOUNDRY.id] = this._bloomeries;
     this._tileRegistryById[T.ARMORY_RACK.id] = this._armoryRacks;
     this._tileRegistryById[T.ANVIL.id] = this._anvils;
     this._tileRegistryById[T.FORGE_LEDGER.id] = this._forgeLedgers;
@@ -48,6 +50,9 @@ window.Sim = window.Sim || {};
     this._tileRegistryById[T.WOOD_CRATE.id] = this._storageTiles;
     this._tileRegistryById[T.DRYING_RACK.id] = this._storageTiles;
     this._tileRegistryById[T.STONE_GRANARY.id] = this._storageTiles;
+    if (T.SMOKEHOUSE) this._tileRegistryById[T.SMOKEHOUSE.id] = this._storageTiles;
+    if (T.STOREHOUSE) this._tileRegistryById[T.STOREHOUSE.id] = this._storageTiles;
+    if (T.MASONS_YARD) this._tileRegistryById[T.MASONS_YARD.id] = this._masonsYards;
     this._tileRegistryById[T.HERB_PATCH.id] = this._herbPatches;
     this._tileRegistryById[T.ALEMBIC.id] = this._alembics;
     this._tileRegistryById[T.APOTHECARY_SHELF.id] = this._apothecaryShelves;

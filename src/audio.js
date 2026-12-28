@@ -1072,6 +1072,53 @@
         triggerTone('sine', 420, 210, 0, 0.095, peak, 0.07);
         return true;
       }
+      if (kind === 'smite_thunder') {
+        const peak = Math.min(0.32, baseGain * 0.28);
+        triggerTone('sawtooth', 190, 38, 0, 0.45, peak, 0.36);
+        triggerTone('triangle', 92, 28, 0.04, 0.65, peak * 0.9, 0.55);
+        triggerTone('square', 980, 140, 0, 0.07, peak * 0.45, 0.06);
+        return true;
+      }
+      if (kind === 'tomato_splat') {
+        const peak = Math.min(0.22, baseGain * 0.18);
+        triggerTone('sawtooth', 280, 75, 0, 0.11, peak, 0.09);
+        return true;
+      }
+      if (kind === 'coin_toss') {
+        const peak = Math.min(0.20, baseGain * 0.16);
+        triggerTone('sine', 1318.5, 1318.5, 0, 0.18, peak, 0.08);
+        triggerTone('sine', 1760, 1760, 0.06, 0.22, peak * 0.85, 0.10);
+        return true;
+      }
+      if (kind === 'fire_stoke') {
+        const peak = Math.min(0.18, baseGain * 0.14);
+        triggerTone('triangle', 190, 420, 0, 0.14, peak, 0.12);
+        return true;
+      }
+      if (kind === 'bush_shake') {
+        const peak = Math.min(0.15, baseGain * 0.12);
+        triggerTone('triangle', 240, 160, 0, 0.07, peak, 0.06);
+        triggerTone('triangle', 260, 170, 0.07, 0.08, peak * 0.85, 0.07);
+        return true;
+      }
+      if (kind === 'plaza_bell') {
+        const peak = Math.min(0.26, baseGain * 0.22);
+        triggerTone('sine', 523.25, 523.25, 0, 0.85, peak, 0.35);
+        triggerTone('sine', 1046.5, 1046.5, 0, 0.65, peak * 0.55, 0.28);
+        return true;
+      }
+      if (kind === 'tavern_cheer') {
+        const peak = Math.min(0.22, baseGain * 0.18);
+        triggerTone('triangle', 392, 392, 0, 0.26, peak, 0.10);
+        triggerTone('triangle', 587.33, 587.33, 0.07, 0.30, peak * 0.9, 0.12);
+        return true;
+      }
+      if (kind === 'patrol_horn') {
+        const peak = Math.min(0.24, baseGain * 0.20);
+        triggerTone('sawtooth', 293.66, 293.66, 0, 0.22, peak * 0.75, 0.10);
+        triggerTone('sawtooth', 440, 440, 0.10, 0.32, peak * 0.8, 0.16);
+        return true;
+      }
     } catch (_) {
       return false;
     }

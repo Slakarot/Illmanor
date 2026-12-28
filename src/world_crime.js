@@ -4090,6 +4090,359 @@ window.Sim = window.Sim || {};
       }, this);
     }
     return { enforced: true, repeat: isRepeat, fine, zoneId, zoneName };
+  },
+
+  // --- v2.8.18: PLAYER-TRIGGERED DIVINE SMITE, TACTILE MAP INTERACTIONS & COOLDOWN TOWN DECREES ---
+
+  getDivineSmiteCooldownTicks() {
+    return Math.max(0, (this.smiteCooldownUntil || 0) - (this.tickCount || 0));
+  },
+
+  triggerDivineSmite(targetNpc, npcs = null, log = null) {
+    if (!targetNpc || !targetNpc.alive || targetNpc.isOffMap) {
+      return { ok: false, reason: 'invalid_target' };
+    }
+    const rem = this.getDivineSmiteCooldownTicks();
+    if (rem > 0) {
+      return { ok: false, reason: 'cooldown', remainingTicks: rem };
+    }
+    const TICKS_PER_DAY = (Sim.CONFIG && Sim.CONFIG.TICKS_PER_DAY) || 840;
+    const now = this.tickCount || 0;
+    const tx = targetNpc.x | 0;
+    const ty = targetNpc.y | 0;
+    const tId = targetNpc.id;
+    const tName = targetNpc.name;
+    const roster = npcs || this._npcsRef || [];
+    const emitLog = (typeof log === 'function') ? log : this.log;
+
+    this.smiteCooldownUntil = now + 15 * TICKS_PER_DAY;
+    if (this.smiteStrikes && this.smiteStrikes.length > 0) {
+      const sh = (this._smiteStrikeHead | 0) % this.smiteStrikes.length;
+      const slot = this.smiteStrikes[sh];
+      this._smiteStrikeHead = (sh + 1) % this.smiteStrikes.length;
+      slot.active = true;
+      slot.x = tx;
+      slot.y = ty;
+      slot.startTick = now;
+      slot.victimId = tId;
+    }
+    if (this.scorchMarks && this.scorchMarks.length > 0) {
+      const mh = (this._scorchMarkHead | 0) % this.scorchMarks.length;
+      const mSlot = this.scorchMarks[mh];
+      this._scorchMarkHead = (mh + 1) % this.scorchMarks.length;
+      mSlot.active = true;
+      mSlot.x = tx;
+      mSlot.y = ty;
+      mSlot.startTick = now;
+      mSlot.endTick = now + 3 * TICKS_PER_DAY;
+    }
+
+    let smVigId = 0;
+    if (Sim.DVR && Sim.DVR.recordVignette) {
+      const sv = Sim.DVR.recordVignette(this, {
+        category: 'divine_smite',
+        subtype: 'divine_smite',
+        badgeText: 'DIVINE WRATH',
+        headline: `Divine Smite: ${tName}`,
+        x: tx,
+        y: ty,
+        actor: targetNpc,
+        target: targetNpc,
+        verdict: 'SMITTEN!',
+        force: true
+      });
+      if (sv) smVigId = sv.id;
+    }
+
+    targetNpc.inPillory = false;
+    targetNpc.die(
+      `SMITTEN! A bolt from a clear sky struck down ${tName} where they stood.`,
+      emitLog,
+      this,
+      'divine_smite',
+      { vignetteId: smVigId }
+    );
+
+    const witnessBarks = [
+      'The heavens had enough of them!',
+      "I swear I'll pay my taxes!",
+      'Was that... aimed?!',
+      'Note to self: stay indoors.'
+    ];
+    const schadBarks = [
+      "Couldn't have happened to a nicer menace.",
+      'The heavens finally did our job.',
+      'Well... problem solved.'
+    ];
+
+    for (let i = 0; i < roster.length; i++) {
+      const o = roster[i];
+      if (!o || !o.alive || o.isOffMap || o.id === tId) continue;
+      const tr = o.getTrust ? o.getTrust(tId) : 0;
+      const isRival = (tr < -0.15) || (o.vendettaTargetId === tId);
+      const dist = Math.abs(o.x - tx) + Math.abs(o.y - ty);
+      if (isRival) {
+        o.mood = Math.min(100, (o.mood || 50) + 12);
+        if (o.adjustPsyche) o.adjustPsyche(6, 'personal');
+        o.griefTimer = 0;
+        if (o.addJournal) o.addJournal(this, `Secretly relieved when lightning struck down rival ${tName}.`);
+        if (dist <= 14 && o.say) {
+          o.say(schadBarks[((now + o.id) >>> 0) % schadBarks.length], 'thought', true);
+        }
+      } else if (dist <= 10 && !o.isImprisoned && !o.inPillory) {
+        o.fleeTarget = { x: tx, y: ty, ticks: 22 };
+        if (o.clearActivityLock) o.clearActivityLock();
+        if (o.adjustPsyche) o.adjustPsyche(-10, 'witness');
+        if (o.addJournal) o.addJournal(this, `Witnessed Divine Wrath strike down ${tName}!`);
+        if (o.say) {
+          o.say(witnessBarks[((now + o.id) >>> 0) % witnessBarks.length], 'alarm', true);
+        }
+      }
+    }
+
+    if (Sim.Logger) {
+      Sim.Logger.record('CRIME', `DIVINE SMITE struck down ${tName} at (${tx},${ty}) [cd=${this.smiteCooldownUntil}]`, {
+        subtype: 'divine_smite', victimId: tId, pos: [tx, ty], vignetteId: smVigId
+      }, this);
+    }
+    return { ok: true, victimId: tId, x: tx, y: ty, vignetteId: smVigId, cooldownUntil: this.smiteCooldownUntil };
+  },
+
+  throwPlayerTomato(culprit, npcs = null, log = null) {
+    if (!culprit || !culprit.alive || !culprit.inPillory) return { ok: false, reason: 'not_in_stocks' };
+    if (!this.tomatoThrows || this.tomatoThrows.length === 0) return { ok: false, reason: 'no_pool' };
+    const slot = this.tomatoThrows[this._tomatoThrowHead];
+    this._tomatoThrowHead = (this._tomatoThrowHead + 1) % this.tomatoThrows.length;
+    const fx = Math.max(0, Math.min(this.w - 1, culprit.x + (((this.tickCount + culprit.pilloryTomatoesHit) & 1) ? -2 : 2)));
+    const fy = Math.max(0, Math.min(this.h - 1, culprit.y + 2));
+    slot.active = true;
+    slot.fromX = fx;
+    slot.fromY = fy;
+    slot.toX = culprit.x;
+    slot.toY = culprit.y;
+    slot.startTick = this.tickCount || 0;
+    slot.durationTicks = 12;
+    slot.throwerId = -1;
+    slot.targetId = culprit.id;
+    culprit.pilloryTomatoesHit = (culprit.pilloryTomatoesHit || 0) + 1;
+    culprit.hitFlash = 4;
+    culprit.mood = Math.max(0, (culprit.mood || 50) - 2);
+    if (culprit.adjustPsyche) culprit.adjustPsyche(-1, 'personal');
+    const barks = ['Hey! Who threw that?!', 'Watch the face!', 'Not another tomato!', 'Where did THAT come from?!'];
+    if (culprit.say) culprit.say(barks[culprit.pilloryTomatoesHit % barks.length], 'alarm', true);
+    if (this.stats) this.stats.tomatoThrows = (this.stats.tomatoThrows || 0) + 1;
+    const pilProp = this.getPlayerPropAt ? this.getPlayerPropAt(culprit.x, culprit.y) : null;
+    if (pilProp) {
+      pilProp.tomatoCount = (pilProp.tomatoCount || 0) + 1;
+      pilProp.lastUsedTick = this.tickCount || 0;
+    }
+    return { ok: true, targetId: culprit.id, hits: culprit.pilloryTomatoesHit };
+  },
+
+  tossShinyCoin(tx, ty, npcs = null, log = null) {
+    if (!this.inBounds(tx, ty)) return { ok: false, reason: 'out_of_bounds' };
+    const T = Sim.CONFIG.TILES;
+    const tile = this.grid[ty][tx];
+    if (!tile || tile.onFire || !tile.type || !tile.type.walkable || tile.type === T.WATER || Sim.isWallTile(tile.type)) {
+      return { ok: false, reason: 'blocked' };
+    }
+    const now = this.tickCount || 0;
+    const rem = Math.max(0, (this.coinTossCooldownUntil || 0) - now);
+    if (rem > 0) return { ok: false, reason: 'cooldown', remainingTicks: rem };
+    if (!this.droppedCoins || this.droppedCoins.length === 0) return { ok: false, reason: 'no_pool' };
+
+    let slot = null;
+    let oldest = this.droppedCoins[0];
+    for (let i = 0; i < this.droppedCoins.length; i++) {
+      const c = this.droppedCoins[i];
+      if (!c.active) { slot = c; break; }
+      if (c.startTick < oldest.startTick) oldest = c;
+    }
+    if (!slot) {
+      slot = oldest;
+    } else {
+      this._activeDroppedCoinCount = (this._activeDroppedCoinCount || 0) + 1;
+    }
+    const TICKS_PER_DAY = (Sim.CONFIG && Sim.CONFIG.TICKS_PER_DAY) || 840;
+    slot.active = true;
+    slot.id = this._nextDroppedCoinId++;
+    slot.x = tx | 0;
+    slot.y = ty | 0;
+    slot.startTick = now;
+    slot.expireTick = now + 420;
+    slot.claimedById = 0;
+    this.coinTossCooldownUntil = now + TICKS_PER_DAY;
+    return { ok: true, coin: slot, x: slot.x, y: slot.y, cooldownUntil: this.coinTossCooldownUntil };
+  },
+
+  stokeFireAt(tx, ty, npcs = null, log = null) {
+    if (!this.inBounds(tx, ty)) return { ok: false, reason: 'out_of_bounds' };
+    const T = Sim.CONFIG.TILES;
+    const tile = this.grid[ty][tx];
+    if (!tile || tile.onFire || (tile.type !== T.HEARTH && tile.type !== T.CAMPFIRE)) {
+      return { ok: false, reason: 'not_fire' };
+    }
+    if ((tile.fuel || 0) <= 0 && (tile.temp || 0) < 30) {
+      return { ok: false, reason: 'unlit' };
+    }
+    tile.fuel = Math.min((tile.type.fuel || 180) + 60, (tile.fuel || 0) + 18);
+    tile.temp = Math.min(420, Math.max(tile.temp || 0, 180) + 35);
+    const roster = npcs || this._npcsRef || [];
+    for (let i = 0; i < roster.length; i++) {
+      const o = roster[i];
+      if (!o || !o.alive || o.isOffMap) continue;
+      if (Math.abs(o.x - tx) + Math.abs(o.y - ty) <= 3) {
+        o.warmth = Math.min(100, (o.warmth || 50) + 6);
+      }
+    }
+    return { ok: true, x: tx, y: ty, temp: tile.temp, fuel: tile.fuel };
+  },
+
+  shakeBerryBushAt(tx, ty, npcs = null, log = null) {
+    if (!this.inBounds(tx, ty)) return { ok: false, reason: 'out_of_bounds' };
+    const T = Sim.CONFIG.TILES;
+    const tile = this.grid[ty][tx];
+    if (!tile || tile.onFire || tile.type !== T.BERRY_BUSH) {
+      return { ok: false, reason: 'not_bush' };
+    }
+    if (!this.bushShakeCooldowns) this.bushShakeCooldowns = Object.create(null);
+    const key = `${tx},${ty}`;
+    const now = this.tickCount || 0;
+    const until = this.bushShakeCooldowns[key] || 0;
+    if (now < until) {
+      return { ok: false, reason: 'cooldown', remainingTicks: until - now };
+    }
+    const TICKS_PER_DAY = (Sim.CONFIG && Sim.CONFIG.TICKS_PER_DAY) || 840;
+    this.bushShakeCooldowns[key] = now + 2 * TICKS_PER_DAY;
+    const yieldCount = 1 + (((tx * 13 + ty * 7 + now) >>> 0) & 1);
+
+    let delivered = false;
+    const roster = npcs || this._npcsRef || [];
+    let bestNpc = null;
+    let bestD = 7;
+    for (let i = 0; i < roster.length; i++) {
+      const o = roster[i];
+      if (!o || !o.alive || o.isOffMap || o.isImprisoned || o.inPillory) continue;
+      const d = Math.abs(o.x - tx) + Math.abs(o.y - ty);
+      if (d < bestD && o.freeCarrySpace && o.freeCarrySpace() > 0) {
+        bestD = d;
+        bestNpc = o;
+      }
+    }
+    if (bestNpc && bestNpc.inventory) {
+      const add = Math.min(yieldCount, bestNpc.freeCarrySpace());
+      bestNpc.inventory.berries = (bestNpc.inventory.berries || 0) + add;
+      if (bestNpc.say) bestNpc.say('Free berries? Nice!', 'thought', true);
+      delivered = true;
+    } else if (this._storageTiles && this._storageTiles.length > 0) {
+      let bestStore = null;
+      let bestSD = 13;
+      for (let i = 0; i < this._storageTiles.length; i++) {
+        const ref = this._storageTiles[i];
+        if (!ref || !this.inBounds(ref.x, ref.y)) continue;
+        const st = this.grid[ref.y][ref.x];
+        if (!st || !st.storage || st.onFire) continue;
+        const d = Math.abs(ref.x - tx) + Math.abs(ref.y - ty);
+        const cap = (st.type && st.type.cap) || 30;
+        const used = this.getStorageUsed ? this.getStorageUsed(st.storage) : (st.storage.berries || 0);
+        if (d < bestSD && used < cap) {
+          bestSD = d;
+          bestStore = st;
+        }
+      }
+      if (bestStore) {
+        bestStore.storage.berries = (bestStore.storage.berries || 0) + yieldCount;
+        delivered = true;
+      }
+    }
+    if (!delivered) {
+      tile.berries = Math.min(10, (tile.berries || 0) + yieldCount);
+    }
+    return { ok: true, x: tx, y: ty, berries: yieldCount, delivered, cooldownUntil: this.bushShakeCooldowns[key] };
+  },
+
+  enactTavernRoundDecree(npcs = null, log = null) {
+    if (!this.playerDecrees) this.playerDecrees = { tavernRoundCooldownUntil: 0, tavernRoundUntil: 0, plazaBellCooldownUntil: 0, plazaBellUntil: 0, plazaBellX: -1, plazaBellY: -1, patrolSurgeCooldownUntil: 0, patrolSurgeUntil: 0, patrolSurgeX: -1, patrolSurgeY: -1, patrolSurgeRadius: 10 };
+    const d = this.playerDecrees;
+    const now = this.tickCount || 0;
+    if (now < (d.tavernRoundCooldownUntil || 0)) {
+      return { ok: false, reason: 'cooldown', remainingTicks: d.tavernRoundCooldownUntil - now };
+    }
+    const TICKS_PER_DAY = (Sim.CONFIG && Sim.CONFIG.TICKS_PER_DAY) || 840;
+    d.tavernRoundUntil = now + 320;
+    d.tavernRoundCooldownUntil = now + 4 * TICKS_PER_DAY;
+    const hasTavern = Boolean(this.tavern && this.tavernEstateId > 0);
+    if (hasTavern) {
+      this.tavernAle = Math.max(this.tavernAle || 0, 6);
+    }
+    const emitLog = (typeof log === 'function') ? log : this.log;
+    if (emitLog) {
+      emitLog('TOWN DECREE! A free round was bought at the Tavern—townsfolk are pouring in for a drink!', 'drama');
+    }
+    return { ok: true, untilTick: d.tavernRoundUntil, cooldownUntil: d.tavernRoundCooldownUntil, hasTavern };
+  },
+
+  enactPlazaBellDecree(npcs = null, log = null) {
+    if (!this.playerDecrees) this.playerDecrees = { tavernRoundCooldownUntil: 0, tavernRoundUntil: 0, plazaBellCooldownUntil: 0, plazaBellUntil: 0, plazaBellX: -1, plazaBellY: -1, patrolSurgeCooldownUntil: 0, patrolSurgeUntil: 0, patrolSurgeX: -1, patrolSurgeY: -1, patrolSurgeRadius: 10 };
+    const d = this.playerDecrees;
+    const now = this.tickCount || 0;
+    if (now < (d.plazaBellCooldownUntil || 0)) {
+      return { ok: false, reason: 'cooldown', remainingTicks: d.plazaBellCooldownUntil - now };
+    }
+    let ax = -1, ay = -1;
+    if (this.marketDay && this.marketDay.active && this.marketDay.phase === 'open' && this.inBounds(this.marketDay.stallX, this.marketDay.stallY)) {
+      ax = this.marketDay.stallX; ay = this.marketDay.stallY;
+    } else if (this._zonedTileCount > 0 && this.zoneGrid) {
+      let sx = 0, sy = 0, sc = 0;
+      for (let y = 0; y < this.h; y++) {
+        const off = y * this.w;
+        for (let x = 0; x < this.w; x++) {
+          if (this.zoneGrid[off + x] === 1) { sx += x; sy += y; sc++; }
+        }
+      }
+      if (sc > 0) { ax = Math.round(sx / sc); ay = Math.round(sy / sc); }
+    }
+    if (!this.inBounds(ax, ay)) {
+      if (this.mootHall && this.inBounds(this.mootHall.doorX, this.mootHall.doorY + 1)) {
+        ax = this.mootHall.doorX; ay = this.mootHall.doorY + 1;
+      } else if (this.tavern && this.inBounds(this.tavern.doorX, this.tavern.doorY + 1)) {
+        ax = this.tavern.doorX; ay = this.tavern.doorY + 1;
+      } else {
+        const vc = (this.getVillageCenter && this.getVillageCenter()) || { x: Math.floor(this.w / 2), y: Math.floor(this.h / 2) };
+        ax = vc.x; ay = vc.y;
+      }
+    }
+    const TICKS_PER_DAY = (Sim.CONFIG && Sim.CONFIG.TICKS_PER_DAY) || 840;
+    d.plazaBellUntil = now + 260;
+    d.plazaBellX = ax | 0;
+    d.plazaBellY = ay | 0;
+    d.plazaBellCooldownUntil = now + 4 * TICKS_PER_DAY;
+    const emitLog = (typeof log === 'function') ? log : this.log;
+    if (emitLog) {
+      emitLog('TOWN DECREE! The Plaza Bell rang out—villagers are gathering in the square.', 'drama', { pos: [d.plazaBellX, d.plazaBellY] });
+    }
+    return { ok: true, x: d.plazaBellX, y: d.plazaBellY, untilTick: d.plazaBellUntil, cooldownUntil: d.plazaBellCooldownUntil };
+  },
+
+  enactPatrolSurgeDecree(tx, ty, npcs = null, log = null) {
+    if (!this.inBounds(tx, ty)) return { ok: false, reason: 'out_of_bounds' };
+    if (!this.playerDecrees) this.playerDecrees = { tavernRoundCooldownUntil: 0, tavernRoundUntil: 0, plazaBellCooldownUntil: 0, plazaBellUntil: 0, plazaBellX: -1, plazaBellY: -1, patrolSurgeCooldownUntil: 0, patrolSurgeUntil: 0, patrolSurgeX: -1, patrolSurgeY: -1, patrolSurgeRadius: 10 };
+    const d = this.playerDecrees;
+    const now = this.tickCount || 0;
+    if (now < (d.patrolSurgeCooldownUntil || 0)) {
+      return { ok: false, reason: 'cooldown', remainingTicks: d.patrolSurgeCooldownUntil - now };
+    }
+    const TICKS_PER_DAY = (Sim.CONFIG && Sim.CONFIG.TICKS_PER_DAY) || 840;
+    d.patrolSurgeUntil = now + 2 * TICKS_PER_DAY;
+    d.patrolSurgeX = tx | 0;
+    d.patrolSurgeY = ty | 0;
+    d.patrolSurgeRadius = 10;
+    d.patrolSurgeCooldownUntil = now + 4 * TICKS_PER_DAY;
+    const emitLog = (typeof log === 'function') ? log : this.log;
+    if (emitLog) {
+      emitLog(`TOWN DECREE! Guard Patrol Surge ordered around (${d.patrolSurgeX}, ${d.patrolSurgeY}) for 2 days.`, 'drama', { pos: [d.patrolSurgeX, d.patrolSurgeY] });
+    }
+    return { ok: true, x: d.patrolSurgeX, y: d.patrolSurgeY, untilTick: d.patrolSurgeUntil, cooldownUntil: d.patrolSurgeCooldownUntil };
   }
   });
 })();

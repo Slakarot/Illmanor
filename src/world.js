@@ -14,7 +14,7 @@ Sim.classifyChronicleCategory = function classifyChronicleCategory(text, rawCate
   if (/\b(DISGRACED|SENTENCE CARRIED OUT|JUSTICE DROPPED|WRONGFUL EXECUTION|TYRANT OVERTHROWN|REEVE'S PARDON|MAYOR'S PARDON|CORRUPT COMMUTATION|CORRUPT PARDON|CORRUPT SENTENCING|MURDER|CRIME SCENE|EYEWITNESS|TRIBUNAL|TRIAL|JUSTICE|SALEM TRAGEDY|COLD CASE|ARSON|IMPRISONED|GAOL|TOWN JAIL|JAIL|PILLORY|STOCKS|ALERT|EXILE SPOTTED|Outcast|Outlands|raided|mugged|burgling|pilfer|drive off)\b/i.test(s)) {
     return 'crime';
   }
-  if (/\b(HEARTH ELECTION|BY-ELECTION|COUNCIL|HEARTH TITHE|TRAUMA AWAKENED|BETRAYAL|STRAY EMBER|DROUGHT WILDFIRE|STRUCTURE FIRE|has caught fire|caught fire at|extinguished the major|beat out the major|burned out near|burned to death in the blaze|TERRITORY FEUD|confronted|skirmish|brawl|slain in combat|combat wounds|desecrated|ENGINE ERROR)\b/i.test(s)) {
+  if (/\b(SMITTEN|TOWN DECREE|COIN SCUFFLE|TRAUMA AWAKENED|HEARTH ELECTION|BY-ELECTION|COUNCIL|HEARTH TITHE|BETRAYAL|STRAY EMBER|DROUGHT WILDFIRE|STRUCTURE FIRE|has caught fire|caught fire at|extinguished the major|beat out the major|burned out near|burned to death in the blaze|TERRITORY FEUD|confronted|skirmish|brawl|slain in combat|combat wounds|desecrated|ENGINE ERROR)\b/i.test(s)) {
     return 'drama';
   }
   if (/\b(WANDERING HOMESTEADERS|HALLOWED GROUND|Pariah Cairn|Homestead Grave|re-interred|welcomed a child|came of age|became a respected Elder|courted, bonded|adopted|Memorial Cairn|gifted food|passed away|starved to death|froze to death|completed their gaol sentence|completed their jail sentence|ENGAGED|MARRIED|reformed)\b/i.test(s)) {
@@ -251,6 +251,45 @@ Sim.World = class World {
       this.anvilDrops[ai] = { active: false, x: 0, y: 0, startTick: 0, victimId: 0 };
     }
     this._anvilDropHead = 0;
+    // v2.8.18: Player-triggered Divine Smite, tactile map interactions & Town Decrees (zero unprompted step() cost)
+    this.smiteCooldownUntil = 0;
+    this.MAX_SMITE_FX = 4;
+    this.smiteStrikes = new Array(this.MAX_SMITE_FX);
+    for (let si = 0; si < this.MAX_SMITE_FX; si++) {
+      this.smiteStrikes[si] = { active: false, x: 0, y: 0, startTick: 0, victimId: 0 };
+    }
+    this._smiteStrikeHead = 0;
+    this.MAX_SCORCH_MARKS = 8;
+    this.scorchMarks = new Array(this.MAX_SCORCH_MARKS);
+    for (let mi = 0; mi < this.MAX_SCORCH_MARKS; mi++) {
+      this.scorchMarks[mi] = { active: false, x: 0, y: 0, startTick: 0, endTick: 0 };
+    }
+    this._scorchMarkHead = 0;
+    this.coinTossCooldownUntil = 0;
+    this.MAX_DROPPED_COINS = 6;
+    this.droppedCoins = new Array(this.MAX_DROPPED_COINS);
+    for (let ci = 0; ci < this.MAX_DROPPED_COINS; ci++) {
+      this.droppedCoins[ci] = { active: false, id: 0, x: 0, y: 0, startTick: 0, expireTick: 0, claimedById: 0 };
+    }
+    this._nextDroppedCoinId = 1;
+    this._activeDroppedCoinCount = 0;
+    this.bushShakeCooldowns = Object.create(null);
+    this.playerDecrees = {
+      tavernRoundCooldownUntil: 0,
+      tavernRoundUntil: 0,
+      plazaBellCooldownUntil: 0,
+      plazaBellUntil: 0,
+      plazaBellX: -1,
+      plazaBellY: -1,
+      patrolSurgeCooldownUntil: 0,
+      patrolSurgeUntil: 0,
+      patrolSurgeX: -1,
+      patrolSurgeY: -1,
+      patrolSurgeRadius: 10
+    };
+    // v2.9.0: Tier 2 Industrial Quarter multi-tile workshops
+    this.industrialWorkshops = [];
+    this._nextIndustrialWorkshopId = 1;
     this.seasonalDecor = [];
     this._nextSeasonalDecorId = 1;
     this.seasonalDecorGrid = new Int16Array(maxCells);
@@ -3050,6 +3089,31 @@ Sim.World = class World {
         const ad = this.anvilDrops[ai];
         if (ad && ad.active && this.tickCount >= ad.startTick + 120) {
           ad.active = false;
+        }
+      }
+    }
+    if (this.smiteStrikes) {
+      for (let si = 0; si < this.smiteStrikes.length; si++) {
+        const sm = this.smiteStrikes[si];
+        if (sm && sm.active && this.tickCount >= sm.startTick + 90) {
+          sm.active = false;
+        }
+      }
+    }
+    if (this.scorchMarks) {
+      for (let mi = 0; mi < this.scorchMarks.length; mi++) {
+        const sc = this.scorchMarks[mi];
+        if (sc && sc.active && this.tickCount >= sc.endTick) {
+          sc.active = false;
+        }
+      }
+    }
+    if (this._activeDroppedCoinCount > 0 && this.droppedCoins) {
+      for (let ci = 0; ci < this.droppedCoins.length; ci++) {
+        const dc = this.droppedCoins[ci];
+        if (dc && dc.active && this.tickCount >= dc.expireTick) {
+          dc.active = false;
+          this._activeDroppedCoinCount = Math.max(0, this._activeDroppedCoinCount - 1);
         }
       }
     }

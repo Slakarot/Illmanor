@@ -129,6 +129,8 @@ window.Sim = window.Sim || {};
               ch.id !== 'civic-fun-bar' &&
               ch.id !== 'zoning-pill' &&
               ch.id !== 'zoning-bar' &&
+              ch.id !== 'decrees-pill' &&
+              ch.id !== 'decrees-bar' &&
               ch.id !== 'survey-banner' &&
               ch.id !== 'tutorial-card' &&
               ch.id !== 'vignette-pill' &&
@@ -2217,6 +2219,7 @@ window.Sim = window.Sim || {};
       fishing_dock: { kind: 'fishing_dock', tileTypes: [T.FISHING_DOCK],                                        highlightColor: '#38bdf8', quickLabel: '\uD83C\uDFA3 Inspect Pier',         render: renderFishingPropInspector },
       fish_trap:    { kind: 'fish_trap',    tileTypes: [T.FISH_TRAP],                                           highlightColor: '#7dd3fc', quickLabel: '\uD83E\uDDF1 Inspect Fish Trap',    render: renderFishingPropInspector },
       dead_drop:    { kind: 'dead_drop',    tileTypes: [T.DEAD_DROP],                                           highlightColor: '#d97706', quickLabel: '\uD83D\uDCE6 Inspect Dead Drop',    render: renderDeadDropInspector },
+      masons_yard:  { kind: 'masons_yard',  tileTypes: [T.MASONS_YARD],                                         highlightColor: '#94a3b8', quickLabel: '\uD83E\uDDF1 Inspect Mason\'s Yard', render: renderForgePropInspector },
       occult_shrine:{ kind: 'occult_shrine',tileTypes: [T.OCCULT_SHRINE],                                       highlightColor: '#a855f7', quickLabel: '\uD83D\uDD6F Inspect Shrine',       render: renderOccultShrineInspector },
       seed_ledger:  { kind: 'seed_ledger',  tileTypes: [T.SEED_LEDGER],                                         highlightColor: '#10b981', quickLabel: '\uD83C\uDF31 Read Seed Ledger',     render: renderSeedLedgerInspector },
       memorial:     { kind: 'memorial',     tileTypes: [T.MEMORIAL],                                            highlightColor: '#94a3b8', render: renderMemorialInspector },
@@ -2622,6 +2625,17 @@ window.Sim = window.Sim || {};
         html += `<div class="tht-tag" style="color:#fca5a5">Marked: Clear / Salvage</div>`;
       }
     }
+    if (App.world.grid && App.world.grid[gy] && App.world.grid[gy][gx] && App.world.grid[gy][gx].industrialWorkshopId > 0) {
+      const wsKind = App.world.grid[gy][gx].industrialWorkshopKind || '';
+      const wsLabel = wsKind === 'smokehouse'
+        ? 'Smokehouse \u2022 3x Curing, 96 Cap (Tier 2)'
+        : (wsKind === 'storehouse'
+          ? 'Storehouse \u2022 220 Cap, Low Spoilage (Tier 2)'
+          : (wsKind === 'foundry'
+            ? 'Granite Foundry \u2022 Upgraded Forge (Tier 2)'
+            : "Mason's Yard \u2022 -25% Build CD, -1 Mat (Tier 2)"));
+      html += `<div class="tht-tag" style="color:#fbbf24">${escapeLogHtml(wsLabel)}</div>`;
+    }
     if (info.tags && info.tags.length > 0) {
       const tagHtml = info.tags
         .map((t) => `<div class="tht-tag tht-tag-${t.kind}">${escapeLogHtml(t.text)}</div>`)
@@ -2910,6 +2924,9 @@ window.Sim = window.Sim || {};
     }
     if (App.syncPlacementToolbarUi && App.frameCounter % 20 === 0) {
       App.syncPlacementToolbarUi();
+    }
+    if (App.syncDecreesToolbarUi && App.frameCounter % 20 === 0) {
+      App.syncDecreesToolbarUi();
     }
 
     // Throttle Roster DOM updates to every 20 frames (~3-4x/sec) to preserve 120+ FPS!
@@ -3876,6 +3893,14 @@ window.Sim = window.Sim || {};
     if (act === 'rename-estate-title') {
       return;
     }
+    if (act === 'divine-smite') {
+      const nid = Number(target.dataset.npcId || (App.selectedNpc ? App.selectedNpc.id : 0));
+      const tgt = (App.npcs && nid > 0) ? App.npcs.find((o) => o && o.id === nid) : null;
+      if (tgt && App.executeDivineSmiteOnNpc) {
+        App.executeDivineSmiteOnNpc(tgt);
+      }
+      return;
+    }
     if (target.dataset && target.dataset.moveProp && App.world && App.world.getPlayerPropById) {
       const pid = Number(target.dataset.moveProp);
       const prop = App.world.getPlayerPropById(pid);
@@ -4784,6 +4809,11 @@ window.Sim = window.Sim || {};
               <button type="button" class="rename-inline-btn" data-action="start-rename" data-npc-id="${n.id}" title="Rename villager">&#9998;</button>
             </span>
             <span style="display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap;">
+              ${(n.alive && !n.isOffMap) ? (() => {
+                const cdTicks = (App.world && App.world.getDivineSmiteCooldownTicks) ? App.world.getDivineSmiteCooldownTicks() : 0;
+                const cdDays = Math.ceil(cdTicks / ((cfg && cfg.TICKS_PER_DAY) || 840));
+                return `<button type="button" class="inspector-smite-btn" data-action="divine-smite" data-npc-id="${n.id}" ${cdTicks > 0 ? 'disabled' : ''} title="${cdTicks > 0 ? `Divine Smite on cooldown (${cdDays}d left)` : 'Strike down with Divine Smite (15d CD, non-murder)'}">\u26A1${cdTicks > 0 ? ` ${cdDays}d` : ' Smite'}</button>`;
+              })() : ''}
               ${followHeaderBtn}
               ${pinHeaderBtn}
             </span>
@@ -4989,6 +5019,10 @@ window.Sim = window.Sim || {};
         const zb = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('zoning-bar') : null;
         if (zb) zb.classList.add('hidden');
         if (App.syncZoningToolbarUi) App.syncZoningToolbarUi();
+        const db = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('decrees-bar') : null;
+        if (db) db.classList.add('hidden');
+        App.playerActionTool = '';
+        if (App.syncDecreesToolbarUi) App.syncDecreesToolbarUi();
       }
       syncPlacementToolbarUi();
     });
@@ -4997,6 +5031,104 @@ window.Sim = window.Sim || {};
   // --- v2.8.0: District Zoning ("Town-Planning Brush") & Survey Banner UI ---
   const zoningPillEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('zoning-pill') : null;
   const zoningBarEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('zoning-bar') : null;
+  const decreesPillEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('decrees-pill') : null;
+  const decreesBarEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('decrees-bar') : null;
+  const btnDecreeTavernEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('btn-decree-tavern') : null;
+  const btnDecreeBellEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('btn-decree-bell') : null;
+  const btnDecreePatrolEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('btn-decree-patrol') : null;
+  const btnActionCoinEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('btn-action-coin') : null;
+  const btnActionSmiteEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('btn-action-smite') : null;
+  const btnDecreesHideEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('btn-decrees-hide') : null;
+
+  function formatDecreeCd(ticks) {
+    if (!ticks || ticks <= 0) return '';
+    const tpd = (cfg && cfg.TICKS_PER_DAY) || 840;
+    const days = Math.ceil(ticks / tpd);
+    return `(${days}d)`;
+  }
+
+  function syncDecreesToolbarUi() {
+    const w = App.world;
+    const now = (w && w.tickCount) || 0;
+    const d = (w && w.playerDecrees) || null;
+    const curTool = App.playerActionTool || '';
+    const open = decreesBarEl ? !decreesBarEl.classList.contains('hidden') : false;
+    if (decreesPillEl) decreesPillEl.classList.toggle('active', open || Boolean(curTool));
+
+    const tavCd = d ? Math.max(0, (d.tavernRoundCooldownUntil || 0) - now) : 0;
+    const bellCd = d ? Math.max(0, (d.plazaBellCooldownUntil || 0) - now) : 0;
+    const patCd = d ? Math.max(0, (d.patrolSurgeCooldownUntil || 0) - now) : 0;
+    const coinCd = w ? Math.max(0, (w.coinTossCooldownUntil || 0) - now) : 0;
+    const smiteCd = (w && w.getDivineSmiteCooldownTicks) ? w.getDivineSmiteCooldownTicks() : 0;
+
+    const upd = (btn, cdId, cdTicks, toolName) => {
+      if (!btn) return;
+      btn.disabled = cdTicks > 0;
+      btn.classList.toggle('active', Boolean(toolName && curTool === toolName && cdTicks <= 0));
+      const cdEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById(cdId) : null;
+      if (cdEl) cdEl.textContent = formatDecreeCd(cdTicks);
+    };
+    upd(btnDecreeTavernEl, 'cd-decree-tavern', tavCd, '');
+    upd(btnDecreeBellEl, 'cd-decree-bell', bellCd, '');
+    upd(btnDecreePatrolEl, 'cd-decree-patrol', patCd, 'patrol_surge');
+    upd(btnActionCoinEl, 'cd-action-coin', coinCd, 'coin');
+    upd(btnActionSmiteEl, 'cd-action-smite', smiteCd, 'smite');
+  }
+  App.syncDecreesToolbarUi = syncDecreesToolbarUi;
+
+  if (decreesPillEl && decreesBarEl) {
+    decreesPillEl.addEventListener('click', () => {
+      const opening = decreesBarEl.classList.contains('hidden');
+      decreesBarEl.classList.toggle('hidden', !opening);
+      if (opening) {
+        if (zoningBarEl) zoningBarEl.classList.add('hidden');
+        if (civicFunBarEl) civicFunBarEl.classList.add('hidden');
+        App.zoningTool = '';
+        App.placementTool = '';
+        if (App.syncZoningToolbarUi) App.syncZoningToolbarUi();
+        if (App.syncPlacementToolbarUi) App.syncPlacementToolbarUi();
+      } else {
+        App.playerActionTool = '';
+      }
+      syncDecreesToolbarUi();
+    });
+  }
+  if (btnDecreesHideEl && decreesBarEl) {
+    btnDecreesHideEl.addEventListener('click', () => {
+      decreesBarEl.classList.add('hidden');
+      App.playerActionTool = '';
+      syncDecreesToolbarUi();
+    });
+  }
+  if (btnDecreeTavernEl) {
+    btnDecreeTavernEl.addEventListener('click', () => {
+      if (!App.world || !App.world.enactTavernRoundDecree) return;
+      const res = App.world.enactTavernRoundDecree(App.npcs, App.addLog);
+      if (res && res.ok && Sim.Audio && Sim.Audio.playUiSfx) Sim.Audio.playUiSfx('tavern_cheer');
+      syncDecreesToolbarUi();
+    });
+  }
+  if (btnDecreeBellEl) {
+    btnDecreeBellEl.addEventListener('click', () => {
+      if (!App.world || !App.world.enactPlazaBellDecree) return;
+      const res = App.world.enactPlazaBellDecree(App.npcs, App.addLog);
+      if (res && res.ok && Sim.Audio && Sim.Audio.playUiSfx) Sim.Audio.playUiSfx('plaza_bell');
+      syncDecreesToolbarUi();
+    });
+  }
+  const toggleActionTool = (name) => {
+    App.playerActionTool = App.playerActionTool === name ? '' : name;
+    if (App.playerActionTool) {
+      App.zoningTool = '';
+      App.placementTool = '';
+      if (App.syncZoningToolbarUi) App.syncZoningToolbarUi();
+      if (App.syncPlacementToolbarUi) App.syncPlacementToolbarUi();
+    }
+    syncDecreesToolbarUi();
+  };
+  if (btnDecreePatrolEl) btnDecreePatrolEl.addEventListener('click', () => toggleActionTool('patrol_surge'));
+  if (btnActionCoinEl) btnActionCoinEl.addEventListener('click', () => toggleActionTool('coin'));
+  if (btnActionSmiteEl) btnActionSmiteEl.addEventListener('click', () => toggleActionTool('smite'));
   const zoneOrdPillEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('zone-ordinance-pill') : null;
   const zoneOverlayBtnEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('btn-zone-overlay') : null;
   const hudZoneOverlayBtnEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('btn-zone-overlay-hud') : null;
@@ -5050,6 +5182,9 @@ window.Sim = window.Sim || {};
     surveyBannerEl.classList.toggle('hidden', !isSurvey);
     if (isSurvey && zoningBarEl) {
       zoningBarEl.classList.remove('hidden');
+      if (decreesBarEl) decreesBarEl.classList.add('hidden');
+      App.playerActionTool = '';
+      syncDecreesToolbarUi();
       App.zoningBarOpen = true;
       syncZoningToolbarUi();
     }
@@ -5065,6 +5200,9 @@ window.Sim = window.Sim || {};
         App.placementTool = '';
         App.movingPropId = 0;
         syncPlacementToolbarUi();
+        if (decreesBarEl) decreesBarEl.classList.add('hidden');
+        App.playerActionTool = '';
+        syncDecreesToolbarUi();
         App.zoningBarOpen = true;
       } else {
         App.zoningBarOpen = false;
@@ -6483,6 +6621,174 @@ window.Sim = window.Sim || {};
   bindRichTooltips(civicFunBarEl, '.civic-place-btn');
   renderTutorial();
 
+  // --- v2.9.0: Shared Viewport-Clamped Draggable Windows Helper ---
+  const _draggableRegistry = [];
+  let _dragResizeBound = false;
+
+  function clampDragPosition(left, top, panelW, panelH, viewW, viewH, margin = 8) {
+    const m = Math.max(0, Number(margin) || 0);
+    const w = Math.max(0, Number(panelW) || 0);
+    const h = Math.max(0, Number(panelH) || 0);
+    const vw = Math.max(w, Number(viewW) || 0);
+    const vh = Math.max(h, Number(viewH) || 0);
+    const minLeft = (w + m * 2 > vw) ? 0 : m;
+    const maxLeft = Math.max(minLeft, vw - w - m);
+    const minTop = (h + m * 2 > vh) ? 0 : m;
+    const maxTop = Math.max(minTop, vh - h - m);
+    return {
+      left: Math.round(Math.max(minLeft, Math.min(maxLeft, Number(left) || 0))),
+      top: Math.round(Math.max(minTop, Math.min(maxTop, Number(top) || 0)))
+    };
+  }
+
+  function resetDraggablePanels() {
+    for (let i = 0; i < _draggableRegistry.length; i++) {
+      const rec = _draggableRegistry[i];
+      if (!rec || !rec.panelEl || !rec.moved) continue;
+      const s = rec.panelEl.style;
+      const o = rec.orig;
+      s.position = o.position;
+      s.left = o.left;
+      s.top = o.top;
+      s.right = o.right;
+      s.bottom = o.bottom;
+      s.width = o.width;
+      s.height = o.height;
+      s.margin = o.margin;
+      s.transform = o.transform;
+      s.zIndex = o.zIndex;
+      if (rec.panelEl.classList) rec.panelEl.classList.remove('is-dragging');
+      rec.moved = false;
+    }
+  }
+
+  function makeDraggable(panelEl, handleEl, opts = null) {
+    if (!panelEl || !handleEl || handleEl._draggableBound) return false;
+    handleEl._draggableBound = true;
+    const margin = (opts && typeof opts.margin === 'number') ? opts.margin : 8;
+    const ignoreSel = 'button, input, select, textarea, a, label, .tab-btn, .rename-inline-btn, [data-action], [data-tab]';
+    if (handleEl.classList) handleEl.classList.add('is-draggable-handle');
+
+    const ps = panelEl.style || {};
+    const rec = {
+      panelEl,
+      handleEl,
+      moved: false,
+      orig: {
+        position: ps.position || '',
+        left: ps.left || '',
+        top: ps.top || '',
+        right: ps.right || '',
+        bottom: ps.bottom || '',
+        width: ps.width || '',
+        height: ps.height || '',
+        margin: ps.margin || '',
+        transform: ps.transform || '',
+        zIndex: ps.zIndex || ''
+      }
+    };
+    _draggableRegistry.push(rec);
+
+    if (!_dragResizeBound && typeof window !== 'undefined' && window.addEventListener) {
+      _dragResizeBound = true;
+      window.addEventListener('resize', resetDraggablePanels);
+    }
+
+    let dragging = false;
+    let pointerId = null;
+    let startX = 0;
+    let startY = 0;
+    let origLeft = 0;
+    let origTop = 0;
+    let panelW = 0;
+    let panelH = 0;
+
+    handleEl.addEventListener('pointerdown', (e) => {
+      if (!e || (e.button !== undefined && e.button !== 0)) return;
+      if (e.target && typeof e.target.closest === 'function' && e.target.closest(ignoreSel)) return;
+      const rect = (typeof panelEl.getBoundingClientRect === 'function')
+        ? panelEl.getBoundingClientRect()
+        : { left: 0, top: 0, width: 260, height: 180 };
+      dragging = true;
+      pointerId = e.pointerId;
+      startX = e.clientX || 0;
+      startY = e.clientY || 0;
+      origLeft = rect.left;
+      origTop = rect.top;
+      panelW = rect.width || 260;
+      panelH = rect.height || 180;
+      rec.moved = true;
+      if (panelEl.style) {
+        panelEl.style.position = 'fixed';
+        panelEl.style.left = `${Math.round(origLeft)}px`;
+        panelEl.style.top = `${Math.round(origTop)}px`;
+        panelEl.style.right = 'auto';
+        panelEl.style.bottom = 'auto';
+        panelEl.style.margin = '0';
+        panelEl.style.transform = 'none';
+        if (panelW > 0) panelEl.style.width = `${Math.round(panelW)}px`;
+      }
+      if (panelEl.classList) panelEl.classList.add('is-dragging');
+      try {
+        if (handleEl.setPointerCapture && pointerId !== undefined) handleEl.setPointerCapture(pointerId);
+      } catch (_) {}
+      if (typeof e.preventDefault === 'function') e.preventDefault();
+    });
+
+    const onMove = (e) => {
+      if (!dragging || !e) return;
+      if (pointerId !== null && e.pointerId !== undefined && e.pointerId !== pointerId) return;
+      const vw = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1280;
+      const vh = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 720;
+      const rawLeft = origLeft + ((e.clientX || 0) - startX);
+      const rawTop = origTop + ((e.clientY || 0) - startY);
+      const c = clampDragPosition(rawLeft, rawTop, panelW, panelH, vw, vh, margin);
+      if (panelEl.style) {
+        panelEl.style.left = `${c.left}px`;
+        panelEl.style.top = `${c.top}px`;
+      }
+    };
+
+    const onUp = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      if (panelEl.classList) panelEl.classList.remove('is-dragging');
+      try {
+        if (handleEl.releasePointerCapture && pointerId !== null) handleEl.releasePointerCapture(pointerId);
+      } catch (_) {}
+      pointerId = null;
+    };
+
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    }
+    return true;
+  }
+
+  function wireDefaultDraggables() {
+    if (typeof document === 'undefined' || !document.querySelector) return;
+    const pairs = [
+      ['#crossroads-overlay', '#crossroads-overlay .cr-head'],
+      ['#tutorial-card', '#tutorial-card .tutorial-head'],
+      ['#ui-tip-popover', '#ui-tip-title'],
+      ['.inspector-panel', '.inspector-panel .sidebar-tabs'],
+      ['.log-panel', '.log-panel .log-header-row'],
+      ['#vignette-modal .vig-dialog', '#vignette-modal .vig-head'],
+      ['#help-popover', '#help-popover .help-pop-head'],
+      ['#custom-names-modal .custom-names-dialog', '#custom-names-modal .custom-names-head'],
+      ['#save-load-modal .custom-names-dialog', '#save-load-modal .custom-names-head'],
+      ['#codex-modal .custom-names-dialog', '#codex-modal .custom-names-head']
+    ];
+    for (let i = 0; i < pairs.length; i++) {
+      const pEl = document.querySelector(pairs[i][0]);
+      const hEl = document.querySelector(pairs[i][1]);
+      if (pEl && hEl) makeDraggable(pEl, hEl);
+    }
+  }
+  Sim.makeDraggable = makeDraggable;
+
   Sim.UI = {
       PROP_INSPECTORS,
       Tutorial,
@@ -6546,10 +6852,14 @@ window.Sim = window.Sim || {};
       closeNewWorldModal,
       isNewWorldModalOpen,
       renderCrossroadsOverlay,
-      stepCrossroadsUi
+      stepCrossroadsUi,
+      clampDragPosition,
+      makeDraggable,
+      resetDraggablePanels
     };
     Object.assign(App, Sim.UI);
     if (typeof App.showZoneOverlay !== 'boolean') App.showZoneOverlay = false;
+    wireDefaultDraggables();
     Object.defineProperty(Sim.UI, 'showZoneOverlay', {
       enumerable: true,
       configurable: true,

@@ -169,7 +169,19 @@ Sim.CONFIG = {
     DECOR_BENCH:          { id: 73, name: 'Wooden Bench',           color: '#92400e', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: true,  isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'decor_bench', cost: 0 },
     DECOR_FENCE:          { id: 74, name: 'Timber Fence',           color: '#78350f', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: true,  isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'decor_fence', cost: 0 },
     DECOR_SIGNPOST:       { id: 75, name: 'Wooden Signpost',        color: '#a16207', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: true,  isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'decor_signpost', cost: 0 },
-    DECOR_BARREL_CLUSTER: { id: 76, name: 'Barrel & Crate Cluster', color: '#b45309', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: true,  isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'decor_barrel_cluster', cost: 0 }
+    DECOR_BARREL_CLUSTER: { id: 76, name: 'Barrel & Crate Cluster', color: '#b45309', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: true,  isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'decor_barrel_cluster', cost: 0 },
+    // v2.9.0: Tier 2 Industrial Quarter core tiles (built from Hardwood + Granite)
+    SMOKEHOUSE:           { id: 77, name: 'Smokehouse',             color: '#7c2d12', ignition: Infinity, fuel: 220, cooling: 0.02,  maxIntegrity: 420, walkable: true,  isStorage: true, isStorageTile: true, isIndustrialCore: true, industrialKind: 'smokehouse', propKind: 'storage', cap: 96 },
+    STOREHOUSE:           { id: 78, name: 'Storehouse',             color: '#57534e', ignition: Infinity, fuel: 0,   cooling: 0.12,  maxIntegrity: 480, walkable: true,  isStorage: true, isStorageTile: true, isIndustrialCore: true, industrialKind: 'storehouse', propKind: 'storage', cap: 220 },
+    GRANITE_FOUNDRY:      { id: 79, name: 'Granite Foundry',        color: '#9a3412', ignition: Infinity, fuel: 320, cooling: 0.015, maxIntegrity: 520, walkable: false, isBloomery: true, isSpecialistProp: true, isIndustrialCore: true, industrialKind: 'foundry', propKind: 'forge' },
+    MASONS_YARD:          { id: 80, name: "Mason's Yard",           color: '#64748b', ignition: Infinity, fuel: 0,   cooling: 0.09,  maxIntegrity: 440, walkable: true,  isSpecialistProp: true, isIndustrialCore: true, industrialKind: 'masons_yard', propKind: 'masons_yard' }
+  },
+
+  INDUSTRIAL_WORKSHOPS: {
+    smokehouse:  { kind: 'smokehouse',  name: 'Smokehouse',      tileKey: 'SMOKEHOUSE',      w: 3, h: 3, hardwoodCost: 4, ashlarCost: 4, maxCount: 2, desc: 'Roofed stone-and-hardwood smokehouse (3x curing speed, 96 cap, retires drying rack spam).' },
+    storehouse:  { kind: 'storehouse',  name: 'Storehouse',      tileKey: 'STOREHOUSE',      w: 3, h: 3, hardwoodCost: 5, ashlarCost: 5, maxCount: 2, desc: 'Granite-and-timber warehouse (220 cap, 0.18x spoilage, suppresses small granaries).' },
+    foundry:     { kind: 'foundry',     name: 'Granite Foundry', tileKey: 'GRANITE_FOUNDRY', w: 3, h: 3, hardwoodCost: 4, ashlarCost: 5, maxCount: 1, desc: 'Upgraded walled granite furnace & timber awning forge.' },
+    masons_yard: { kind: 'masons_yard', name: "Mason's Yard",    tileKey: 'MASONS_YARD',     w: 3, h: 3, hardwoodCost: 4, ashlarCost: 4, maxCount: 1, desc: 'Timber-and-granite production yard (-25% build cooldown, -1 mat discount on workshops).' }
   },
 
   PLACEABLES: [

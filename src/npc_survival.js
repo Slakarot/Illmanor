@@ -1204,6 +1204,37 @@ Object.assign(Sim.NPC.prototype, {
     const localUtil = localCap > 0 ? (localUsed / localCap) : 0;
     const totalVillageStores = villageOutdoorGranaries + villageOutdoorCrates;
 
+    // v2.9.0: Suppress small granary/crate clutter once a Tier 2 Storehouse exists unless critically full
+    const hasStorehouse = Boolean(world.countIndustrialWorkshops && world.countIndustrialWorkshops('storehouse') > 0);
+    if (hasStorehouse && (structType === T.STONE_GRANARY || structType === T.WOOD_CRATE)) {
+      let shUsed = 0;
+      let shCap = 0;
+      for (let si = 0; si < stores.length; si++) {
+        const sx = stores[si].x;
+        const sy = stores[si].y;
+        if (!world.inBounds(sx, sy)) continue;
+        const t = world.grid[sy][sx];
+        if (!t || t.type !== T.STOREHOUSE || t.onFire || !t.storage) continue;
+        shCap += t.type.cap || 220;
+        shUsed += world.getStorageUsed ? world.getStorageUsed(t.storage) : 0;
+      }
+      const shUtil = shCap > 0 ? (shUsed / shCap) : 0;
+      if (shUtil < 0.85 && localUtil < 0.90) {
+        return {
+          allowed: false,
+          preferUpgradeCrate: false,
+          suppressedByStorehouse: true,
+          villageOutdoorGranaries,
+          villageOutdoorCrates,
+          maxVillageGranaries,
+          maxVillageOutdoorStores,
+          localOutdoorGranaries,
+          localOutdoorCrates,
+          localUtil
+        };
+      }
+    }
+
     let allowed = false;
     let preferUpgradeCrate = false;
 

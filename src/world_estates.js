@@ -4887,6 +4887,7 @@ window.Sim = window.Sim || {};
         if (gt.onFire || gt.isIndoors || (this.roomGrid && this.roomGrid[idx] > 0) ||
             (this.structureEstateGrid && this.structureEstateGrid[idx] > 0 && this.structureEstateGrid[idx] !== allowOwnEstateId) ||
             this.isPlayerPlacedPropTile(gt, ignorePropId) ||
+            gt.industrialWorkshopId > 0 || (tp && tp.isIndustrialCore) ||
             tp === T.WATER || tp === T.CLIFF || this.isWallTile(tp) || this.isAnyDoorTile(tp) ||
             tp === T.WOOD_BRIDGE || tp === T.STONE_BRIDGE || tp === T.WOOD_BRIDGE_H || tp === T.STONE_BRIDGE_H ||
             tp === T.CROP_PLOT || tp === T.LIVESTOCK_PADDOCK ||
@@ -8907,6 +8908,7 @@ window.Sim = window.Sim || {};
     const tp = tile.type;
 
     if (this.isTileInAnyCivicZone && this.isTileInAnyCivicZone(x, y, '', 1, 1, 1, 2, 2, true)) return true;
+    if (tile.industrialWorkshopId > 0 || (tp && tp.isIndustrialCore)) return true;
     if (tile.playerPropId > 0 || tile.arenaId > 0 || (tp && (tp.isPlayerPlaceable || tp.isArenaFloor))) return true;
     if (this.hasProtectedCorpseOrCrimeScene && this.hasProtectedCorpseOrCrimeScene(x, y)) return true;
     if (tp === T.CROP_PLOT || tp === T.LIVESTOCK_PADDOCK || tp === T.MEMORIAL ||
@@ -9008,9 +9010,10 @@ window.Sim = window.Sim || {};
       }
     }
     if (alivePop < 1) alivePop = 1;
-    const cap = Math.max(4, Math.ceil(alivePop / 4));
+    const hasSmokehouse = this.countIndustrialWorkshops ? (this.countIndustrialWorkshops('smokehouse') > 0) : false;
+    const cap = hasSmokehouse ? 2 : Math.max(4, Math.ceil(alivePop / 4));
     const count = completed + planned;
-    return { count, completed, planned, alivePop, cap, atCap: count >= cap };
+    return { count, completed, planned, alivePop, cap, hasSmokehouse, atCap: count >= cap };
   },
 
   clearSingleClearMark(x, y) {
@@ -9066,7 +9069,8 @@ window.Sim = window.Sim || {};
     if ((tp === T.GRASS || tp === T.ASH) && !hasSeasonalDecor) return false;
     if (tp === T.DIRT && !isRoadTile && !hasSeasonalDecor) return false;
 
-    // Protect player-placed props/decor, arenas, crime scenes, cemeteries, civic landmarks & specialist props
+    // Protect player-placed props/decor, industrial workshops, arenas, crime scenes, cemeteries, civic landmarks & specialist props
+    if (t.industrialWorkshopId > 0 || (tp && tp.isIndustrialCore)) return false;
     if (this.isPlayerPlacedPropTile(t) || t.arenaId > 0 || (tp && tp.isArenaFloor)) return false;
     if (this.hasProtectedCorpseOrCrimeScene && this.hasProtectedCorpseOrCrimeScene(x, y)) return false;
     if (tp === T.MEMORIAL || tp === T.CROP_PLOT || tp === T.LIVESTOCK_PADDOCK ||
@@ -9112,6 +9116,227 @@ window.Sim = window.Sim || {};
     const idx = (y | 0) * this.w + (x | 0);
     if (this.clearGrid[idx] !== 1) return false;
     return this.isTileClearable(x, y, npcs);
+  },
+
+  // --- v2.9.0: THE INDUSTRIAL QUARTER (Tier 2 Multi-Tile Hardwood & Granite Workshops) ---
+
+  countIndustrialWorkshops(kind = '') {
+    const list = this.industrialWorkshops;
+    if (!Array.isArray(list) || list.length === 0) return 0;
+    if (!kind) return list.length;
+    let c = 0;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] && list[i].kind === kind) c++;
+    }
+    return c;
+  },
+
+  hasMasonsYard() {
+    return this.countIndustrialWorkshops('masons_yard') > 0;
+  },
+
+  getIndustrialEfficiencyBonus() {
+    const hasYard = this.hasMasonsYard();
+    return {
+      hasMasonsYard: hasYard,
+      buildCooldownMult: hasYard ? 0.75 : 1.0,
+      materialDiscount: hasYard ? 1 : 0
+    };
+  },
+
+  getIndustrialWorkshopCost(kind) {
+    const defs = Sim.CONFIG && Sim.CONFIG.INDUSTRIAL_WORKSHOPS;
+    const def = defs && defs[kind];
+    if (!def) return null;
+    const discount = (this.hasMasonsYard() && kind !== 'masons_yard') ? 1 : 0;
+    return {
+      hardwood: Math.max(2, (def.hardwoodCost || 4) - discount),
+      ashlar: Math.max(2, (def.ashlarCost || 4) - discount)
+    };
+  },
+
+  isTileInIndustrialWorkshopZone(x, y, pad = 0) {
+    if (!this.inBounds(x, y)) return false;
+    const t = this.grid[y] && this.grid[y][x];
+    if (t && t.industrialWorkshopId > 0) return true;
+    const list = this.industrialWorkshops;
+    if (!Array.isArray(list) || list.length === 0) return false;
+    for (let i = 0; i < list.length; i++) {
+      const ws = list[i];
+      if (!ws) continue;
+      if (x >= ws.x0 - pad && x < ws.x0 + ws.w + pad && y >= ws.y0 - pad && y < ws.y0 + ws.h + pad) {
+        return true;
+      }
+    }
+    return false;
+  },
+
+  getVillageMaterialAvailable(matKey, npc = null) {
+    let total = (npc && npc.inventory && npc.inventory[matKey]) ? npc.inventory[matKey] : 0;
+    const stores = this._storageTiles || [];
+    for (let i = 0; i < stores.length; i++) {
+      const ref = stores[i];
+      if (!ref || !this.inBounds(ref.x, ref.y)) continue;
+      const t = this.grid[ref.y][ref.x];
+      if (!t || !t.storage || t.onFire) continue;
+      total += t.storage[matKey] || 0;
+    }
+    return total;
+  },
+
+  consumeVillageMaterial(matKey, amount, npc = null) {
+    let left = Math.max(0, amount | 0);
+    let taken = 0;
+    if (left <= 0) return 0;
+    if (npc && npc.inventory && (npc.inventory[matKey] || 0) > 0) {
+      const nTake = Math.min(left, npc.inventory[matKey]);
+      npc.inventory[matKey] -= nTake;
+      left -= nTake;
+      taken += nTake;
+    }
+    const stores = this._storageTiles || [];
+    for (let i = 0; i < stores.length && left > 0; i++) {
+      const ref = stores[i];
+      if (!ref || !this.inBounds(ref.x, ref.y)) continue;
+      const t = this.grid[ref.y][ref.x];
+      if (!t || !t.storage || t.onFire || (t.storage[matKey] || 0) <= 0) continue;
+      const sTake = Math.min(left, t.storage[matKey]);
+      t.storage[matKey] -= sTake;
+      left -= sTake;
+      taken += sTake;
+    }
+    return taken;
+  },
+
+  planIndustrialWorkshopSite(kind, npcs = null) {
+    const T = Sim.CONFIG.TILES;
+    const defs = Sim.CONFIG && Sim.CONFIG.INDUSTRIAL_WORKSHOPS;
+    const def = defs && defs[kind];
+    if (!def) return null;
+    const w = def.w || 3;
+    const h = def.h || 3;
+    const hasZones = Boolean(this._zonedTileCount > 0 && this.zoneGrid && this.scoreFootprintForZone);
+    const vc = (this.getVillageCenter && this.getVillageCenter()) || { x: Math.floor(this.w / 2), y: Math.floor(this.h / 2) };
+    const tiers = hasZones ? ['craft', 'unzoned'] : ['unzoned'];
+    for (let ti = 0; ti < tiers.length; ti++) {
+      const tier = tiers[ti];
+      let best = null;
+      let bestScore = -99999;
+      for (let y0 = 2; y0 + h + 2 < this.h; y0++) {
+        for (let x0 = 2; x0 + w + 2 < this.w; x0++) {
+          if (hasZones) {
+            const zs = this.scoreFootprintForZone(x0, y0, w, h, 'craft');
+            if (zs.restricted) continue;
+            if (tier === 'craft' && zs.craft <= 0) continue;
+          }
+          // Strict v2.8.17 Park/Decor footprint + apron protection
+          if (this.hasPlayerPropInFootprint(x0 - 1, y0 - 1, w + 2, h + 2)) continue;
+          // Clean lane spacing between Tier 2 workshops
+          let nearWorkshop = false;
+          for (let wy = y0; wy < y0 + h && !nearWorkshop; wy++) {
+            for (let wx = x0; wx < x0 + w; wx++) {
+              if (this.isTileInIndustrialWorkshopZone(wx, wy, 2)) { nearWorkshop = true; break; }
+            }
+          }
+          if (nearWorkshop) continue;
+          if (!this.isFootprintClear(x0, y0, w, h, { alleyPad: 1, allowTreesAndBushes: true, npcs })) continue;
+          const dist = Math.abs((x0 + 1) - vc.x) + Math.abs((y0 + 1) - vc.y);
+          let sc = 100 - dist * 1.1;
+          if (tier === 'craft') sc += 80;
+          if (sc > bestScore) {
+            bestScore = sc;
+            best = { x0, y0, w, h, cx: x0 + 1, cy: y0 + 1, kind };
+          }
+        }
+      }
+      if (best) return best;
+    }
+    return null;
+  },
+
+  completeIndustrialWorkshop(kind, x0, y0, builderNpc = null, log = null) {
+    const T = Sim.CONFIG.TILES;
+    const defs = Sim.CONFIG && Sim.CONFIG.INDUSTRIAL_WORKSHOPS;
+    const def = defs && defs[kind];
+    if (!def) return null;
+    const w = def.w || 3;
+    const h = def.h || 3;
+    if (!this.inBounds(x0, y0) || !this.inBounds(x0 + w - 1, y0 + h - 1)) return null;
+    if (this.hasPlayerPropInFootprint(x0 - 1, y0 - 1, w + 2, h + 2)) return null;
+
+    if (!Array.isArray(this.industrialWorkshops)) this.industrialWorkshops = [];
+    const wsId = this._nextIndustrialWorkshopId++;
+    const ws = {
+      id: wsId,
+      kind,
+      name: def.name,
+      x0, y0, w, h,
+      cx: x0 + 1,
+      cy: y0 + 1,
+      builtDay: this.day || 1,
+      builderId: (builderNpc && builderNpc.id) || 0,
+      builderName: (builderNpc && builderNpc.name) || ''
+    };
+    const coreTileDef = T[def.tileKey];
+    const sideWallDef = (kind === 'foundry') ? T.ASHLAR_WALL : T.HARDWOOD_WALL;
+    const southCornerDef = (kind === 'masons_yard') ? T.STONE_FLOOR : T.HARDWOOD_WALL;
+
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
+        const tx = x0 + dx;
+        const ty = y0 + dy;
+        let td = T.STONE_FLOOR;
+        if (dy === 0) td = T.ASHLAR_WALL;
+        else if (dy === 1 && dx === 1) td = coreTileDef;
+        else if (dy === 1) td = sideWallDef;
+        else if (dy === 2 && dx === 1) td = T.STONE_FLOOR;
+        else td = southCornerDef;
+        this.setTile(tx, ty, td, null, builderNpc, true);
+        const t = this.grid[ty][tx];
+        t.industrialWorkshopId = wsId;
+        t.industrialWorkshopKind = kind;
+        if (dx === 1 && dy === 1) {
+          if (kind === 'foundry') {
+            t.fuel = 300; t.temp = 300;
+            t.forgeStock = t.forgeStock || { ore: 0, wood: 0, ingot: 0, curedLeather: 0 };
+            if (builderNpc && builderNpc.id) t.forgeOwnerId = builderNpc.id;
+          } else if (kind === 'smokehouse') {
+            t.fuel = 200; t.temp = 180;
+          }
+        }
+      }
+    }
+
+    // Stamp 1-tile walkable cobble apron around the 3x3 workshop perimeter (never overwriting buildings/water/decor)
+    for (let ay = y0 - 1; ay <= y0 + h; ay++) {
+      for (let ax = x0 - 1; ax <= x0 + w; ax++) {
+        if (ax >= x0 && ax < x0 + w && ay >= y0 && ay < y0 + h) continue;
+        if (!this.inBounds(ax, ay)) continue;
+        const at = this.grid[ay][ax];
+        if (!at || at.onFire || at.isIndoors) continue;
+        if (this.isPlayerPlacedPropTile(at)) continue;
+        if (at.industrialWorkshopId > 0) continue;
+        const idx = ay * this.w + ax;
+        if ((this.roomGrid && this.roomGrid[idx] > 0) || (this.structureEstateGrid && this.structureEstateGrid[idx] > 0)) continue;
+        if (this.isTileInAnyCivicZone && this.isTileInAnyCivicZone(ax, ay, '', 0, 0, 0, 0, 0, true)) continue;
+        if (this.hasProtectedCorpseOrCrimeScene && this.hasProtectedCorpseOrCrimeScene(ax, ay)) continue;
+        const atp = at.type;
+        if (atp === T.GRASS || atp === T.DIRT || atp === T.ASH || atp === T.TREE || atp === T.COBBLE_ROAD) {
+          this.setTile(ax, ay, T.COBBLE_ROAD, null, builderNpc, true);
+          if (this.roadGrid) this.roadGrid[idx] = 2;
+        }
+      }
+    }
+
+    this.industrialWorkshops.push(ws);
+    this.terrainDirty = true;
+    this.lightDirty = true;
+    const emitLog = (typeof log === 'function') ? log : this.log;
+    if (emitLog) {
+      const bName = (builderNpc && builderNpc.name) ? builderNpc.name : 'Town builders';
+      emitLog(`INDUSTRIAL QUARTER: ${bName} built the ${ws.name} at (${ws.cx},${ws.cy})!`, 'build', { pos: [ws.cx, ws.cy], npcId: ws.builderId });
+    }
+    return ws;
   }
   });
   Sim.isTileClearable = function isTileClearable(world, x, y, npcs = null) {

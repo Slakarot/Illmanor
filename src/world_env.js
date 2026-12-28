@@ -2082,23 +2082,29 @@ window.Sim = window.Sim || {};
     const st = tile.storage;
     const smokeTended = st.smokemasterUntil > this.tickCount;
     const masterMult = smokeTended ? 1.40 : 1.0;
+    const isSmokehouse = tile.type === T.SMOKEHOUSE;
+    const isStorehouse = tile.type === T.STOREHOUSE;
+    const cureSpeedMult = isSmokehouse ? 3.0 : 1.0;
+    const cureBatchMax = isSmokehouse ? 3 : 2;
+    const effCureTemp = isSmokehouse ? Math.max(tile.temp || 0, 38) : (tile.temp || 0);
     // v2.4.0a: Larder Annex rooms reduce food spoilage by 40% (0.60x)
     const larderSpoilMult = (tile.isIndoors && tile.roomId > 0 && this.getRoomRole && this.getRoomRole(tile.roomId) === 'larder') ? 0.60 : 1.0;
 
     // 0. WILD GAME SMOKING & LEATHER TANNING:
-    // - rawMeat cures into spoil-resistant smokedMeat under warm smoke (21C - 135C, or smokeTended)!
-    // - rawHide cures/tans into curedLeather on Drying Racks (giving Blacksmiths early leather before G2 Paddocks)!
+    // - rawMeat cures into spoil-resistant smokedMeat under warm smoke (21C - 135C, smokeTended, or roofed Smokehouse at 3x speed)!
+    // - rawHide cures/tans into curedLeather on Drying Racks & Smokehouses
     let activelySmokingMeat = false;
     if ((st.rawMeat || 0) > 0) {
-      if (((tile.type === T.DRYING_RACK && tile.temp >= 21) || (tile.temp >= 24 && smokeTended)) &&
+      if ((isSmokehouse) ||
+          (((tile.type === T.DRYING_RACK && tile.temp >= 21) || (tile.temp >= 24 && smokeTended)) &&
           tile.temp <= 135 && tile.moisture < 0.54 &&
-          ((this.weather !== 'Rain' && this.weather !== 'Snow') || tile.isIndoors || smokeTended)) {
-        const heatBoost = 1 + Math.min(2.2, Math.max(0, tile.temp - 21) / 28);
-        st.meatSmokeProgress = (st.meatSmokeProgress || 0) + 0.020 * heatBoost * masterMult;
+          ((this.weather !== 'Rain' && this.weather !== 'Snow') || tile.isIndoors || smokeTended))) {
+        const heatBoost = 1 + Math.min(2.2, Math.max(0, effCureTemp - 21) / 28);
+        st.meatSmokeProgress = (st.meatSmokeProgress || 0) + 0.020 * heatBoost * masterMult * cureSpeedMult;
         activelySmokingMeat = true;
         if (st.meatSmokeProgress >= 1.0) {
           st.meatSmokeProgress = 0;
-          const batch = Math.min(2, st.rawMeat);
+          const batch = Math.min(cureBatchMax, st.rawMeat);
           st.rawMeat -= batch;
           st.smokedMeat = (st.smokedMeat || 0) + batch;
           this.stats.lifetimeCured += batch;
@@ -2109,7 +2115,7 @@ window.Sim = window.Sim || {};
         const mHeat = Math.max(0.3, (tile.temp + 4) / 20);
         const mDamp = 0.6 + tile.moisture * 1.6;
         st.meatSmokeProgress = Math.max(0, (st.meatSmokeProgress || 0) - 0.002);
-        if (Math.random() < 0.0018 * mHeat * mDamp * (tile.type === T.STONE_GRANARY ? 0.35 : 1.0) * larderSpoilMult) {
+        if (Math.random() < 0.0018 * mHeat * mDamp * (isStorehouse ? 0.18 : (tile.type === T.STONE_GRANARY ? 0.35 : 1.0)) * larderSpoilMult) {
           st.rawMeat--;
           this.stats.lifetimeRotted++;
           this.recentEvents.push({ type: 'food_spoil', x, y });
@@ -2119,10 +2125,10 @@ window.Sim = window.Sim || {};
       st.meatSmokeProgress = 0;
     }
 
-    if ((st.rawHide || 0) > 0 && tile.type === T.DRYING_RACK) {
-      if (tile.temp >= 6 && tile.temp <= 135 && tile.moisture < 0.60 && (this.weather !== 'Rain' || tile.isIndoors || smokeTended)) {
-        const warmHide = tile.temp >= 21 ? 1.45 : 1.0;
-        st.hideTanProgress = (st.hideTanProgress || 0) + 0.011 * warmHide * masterMult;
+    if ((st.rawHide || 0) > 0 && (tile.type === T.DRYING_RACK || isSmokehouse)) {
+      if (isSmokehouse || (tile.temp >= 6 && tile.temp <= 135 && tile.moisture < 0.60 && (this.weather !== 'Rain' || tile.isIndoors || smokeTended))) {
+        const warmHide = (isSmokehouse || tile.temp >= 21) ? 1.45 : 1.0;
+        st.hideTanProgress = (st.hideTanProgress || 0) + 0.011 * warmHide * masterMult * cureSpeedMult;
         if (st.hideTanProgress >= 1.0) {
           st.hideTanProgress = 0;
           st.rawHide--;
@@ -2133,17 +2139,18 @@ window.Sim = window.Sim || {};
       st.hideTanProgress = 0;
     }
 
-    // 0b. FISH SMOKING: rawFish cures into shelf-stable smokedFish on warm DRYING_RACKs (benefiting from [smokemaster])!
+    // 0b. FISH SMOKING: rawFish cures into shelf-stable smokedFish on warm DRYING_RACKs & Smokehouses (3x faster!)
     if ((st.rawFish || 0) > 0) {
-      if (((tile.type === T.DRYING_RACK && tile.temp >= 21) || (tile.temp >= 24 && smokeTended)) &&
+      if (isSmokehouse ||
+          (((tile.type === T.DRYING_RACK && tile.temp >= 21) || (tile.temp >= 24 && smokeTended)) &&
           tile.temp <= 135 && tile.moisture < 0.56 &&
-          ((this.weather !== 'Rain' && this.weather !== 'Snow') || tile.isIndoors || smokeTended)) {
-        const heatBoost = 1 + Math.min(2.2, Math.max(0, tile.temp - 21) / 26);
-        st.fishSmokeProgress = (st.fishSmokeProgress || 0) + 0.022 * heatBoost * masterMult;
+          ((this.weather !== 'Rain' && this.weather !== 'Snow') || tile.isIndoors || smokeTended))) {
+        const heatBoost = 1 + Math.min(2.2, Math.max(0, effCureTemp - 21) / 26);
+        st.fishSmokeProgress = (st.fishSmokeProgress || 0) + 0.022 * heatBoost * masterMult * cureSpeedMult;
         activelySmokingMeat = true;
         if (st.fishSmokeProgress >= 1.0) {
           st.fishSmokeProgress = 0;
-          const batch = Math.min(2, st.rawFish);
+          const batch = Math.min(cureBatchMax, st.rawFish);
           st.rawFish -= batch;
           st.smokedFish = (st.smokedFish || 0) + batch;
           this.stats.lifetimeCured += batch;
@@ -2153,7 +2160,7 @@ window.Sim = window.Sim || {};
         const fHeat = Math.max(0.3, (tile.temp + 4) / 20);
         const fDamp = 0.6 + tile.moisture * 1.6;
         st.fishSmokeProgress = Math.max(0, (st.fishSmokeProgress || 0) - 0.002);
-        if (Math.random() < 0.0020 * fHeat * fDamp * (tile.type === T.STONE_GRANARY ? 0.35 : 1.0) * larderSpoilMult) {
+        if (Math.random() < 0.0020 * fHeat * fDamp * (isStorehouse ? 0.18 : (tile.type === T.STONE_GRANARY ? 0.35 : 1.0)) * larderSpoilMult) {
           st.rawFish--;
           this.stats.lifetimeRotted++;
           this.recentEvents.push({ type: 'food_spoil', x, y });
@@ -2163,14 +2170,14 @@ window.Sim = window.Sim || {};
       st.fishSmokeProgress = 0;
     }
 
-    // 1. DRYING RACK: Warmth (21C - 135C) + Low Moisture (< 0.48) cures fresh berries into Dried Rations!
-    if (tile.type === T.DRYING_RACK && st.berries > 0) {
-      if (tile.temp >= 21 && tile.temp <= 135 && tile.moisture < 0.48 && ((this.weather !== 'Rain' && this.weather !== 'Snow') || tile.isIndoors || smokeTended)) {
-        const heatBoost = 1 + Math.min(2.2, (tile.temp - 21) / 30);
-        st.dryProgress += 0.018 * heatBoost * masterMult;
+    // 1. DRYING RACK & SMOKEHOUSE: Warmth + Low Moisture cures fresh berries into Dried Rations!
+    if ((tile.type === T.DRYING_RACK || isSmokehouse) && st.berries > 0) {
+      if (isSmokehouse || (tile.temp >= 21 && tile.temp <= 135 && tile.moisture < 0.48 && ((this.weather !== 'Rain' && this.weather !== 'Snow') || tile.isIndoors || smokeTended))) {
+        const heatBoost = 1 + Math.min(2.2, Math.max(0, effCureTemp - 21) / 30);
+        st.dryProgress += 0.018 * heatBoost * masterMult * cureSpeedMult;
         if (st.dryProgress >= 1.0) {
           st.dryProgress = 0;
-          const batch = Math.min(2, st.berries);
+          const batch = Math.min(cureBatchMax, st.berries);
           st.berries -= batch;
           st.rations += batch;
           this.stats.lifetimeCured += batch;
@@ -2184,9 +2191,9 @@ window.Sim = window.Sim || {};
 
     // 2. FRESH BERRY SPOILAGE: Sub-zero winter freeze naturally halts outdoor spoilage; warmth & dampness accelerate it!
     if (st.berries > 0) {
-      const heatFactor = tile.temp <= 0 ? 0.06 : Math.max(0.25, (tile.temp + 5) / 22);       // Cold winter slows rot; campfire heat ruins raw berries!
-      const dampFactor = 0.5 + tile.moisture * 1.8;                  // Rain-soaked wood crates rot berries fast!
-      const structFactor = tile.type === T.STONE_GRANARY ? 0.22 : 1.0; // Stone Granary preserves 4.5x longer!
+      const heatFactor = tile.temp <= 0 ? 0.06 : Math.max(0.25, (tile.temp + 5) / 22);
+      const dampFactor = 0.5 + tile.moisture * 1.8;
+      const structFactor = isStorehouse ? 0.18 : ((tile.type === T.STONE_GRANARY || isSmokehouse) ? 0.22 : 1.0);
 
       st.spoilProgress += 0.0023 * heatFactor * dampFactor * structFactor * larderSpoilMult;
       if (st.spoilProgress >= 1.0) {
@@ -2203,7 +2210,7 @@ window.Sim = window.Sim || {};
     }
 
     // 3. DRIED RATIONS: Last ~12x longer, only spoil if soaked in open rain!
-    if (st.rations > 0 && tile.type !== T.STONE_GRANARY && tile.moisture > 0.72) {
+    if (st.rations > 0 && tile.type !== T.STONE_GRANARY && !isStorehouse && !isSmokehouse && tile.moisture > 0.72) {
       if (Math.random() < 0.0008 * larderSpoilMult) {
         st.rations--;
         this.stats.lifetimeRotted++;

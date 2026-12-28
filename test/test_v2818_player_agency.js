@@ -75,9 +75,10 @@ test('2. Divine Smite: non-murder, 15d CD, syndicate leader_lost, witness/rival 
   world._npcsRef = npcs;
 
   // Give rival a grudge against kingpin
-  rival.mood = 50;
+  rival.mood = 'Content';
+  rival.psyche = 60;
   rival.adjustTrust(kingpin.id, -0.55);
-  const rivalMoodBefore = rival.mood;
+  const rivalPsycheBefore = rival.psyche;
   const witnessPsycheBefore = witness.psyche;
 
   // Active syndicate led by kingpin
@@ -102,7 +103,9 @@ test('2. Divine Smite: non-murder, 15d CD, syndicate leader_lost, witness/rival 
   assert(world.scorchMarks.some((m) => m.active && m.x === 20 && m.y === 15 && m.endTick === 1000 + 3 * 840), '3-day scorch mark recorded');
   assert(witness.psyche < witnessPsycheBefore, 'Witness must receive psyche jolt');
   assert(witness.fleeTarget && witness.fleeTarget.ticks > 0, 'Witness must scatter briefly');
-  assert(rival.mood > rivalMoodBefore, 'Rival must receive schadenfreude mood boost');
+  assert.strictEqual(typeof rival.mood, 'string', 'Rival mood must remain a string');
+  assert.strictEqual(rival.mood, 'Proud', 'Rival must receive schadenfreude mood label');
+  assert(rival.psyche > rivalPsycheBefore, 'Rival must receive schadenfreude psyche boost');
   assert.strictEqual(rival.griefTimer, 0, 'Rival must not grieve smitten enemy');
 
   // 15-day cooldown enforced
@@ -124,12 +127,14 @@ test('3. Player-thrown tomato hits pilloried villager cleanly without crashing',
   world.placePlayerProp('pillory', 15, 15, []);
 
   const culprit = new Sim.NPC(1, 'Pip', 15, 15, { ageDays: 22 });
-  culprit.alive = true; culprit.mood = 50; culprit.psyche = 60;
+  culprit.alive = true; culprit.mood = 'Content'; culprit.psyche = 60;
+  const culpritPsycheBefore = culprit.psyche;
   world.lockInPillory(culprit, 'petty theft', null, [culprit], null, { x: 15, y: 15 }, 200);
   const tr = world.throwPlayerTomato(culprit, [culprit], null);
   assert.strictEqual(tr.ok, true);
   assert.strictEqual(culprit.pilloryTomatoesHit, 1);
-  assert(culprit.mood < 50, 'Tomato hit causes tiny embarrassment mood tick');
+  assert.strictEqual(typeof culprit.mood, 'string', 'Culprit mood must remain a string');
+  assert(culprit.psyche < culpritPsycheBefore, 'Tomato hit causes tiny embarrassment psyche tick');
   assert(world.tomatoThrows.some((tm) => tm.active && tm.throwerId === -1 && tm.targetId === culprit.id), 'Player tomato throw enqueued in VFX pool');
 });
 

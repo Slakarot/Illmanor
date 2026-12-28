@@ -22,7 +22,7 @@ function test(name, fn) {
   console.log(`PASS: ${name}`);
 }
 
-test('1. All 32 src/*.js parse, BUILD_VERSION=v2.9.2, index.html ?v=314 & DOM hooks, PATCH_NOTES[0]=v2.9.2', () => {
+test('1. All 32 src/*.js parse, BUILD_VERSION=v2.9.2, index.html ?v=315 & DOM hooks, PATCH_NOTES[0]=v2.9.2', () => {
   const parsed = loadSim.verifyAllScriptsParse();
   assert.strictEqual(parsed.length, 32, `expected 32 src/*.js files, got ${parsed.length}`);
   const ctx = createSimContext(920);
@@ -30,9 +30,9 @@ test('1. All 32 src/*.js parse, BUILD_VERSION=v2.9.2, index.html ?v=314 & DOM ho
   assert.strictEqual(ctx.Sim.PATCH_NOTES[0].version, 'v2.9.2');
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.ok(html.includes('<title>Illmanor — v2.9.2</title>'), 'index.html title must show v2.9.2');
-  const v314 = html.match(/\?v=314/g) || [];
-  assert.ok(v314.length >= 33, `expected >= 33 ?v=314 tags, got ${v314.length}`);
-  assert.strictEqual((html.match(/\?v=313/g) || []).length, 0, 'no stale ?v=313 tags should remain');
+  const v315 = html.match(/\?v=315/g) || [];
+  assert.ok(v315.length >= 33, `expected >= 33 ?v=315 tags, got ${v315.length}`);
+  assert.strictEqual((html.match(/\?v=314/g) || []).length, 0, 'no stale ?v=314 tags should remain');
   assert.ok(html.includes('id="petition-card"'), 'index.html must include #petition-card');
   assert.ok(html.includes('id="marks-breakdown-tip"'), 'index.html must include #marks-breakdown-tip');
 });
@@ -283,6 +283,15 @@ test('5. Renderer overlay smoke test: drawFrontierOverlay & drawFloatingLabels d
   assert.strictEqual(remaining, 0, 'drawFloatingLabels must drain world.marksPopups');
   const activeFloats = r._floatLabelsPool.filter((f) => f.active);
   assert.ok(activeFloats.length >= 1, 'drained marksPopup must spawn a floating label');
+
+  // Regression: throwPlayerTomato must keep culprit.mood as a string (never NaN) and drop psyche
+  const pil = new Sim.NPC(2, 'Pip', 80, 56, { ageDays: 22 });
+  pil.alive = true; pil.inPillory = true; pil.mood = 'Content'; pil.psyche = 60;
+  const pBefore = pil.psyche;
+  const tRes = world.throwPlayerTomato(pil, [pil], null);
+  assert.strictEqual(tRes.ok, true);
+  assert.strictEqual(typeof pil.mood, 'string', 'throwPlayerTomato must keep mood as a string');
+  assert.ok(pil.psyche < pBefore, 'throwPlayerTomato must reduce psyche');
 });
 
 console.log(`\nALL ${passed}/5 v2.9.2 FRONTIER & PETITIONS TESTS PASSED!`);

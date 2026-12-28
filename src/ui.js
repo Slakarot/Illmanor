@@ -4201,7 +4201,7 @@ window.Sim = window.Sim || {};
     else if (n.memory.spoilAwareness >= 0.35) styleTag = 'Food Preservationist';
     else if (n.memory.fireFear >= 0.35) styleTag = 'Firebreak Builder';
 
-    const mood = n.alive ? (n.mood || 'Content') : 'Deceased';
+    const mood = n.alive ? ((typeof n.mood === 'string' && n.mood) ? n.mood : 'Content') : 'Deceased';
     const moodClass = `mood-${mood.toLowerCase()}`;
     const sit = n.situation || { campFoodPerPerson: 0, hasHome: false };
     const housing = n.getHousingTierInfo ? n.getHousingTierInfo(App.world) : {

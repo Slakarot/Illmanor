@@ -5720,7 +5720,7 @@
         if (world.tavern && world.tavernEstateId > 0) {
           if (world.isInsideTavern && world.isInsideTavern(this.x, this.y)) {
             this._lastTavernRoundTick = d.tavernRoundUntil;
-            this.mood = Math.min(100, (this.mood || 50) + 10);
+            this.mood = 'Content';
             if (this.adjustPsyche) this.adjustPsyche(6, 'personal');
             if (this.say) this.say('Cheers to whoever bought this round!', 'happy', true);
             this.action = 'Enjoying free round at Tavern';
@@ -5731,7 +5731,8 @@
           const vc = (world.getVillageCenter && world.getVillageCenter()) || { x: Math.floor(world.w / 2), y: Math.floor(world.h / 2) };
           if (Math.abs(this.x - vc.x) + Math.abs(this.y - vc.y) <= 3) {
             this._lastTavernRoundTick = d.tavernRoundUntil;
-            this.mood = Math.min(100, (this.mood || 50) + 8);
+            if (this.adjustPsyche) this.adjustPsyche(5, 'personal');
+            this.mood = 'Content';
             if (this.say) this.say('Free ale in the square! Best day ever.', 'happy', true);
             this.action = 'Toasting in the square';
             return true;

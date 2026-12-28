@@ -3982,7 +3982,8 @@ window.Sim = window.Sim || {};
     }
     culprit.civicDisqualifiedUntilDay = (this.day || 1) + 12;
     if (culprit.adjustPsyche) culprit.adjustPsyche(-12, 'personal');
-    culprit.mood = Math.max(0, (culprit.mood || 50) - 10);
+    culprit.anxiousTimer = Math.max(culprit.anxiousTimer || 0, 120);
+    culprit.mood = 'Anxious';
     if (typeof culprit.darkUrge === 'number') culprit.darkUrge = Math.min(100, culprit.darkUrge + 12);
     if (culprit.addJournal) {
       culprit.addJournal(this, `Disgraced and stripped of post as ${roleDisplay} after repeated stints in the stocks.`);
@@ -4216,7 +4217,8 @@ window.Sim = window.Sim || {};
       const isRival = (tr < -0.15) || (o.vendettaTargetId === tId);
       const dist = Math.abs(o.x - tx) + Math.abs(o.y - ty);
       if (isRival) {
-        o.mood = Math.min(100, (o.mood || 50) + 12);
+        o.prideTimer = Math.max(o.prideTimer || 0, 80);
+        o.mood = 'Proud';
         if (o.adjustPsyche) o.adjustPsyche(6, 'personal');
         o.griefTimer = 0;
         if (o.addJournal) o.addJournal(this, `Secretly relieved when lightning struck down rival ${tName}.`);
@@ -4260,7 +4262,8 @@ window.Sim = window.Sim || {};
     slot.targetId = culprit.id;
     culprit.pilloryTomatoesHit = (culprit.pilloryTomatoesHit || 0) + 1;
     culprit.hitFlash = 4;
-    culprit.mood = Math.max(0, (culprit.mood || 50) - 2);
+    culprit.anxiousTimer = Math.max(culprit.anxiousTimer || 0, 40);
+    culprit.mood = 'Anxious';
     if (culprit.adjustPsyche) culprit.adjustPsyche(-1, 'personal');
     const barks = ['Hey! Who threw that?!', 'Watch the face!', 'Not another tomato!', 'Where did THAT come from?!'];
     if (culprit.say) culprit.say(barks[culprit.pilloryTomatoesHit % barks.length], 'alarm', true);

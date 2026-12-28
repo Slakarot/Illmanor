@@ -22,7 +22,7 @@ function test(name, fn) {
   console.log(`PASS: ${name}`);
 }
 
-test('1. All 32 src/*.js parse, BUILD_VERSION=v2.9.2, index.html ?v=313 & DOM hooks, PATCH_NOTES[0]=v2.9.2', () => {
+test('1. All 32 src/*.js parse, BUILD_VERSION=v2.9.2, index.html ?v=314 & DOM hooks, PATCH_NOTES[0]=v2.9.2', () => {
   const parsed = loadSim.verifyAllScriptsParse();
   assert.strictEqual(parsed.length, 32, `expected 32 src/*.js files, got ${parsed.length}`);
   const ctx = createSimContext(920);
@@ -30,9 +30,9 @@ test('1. All 32 src/*.js parse, BUILD_VERSION=v2.9.2, index.html ?v=313 & DOM ho
   assert.strictEqual(ctx.Sim.PATCH_NOTES[0].version, 'v2.9.2');
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.ok(html.includes('<title>Illmanor — v2.9.2</title>'), 'index.html title must show v2.9.2');
-  const v313 = html.match(/\?v=313/g) || [];
-  assert.ok(v313.length >= 33, `expected >= 33 ?v=313 tags, got ${v313.length}`);
-  assert.strictEqual((html.match(/\?v=312/g) || []).length, 0, 'no stale ?v=312 tags should remain');
+  const v314 = html.match(/\?v=314/g) || [];
+  assert.ok(v314.length >= 33, `expected >= 33 ?v=314 tags, got ${v314.length}`);
+  assert.strictEqual((html.match(/\?v=313/g) || []).length, 0, 'no stale ?v=313 tags should remain');
   assert.ok(html.includes('id="petition-card"'), 'index.html must include #petition-card');
   assert.ok(html.includes('id="marks-breakdown-tip"'), 'index.html must include #marks-breakdown-tip');
 });

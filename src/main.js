@@ -1803,6 +1803,8 @@ window.Sim = window.Sim || {};
     }
     if (App.syncZoningToolbarUi) App.syncZoningToolbarUi();
     if (App.syncSurveyBannerUi) App.syncSurveyBannerUi();
+    clampCamera();
+    syncCameraUi();
     renderInspector();
     renderRoster();
     renderWorldStats();

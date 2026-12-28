@@ -221,7 +221,8 @@ test('5. Renderer overlay smoke test: drawFrontierOverlay & drawFloatingLabels d
   const mockCtx2d = {
     font: '', textAlign: '', textBaseline: '', fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1,
     save() {}, restore() {}, fillRect() {}, strokeRect() {}, beginPath() {}, closePath() {},
-    moveTo() {}, lineTo() {}, arc() {}, arcTo() {}, quadraticCurveTo() {}, ellipse() {},
+    moveTo() {}, lineTo() {}, arc() {}, arcTo() {}, quadraticCurveTo() {}, bezierCurveTo() {}, ellipse() {},
+    scale() {}, translate() {}, rotate() {}, rect() {}, clip() {},
     fill() {}, stroke() {}, setLineDash() {}, fillText() {}, clearRect() {}, drawImage() {},
     measureText(s) { return { width: String(s || '').length * 6 }; },
     createRadialGradient() { return { addColorStop() {} }; },
@@ -243,6 +244,17 @@ test('5. Renderer overlay smoke test: drawFrontierOverlay & drawFloatingLabels d
     goldenTorchGlowSprite: makeCanvas(64, 64),
     SNOW_LUT_BASE: [], SNOW_LUT_HI: [], SNOW_LUT_SHAD: [], W_TREE_CELL: 32,
     MAX_LIGHTS: 256, _lightX: new Float32Array(256), _lightY: new Float32Array(256), _lightR: new Float32Array(256), _lightKind: new Uint8Array(256),
+    _occupiedRooms: new Uint8Array(512),
+    ensureSeasonalAtlas() {},
+    reconcileTrackedNpcDeaths() {},
+    particles: [], MAX_PARTICLES: 0,
+    deathMarkers: [], MAX_DEATH_MARKERS: 0,
+    pings: [], MAX_PINGS: 0,
+    eurekaRings: [], MAX_EUREKA_RINGS: 0,
+    AUTUMN_LEAF_COLORS: ['#b45309'],
+    PIN_PALETTE: ['#fbbf24'],
+    tileHash: (x, y) => ((x * 73856093) ^ (y * 19349663)) >>> 0,
+    frameDt: 1 / 60,
     camera: { x: 32, y: 24, w: 112, h: 68, zoom: 1.0 },
     frontierSignHits: Array.from({ length: 8 }, () => ({ active: false })),
     hoverFrontierChunkId: '',
@@ -258,6 +270,11 @@ test('5. Renderer overlay smoke test: drawFrontierOverlay & drawFloatingLabels d
 
   world.marketDay = { active: true, phase: 'open', x: 80, y: 56, stallX: 80, stallY: 56, rx: 80, ry: 56, facing: 1, stockDecor: 2 };
   r.drawMarketDay(16, 0.016);
+  // Exercise full draw() across all 3 viewModes to catch missing cross-module renderer exports
+  for (const vm of ['normal', 'danger', 'turf']) {
+    mockApp.viewMode = vm;
+    r.draw();
+  }
   r.drawFloatingLabels(16);
   let remaining = 0;
   for (let i = 0; i < world.marksPopups.length; i++) {

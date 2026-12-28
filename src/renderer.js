@@ -767,7 +767,7 @@ window.Sim = window.Sim || {};
       drawDroppedCoins, drawPatrolSurgeOverlay, drawSmiteStrikes, drawIndustrialWorkshops,
       drawAnvilDrops, drawDistrictZonesOverlay, drawZoneFlashes, drawFloatingLabels,
       drawPlacementGhost, clearTomatoFx, clearAnvilFx, spawnAnvilFx, clearSmiteFx, spawnSmiteFx,
-      drawFrontierOverlay
+      drawFrontierOverlay, drawStoryLegend, DANGER_LEGEND_LABELS, DANGER_LEGEND_COLORS, TURF_LEGEND_LABELS, TURF_LEGEND_COLORS
     } = overlays;
 
   function spawnEurekaRing(gx, gy, npcId = 0) {

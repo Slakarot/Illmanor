@@ -2760,12 +2760,14 @@ window.Sim = window.Sim || {};
 
     // --- PASS 1A: SINGLE GPU BLIT OF PRE-BAKED TERRAIN + 16-STEP SNOWPACK + WALLS ---
     const cam = App.camera;
+    const camZoom = (cam && Number.isFinite(cam.zoom) && cam.zoom > 1.0001) ? cam.zoom : 1.0;
     const camX = (cam && Number.isFinite(cam.x)) ? cam.x : 0;
     const camY = (cam && Number.isFinite(cam.y)) ? cam.y : 0;
     const camW = (cam && Number.isFinite(cam.w)) ? cam.w : (canvas.width / S);
     const camH = (cam && Number.isFinite(cam.h)) ? cam.h : (canvas.height / S);
     ctx.save();
     ctx.imageSmoothingEnabled = false;
+    if (camZoom > 1.0001) ctx.scale(camZoom, camZoom);
     ctx.translate(-camX * S, -camY * S);
     ctx.drawImage(terrainCacheCanvas, 0, 0);
 

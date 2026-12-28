@@ -515,6 +515,7 @@ window.Sim = window.Sim || {};
   const panKeys = { up: false, down: false, left: false, right: false };
 
   function canPanCamera() {
+    if (App.camera && App.camera.zoom > 1.0001) return true;
     if (!App.world || !App.world.unlockedBounds) return false;
     const ub = App.world.unlockedBounds;
     return (ub.maxX - ub.minX) > VIEW_W || (ub.maxY - ub.minY) > VIEW_H;
@@ -538,10 +539,10 @@ window.Sim = window.Sim || {};
 
   function clampCamera() {
     const cam = App.camera;
-    // v2.9.2: Lock zoom at crisp 1:1 pixel ratio; pan strictly within unlocked Frontier bounds
-    cam.zoom = 1.0;
-    cam.w = VIEW_W;
-    cam.h = VIEW_H;
+    // v2.9.2: Floor minimum zoom at 1.0x (1.0x-4.5x zoom-in preserved); pan strictly within unlocked Frontier bounds
+    cam.zoom = (!Number.isFinite(cam.zoom) || cam.zoom <= 1.0001) ? 1.0 : Math.max(1.0, Math.min(4.5, cam.zoom));
+    cam.w = VIEW_W / cam.zoom;
+    cam.h = VIEW_H / cam.zoom;
     const ub = (App.world && App.world.unlockedBounds)
       ? App.world.unlockedBounds
       : { minX: (cfg.FRONTIER ? cfg.FRONTIER.PAD_X : 0), minY: (cfg.FRONTIER ? cfg.FRONTIER.PAD_Y : 0), maxX: (cfg.FRONTIER ? cfg.FRONTIER.PAD_X + cfg.FRONTIER.STARTER_W : cfg.GRID_W), maxY: (cfg.FRONTIER ? cfg.FRONTIER.PAD_Y + cfg.FRONTIER.STARTER_H : cfg.GRID_H) };
@@ -559,16 +560,16 @@ window.Sim = window.Sim || {};
     if (!camResetBtn) return;
     const cam = App.camera;
     const hasFrontier = App.world && (App.world.frontierPurchasedCount || 0) > 0;
-    const label = cam.followNpcId > 0 ? '\u2316 Follow' : (hasFrontier ? '\u2316 Valley' : '\uD83D\uDD0D 1.0x');
+    const label = `\uD83D\uDD0D ${cam.zoom.toFixed(1)}x`;
     if (camResetBtn.textContent !== label) camResetBtn.textContent = label;
-    const isActive = cam.followNpcId > 0 || hasFrontier;
+    const isActive = cam.zoom > 1.01 || cam.followNpcId > 0 || hasFrontier;
     camResetBtn.classList.toggle('is-zoomed', isActive);
     if (cam.followNpcId > 0) {
       const fNpc = App.npcs[cam.followNpcId - 1];
       const fName = (fNpc && fNpc.alive) ? fNpc.name : 'Villager';
-      camResetBtn.title = `Following ${fName} — Click or press Home/0 to center on valley`;
+      camResetBtn.title = `Following ${fName} — Click or press Home/0 to reset to 1.0x`;
     } else {
-      camResetBtn.title = 'Center Camera on Valley (Home or 0) • Pan with WASD/Arrows or Right/Middle-drag';
+      camResetBtn.title = 'Scroll to zoom (1.0x–4.5x) • Pan with WASD/Arrows or drag • Click or press Home/0 to reset';
     }
     updateCanvasCursor();
   }
@@ -626,7 +627,10 @@ window.Sim = window.Sim || {};
       return false;
     }
     cam.followNpcId = npc.id;
-    cam.zoom = 1.0;
+    if (cam.zoom < 2.6) cam.zoom = 2.8;
+    clampCamera();
+    cam.x = (npc.rx + 0.5) - cam.w * 0.5;
+    cam.y = (npc.ry + 0.5) - cam.h * 0.5;
     cam.panTargetX = null;
     cam.panTargetY = null;
     clampCamera();
@@ -656,10 +660,13 @@ window.Sim = window.Sim || {};
     }
   }
 
-  function focusCameraOnTile(gx, gy) {
+  function focusCameraOnTile(gx, gy, minZoom = 0) {
     const cam = App.camera;
-    cam.zoom = 1.0;
+    if (minZoom > 0 && cam.zoom < minZoom) {
+      cam.zoom = Math.min(3.5, Math.max(1.0, minZoom));
+    }
     cam.followNpcId = 0;
+    clampCamera();
     cam.panTargetX = gx - cam.w * 0.5;
     cam.panTargetY = gy - cam.h * 0.5;
     clampCamera();
@@ -1531,7 +1538,7 @@ window.Sim = window.Sim || {};
         const cy = (sumSpawnY / spawned) + 0.5;
         App.attractAnchorX = cx;
         App.attractAnchorY = cy;
-        App.camera.zoom = 1.0;
+        App.camera.zoom = sAttract ? 1.65 : 1.6;
         clampCamera();
         App.camera.x = cx - App.camera.w * 0.5;
         App.camera.y = cy - App.camera.h * 0.5;
@@ -1613,7 +1620,7 @@ window.Sim = window.Sim || {};
         App._surveyPendingOpts = { seed: requestedSeed, vibe: requestedVibe, activePerks, attractMode: false };
         App.attractAnchorX = (App.world.spawnAnchorX || (App.world.w >> 1)) + 0.5;
         App.attractAnchorY = (App.world.spawnAnchorY || (App.world.h >> 1)) + 0.5;
-        App.camera.zoom = 1.0;
+        App.camera.zoom = 1.25;
         clampCamera();
         App.camera.x = App.attractAnchorX - App.camera.w * 0.5;
         App.camera.y = App.attractAnchorY - App.camera.h * 0.5;
@@ -1830,18 +1837,37 @@ window.Sim = window.Sim || {};
   canvas.addEventListener('wheel', (e) => {
     if (!App.world || App.inMainMenu) return;
     e.preventDefault();
-    // v2.9.2: Zoom locked at 1.0x for crisp pixel art; scroll pans smoothly when Frontier expands
+    const pt = screenToWorld(e.clientX, e.clientY);
+    if (!pt) return;
     const cam = App.camera;
-    if (canPanCamera()) {
-      cam.followNpcId = 0;
-      cam.panTargetX = null;
-      cam.panTargetY = null;
-      const sx = e.shiftKey ? e.deltaY : e.deltaX;
-      const sy = e.shiftKey ? 0 : e.deltaY;
-      cam.x += (sx || 0) * 0.04;
-      cam.y += (sy || 0) * 0.04;
-      clampCamera();
-      syncCameraUi();
+    const worldTileX = cam.x + (pt.canvasX / S0) / cam.zoom;
+    const worldTileY = cam.y + (pt.canvasY / S0) / cam.zoom;
+    const dy = Math.max(-180, Math.min(180, e.deltaY));
+    let nextZoom = Math.max(1.0, Math.min(4.5, cam.zoom * Math.exp(-dy * 0.0015)));
+    if (nextZoom <= 1.01 && e.deltaY > 0) nextZoom = 1.0;
+    cam.zoom = nextZoom;
+    cam.panTargetX = null;
+    cam.panTargetY = null;
+    cam.x = worldTileX - (pt.canvasX / S0) / cam.zoom;
+    cam.y = worldTileY - (pt.canvasY / S0) / cam.zoom;
+    clampCamera();
+    syncCameraUi();
+    if (!App._tutCamNotified) {
+      App._tutCamNotified = true;
+      if (Sim.Tutorial && Sim.Tutorial.onAction) Sim.Tutorial.onAction('camera_pan');
+    }
+
+    const after = screenToWorld(e.clientX, e.clientY);
+    if (after) {
+      App.hoverClientX = e.clientX;
+      App.hoverClientY = e.clientY;
+      if (after.tx !== App.hoverX || after.ty !== App.hoverY) {
+        App.hoverX = after.tx;
+        App.hoverY = after.ty;
+        updateTileHoverTooltip(after.tx, after.ty, e.clientX, e.clientY);
+      } else if (App.hoverHasTooltip) {
+        positionTileHoverTooltip(e.clientX, e.clientY);
+      }
     }
   }, { passive: false });
 
@@ -1900,7 +1926,7 @@ window.Sim = window.Sim || {};
       dragState.startCamY = App.camera.y;
       hideTileHoverTooltip();
       updateCanvasCursor();
-    } else if (e.button === 0 && App.camera.zoom > 1.0001) {
+    } else if (e.button === 0 && canPanCamera()) {
       const lb = (App.viewMode === 'danger' || App.viewMode === 'turf') ? App.legendHitBox : null;
       if (lb) {
         const pt = screenToWorld(e.clientX, e.clientY);
@@ -2595,11 +2621,14 @@ window.Sim = window.Sim || {};
     const cam = App.camera;
     if (App.inMainMenu) {
       App.attractPhase = (App.attractPhase || 0) + dt * 0.14;
-      cam.zoom = 1.0;
+      if (cam.zoom < 1.55) {
+        cam.zoom = 1.65;
+        clampCamera();
+      }
       const ax = Number.isFinite(App.attractAnchorX) ? App.attractAnchorX : (cfg.GRID_W * 0.5);
       const ay = Number.isFinite(App.attractAnchorY) ? App.attractAnchorY : (cfg.GRID_H * 0.5);
-      const targetX = ax + Math.sin(App.attractPhase) * 3.0 - cam.w * 0.5;
-      const targetY = ay + Math.cos(App.attractPhase * 0.7) * 2.0 - cam.h * 0.5;
+      const targetX = ax + Math.sin(App.attractPhase) * 5.0 - cam.w * 0.5;
+      const targetY = ay + Math.cos(App.attractPhase * 0.7) * 3.0 - cam.h * 0.5;
       const alpha = 1 - Math.exp(-1.5 * dt);
       cam.x += (targetX - cam.x) * alpha;
       cam.y += (targetY - cam.y) * alpha;
@@ -2613,7 +2642,7 @@ window.Sim = window.Sim || {};
       cam.panTargetX = null;
       cam.panTargetY = null;
       if (canPanCamera()) {
-        const panSpeed = 36;
+        const panSpeed = 32 / cam.zoom;
         cam.x += dx * panSpeed * dt;
         cam.y += dy * panSpeed * dt;
         clampCamera();

@@ -184,6 +184,7 @@ Sim.World = class World {
     this._derelictEstateCount = 0;
     this.abandonedSites = [];
     this._nextAbandonedSiteId = 1;
+    this.civicSiteCooldowns = [];
     this._inConnectivityPass = false;
     this._estateResCache = Object.create(null);
     this._estateResCacheTick = -999;
@@ -1330,6 +1331,9 @@ Sim.World = class World {
     this._lastCommonerMigrationDay = 0;
     this.stats.dirtPaths = 0;
     this.stats.cobbleRoads = 0;
+    this.abandonedSites = [];
+    this._nextAbandonedSiteId = 1;
+    this.civicSiteCooldowns = [];
     this.gaolEstateId = 0;
     this.gaol = null;
     this.gaolProject = null;
@@ -1730,9 +1734,11 @@ Sim.World = class World {
         }
       }
     }
+    this._generatingMap = false;
+    if (this.rebuildUnlockedTileGrid) this.rebuildUnlockedTileGrid();
     this._landCompDirty = true;
     this.recalculateLandConnectivity();
-    this._generatingMap = false;
+    this.ensureStartingQuadrantResources();
     this.seedInitialWildlife();
     if (this.seedInitialFishShoals) this.seedInitialFishShoals();
   }
@@ -2214,6 +2220,179 @@ Sim.World = class World {
         }
       }
     }
+  }
+
+  // v2.9.6c: Deterministic starting-quadrant resource safety net strictly within initial unlocked bounds
+  ensureStartingQuadrantResources() {
+    const T = Sim.CONFIG.TILES;
+    const W = this.w;
+    const H = this.h;
+    if (!this.grid || !this.grid.length) return { stoneAdded: 0, treeAdded: 0, berryAdded: 0 };
+
+    const ub = this.unlockedBounds || { minX: 0, minY: 0, maxX: W, maxY: H };
+    const x0B = Math.max(0, ub.minX | 0);
+    const y0B = Math.max(0, ub.minY | 0);
+    const x1B = Math.min(W, ub.maxX | 0);
+    const y1B = Math.min(H, ub.maxY | 0);
+    const xMin = Math.max(2, x0B + 2);
+    const xMax = Math.min(W - 3, x1B - 3);
+    const yMin = Math.max(2, y0B + 2);
+    const yMax = Math.min(H - 3, y1B - 3);
+    if (xMin >= xMax || yMin >= yMax) return { stoneAdded: 0, treeAdded: 0, berryAdded: 0 };
+
+    const ax = this.spawnAnchorX;
+    const ay = this.spawnAnchorY;
+    const ug = this.unlockedTileGrid;
+    const comp = this.landCompGrid;
+    const spawnComp = (comp && this.inBounds(ax, ay) && comp[ay * W + ax] > 0)
+      ? comp[ay * W + ax]
+      : (this._primaryLandComp || 1);
+
+    const isUnlocked = (x, y) => {
+      if (!this.inBounds(x, y)) return false;
+      const idx = y * W + x;
+      if (ug && ug[idx] === 0) return false;
+      const t = this.grid[y][x];
+      return Boolean(t && !t.frontierLocked);
+    };
+    const isWalkableFloor = (tp) => (
+      tp === T.GRASS || tp === T.DIRT || tp === T.BERRY_BUSH || tp === T.HERB_PATCH
+    );
+    const isBridge = (tp) => (
+      tp === T.STONE_BRIDGE || tp === T.WOOD_BRIDGE || tp === T.STONE_BRIDGE_H || tp === T.WOOD_BRIDGE_H
+    );
+
+    const isTileAccessibleOnSpawnComp = (x, y, allowSelfWalkable) => {
+      if (!isUnlocked(x, y)) return false;
+      const idx = y * W + x;
+      if (allowSelfWalkable && (!comp || comp[idx] === spawnComp)) return true;
+      for (let d = 0; d < 4; d++) {
+        const nx = d === 0 ? x + 1 : (d === 1 ? x - 1 : x);
+        const ny = d === 2 ? y + 1 : (d === 3 ? y - 1 : y);
+        if (!isUnlocked(nx, ny)) continue;
+        const nIdx = ny * W + nx;
+        const nt = this.grid[ny][nx];
+        if (nt && isWalkableFloor(nt.type) && (!comp || comp[nIdx] === spawnComp)) return true;
+      }
+      return false;
+    };
+
+    let stoneCount = 0;
+    let treeCount = 0;
+    let berryCount = 0;
+    for (let y = y0B; y < y1B; y++) {
+      const row = this.grid[y];
+      if (!row) continue;
+      for (let x = x0B; x < x1B; x++) {
+        const t = row[x];
+        if (!t || t.frontierLocked) continue;
+        const tp = t.type;
+        if (tp === T.STONE_NODE) {
+          if (isTileAccessibleOnSpawnComp(x, y, false)) stoneCount++;
+        } else if (tp === T.TREE) {
+          if (isTileAccessibleOnSpawnComp(x, y, false)) treeCount++;
+        } else if (tp === T.BERRY_BUSH) {
+          if (isTileAccessibleOnSpawnComp(x, y, true)) berryCount++;
+        }
+      }
+    }
+
+    const canStampResourceAt = (x, y, campRx, campRy, nonWalkable) => {
+      if (x < xMin || x > xMax || y < yMin || y > yMax) return false;
+      if (Math.abs(x - ax) <= campRx && Math.abs(y - ay) <= campRy) return false;
+      if (!isUnlocked(x, y)) return false;
+      const idx = y * W + x;
+      if (comp && comp[idx] !== spawnComp) return false;
+      const t = this.grid[y][x];
+      if (!t || (t.type !== T.GRASS && t.type !== T.DIRT)) return false;
+
+      let walkAdj = 0;
+      let nonWalkE = false, nonWalkW = false, nonWalkN = false, nonWalkS = false;
+      for (let d = 0; d < 4; d++) {
+        const nx = d === 0 ? x + 1 : (d === 1 ? x - 1 : x);
+        const ny = d === 2 ? y + 1 : (d === 3 ? y - 1 : y);
+        if (!this.inBounds(nx, ny)) {
+          if (d === 0) nonWalkE = true;
+          else if (d === 1) nonWalkW = true;
+          else if (d === 2) nonWalkS = true;
+          else nonWalkN = true;
+          continue;
+        }
+        const nt = this.grid[ny][nx];
+        if (!nt) continue;
+        if (isBridge(nt.type)) return false;
+        const nIdx = ny * W + nx;
+        const okWalk = !nt.frontierLocked && (!ug || ug[nIdx] === 1) && isWalkableFloor(nt.type) && (!comp || comp[nIdx] === spawnComp);
+        if (okWalk) walkAdj++;
+        if (nonWalkable && (!nt.type || !nt.type.walkable || nt.type === T.WATER || nt.type === T.CLIFF)) {
+          if (d === 0) nonWalkE = true;
+          else if (d === 1) nonWalkW = true;
+          else if (d === 2) nonWalkS = true;
+          else nonWalkN = true;
+        }
+      }
+      if (walkAdj < (nonWalkable ? 2 : 1)) return false;
+      if (nonWalkable && ((nonWalkE && nonWalkW) || (nonWalkN && nonWalkS))) return false;
+      return true;
+    };
+
+    const stampClusters = (tileDef, needed, clusterMin, clusterMax, rad, campRx, campRy, nonWalkable, preferOuter) => {
+      if (needed <= 0) return 0;
+      let placed = 0;
+      const spanW = xMax - xMin + 1;
+      const spanH = yMax - yMin + 1;
+      const maxAttempts = Math.max(24, needed * 8);
+      for (let a = 0; a < maxAttempts && placed < needed; a++) {
+        const cx = xMin + Math.floor(Math.random() * spanW);
+        const cy = yMin + Math.floor(Math.random() * spanH);
+        if (preferOuter && a < (maxAttempts >> 1) && Math.hypot(cx - ax, cy - ay) < 10) continue;
+        if (!canStampResourceAt(cx, cy, campRx, campRy, nonWalkable)) continue;
+        const targetSize = Math.min(needed - placed, clusterMin + Math.floor(Math.random() * (clusterMax - clusterMin + 1)));
+        let clusterPlaced = 0;
+        const tries = targetSize * 6;
+        for (let i = 0; i < tries && clusterPlaced < targetSize && placed < needed; i++) {
+          const tx = i === 0 ? cx : (cx + Math.floor((Math.random() - 0.5) * (rad * 2 + 1)));
+          const ty = i === 0 ? cy : (cy + Math.floor((Math.random() - 0.5) * (rad * 2 + 1)));
+          if (!canStampResourceAt(tx, ty, campRx, campRy, nonWalkable)) continue;
+          this.setTile(tx, ty, tileDef);
+          clusterPlaced++;
+          placed++;
+        }
+      }
+      // Deterministic scan fallback for cramped maps (e.g., crag_pass / river_isle)
+      for (let pass = 0; pass < 2 && placed < needed; pass++) {
+        const rx = pass === 0 ? campRx : Math.min(campRx, 4);
+        const ry = pass === 0 ? campRy : Math.min(campRy, 4);
+        for (let y = yMin; y <= yMax && placed < needed; y++) {
+          for (let x = xMin; x <= xMax && placed < needed; x++) {
+            if (!canStampResourceAt(x, y, rx, ry, pass === 0 ? nonWalkable : false)) continue;
+            this.setTile(x, y, tileDef);
+            placed++;
+          }
+        }
+      }
+      return placed;
+    };
+
+    const MIN_STONE = 16;
+    const MIN_TREES = 45;
+    const MIN_BERRIES = 14;
+    const stoneAdded = stoneCount < MIN_STONE
+      ? stampClusters(T.STONE_NODE, MIN_STONE - stoneCount, 5, 7, 2, 7, 5, true, true)
+      : 0;
+    const treeAdded = treeCount < MIN_TREES
+      ? stampClusters(T.TREE, MIN_TREES - treeCount, 8, 12, 3, 6, 5, true, false)
+      : 0;
+    const berryAdded = berryCount < MIN_BERRIES
+      ? stampClusters(T.BERRY_BUSH, MIN_BERRIES - berryCount, 4, 6, 2, 4, 4, false, false)
+      : 0;
+
+    if (stoneAdded > 0 || treeAdded > 0 || berryAdded > 0) {
+      this._landCompDirty = true;
+      this.recalculateLandConnectivity();
+      this.terrainDirty = true;
+    }
+    return { stoneAdded, treeAdded, berryAdded };
   }
 
   pickFoundingSpawnTiles(count) {

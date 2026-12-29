@@ -1119,9 +1119,23 @@ window.Sim = window.Sim || {};
 
       // 1. Construct Basic 4x3 Blacksmith's Smithy workshop in Craft Zone (unzoned fallback; bare bloomery if no 4x3 fits)
       if (!bloomery) {
-        const smithySite = (world.planIndustrialWorkshopSite && world.completeIndustrialWorkshop)
-          ? world.planIndustrialWorkshopSite('smithy', npcs, this)
-          : null;
+        let smithySite = null;
+        const cachedSmithy = this._smithySite;
+        if (cachedSmithy && cachedSmithy.kind === 'smithy' &&
+            (world.tickCount - (cachedSmithy.plannedTick || 0)) < 240 &&
+            (!world.isFootprintClear || world.isFootprintClear(cachedSmithy.x0, cachedSmithy.y0, cachedSmithy.w, cachedSmithy.h, { alleyPad: 1, allowTreesAndBushes: true, npcs }))) {
+          smithySite = cachedSmithy;
+        } else if (world.tickCount >= (this._smithyPlanRetryTick || 0) &&
+                   world.planIndustrialWorkshopSite && world.completeIndustrialWorkshop) {
+          smithySite = world.planIndustrialWorkshopSite('smithy', npcs, this);
+          if (smithySite) {
+            smithySite.plannedTick = world.tickCount;
+            this._smithySite = smithySite;
+          } else {
+            this._smithySite = null;
+            this._smithyPlanRetryTick = world.tickCount + 180;
+          }
+        }
         if (smithySite) {
           if ((this.inventory.stone || 0) < 4) {
             if (needsPreHaulMealBreak()) return true;
@@ -1141,6 +1155,8 @@ window.Sim = window.Sim || {};
             this.inventory.stone -= 4;
             this.inventory.wood -= 2;
             world.completeIndustrialWorkshop('smithy', smithySite.x0, smithySite.y0, this, emitLog);
+            this._smithySite = null;
+            this._smithyPlanRetryTick = 0;
             this.action = "Built Blacksmith's Smithy!";
             this.say('My smithy is raised—time to forge iron for the valley!', 'eureka', true);
             this._didStationaryWork = true;
@@ -1151,6 +1167,8 @@ window.Sim = window.Sim || {};
             this.action = 'Heading to Craft Zone to build Smithy';
             return true;
           }
+          this._smithySite = null;
+          this._smithyPlanRetryTick = world.tickCount + 180;
           return false;
         }
         const ySpot = this.findOutdoorForgeYardSpot(world, 8);

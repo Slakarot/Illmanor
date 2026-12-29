@@ -163,6 +163,77 @@ window.Sim = window.Sim || {};
     return false;
   },
 
+  isTileInActiveCivicProject(x, y, pad = 0) {
+    const p = Math.max(0, pad | 0);
+    const inRect = (r) => Boolean(r && x >= r.x0 - p && x < r.x0 + r.w + p && y >= r.y0 - p && y < r.y0 + r.h + p);
+    if (inRect(this.gaolProject)) return true;
+    if (inRect(this.tavernProject)) return true;
+    if (this.mootHallProject) {
+      const mp = this.mootHallProject;
+      if (inRect(mp)) return true;
+      if (mp.forecourt) {
+        const fc = mp.forecourt;
+        if (x >= fc.minX - p && x <= fc.maxX + p && y >= fc.minY - p && y <= fc.maxY + p) return true;
+      } else {
+        const fcCx = (mp.doorX !== undefined && mp.doorX > 0) ? mp.doorX : (mp.x0 + (mp.w >> 1));
+        if (x >= fcCx - 2 - p && x <= fcCx + 2 + p && y >= mp.y0 + mp.h - p && y <= mp.y0 + mp.h + 1 + p) return true;
+      }
+    }
+    if (this.boardingHallProject) {
+      const bp = this.boardingHallProject;
+      if (inRect(bp)) return true;
+      if (bp.doorY === bp.y0 + bp.h - 1 && bp.doorX >= 0) {
+        if (x >= bp.doorX - 1 - p && x <= bp.doorX + 1 + p && y >= bp.doorY + 1 - p && y <= bp.doorY + 3 + p) return true;
+      }
+    }
+    if (inRect(this.cemeteryProject)) return true;
+    return false;
+  },
+
+  recordCivicSiteCooldown(kind, x0, y0, w = 1, h = 1, durationDays = 10) {
+    if (!kind) return;
+    if (!Array.isArray(this.civicSiteCooldowns)) this.civicSiteCooldowns = [];
+    const now = this.tickCount | 0;
+    const tpd = (Sim.CONFIG && Sim.CONFIG.TICKS_PER_DAY) || 840;
+    const untilTick = now + Math.max(1, Math.round(durationDays * tpd));
+    const list = this.civicSiteCooldowns;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const e = list[i];
+      if (!e || e.untilTick <= now) {
+        list.splice(i, 1);
+      } else if (e.kind === kind && e.x0 === (x0 | 0) && e.y0 === (y0 | 0)) {
+        e.w = w || 1;
+        e.h = h || 1;
+        e.untilTick = Math.max(e.untilTick, untilTick);
+        return;
+      }
+    }
+    if (list.length >= 24) list.shift();
+    list.push({ kind, x0: x0 | 0, y0: y0 | 0, w: w || 1, h: h || 1, untilTick });
+  },
+
+  getCivicSiteCooldownPenalty(kind, x0, y0, w = 1, h = 1) {
+    const list = this.civicSiteCooldowns;
+    if (!list || list.length === 0 || !kind) return 0;
+    const now = this.tickCount | 0;
+    const ax1 = x0 + (w || 1) - 1;
+    const ay1 = y0 + (h || 1) - 1;
+    let pen = 0;
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      if (!e || e.kind !== kind || e.untilTick <= now) continue;
+      if (Math.abs(x0 - e.x0) <= 2 && Math.abs(y0 - e.y0) <= 2) return Infinity;
+      const bx0 = e.x0 - 2;
+      const by0 = e.y0 - 2;
+      const bx1 = e.x0 + (e.w || 1) - 1 + 2;
+      const by1 = e.y0 + (e.h || 1) - 1 + 2;
+      if (!(ax1 < bx0 || x0 > bx1 || ay1 < by0 || y0 > by1)) {
+        pen += 260;
+      }
+    }
+    return pen;
+  },
+
   overlapsAnyPlannedProject(x0, y0, w, h, pad = 1, ignoreProj = null, npcs = null) {
     const ax0 = x0;
     const ay0 = y0;
@@ -236,6 +307,11 @@ window.Sim = window.Sim || {};
     if (this.overlapsAnyPlannedProject(x0, y0, w, h + extraSouth, Math.max(1, alleyPad), ignoreProj, npcs)) {
       return false;
     }
+    const checkGaol = ignoreKind !== 'gaol' && Boolean(this.gaolProject || this.gaolEstateId > 0 || (this.gaol && this.gaol.roomId > 0));
+    const checkTavern = ignoreKind !== 'tavern' && Boolean(this.tavern || this.tavernProject);
+    const checkMoot = ignoreKind !== 'moot' && Boolean(this.mootHall || this.mootHallProject);
+    const checkBoarding = ignoreKind !== 'boarding' && Boolean((this.boardingHalls && this.boardingHalls.length > 0) || this.boardingHallProject);
+    const checkCem = ignoreKind !== 'cemetery' && Boolean((this.cemetery || this.cemeteryProject) && this.isTileInCemeteryZone);
     const yEnd = y0 + h - 1 + extraSouth + alleyPad;
     const xEnd = x0 + w - 1 + alleyPad;
     for (let y = y0 - alleyPad; y <= yEnd; y++) {
@@ -267,11 +343,15 @@ window.Sim = window.Sim || {};
         const inFootprint = (x >= x0 && x < x0 + w && y >= y0 && y < y0 + h);
         const inExtraSouth = (extraSouth > 0 && x >= x0 && x < x0 + w && y >= y0 + h && y < y0 + h + extraSouth);
         const cPad = (inFootprint || inExtraSouth) ? 1 : 0;
-        if (ignoreKind !== 'gaol' && this.isTileInGaolZone(x, y, cPad)) return false;
-        if (ignoreKind !== 'tavern' && this.isTileInTavernZone(x, y, cPad)) return false;
-        if (ignoreKind !== 'moot' && this.isTileInMootHallZone(x, y, cPad, true)) return false;
-        if (ignoreKind !== 'boarding' && this.isTileInBoardingHallZone(x, y, cPad + 1, 3)) return false;
-        if (ignoreKind !== 'cemetery' && this.isTileInCemeteryZone && this.isTileInCemeteryZone(x, y, true)) return false;
+        if (checkGaol) {
+          if (this.isTileInGaolZone(x, y, cPad)) return false;
+        } else if (ignoreKind !== 'gaol' && this.ruinEstateGrid && this.ruinEstateGrid[idx] > 0 && this.isTileInGaolZone(x, y, cPad)) {
+          return false;
+        }
+        if (checkTavern && this.isTileInTavernZone(x, y, cPad)) return false;
+        if (checkMoot && this.isTileInMootHallZone(x, y, cPad, true)) return false;
+        if (checkBoarding && this.isTileInBoardingHallZone(x, y, cPad + 1, 3)) return false;
+        if (checkCem && this.isTileInCemeteryZone(x, y, true)) return false;
 
         if (inFootprint || inExtraSouth) {
           if ((this.isHardNaturalObstacle ? this.isHardNaturalObstacle(tp) : tp === T.STONE_NODE) ||
@@ -456,6 +536,8 @@ window.Sim = window.Sim || {};
                   if (sc > 0 && sc !== hubLandComp) continue;
                 }
                 if (this.overlapsAnyPlannedProject(x0, y0, mw, mh + 2, 1, null, npcs)) continue;
+                const cdPenZ = this.getCivicSiteCooldownPenalty ? this.getCivicSiteCooldownPenalty('moot', x0, y0, mw, mh) : 0;
+                if (cdPenZ === Infinity) continue;
                 let valid = true, treePen = 0, lotPen = 0, roadBonus = 0;
                 for (let y = y0 - 1; y <= fcMaxY && valid; y++) {
                   const rOff = y * W;
@@ -467,7 +549,7 @@ window.Sim = window.Sim || {};
                     const idx = rOff + x;
                     const gt = this.grid[y][x];
                     const tp = gt.type;
-                    if (gt.onFire || gt.isIndoors || this.isWallTile(tp) || this.isAnyDoorTile(tp) || tp === T.WATER || tp === T.CLIFF) { valid = false; break; }
+                    if (gt.frontierLocked || gt.onFire || gt.isIndoors || this.isWallTile(tp) || this.isAnyDoorTile(tp) || tp === T.WATER || tp === T.CLIFF) { valid = false; break; }
                     if ((this.roomGrid && this.roomGrid[idx] > 0) || (this.structureEstateGrid && this.structureEstateGrid[idx] > 0)) { valid = false; break; }
                     if (tp === T.WOOD_BRIDGE || tp === T.STONE_BRIDGE || tp === T.WOOD_BRIDGE_H || tp === T.STONE_BRIDGE_H) { valid = false; break; }
                     if (this.cemeteryGrid && this.cemeteryGrid[idx] > 0) { valid = false; break; }
@@ -495,7 +577,7 @@ window.Sim = window.Sim || {};
                 const munFrac = mainTotal > 0 ? (mainMun / mainTotal) : 0;
                 const zBonus = munFrac * 300 + (mainMun === mainTotal ? 80 : 0);
                 const spreadB = this.scoreZoneSpreadBonus ? this.scoreZoneSpreadBonus(x0, y0, mw, mh, npcs) : 0;
-                const score = 100 + zBonus + spreadB - distHub * 0.7 - treePen - lotPen + Math.min(8, roadBonus) + (mw >= 11 ? 6 : 0);
+                const score = 100 + zBonus + spreadB - cdPenZ - distHub * 0.7 - treePen - lotPen + Math.min(8, roadBonus) + (mw >= 11 ? 6 : 0);
                 if (score > bestScore) {
                   bestScore = score;
                   const benches = [];
@@ -523,6 +605,8 @@ window.Sim = window.Sim || {};
                 if (sc > 0 && sc !== hubLandComp) continue;
               }
               if (this.overlapsAnyPlannedProject(x0, y0, mw, mh + 2, 1, null, npcs)) continue;
+              const cdPenF = this.getCivicSiteCooldownPenalty ? this.getCivicSiteCooldownPenalty('moot', x0, y0, mw, mh) : 0;
+              if (cdPenF === Infinity) continue;
               let valid = true, treePen = 0, lotPen = 0, roadBonus = 0;
               for (let y = y0 - 1; y <= fcMaxY && valid; y++) {
                 const rOff = y * W;
@@ -534,7 +618,7 @@ window.Sim = window.Sim || {};
                   const idx = rOff + x;
                   const gt = this.grid[y][x];
                   const tp = gt.type;
-                  if (gt.onFire || gt.isIndoors || this.isWallTile(tp) || this.isAnyDoorTile(tp) || tp === T.WATER || tp === T.CLIFF) { valid = false; break; }
+                  if (gt.frontierLocked || gt.onFire || gt.isIndoors || this.isWallTile(tp) || this.isAnyDoorTile(tp) || tp === T.WATER || tp === T.CLIFF) { valid = false; break; }
                   if ((this.roomGrid && this.roomGrid[idx] > 0) || (this.structureEstateGrid && this.structureEstateGrid[idx] > 0)) { valid = false; break; }
                   if (tp === T.WOOD_BRIDGE || tp === T.STONE_BRIDGE || tp === T.WOOD_BRIDGE_H || tp === T.STONE_BRIDGE_H) { valid = false; break; }
                   if (this.cemeteryGrid && this.cemeteryGrid[idx] > 0) { valid = false; break; }
@@ -559,7 +643,7 @@ window.Sim = window.Sim || {};
               }
               if (!valid) continue;
               const distHub = Math.hypot((x0 + mw * 0.5) - hubX, (y0 + mh * 0.5) - hubY);
-              const score = 100 - distHub * 1.4 - treePen - lotPen + Math.min(8, roadBonus) + (mw >= 11 ? 6 : 0);
+              const score = 100 - cdPenF - distHub * 1.4 - treePen - lotPen + Math.min(8, roadBonus) + (mw >= 11 ? 6 : 0);
               if (score > bestScore) {
                 bestScore = score;
                 const benches = [];
@@ -617,6 +701,8 @@ window.Sim = window.Sim || {};
             if (this.overlapsAnyPlannedProject(x0, y0, mw, mh + 2, 1, null, npcs)) {
               continue;
             }
+            const cdPenU = this.getCivicSiteCooldownPenalty ? this.getCivicSiteCooldownPenalty('moot', x0, y0, mw, mh) : 0;
+            if (cdPenU === Infinity) continue;
 
             let valid = true;
             let treePen = 0;
@@ -632,7 +718,7 @@ window.Sim = window.Sim || {};
                 const idx = rOff + x;
                 const gt = this.grid[y][x];
                 const tp = gt.type;
-                if (gt.onFire || gt.isIndoors || this.isWallTile(tp) || this.isAnyDoorTile(tp) || tp === T.WATER || tp === T.CLIFF) {
+                if (gt.frontierLocked || gt.onFire || gt.isIndoors || this.isWallTile(tp) || this.isAnyDoorTile(tp) || tp === T.WATER || tp === T.CLIFF) {
                   valid = false;
                   break;
                 }
@@ -683,7 +769,7 @@ window.Sim = window.Sim || {};
             if (!valid) continue;
 
             const distHub = Math.hypot((x0 + mw * 0.5) - hubX, (y0 + mh * 0.5) - hubY);
-            const score = 100 - distHub * 1.4 - treePen - lotPen + Math.min(8, roadBonus) + (mw >= 11 ? 6 : 0);
+            const score = 100 - cdPenU - distHub * 1.4 - treePen - lotPen + Math.min(8, roadBonus) + (mw >= 11 ? 6 : 0);
             if (score > bestScore) {
               bestScore = score;
               const benches = [];

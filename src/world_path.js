@@ -2026,76 +2026,153 @@ window.Sim = window.Sim || {};
     return true;
   },
 
-  // v2.9.6: Zero-alloc spatial spread bonus so zoned districts distribute buildings instead of cramming into top-left corners
-  scoreZoneSpreadBonus(x0, y0, w, h, npcs = null) {
-    const W = this.w;
-    const H = this.h;
-    const maxR = 10;
-    const x1 = x0 + w - 1;
-    const y1 = y0 + h - 1;
-    const minY = Math.max(0, y0 - maxR);
-    const maxY = Math.min(H - 1, y1 + maxR);
-    const minX = Math.max(0, x0 - maxR);
-    const maxX = Math.min(W - 1, x1 + maxR);
-    let minStructDist = maxR + 1;
-    let nearRoad = false;
+  // v2.9.6d: Pre-allocated flat typed-array box cache for O(buildings) spread scoring (zero grid scans, zero per-call allocs)
+  ensureZoneSpreadCache(npcs = null) {
+    const rev = this._roomsRevision | 0;
+    if (this._spreadBoxX0 && this._spreadCacheTick === this.tickCount && this._spreadCacheRev === rev) {
+      return this._spreadBoxCount | 0;
+    }
+    let cap = this._spreadBoxX0 ? this._spreadBoxX0.length : 0;
+    if (cap < 256) {
+      cap = 256;
+      this._spreadBoxX0 = new Int16Array(cap);
+      this._spreadBoxY0 = new Int16Array(cap);
+      this._spreadBoxX1 = new Int16Array(cap);
+      this._spreadBoxY1 = new Int16Array(cap);
+    }
+    let count = 0;
+    const pushBox = (x0, y0, x1, y1) => {
+      if (count >= cap) {
+        const nextCap = cap << 1;
+        const nx0 = new Int16Array(nextCap); nx0.set(this._spreadBoxX0);
+        const ny0 = new Int16Array(nextCap); ny0.set(this._spreadBoxY0);
+        const nx1 = new Int16Array(nextCap); nx1.set(this._spreadBoxX1);
+        const ny1 = new Int16Array(nextCap); ny1.set(this._spreadBoxY1);
+        this._spreadBoxX0 = nx0;
+        this._spreadBoxY0 = ny0;
+        this._spreadBoxX1 = nx1;
+        this._spreadBoxY1 = ny1;
+        cap = nextCap;
+      }
+      this._spreadBoxX0[count] = x0;
+      this._spreadBoxY0[count] = y0;
+      this._spreadBoxX1[count] = x1;
+      this._spreadBoxY1[count] = y1;
+      count++;
+    };
 
-    const seg = this.structureEstateGrid;
-    const rg = this.roomGrid;
-    const roadG = this.roadGrid;
-    for (let y = minY; y <= maxY; y++) {
-      const off = y * W;
-      const dy = y < y0 ? (y0 - y) : (y > y1 ? (y - y1) : 0);
-      const row = this.grid[y];
-      for (let x = minX; x <= maxX; x++) {
-        const dx = x < x0 ? (x0 - x) : (x > x1 ? (x - x1) : 0);
-        const dist = dx > dy ? dx : dy;
-        if (dist === 0) continue;
-        const idx = off + x;
-        if (!nearRoad && dist <= 3 && roadG && roadG[idx] > 0) nearRoad = true;
-        if (dist < minStructDist) {
-          const t = row[x];
-          const hasStruct = (seg && seg[idx] > 0) || (rg && rg[idx] > 0) ||
-            (t && (t.industrialWorkshopId > 0 || (this.isWallTile && this.isWallTile(t.type))));
-          if (hasStruct) minStructDist = dist;
-        }
+    if (Array.isArray(this.estates)) {
+      for (let i = 0; i < this.estates.length; i++) {
+        const est = this.estates[i];
+        if (!est) continue;
+        pushBox((est.minX | 0) - 1, (est.minY | 0) - 1, (est.maxX | 0) + 1, (est.maxY | 0) + 1);
       }
     }
-
-    // Check active planned projects for spacing distance too
-    const checkProj = (p) => {
-      if (!p) return;
-      const px0 = p.x0;
-      const py0 = p.y0;
-      const pw = p.w || 1;
-      const ph = p.h || 1;
-      if (typeof px0 !== 'number' || typeof py0 !== 'number') return;
-      const px1 = px0 + pw - 1;
-      const py1 = py0 + ph - 1;
-      const dx = px1 < x0 ? (x0 - px1) : (px0 > x1 ? (px0 - x1) : 0);
-      const dy = py1 < y0 ? (y0 - py1) : (py0 > y1 ? (py0 - y1) : 0);
-      const dist = dx > dy ? dx : dy;
-      if (dist < minStructDist) minStructDist = dist;
+    if (Array.isArray(this.industrialWorkshops)) {
+      for (let i = 0; i < this.industrialWorkshops.length; i++) {
+        const ws = this.industrialWorkshops[i];
+        if (!ws) continue;
+        const wx0 = ws.x0 | 0;
+        const wy0 = ws.y0 | 0;
+        pushBox(wx0, wy0, wx0 + (ws.w || 3) - 1, wy0 + (ws.h || 3) - 1);
+      }
+    }
+    const pushProj = (p) => {
+      if (!p || typeof p.x0 !== 'number' || typeof p.y0 !== 'number') return;
+      const px0 = p.x0 | 0;
+      const py0 = p.y0 | 0;
+      pushBox(px0, py0, px0 + (p.w || 1) - 1, py0 + (p.h || 1) - 1);
     };
-    checkProj(this.mootHallProject);
-    checkProj(this.tavernProject);
-    checkProj(this.gaolProject);
-    checkProj(this.boardingHallProject);
+    pushProj(this.mootHallProject);
+    pushProj(this.tavernProject);
+    pushProj(this.gaolProject);
+    pushProj(this.boardingHallProject);
     const roster = npcs || this._npcsRef;
     if (roster) {
       for (let i = 0; i < roster.length; i++) {
         const o = roster[i];
-        if (o && o.alive && o.homeProject && !(o.homeProject.x0 === x0 && o.homeProject.y0 === y0)) {
-          checkProj(o.homeProject);
+        if (o && o.alive && o.homeProject) pushProj(o.homeProject);
+      }
+    }
+
+    this._spreadBoxCount = count;
+    this._spreadCacheTick = this.tickCount;
+    this._spreadCacheRev = rev;
+    return count;
+  },
+
+  // v2.9.6 / v2.9.6d: Zero-alloc spatial spread bonus using cached flat building boxes & squared distance
+  scoreZoneSpreadBonus(x0, y0, w, h, npcs = null) {
+    const W = this.w;
+    const H = this.h;
+    const x1 = x0 + w - 1;
+    const y1 = y0 + h - 1;
+    const count = this.ensureZoneSpreadCache(npcs);
+    const bx0Arr = this._spreadBoxX0;
+    const by0Arr = this._spreadBoxY0;
+    const bx1Arr = this._spreadBoxX1;
+    const by1Arr = this._spreadBoxY1;
+
+    let minD2 = 121; // 11 * 11
+    for (let i = 0; i < count; i++) {
+      const bx0 = bx0Arr[i];
+      const by0 = by0Arr[i];
+      const bx1 = bx1Arr[i];
+      const by1 = by1Arr[i];
+      if (bx0 === x0 && by0 === y0 && bx1 === x1 && by1 === y1) continue;
+      const dx = bx1 < x0 ? (x0 - bx1) : (bx0 > x1 ? (bx0 - x1) : 0);
+      const dy = by1 < y0 ? (y0 - by1) : (by0 > y1 ? (by0 - y1) : 0);
+      const d2 = dx * dx + dy * dy;
+      if (d2 < minD2) {
+        minD2 = d2;
+        if (minD2 === 0) break;
+      }
+    }
+
+    let nearRoad = false;
+    const roadG = this.roadGrid;
+    if (roadG) {
+      for (let r = 1; r <= 3 && !nearRoad; r++) {
+        const rx0 = x0 - r;
+        const rx1 = x1 + r;
+        const ry0 = y0 - r;
+        const ry1 = y1 + r;
+        const cx0 = rx0 < 0 ? 0 : rx0;
+        const cx1 = rx1 >= W ? W - 1 : rx1;
+        if (ry0 >= 0) {
+          const off = ry0 * W;
+          for (let x = cx0; x <= cx1; x++) {
+            if (roadG[off + x] > 0) { nearRoad = true; break; }
+          }
+        }
+        if (!nearRoad && ry1 < H) {
+          const off = ry1 * W;
+          for (let x = cx0; x <= cx1; x++) {
+            if (roadG[off + x] > 0) { nearRoad = true; break; }
+          }
+        }
+        if (!nearRoad) {
+          const cy0 = ry0 < 0 ? 0 : (ry0 + 1);
+          const cy1 = ry1 >= H ? H - 1 : (ry1 - 1);
+          if (rx0 >= 0) {
+            for (let y = cy0; y <= cy1; y++) {
+              if (roadG[y * W + rx0] > 0) { nearRoad = true; break; }
+            }
+          }
+          if (!nearRoad && rx1 < W) {
+            for (let y = cy0; y <= cy1; y++) {
+              if (roadG[y * W + rx1] > 0) { nearRoad = true; break; }
+            }
+          }
         }
       }
     }
 
     let bonus = 0;
-    if (minStructDist >= 4) bonus += 22;
-    else if (minStructDist === 3) bonus += 18;
-    else if (minStructDist === 2) bonus += 11;
-    else if (minStructDist === 1) bonus -= 6;
+    if (minD2 >= 16) bonus += 22;
+    else if (minD2 >= 9) bonus += 18;
+    else if (minD2 >= 4) bonus += 11;
+    else if (minD2 >= 1) bonus -= 6;
     else bonus -= 18;
     if (nearRoad) bonus += 6;
     // Deterministic spatial hash tie-breaker (0.0..3.0) eliminates top-left scan order bias

@@ -128,7 +128,7 @@ window.Sim = window.Sim || {};
 
   const WORLD_STRUCTS = [
     'crimeScenes', 'activeCases', 'recentClosedCases', 'recentAutopsies', 'activeBlazes',
-    '_estateFireAlertTick', 'estateHistory', 'abandonedSites', 'gaol', 'gaolProject', 'mootHall', 'mootHallProject',
+    '_estateFireAlertTick', 'estateHistory', 'abandonedSites', 'civicSiteCooldowns', 'gaol', 'gaolProject', 'mootHall', 'mootHallProject',
     'townMootPoint', 'activeVoteSession', 'lastMootSummary', 'activeTribunalHearing',
     'tavern', 'tavernProject',
     'lastTavernVote', 'boardingHalls', 'boardingHallProject', 'cemetery', 'lastCemeteryVote',
@@ -353,6 +353,7 @@ window.Sim = window.Sim || {};
     world.chronicle = Array.isArray(wData.chronicle) ? cloneJsonSafe(wData.chronicle) : [];
     if (world.estateHistory === undefined || world.estateHistory === null) world.estateHistory = Object.create(null);
     if (!Array.isArray(world.abandonedSites)) world.abandonedSites = [];
+    if (!Array.isArray(world.civicSiteCooldowns)) world.civicSiteCooldowns = [];
     world._nextAbandonedSiteId = wData._nextAbandonedSiteId ?? (world.abandonedSites.length + 1);
     world._inConnectivityPass = false;
     for (const hidStr in world.estateHistory) {

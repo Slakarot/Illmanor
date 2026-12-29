@@ -3259,6 +3259,7 @@ window.Sim = window.Sim || {};
         if (!t || t.onFire) continue;
         const tp = t.type;
         if (tp !== T.WOOD_WALL && tp !== T.HARDWOOD_WALL && tp !== T.STONE_WALL && tp !== T.ASHLAR_WALL && tp !== T.WOOD_DOOR) continue;
+        if (this.isTileInActiveCivicProject && this.isTileInActiveCivicProject(x, y, 0)) continue;
         const idx = y * this.w + x;
         const isCondemnedTarget = Boolean(site.isDemolition && site.estateId > 0 &&
           ((this.structureEstateGrid && this.structureEstateGrid[idx] === site.estateId) ||
@@ -3286,6 +3287,13 @@ window.Sim = window.Sim || {};
 
   registerAbandonedSite(proj, ownerId = 0, reason = 'stalled', npcs = null) {
     if (!proj || proj.w <= 0 || proj.h <= 0) return null;
+    if (!proj.isDemolition) {
+      const overlapsRect = (r) => Boolean(r && !(proj.x0 + proj.w - 1 < r.x0 || proj.x0 > r.x0 + r.w - 1 || proj.y0 + proj.h - 1 < r.y0 || proj.y0 > r.y0 + r.h - 1));
+      if (overlapsRect(this.gaolProject) || overlapsRect(this.tavernProject) ||
+          overlapsRect(this.mootHallProject) || overlapsRect(this.boardingHallProject)) {
+        return null;
+      }
+    }
     if (!Array.isArray(this.abandonedSites)) this.abandonedSites = [];
     for (let i = 0; i < this.abandonedSites.length; i++) {
       const ex = this.abandonedSites[i];

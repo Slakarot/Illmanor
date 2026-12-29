@@ -1701,6 +1701,7 @@
             if (!t || t.onFire) continue;
             const tp = t.type;
             if (!isDerelictReclaimableTile(tp)) continue;
+            if (world.isTileInActiveCivicProject && world.isTileInActiveCivicProject(x, y, 0)) continue;
             if (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(x, y)) {
               hasAnyTile = true;
               continue;
@@ -1751,6 +1752,7 @@
           if (!t || t.onFire) continue;
           const tp = t.type;
           if (tp !== T.WOOD_WALL && tp !== T.HARDWOOD_WALL && tp !== T.STONE_WALL && tp !== T.ASHLAR_WALL && tp !== T.WOOD_DOOR) continue;
+          if (world.isTileInActiveCivicProject && world.isTileInActiveCivicProject(x, y, 0)) continue;
           const idx = y * world.w + x;
           const isCondemnedTarget = Boolean(site.isDemolition && site.estateId > 0 &&
             ((world.structureEstateGrid && world.structureEstateGrid[idx] === site.estateId) ||

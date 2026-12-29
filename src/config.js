@@ -1017,8 +1017,24 @@ Sim.CONFIG.CIVIC_MILESTONES = Object.freeze([
   Object.freeze({ id: 'syndicate_dismantled',  title: 'Broken Underworld (Syndicate)',      reward: 30 })
 ]);
 
-// v2.9.6b: Structured "What's New" patch notes for Main Menu & HUD modal
+// v2.9.6d: Structured "What's New" patch notes for Main Menu & HUD modal
 Sim.PATCH_NOTES = Object.freeze([
+  Object.freeze({
+    version: 'v2.9.6d',
+    title: 'Perf Hotfix — Zone Spread Cache & Canvas Readback Warning',
+    highlights: Object.freeze([
+      'Eliminated 10x Lag Spike: Replaced per-candidate full grid scans inside scoreZoneSpreadBonus() with a cached flat typed-array building-box list and squared distance math, clamped/strided planIndustrialWorkshopSite() to unlocked bounds, and added 180-tick retry cooldowns plus cached build sites in stepBlacksmithDuty() and tryBuildIndustrialWorkshop().',
+      'Canvas Readback Fix: Enabled { willReadFrequently: true } on the reusable offscreen Chronicle Stage sprite buffers so applySilhouetteOutline() no longer triggers browser getImageData warnings.'
+    ])
+  }),
+  Object.freeze({
+    version: 'v2.9.6c',
+    title: 'Guaranteed Starting Resources & Civic Site Protection',
+    highlights: Object.freeze([
+      'Starting-Quadrant Resource Guarantee: Map generation now audits unlocked starting bounds after Frontier locking and connectivity finalize, deterministically stamping organic clusters if needed to guarantee >= 16 accessible stone nodes plus healthy timber and berry minimums.',
+      'Civic Site Protection & Cooldowns: Active Town Hall, Town Jail, Mead Hall, and Boarding Hall sites are shielded from abandoned salvage and Clear-zone marks, deduplicate multi-builder stall timers so projects waiting on materials never expire prematurely, and apply a 10-day coordinate cooldown when a site truly fails or expires.'
+    ])
+  }),
   Object.freeze({
     version: 'v2.9.6b',
     title: 'Gravetender Cemetery Gate & Burial Target Lock',

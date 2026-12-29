@@ -191,6 +191,62 @@ function runSeed(seed, recorder) {
     const npcById = new Map();
     const t0 = process.hrtime.bigint();
 
+    // v2.9.6c: [STARTING_RESOURCES] (Tick 0) — verify >= 12 accessible stone tiles inside unlocked starter quadrant
+    {
+      const ub = world.unlockedBounds || { minX: 0, minY: 0, maxX: world.w, maxY: world.h };
+      const comp = world.landCompGrid;
+      const ug = world.unlockedTileGrid;
+      const spawnComp = (comp && world.inBounds(world.spawnAnchorX, world.spawnAnchorY) && comp[world.spawnAnchorY * world.w + world.spawnAnchorX] > 0)
+        ? comp[world.spawnAnchorY * world.w + world.spawnAnchorX]
+        : (world._primaryLandComp || 1);
+      let accessibleStone = 0;
+      const x0B = Math.max(0, ub.minX | 0);
+      const y0B = Math.max(0, ub.minY | 0);
+      const x1B = Math.min(world.w, ub.maxX | 0);
+      const y1B = Math.min(world.h, ub.maxY | 0);
+      for (let y = y0B; y < y1B; y++) {
+        const row = world.grid[y];
+        if (!row) continue;
+        for (let x = x0B; x < x1B; x++) {
+          const t = row[x];
+          if (!t || t.frontierLocked || t.type !== T.STONE_NODE) continue;
+          if (ug && ug[y * world.w + x] === 0) continue;
+          let adjOk = false;
+          for (let d = 0; d < 4; d++) {
+            const nx = d === 0 ? x + 1 : (d === 1 ? x - 1 : x);
+            const ny = d === 2 ? y + 1 : (d === 3 ? y - 1 : y);
+            if (!world.inBounds(nx, ny)) continue;
+            const nIdx = ny * world.w + nx;
+            const nt = world.grid[ny][nx];
+            if (!nt || nt.frontierLocked || (ug && ug[nIdx] === 0)) continue;
+            if (nt.type && nt.type.walkable && (!comp || comp[nIdx] === spawnComp)) {
+              adjOk = true;
+              break;
+            }
+          }
+          if (adjOk) accessibleStone++;
+        }
+      }
+      if (accessibleStone < 12) {
+        recorder.record(
+          'STARTING_RESOURCES', 'stone_low', seed, 0, 'world_gen', '(starter)',
+          `only ${accessibleStone} accessible stone tiles in unlocked starter quadrant (need >= 12)`
+        );
+      }
+    }
+
+    let stoneAxeAchieved = false;
+    let toolProgressionChecked = false;
+    function hasCraftedTool() {
+      for (let i = 0; i < npcs.length; i++) {
+        const n = npcs[i];
+        if (!n || !n.alive || n.isExiled) continue;
+        if (n.getStage && n.getStage() === 'Child') continue;
+        if (n.tool === 'stone_axe' || n.tool === 'iron_axe' || n.tool === 'iron_blade') return true;
+      }
+      return false;
+    }
+
     function checkSample(tick) {
       npcById.clear();
       for (let i = 0; i < npcs.length; i++) {
@@ -610,7 +666,26 @@ function runSeed(seed, recorder) {
         );
       }
       checkStuckAndBarks(t);
+      if (!stoneAxeAchieved && t >= 200 && t % 200 === 0 && hasCraftedTool()) {
+        stoneAxeAchieved = true;
+      }
+      if (t === 4000) {
+        if (!stoneAxeAchieved && hasCraftedTool()) stoneAxeAchieved = true;
+        toolProgressionChecked = true;
+        if (!stoneAxeAchieved) {
+          recorder.record(
+            'TOOL_PROGRESSION', 'no_stone_axe', seed, t, 'village', '(D5+)',
+            'zero living adults crafted a stone_axe by tick 4000 (Day 5)'
+          );
+        }
+      }
       if (t % SAMPLE_STEP === 0) checkSample(t);
+    }
+    if (TOTAL_TICKS >= 4000 && !toolProgressionChecked && !stoneAxeAchieved && !hasCraftedTool()) {
+      recorder.record(
+        'TOOL_PROGRESSION', 'no_stone_axe', seed, TOTAL_TICKS, 'village', '(D5+)',
+        `zero living adults crafted a stone_axe by tick ${TOTAL_TICKS}`
+      );
     }
 
     if (Sim.Logger && Sim.Logger.getEntries) {
@@ -658,6 +733,8 @@ if (total === 0) {
 }
 
 const orderedCats = [
+  'STARTING_RESOURCES',
+  'TOOL_PROGRESSION',
   'ENGINE_ERROR',
   'UNIQUE_WORKSTATION',
   'CRATE_CAP',

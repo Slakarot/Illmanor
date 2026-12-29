@@ -466,7 +466,9 @@ window.Sim = window.Sim || {};
             const sizeBonus = (gw === 5 && gh === 4) ? 8 : (gw * gh >= 20 ? 5 : 0);
             const hubFit = distHub < 4 ? -14 : -Math.abs(distHub - 8) * 1.8;
             const spreadB = world.scoreZoneSpreadBonus ? world.scoreZoneSpreadBonus(x0, y0, gw, gh, npcs) : 0;
-            const score = 120 + munBonus + sizeBonus + hubFit + spreadB - distSelf * 0.30 - treePenalty - lotPenalty - roadPenalty;
+            const cdPenG = world.getCivicSiteCooldownPenalty ? world.getCivicSiteCooldownPenalty('gaol', x0, y0, gw, gh) : 0;
+            if (cdPenG === Infinity) continue;
+            const score = 120 + munBonus + sizeBonus + hubFit + spreadB - cdPenG - distSelf * 0.30 - treePenalty - lotPenalty - roadPenalty;
             if (score > bestScore) {
               bestScore = score;
               bestSite = {
@@ -657,6 +659,9 @@ window.Sim = window.Sim || {};
         this.setCd(Sim.CD.GAOL_SCAN, world.tickCount + 75);
         return false;
       }
+      site.stakedTick = world.tickCount;
+      site.lastProgressTick = world.tickCount;
+      site.unreachFails = 0;
       world.gaolProject = site;
       this.commitWorkErrand(world, 'civic_gaol', 120);
       this.say('Laying foundation for a Town Jail to hold & reform lawbreakers!', 'eureka', false, 'Started building the Town Jail!');
@@ -686,8 +691,14 @@ window.Sim = window.Sim || {};
     }
 
     const gp = world.gaolProject;
-    gp.ticksSpent = (gp.ticksSpent || 0) + 1;
-    if (gp.ticksSpent > 2200) {
+    if (gp._lastCountedTick !== world.tickCount) {
+      gp._lastCountedTick = world.tickCount;
+      gp.ticksSpent = (gp.ticksSpent || 0) + 1;
+    }
+    const gpTPD = (Sim.CONFIG && Sim.CONFIG.TICKS_PER_DAY) || 840;
+    const gpIdle = world.tickCount - (gp.lastProgressTick !== undefined ? gp.lastProgressTick : (gp.stakedTick !== undefined ? gp.stakedTick : world.tickCount));
+    if (((gp.unreachFails || 0) >= 8 && gpIdle >= gpTPD * 2) || gpIdle >= gpTPD * 7) {
+      if (world.recordCivicSiteCooldown) world.recordCivicSiteCooldown('gaol', gp.x0, gp.y0, gp.w, gp.h, 10);
       world.gaolProject = null;
       this.setCd(Sim.CD.GAOL_SCAN, world.tickCount + 90);
       this.clearWorkErrand('civic_gaol');
@@ -731,6 +742,7 @@ window.Sim = window.Sim || {};
         const tile = world.grid[y][x];
         if (tile.onFire || tile.type === T.WATER ||
             (world.isHardNaturalObstacle && world.isHardNaturalObstacle(tile.type))) {
+          if (world.recordCivicSiteCooldown) world.recordCivicSiteCooldown('gaol', gp.x0, gp.y0, gp.w, gp.h, 10);
           world.gaolProject = null;
           this.clearWorkErrand('civic_gaol');
           return false;
@@ -799,6 +811,8 @@ window.Sim = window.Sim || {};
           this.inventory.berries++;
         }
         world.setTile(nextClear.x, nextClear.y, T.DIRT, null, this);
+        gp.lastProgressTick = world.tickCount;
+        gp.unreachFails = 0;
         this.commitWorkErrand(world, 'civic_gaol', 90);
         this.action = 'Clearing site for Town Jail';
         this._didStationaryWork = true;
@@ -816,6 +830,7 @@ window.Sim = window.Sim || {};
         this.action = 'Heading to clear Town Jail site';
         return true;
       }
+      gp.unreachFails = (gp.unreachFails || 0) + 1;
       return false;
     }
 
@@ -846,6 +861,8 @@ window.Sim = window.Sim || {};
         if (nowOutside && nowAdjacent) {
           this.nudgeOthersOffGaolTile(world, npcs, gp, nextWall.x, nextWall.y);
           world.setTile(nextWall.x, nextWall.y, nextWall.wantType, null, this);
+          gp.lastProgressTick = world.tickCount;
+          gp.unreachFails = 0;
           this.inventory.stone--;
           this.action = nextWall.wantType === T.IRON_BAR_WALL ? 'Fitting iron jail bars!' : 'Raising Town Jail walls';
           this._didStationaryWork = true;
@@ -865,6 +882,8 @@ window.Sim = window.Sim || {};
       if (withinWallReach) {
         this.nudgeOthersOffGaolTile(world, npcs, gp, nextWall.x, nextWall.y);
         world.setTile(nextWall.x, nextWall.y, nextWall.wantType, null, this);
+        gp.lastProgressTick = world.tickCount;
+        gp.unreachFails = 0;
         this.inventory.stone--;
         this.action = nextWall.wantType === T.IRON_BAR_WALL ? 'Fitting iron jail bars!' : 'Raising Town Jail walls';
         this._didStationaryWork = true;
@@ -879,6 +898,7 @@ window.Sim = window.Sim || {};
         this.action = 'Heading to build Town Jail';
         return true;
       }
+      gp.unreachFails = (gp.unreachFails || 0) + 1;
       this.blacklistTarget(world, nextWall.x, nextWall.y, 120);
       return false;
     }
@@ -897,6 +917,8 @@ window.Sim = window.Sim || {};
       if (inBedReach) {
         this.nudgeOthersOffGaolTile(world, npcs, gp, gp.bedX, gp.bedY);
         world.setTile(gp.bedX, gp.bedY, T.BED, null, this);
+        gp.lastProgressTick = world.tickCount;
+        gp.unreachFails = 0;
         this.inventory.wood--;
         this.action = 'Placed prisoner straw pallet';
         this._didStationaryWork = true;
@@ -909,6 +931,7 @@ window.Sim = window.Sim || {};
         this.action = 'Furnishing Town Jail cell';
         return true;
       }
+      gp.unreachFails = (gp.unreachFails || 0) + 1;
       return false;
     }
 
@@ -919,6 +942,8 @@ window.Sim = window.Sim || {};
         if (ft.type !== T.STONE_FLOOR && this.inventory.stone >= 1) {
           if (Math.abs(x - this.x) <= 1 && Math.abs(y - this.y) <= 1) {
             world.setTile(x, y, T.STONE_FLOOR, null, this);
+            gp.lastProgressTick = world.tickCount;
+            gp.unreachFails = 0;
             this.inventory.stone--;
             this.action = 'Flagstoning Town Jail cell';
             this._didStationaryWork = true;
@@ -1211,7 +1236,9 @@ window.Sim = window.Sim || {};
               ? world.scoreFootprintForZone(x0, y0, tw, th, 'civic_plaza').bonus
               : 0;
             const spreadB = world.scoreZoneSpreadBonus ? world.scoreZoneSpreadBonus(x0, y0, tw, th, npcs) : 0;
-            const score = 100 - distHub * 0.75 + spreadB - treePen - lotPen + Math.min(8, roadBonus) + zTav;
+            const cdPenT = world.getCivicSiteCooldownPenalty ? world.getCivicSiteCooldownPenalty('tavern', x0, y0, tw, th) : 0;
+            if (cdPenT === Infinity) continue;
+            const score = 100 - distHub * 0.75 + spreadB - cdPenT - treePen - lotPen + Math.min(8, roadBonus) + zTav;
             if (score > bestScore) {
               bestScore = score;
               // North-wall service layout (hearth, bar counter, brewing vat on y0+1) & tucked side tables leaving wide open common room!
@@ -1438,6 +1465,7 @@ window.Sim = window.Sim || {};
       }
       site.stakedTick = world.tickCount;
       site.lastProgressTick = world.tickCount;
+      site.unreachFails = 0;
       world.tavernProject = site;
       this.commitWorkErrand(world, 'civic_tavern', 120);
       if (site.isRepair) {
@@ -1480,7 +1508,14 @@ window.Sim = window.Sim || {};
     }
 
     const tp = world.tavernProject;
-    if ((world.tickCount - (tp.lastProgressTick || tp.stakedTick || 0)) > 2520) {
+    if (tp._lastCountedTick !== world.tickCount) {
+      tp._lastCountedTick = world.tickCount;
+      tp.ticksSpent = (tp.ticksSpent || 0) + 1;
+    }
+    const tpTPD = (Sim.CONFIG && Sim.CONFIG.TICKS_PER_DAY) || 840;
+    const tpIdle = world.tickCount - (tp.lastProgressTick !== undefined ? tp.lastProgressTick : (tp.stakedTick !== undefined ? tp.stakedTick : world.tickCount));
+    if (((tp.unreachFails || 0) >= 8 && tpIdle >= tpTPD * 2) || tpIdle >= tpTPD * 7) {
+      if (world.recordCivicSiteCooldown) world.recordCivicSiteCooldown('tavern', tp.x0, tp.y0, tp.w, tp.h, 10);
       world.tavernProject = null;
       this.setCd(Sim.CD.TAVERN_SCAN, world.tickCount + 100);
       this.clearWorkErrand('civic_tavern');
@@ -1507,6 +1542,7 @@ window.Sim = window.Sim || {};
         const gt = world.grid[y][x];
         if (gt.onFire || gt.type === T.WATER ||
             (world.isHardNaturalObstacle && world.isHardNaturalObstacle(gt.type))) {
+          if (world.recordCivicSiteCooldown) world.recordCivicSiteCooldown('tavern', tp.x0, tp.y0, tp.w, tp.h, 10);
           world.tavernProject = null;
           this.clearWorkErrand('civic_tavern');
           return false;
@@ -1524,6 +1560,7 @@ window.Sim = window.Sim || {};
         if (world.grid[clearSpot.y][clearSpot.x].type === T.TREE && this.freeCarrySpace() > 0) this.inventory.wood++;
         world.setTile(clearSpot.x, clearSpot.y, T.DIRT, null, this);
         tp.lastProgressTick = world.tickCount;
+        tp.unreachFails = 0;
         this.commitWorkErrand(world, 'civic_tavern', 120);
         this.action = 'Clearing Mead Hall site';
         this._didStationaryWork = true;
@@ -1535,6 +1572,7 @@ window.Sim = window.Sim || {};
         this.action = 'Heading to clear Mead Hall site';
         return true;
       }
+      tp.unreachFails = (tp.unreachFails || 0) + 1;
       return false;
     }
 
@@ -1573,6 +1611,7 @@ window.Sim = window.Sim || {};
       if (inReach) {
         world.setTile(nextWall.x, nextWall.y, nextWall.wantType, null, this);
         tp.lastProgressTick = world.tickCount;
+        tp.unreachFails = 0;
         this.inventory[nextWall.mat]--;
         this.commitWorkErrand(world, 'civic_tavern', 120);
         this.action = 'Raising Mead Hall walls';
@@ -1592,6 +1631,7 @@ window.Sim = window.Sim || {};
         this.action = 'Building Mead Hall walls';
         return true;
       }
+      tp.unreachFails = (tp.unreachFails || 0) + 1;
       return false;
     }
 
@@ -1647,6 +1687,7 @@ window.Sim = window.Sim || {};
       if (inReach) {
         world.setTile(nextFurn.x, nextFurn.y, nextFurn.wantType, null, this);
         tp.lastProgressTick = world.tickCount;
+        tp.unreachFails = 0;
         if (nextFurn.wantType === T.HEARTH) {
           world.grid[nextFurn.y][nextFurn.x].fuel = 180;
           world.grid[nextFurn.y][nextFurn.x].temp = 210;
@@ -1663,6 +1704,7 @@ window.Sim = window.Sim || {};
         this.action = nextFurn.action;
         return true;
       }
+      tp.unreachFails = (tp.unreachFails || 0) + 1;
       return false;
     }
 
@@ -1794,6 +1836,7 @@ window.Sim = window.Sim || {};
       }
       if (stillMissing) {
         tp.lastProgressTick = world.tickCount;
+        tp.unreachFails = 0;
         this.commitWorkErrand(world, 'civic_tavern', 60);
         this.action = 'Hanging Mead Hall double doors';
         this._didStationaryWork = true;
@@ -1843,6 +1886,9 @@ window.Sim = window.Sim || {};
         this.setCd(Sim.CD.MOOT_SCAN, world.tickCount + 85);
         return false;
       }
+      site.stakedTick = world.tickCount;
+      site.lastProgressTick = world.tickCount;
+      site.unreachFails = 0;
       world.mootHallProject = site;
       this.commitWorkErrand(world, 'civic_moot', 120);
       this.say(`Staking out the ${site.w}x${site.h} Town Hall!`, 'eureka', false, 'Started building the Town Hall!');
@@ -1865,8 +1911,14 @@ window.Sim = window.Sim || {};
     }
 
     const mp = world.mootHallProject;
-    mp.ticksSpent = (mp.ticksSpent || 0) + 1;
-    if (mp.ticksSpent > 4200) {
+    if (mp._lastCountedTick !== world.tickCount) {
+      mp._lastCountedTick = world.tickCount;
+      mp.ticksSpent = (mp.ticksSpent || 0) + 1;
+    }
+    const mpTPD = (Sim.CONFIG && Sim.CONFIG.TICKS_PER_DAY) || 840;
+    const mpIdle = world.tickCount - (mp.lastProgressTick !== undefined ? mp.lastProgressTick : (mp.stakedTick !== undefined ? mp.stakedTick : world.tickCount));
+    if (((mp.unreachFails || 0) >= 8 && mpIdle >= mpTPD * 2) || mpIdle >= mpTPD * 7) {
+      if (world.recordCivicSiteCooldown) world.recordCivicSiteCooldown('moot', mp.x0, mp.y0, mp.w, mp.h, 10);
       world.mootHallProject = null;
       this.setCd(Sim.CD.MOOT_SCAN, world.tickCount + 100);
       this.clearWorkErrand('civic_moot');
@@ -1895,6 +1947,7 @@ window.Sim = window.Sim || {};
       for (let x = mp.x0; x < mp.x0 + mp.w; x++) {
         const gt = world.grid[y][x];
         if (gt.onFire || gt.type === T.WATER || (world.isHardNaturalObstacle && world.isHardNaturalObstacle(gt.type))) {
+          if (world.recordCivicSiteCooldown) world.recordCivicSiteCooldown('moot', mp.x0, mp.y0, mp.w, mp.h, 10);
           world.mootHallProject = null;
           this.clearWorkErrand('civic_moot');
           return false;
@@ -1911,6 +1964,8 @@ window.Sim = window.Sim || {};
       if (inReach) {
         if (world.grid[clearSpot.y][clearSpot.x].type === T.TREE && this.freeCarrySpace() > 0) this.inventory.wood++;
         world.setTile(clearSpot.x, clearSpot.y, T.DIRT, null, this);
+        mp.lastProgressTick = world.tickCount;
+        mp.unreachFails = 0;
         this.commitWorkErrand(world, 'civic_moot', 120);
         this.action = 'Clearing Town Hall site';
         this._didStationaryWork = true;
@@ -1922,6 +1977,7 @@ window.Sim = window.Sim || {};
         this.action = 'Heading to clear Town Hall site';
         return true;
       }
+      mp.unreachFails = (mp.unreachFails || 0) + 1;
       return false;
     }
 
@@ -1950,6 +2006,8 @@ window.Sim = window.Sim || {};
                       !(this.x === nextWall.x && this.y === nextWall.y);
       if (inReach) {
         world.setTile(nextWall.x, nextWall.y, nextWall.wantType, null, this);
+        mp.lastProgressTick = world.tickCount;
+        mp.unreachFails = 0;
         this.inventory[nextWall.mat]--;
         this.commitWorkErrand(world, 'civic_moot', 120);
         this.action = 'Building Grand Town Hall walls';
@@ -1962,6 +2020,7 @@ window.Sim = window.Sim || {};
         this.action = 'Heading to build Town Hall walls';
         return true;
       }
+      mp.unreachFails = (mp.unreachFails || 0) + 1;
       return false;
     }
 
@@ -2003,6 +2062,8 @@ window.Sim = window.Sim || {};
       const inReach = Math.abs(nextFurn.x - this.x) <= 1 && Math.abs(nextFurn.y - this.y) <= 1;
       if (inReach) {
         world.setTile(nextFurn.x, nextFurn.y, nextFurn.wantType, null, this);
+        mp.lastProgressTick = world.tickCount;
+        mp.unreachFails = 0;
         if (nextFurn.civicLamp) {
           world.grid[nextFurn.y][nextFurn.x].isCivicLamp = true;
           world.grid[nextFurn.y][nextFurn.x].lampLit = true;
@@ -2019,6 +2080,7 @@ window.Sim = window.Sim || {};
         this.action = nextFurn.action;
         return true;
       }
+      mp.unreachFails = (mp.unreachFails || 0) + 1;
       return false;
     }
 
@@ -2279,7 +2341,9 @@ window.Sim = window.Sim || {};
             }
             const distHub = Math.abs(doorX - hubX) + Math.abs(doorY - hubY);
             const spreadB = world.scoreZoneSpreadBonus ? world.scoreZoneSpreadBonus(x0, y0, bw, bh, npcs) : 0;
-            const sc = (bw * bh) - clearPen - distHub * 0.45 + zBhBonus + spreadB;
+            const cdPenB = world.getCivicSiteCooldownPenalty ? world.getCivicSiteCooldownPenalty('boarding', x0, y0, bw, bh) : 0;
+            if (cdPenB === Infinity) continue;
+            const sc = (bw * bh) - clearPen - cdPenB - distHub * 0.45 + zBhBonus + spreadB;
             if (sc > bestScore) {
               bestScore = sc;
               best = {
@@ -2336,6 +2400,9 @@ window.Sim = window.Sim || {};
           world._bhSiteScanFailUntil = world.tickCount + 120;
           return false;
         }
+        site.stakedTick = world.tickCount;
+        site.lastProgressTick = world.tickCount;
+        site.unreachFails = 0;
         world.boardingHallProject = site;
         const emitLog = (typeof log === 'function') ? log : world.log;
         if (emitLog) {
@@ -2347,7 +2414,13 @@ window.Sim = window.Sim || {};
         p._lastCountedTick = world.tickCount;
         p.ticksSpent = (p.ticksSpent || 0) + 1;
       }
-      if (p.ticksSpent > 4200) { world.boardingHallProject = null; return false; }
+      const bhTPD = (Sim.CONFIG && Sim.CONFIG.TICKS_PER_DAY) || 840;
+      const bhIdle = world.tickCount - (p.lastProgressTick !== undefined ? p.lastProgressTick : (p.stakedTick !== undefined ? p.stakedTick : world.tickCount));
+      if (((p.unreachFails || 0) >= 8 && bhIdle >= bhTPD * 2) || bhIdle >= bhTPD * 7) {
+        if (world.recordCivicSiteCooldown) world.recordCivicSiteCooldown('boarding', p.x0, p.y0, p.w, p.h, 10);
+        world.boardingHallProject = null;
+        return false;
+      }
       if (world.isSameRiverBank && !world.isSameRiverBank(this.x, this.y, p.doorX, p.doorY) &&
           world.hasAnyRiverBridge && !world.hasAnyRiverBridge()) {
         this._bhUnreachUntil = world.tickCount + 45;
@@ -2363,6 +2436,8 @@ window.Sim = window.Sim || {};
             if (d <= 1) {
               if (ctp === T.TREE && this.freeCarrySpace() > 0) this.inventory.wood = (this.inventory.wood || 0) + 1;
               world.setTile(x, y, T.DIRT, null, this);
+              p.lastProgressTick = world.tickCount;
+              p.unreachFails = 0;
               this.action = 'Clearing Boarding Hall site';
               this._didStationaryWork = true;
               this.moveCooldown = 3;
@@ -2372,6 +2447,7 @@ window.Sim = window.Sim || {};
               this.action = 'Heading to clear Boarding Hall site';
               return true;
             }
+            p.unreachFails = (p.unreachFails || 0) + 1;
             this._bhUnreachUntil = world.tickCount + 45;
             return false;
           }
@@ -2430,6 +2506,8 @@ window.Sim = window.Sim || {};
         const d = Math.abs(x - this.x) + Math.abs(y - this.y);
         if (d <= 1) {
           world.setTile(x, y, want, null, this);
+          p.lastProgressTick = world.tickCount;
+          p.unreachFails = 0;
           this.inventory[mat] = Math.max(0, (this.inventory[mat] || 0) - 1);
           if (this.clearTaskCommit) this.clearTaskCommit('boarding_hall_build');
           this.action = isDoor ? 'Hanging Boarding Hall door' : 'Raising Boarding Hall walls';
@@ -2443,6 +2521,7 @@ window.Sim = window.Sim || {};
           return true;
         }
         if (this.clearTaskCommit) this.clearTaskCommit('boarding_hall_build');
+        p.unreachFails = (p.unreachFails || 0) + 1;
         this._bhUnreachUntil = world.tickCount + 45;
         return false;
       }
@@ -2460,6 +2539,8 @@ window.Sim = window.Sim || {};
           const d = Math.abs(x - this.x) + Math.abs(y - this.y);
           if (d <= 1) {
             world.setTile(x, y, want, null, this);
+            p.lastProgressTick = world.tickCount;
+            p.unreachFails = 0;
             if (want === T.HEARTH) { world.grid[y][x].fuel = 200; world.grid[y][x].temp = 240; }
             this.action = 'Furnishing Boarding Hall';
             this._didStationaryWork = true;
@@ -2470,6 +2551,7 @@ window.Sim = window.Sim || {};
             this.action = 'Heading inside Boarding Hall';
             return true;
           }
+          p.unreachFails = (p.unreachFails || 0) + 1;
           this._bhUnreachUntil = world.tickCount + 45;
           return false;
         }
@@ -2539,9 +2621,23 @@ window.Sim = window.Sim || {};
         break;
       }
       if (!pickKind) return false;
+      if (world._wsPlanRetryUntil && world.tickCount < (world._wsPlanRetryUntil[pickKind] || 0)) return false;
       const cost = world.getIndustrialWorkshopCost(pickKind);
-      const site = world.planIndustrialWorkshopSite(pickKind, npcs);
-      if (!site) return false;
+      let site = null;
+      const cachedWs = this._wsPlanCache;
+      if (cachedWs && cachedWs.kind === pickKind && (world.tickCount - (cachedWs.tick || 0)) < 240 &&
+          (!world.isFootprintClear || world.isFootprintClear(cachedWs.x0, cachedWs.y0, cachedWs.w, cachedWs.h, { alleyPad: 1, allowTreesAndBushes: true, npcs }))) {
+        site = cachedWs;
+      } else {
+        site = world.planIndustrialWorkshopSite(pickKind, npcs);
+        if (!site) {
+          if (!world._wsPlanRetryUntil) world._wsPlanRetryUntil = Object.create(null);
+          world._wsPlanRetryUntil[pickKind] = world.tickCount + 180;
+          this._wsPlanCache = null;
+          return false;
+        }
+        this._wsPlanCache = { kind: pickKind, x0: site.x0, y0: site.y0, w: site.w, h: site.h, cx: site.cx, cy: site.cy, tick: world.tickCount };
+      }
 
       const dist = Math.abs(site.cx - this.x) + Math.abs(site.cy - this.y);
       if (dist <= 2) {
@@ -2549,7 +2645,11 @@ window.Sim = window.Sim || {};
         const takenGr = world.consumeVillageMaterial('ashlar', cost.ashlar, this);
         if (takenHw < cost.hardwood || takenGr < cost.ashlar) return false;
         const ws = world.completeIndustrialWorkshop(pickKind, site.x0, site.y0, this, log);
-        if (!ws) return false;
+        if (!ws) {
+          this._wsPlanCache = null;
+          return false;
+        }
+        this._wsPlanCache = null;
         const eff = world.getIndustrialEfficiencyBonus ? world.getIndustrialEfficiencyBonus() : { buildCooldownMult: 1.0 };
         this.moveCooldown = Math.max(2, Math.round(6 * (eff.buildCooldownMult || 1.0)));
         this.action = `Built ${ws.name}`;
@@ -2560,6 +2660,9 @@ window.Sim = window.Sim || {};
         this.action = `Heading to build ${defs[pickKind].name}`;
         return true;
       }
+      if (!world._wsPlanRetryUntil) world._wsPlanRetryUntil = Object.create(null);
+      world._wsPlanRetryUntil[pickKind] = world.tickCount + 180;
+      this._wsPlanCache = null;
       return false;
     }
   });

@@ -41,13 +41,13 @@ window.Sim = window.Sim || {};
       _actorBuf = document.createElement('canvas');
       _actorBuf.width = ACTOR_BUF_SIZE;
       _actorBuf.height = ACTOR_BUF_SIZE;
-      _actorCtx = _actorBuf.getContext ? _actorBuf.getContext('2d') : null;
+      _actorCtx = _actorBuf.getContext ? _actorBuf.getContext('2d', { willReadFrequently: true }) : null;
       if (_actorCtx) _actorCtx.imageSmoothingEnabled = false;
 
       _tmpBuf = document.createElement('canvas');
       _tmpBuf.width = ACTOR_BUF_SIZE;
       _tmpBuf.height = ACTOR_BUF_SIZE;
-      _tmpCtx = _tmpBuf.getContext ? _tmpBuf.getContext('2d') : null;
+      _tmpCtx = _tmpBuf.getContext ? _tmpBuf.getContext('2d', { willReadFrequently: true }) : null;
     }
     if (!_stageCtx && fallbackCtx) _stageCtx = fallbackCtx;
     return Boolean(_stageCtx);

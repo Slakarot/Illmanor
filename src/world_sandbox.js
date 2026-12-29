@@ -2241,6 +2241,7 @@ window.Sim = window.Sim || {};
     this._zoneCounts.municipal = municipal;
     this._zoneCounts.clear = clear;
     this._zoneOverlayDirty = true;
+    this._craftBbox = null;
     return { zoned: zc, clear };
   },
 
@@ -2388,6 +2389,7 @@ window.Sim = window.Sim || {};
     }
     if (changed > 0) {
       this._zoneOverlayDirty = true;
+    this._craftBbox = null;
       if (targetZone === 3 && this.civicPetition && this.civicPetition.active && this.civicPetition.id === 'zone_craft' && this.evaluateCivicPetition) {
         this.evaluateCivicPetition(this._npcsRef, this.log);
       }
@@ -2488,6 +2490,7 @@ window.Sim = window.Sim || {};
     const tp = tile.type;
 
     if (this.isTileInAnyCivicZone && this.isTileInAnyCivicZone(x, y, '', 0, 0, 0, 0, 0, true)) return true;
+    if (this.isTileInActiveCivicProject && this.isTileInActiveCivicProject(x, y, 0)) return true;
     if (tile.industrialWorkshopId > 0 || (tp && tp.isIndustrialCore)) return true;
     if (tile.playerPropId > 0 || tile.arenaId > 0 || (tp && (tp.isPlayerPlaceable || tp.isArenaFloor))) return true;
     if (this.hasProtectedCorpseOrCrimeScene && this.hasProtectedCorpseOrCrimeScene(x, y)) return true;
@@ -2638,6 +2641,7 @@ window.Sim = window.Sim || {};
     this._clearTileCount = Math.max(0, (this._clearTileCount || 0) - 1);
     if (this._zoneCounts) this._zoneCounts.clear = Math.max(0, (this._zoneCounts.clear || 0) - 1);
     this._zoneOverlayDirty = true;
+    this._craftBbox = null;
     return true;
   },
 
@@ -2866,22 +2870,87 @@ window.Sim = window.Sim || {};
     if (!def) return null;
     const w = def.w || 3;
     const h = def.h || 3;
-    const hasZones = Boolean(this._zonedTileCount > 0 && this.zoneGrid && this.scoreFootprintForZone);
+    const ub = this.unlockedBounds || { minX: 0, minY: 0, maxX: this.w, maxY: this.h };
+    const xMin = Math.max(2, (ub.minX | 0) + 1);
+    const yMin = Math.max(2, (ub.minY | 0) + 1);
+    const xMax = Math.min(this.w - w - 3, (ub.maxX | 0) - w - 1);
+    const yMax = Math.min(this.h - h - 3, (ub.maxY | 0) - h - 1);
+    if (xMin > xMax || yMin > yMax) return null;
+
+    if (this.ensureZoneSpreadCache) this.ensureZoneSpreadCache(npcs);
+
+    const zg = this.zoneGrid;
+    const hasZones = Boolean(this._zonedTileCount > 0 && zg && this.scoreFootprintForZone);
     const vc = (this.getVillageCenter && this.getVillageCenter()) || { x: Math.floor(this.w / 2), y: Math.floor(this.h / 2) };
     const needSameBank = Boolean(builderNpc && this.isSameRiverBank && (!this.hasAnyRiverBridge || !this.hasAnyRiverBridge()));
-    const tiers = hasZones ? ['craft', 'unzoned'] : ['unzoned'];
-    for (let ti = 0; ti < tiers.length; ti++) {
-      const tier = tiers[ti];
+
+    let craftMinX = this.w, craftMaxX = -1, craftMinY = this.h, craftMaxY = -1;
+    if (hasZones) {
+      const cb = this._craftBbox;
+      if (cb && cb.count === this._zonedTileCount &&
+          cb.ubMinX === ub.minX && cb.ubMaxX === ub.maxX && cb.ubMinY === ub.minY && cb.ubMaxY === ub.maxY) {
+        craftMinX = cb.minX;
+        craftMaxX = cb.maxX;
+        craftMinY = cb.minY;
+        craftMaxY = cb.maxY;
+      } else {
+        const scanY0 = Math.max(0, ub.minY | 0);
+        const scanY1 = Math.min(this.h - 1, (ub.maxY | 0) - 1);
+        const scanX0 = Math.max(0, ub.minX | 0);
+        const scanX1 = Math.min(this.w - 1, (ub.maxX | 0) - 1);
+        for (let y = scanY0; y <= scanY1; y++) {
+          const off = y * this.w;
+          for (let x = scanX0; x <= scanX1; x++) {
+            if (zg[off + x] === 3) {
+              if (x < craftMinX) craftMinX = x;
+              if (x > craftMaxX) craftMaxX = x;
+              if (y < craftMinY) craftMinY = y;
+              if (y > craftMaxY) craftMaxY = y;
+            }
+          }
+        }
+        this._craftBbox = {
+          minX: craftMinX, maxX: craftMaxX, minY: craftMinY, maxY: craftMaxY,
+          count: this._zonedTileCount,
+          ubMinX: ub.minX, ubMaxX: ub.maxX, ubMinY: ub.minY, ubMaxY: ub.maxY
+        };
+      }
+    }
+    const hasCraftTiles = craftMaxX >= craftMinX && craftMaxY >= craftMinY;
+    const tiers = (hasZones && hasCraftTiles) ? ['craft', 'unzoned'] : ['unzoned'];
+    const W = this.w;
+
+    const scanTier = (tier, sx0, sy0, sx1, sy1, step) => {
       let best = null;
       let bestScore = -99999;
-      for (let y0 = 2; y0 + h + 2 < this.h; y0++) {
-        for (let x0 = 2; x0 + w + 2 < this.w; x0++) {
+      let evalCount = 0;
+      const MAX_EVALS = 900;
+      for (let y0 = sy0; y0 <= sy1 && evalCount < MAX_EVALS; y0 += step) {
+        const rowTop = y0 * W;
+        const rowBot = (y0 + h - 1) * W;
+        for (let x0 = sx0; x0 <= sx1 && evalCount < MAX_EVALS; x0 += step) {
           let zs = null;
           if (hasZones) {
+            if (tier === 'craft') {
+              // O(1) corner pre-filter before expensive zone/footprint checks
+              const x1c = x0 + w - 1;
+              if (zg[rowTop + x0] !== 3 && zg[rowTop + x1c] !== 3 && zg[rowBot + x0] !== 3 && zg[rowBot + x1c] !== 3) {
+                continue;
+              }
+            }
             zs = this.scoreFootprintForZone(x0, y0, w, h, 'craft');
             if (zs.restricted) continue;
             if (tier === 'craft' && zs.craft <= 0) continue;
           }
+          evalCount++;
+          const dist = Math.abs((x0 + 1) - vc.x) + Math.abs((y0 + 1) - vc.y);
+          const spreadB = this.scoreZoneSpreadBonus ? this.scoreZoneSpreadBonus(x0, y0, w, h, npcs) : 0;
+          let sc = 100 - dist * (tier === 'craft' ? 0.35 : 1.1) + spreadB;
+          if (tier === 'craft') {
+            sc += 80 + zs.craft * 30;
+            if (zs.craft === zs.total) sc += 200;
+          }
+          if (sc <= bestScore) continue;
           if (needSameBank && !this.isSameRiverBank(builderNpc.x, builderNpc.y, x0 + 1, y0 + 1)) continue;
           // Strict v2.8.17 Park/Decor footprint + apron protection
           if (this.hasPlayerPropInFootprint(x0 - 1, y0 - 1, w + 2, h + 2)) continue;
@@ -2894,18 +2963,25 @@ window.Sim = window.Sim || {};
           }
           if (nearWorkshop) continue;
           if (!this.isFootprintClear(x0, y0, w, h, { alleyPad: 1, allowTreesAndBushes: true, npcs })) continue;
-          const dist = Math.abs((x0 + 1) - vc.x) + Math.abs((y0 + 1) - vc.y);
-          const spreadB = this.scoreZoneSpreadBonus ? this.scoreZoneSpreadBonus(x0, y0, w, h, npcs) : 0;
-          let sc = 100 - dist * (tier === 'craft' ? 0.35 : 1.1) + spreadB;
-          if (tier === 'craft') {
-            sc += 80 + zs.craft * 30;
-            if (zs.craft === zs.total) sc += 200;
-          }
-          if (sc > bestScore) {
-            bestScore = sc;
-            best = { x0, y0, w, h, cx: x0 + 1, cy: y0 + 1, kind };
-          }
+          bestScore = sc;
+          best = { x0, y0, w, h, cx: x0 + 1, cy: y0 + 1, kind };
         }
+      }
+      return best;
+    };
+
+    for (let ti = 0; ti < tiers.length; ti++) {
+      const tier = tiers[ti];
+      const sx0 = tier === 'craft' ? Math.max(xMin, craftMinX - (w - 1)) : xMin;
+      const sx1 = tier === 'craft' ? Math.min(xMax, craftMaxX) : xMax;
+      const sy0 = tier === 'craft' ? Math.max(yMin, craftMinY - (h - 1)) : yMin;
+      const sy1 = tier === 'craft' ? Math.min(yMax, craftMaxY) : yMax;
+      if (sx0 > sx1 || sy0 > sy1) continue;
+      const area = (sx1 - sx0 + 1) * (sy1 - sy0 + 1);
+      const step = area > 256 ? 2 : 1;
+      let best = scanTier(tier, sx0, sy0, sx1, sy1, step);
+      if (!best && tier === 'craft' && step > 1) {
+        best = scanTier(tier, sx0, sy0, sx1, sy1, 1);
       }
       if (best) return best;
     }
@@ -3014,6 +3090,7 @@ window.Sim = window.Sim || {};
     }
 
     this.industrialWorkshops.push(ws);
+    this._spreadCacheTick = -1;
     this.terrainDirty = true;
     this.lightDirty = true;
     const emitLog = (typeof log === 'function') ? log : this.log;
@@ -3148,6 +3225,7 @@ window.Sim = window.Sim || {};
     if (this.recalculateLandConnectivity) this.recalculateLandConnectivity();
     this.terrainDirty = true;
     this._zoneOverlayDirty = true;
+    this._craftBbox = null;
     this.lightDirty = true;
     const emitLog = (typeof log === 'function') ? log : this.log;
     if (emitLog) {

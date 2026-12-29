@@ -69,7 +69,13 @@ window.Sim = window.Sim || {};
     'amb_porch_stool', 'amb_birdhouse_post', 'amb_firewood_rack',
     'amb_coiled_nets', 'amb_moored_rowboat', 'amb_coal_sacks', 'amb_quench_trough', 'amb_hay_bale',
     'amb_ale_kegs', 'amb_hitching_post', 'amb_notice_post', 'amb_milestone',
-    'amb_wildflower_clump', 'amb_wildflower_clump_autumn', 'amb_wildflower_clump_winter'
+    'amb_wildflower_clump', 'amb_wildflower_clump_autumn', 'amb_wildflower_clump_winter',
+    // Visual Overhaul Pass 2: Pre-baked station sprites, shadows & crisp 1px dark outlines (single drawImage blit!)
+    'st_seed_ledger', 'st_case_ledger', 'st_forge_ledger', 'st_alchemy_ledger',
+    'st_morgue_slab', 'st_iron_ore', 'st_ironwood_tree', 'st_granite_node',
+    'st_anvil', 'st_alembic', 'st_brewing_vat', 'st_bloomery_cold', 'st_bloomery_hot',
+    'st_shadow_prop_md', 'st_shadow_prop_sm',
+    'st_outline_crate', 'st_outline_hearth', 'st_outline_granary'
   ];
 
   function paintPixelProp(c, kind, ox, oy) {
@@ -78,11 +84,28 @@ window.Sim = window.Sim || {};
       c.fillRect(ox + x, oy + y, w, h);
     };
 
+    // Visual Overhaul Pass 1: Soft elliptical ground shadows baked into prop sprite cache (zero per-frame cost)
+    const sd = (cx, cy, rx, ry, alpha = 0.34) => {
+      if (typeof c.ellipse === 'function') {
+        c.fillStyle = 'rgba(0,0,0,' + (alpha * 0.48).toFixed(2) + ')';
+        c.beginPath();
+        c.ellipse(ox + cx + 0.5, oy + cy + 0.4, rx + 1.0, ry + 0.7, 0, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = 'rgba(0,0,0,' + alpha.toFixed(2) + ')';
+        c.beginPath();
+        c.ellipse(ox + cx, oy + cy, rx, ry, 0, 0, Math.PI * 2);
+        c.fill();
+      } else {
+        c.fillStyle = 'rgba(0,0,0,' + alpha.toFixed(2) + ')';
+        c.fillRect(ox + cx - rx, oy + cy - Math.max(1, ry * 0.6), rx * 2, Math.max(2, ry * 1.2));
+      }
+    };
+
     // --- SPRING (Vernal Bloom) ---
     if (kind === 'spring_blossom_planter' || kind === 'flower_trough') {
       const isPlayer = kind === 'flower_trough';
       // Ground contact shadow
-      p(1, 13, 14, 2, 'rgba(0,0,0,0.36)');
+      sd(8, 13.8, 6.8, 1.8, 0.34);
       // Tapered wooden planter outer contour
       p(1, 8, 14, 1, '#1e120a');
       p(1, 9, 14, 3, '#1e120a');
@@ -399,7 +422,7 @@ window.Sim = window.Sim || {};
 
     // --- PLAYER CIVIC PLACEABLES ---
     if (kind === 'carved_lantern') {
-      p(4, 13, 8, 2, 'rgba(0,0,0,0.36)');
+      sd(8, 13.8, 4.2, 1.5, 0.36);
       // Stepped stone/iron plinth
       p(4, 12, 8, 2, '#0f172a'); p(5, 12, 6, 1, '#475569'); p(5, 12, 3, 1, '#64748b');
       p(5, 11, 6, 1, '#334155');
@@ -418,7 +441,7 @@ window.Sim = window.Sim || {};
     }
 
     if (kind === 'founders_statue') {
-      p(1, 13, 14, 2, 'rgba(0,0,0,0.40)');
+      sd(8, 13.8, 6.6, 1.9, 0.40);
       // 2-tier beveled granite pedestal + engraved bronze plaque
       p(2, 11, 12, 3, '#0f172a'); p(3, 11, 10, 2, '#475569'); p(3, 11, 6, 1, '#64748b');
       p(3, 9, 10, 2, '#0f172a'); p(4, 9, 8, 2, '#64748b'); p(4, 9, 4, 1, '#94a3b8');
@@ -438,7 +461,7 @@ window.Sim = window.Sim || {};
     }
 
     if (kind === 'dice_table') {
-      p(1, 13, 14, 2, 'rgba(0,0,0,0.36)');
+      sd(8, 13.6, 6.8, 1.9, 0.36);
       // Table legs + contour
       p(2, 10, 2, 4, '#1e120a'); p(12, 10, 2, 4, '#1e120a');
       p(3, 11, 1, 2, '#78350f'); p(12, 11, 1, 2, '#78350f');
@@ -493,7 +516,7 @@ window.Sim = window.Sim || {};
     }
 
     if (kind === 'archery_butt') {
-      p(2, 13, 12, 2, 'rgba(0,0,0,0.38)');
+      sd(8, 13.8, 5.8, 1.8, 0.36);
       // Angled timber tripod easel legs
       p(3, 9, 2, 5, '#1e120a'); p(11, 9, 2, 5, '#1e120a');
       p(4, 10, 1, 3, '#78350f'); p(11, 10, 1, 3, '#78350f');
@@ -513,7 +536,7 @@ window.Sim = window.Sim || {};
     }
 
     if (kind === 'pillory') {
-      p(1, 13, 14, 2, 'rgba(0,0,0,0.40)');
+      sd(8, 13.8, 6.8, 1.9, 0.38);
       // Braced A-frame side posts + iron base bolts
       p(2, 3, 3, 11, '#1e120a'); p(11, 3, 3, 11, '#1e120a');
       p(3, 3, 1, 10, '#78350f'); p(12, 3, 1, 10, '#78350f');
@@ -551,7 +574,7 @@ window.Sim = window.Sim || {};
 
     // --- v2.8.7: TOWN DECOR PACK (COSMETIC) ---
     if (kind === 'decor_lantern') {
-      p(5, 13, 6, 2, 'rgba(0,0,0,0.34)');
+      sd(8, 13.8, 3.6, 1.4, 0.34);
       p(5, 12, 6, 2, '#0f172a'); p(6, 12, 4, 1, '#475569');
       p(7, 5, 2, 7, '#1e293b'); p(7, 5, 1, 7, '#475569');
       p(6, 5, 4, 1, '#0f172a');
@@ -561,7 +584,7 @@ window.Sim = window.Sim || {};
     }
 
     if (kind === 'decor_brazier') {
-      p(2, 13, 12, 2, 'rgba(0,0,0,0.38)');
+      sd(8, 13.8, 5.8, 1.8, 0.38);
       p(4, 11, 8, 3, '#1e293b'); p(5, 11, 6, 2, '#475569'); p(5, 11, 3, 1, '#64748b');
       p(6, 8, 4, 3, '#334155'); p(6, 8, 2, 3, '#475569');
       p(2, 5, 12, 4, '#0f172a'); p(3, 6, 10, 2, '#475569'); p(3, 5, 10, 1, '#64748b');
@@ -570,7 +593,7 @@ window.Sim = window.Sim || {};
     }
 
     if (kind === 'decor_banner_post') {
-      p(5, 13, 6, 2, 'rgba(0,0,0,0.34)');
+      sd(7.5, 13.8, 3.4, 1.3, 0.34);
       p(6, 12, 4, 2, '#1e120a'); p(7, 12, 2, 1, '#78350f');
       p(4, 1, 2, 12, '#1e120a'); p(5, 1, 1, 12, '#78350f');
       p(4, 0, 2, 1, '#eab308');
@@ -604,7 +627,7 @@ window.Sim = window.Sim || {};
     }
 
     if (kind === 'decor_hedge') {
-      p(1, 12, 14, 3, 'rgba(0,0,0,0.34)');
+      sd(8, 13.4, 6.8, 2.0, 0.34);
       p(1, 4, 14, 10, '#0f2918');
       p(2, 5, 12, 8, '#14532d');
       p(2, 4, 12, 6, '#15803d');
@@ -615,7 +638,7 @@ window.Sim = window.Sim || {};
     }
 
     if (kind === 'decor_fountain') {
-      p(1, 13, 14, 2, 'rgba(0,0,0,0.38)');
+      sd(8, 13.8, 7.0, 2.0, 0.38);
       p(2, 6, 12, 8, '#1e293b'); p(1, 8, 14, 5, '#1e293b');
       p(2, 8, 12, 4, '#64748b'); p(3, 7, 10, 5, '#94a3b8');
       p(3, 8, 10, 3, '#0284c7'); p(4, 8, 8, 2, '#0ea5e9');
@@ -625,7 +648,7 @@ window.Sim = window.Sim || {};
     }
 
     if (kind === 'decor_bench') {
-      p(2, 12, 12, 2, 'rgba(0,0,0,0.32)');
+      sd(8, 13.0, 6.0, 1.6, 0.34);
       p(3, 10, 2, 3, '#1e120a'); p(11, 10, 2, 3, '#1e120a');
       p(2, 7, 12, 4, '#1e120a');
       p(2, 7, 12, 1, '#b45309'); p(2, 8, 12, 2, '#92400e'); p(2, 10, 12, 1, '#5c280b');
@@ -682,7 +705,7 @@ window.Sim = window.Sim || {};
     }
 
     if (kind === 'decor_signpost') {
-      p(5, 13, 6, 2, 'rgba(0,0,0,0.32)');
+      sd(8, 13.8, 3.4, 1.3, 0.32);
       p(7, 2, 2, 12, '#1e120a'); p(7, 2, 1, 11, '#78350f');
       p(2, 3, 10, 3, '#1e120a'); p(3, 3, 8, 2, '#b45309'); p(11, 4, 1, 1, '#b45309');
       p(5, 7, 9, 3, '#1e120a'); p(6, 7, 7, 2, '#92400e'); p(13, 8, 1, 1, '#92400e');
@@ -691,7 +714,7 @@ window.Sim = window.Sim || {};
     }
 
     if (kind === 'decor_barrel_cluster') {
-      p(1, 13, 14, 2, 'rgba(0,0,0,0.35)');
+      sd(8, 13.8, 6.6, 1.9, 0.36);
       // Wooden crate (right)
       p(8, 6, 7, 8, '#1e120a'); p(9, 7, 5, 6, '#92400e'); p(9, 7, 5, 1, '#b45309');
       p(9, 9, 5, 1, '#451a03'); p(10, 8, 3, 4, '#78350f');
@@ -716,14 +739,14 @@ window.Sim = window.Sim || {};
       return;
     }
     if (kind === 'amb_rain_barrel') {
-      p(4, 13, 8, 2, 'rgba(0,0,0,0.32)');
+      sd(8, 13.8, 4.2, 1.5, 0.32);
       p(4, 5, 8, 9, '#1e120a'); p(5, 6, 6, 7, '#78350f'); p(5, 6, 2, 7, '#92400e');
       p(4, 7, 8, 1, '#334155'); p(4, 11, 8, 1, '#334155');
       p(5, 5, 6, 2, '#0ea5e9'); p(6, 5, 3, 1, '#7dd3fc');
       return;
     }
     if (kind === 'amb_chopping_block') {
-      p(3, 13, 10, 2, 'rgba(0,0,0,0.3)');
+      sd(8, 13.8, 5.2, 1.6, 0.32);
       p(4, 8, 7, 6, '#1e120a'); p(5, 9, 5, 4, '#78350f'); p(5, 8, 5, 2, '#d6b88d'); p(6, 9, 3, 1, '#b48a5a');
       // Split log beside stump
       p(10, 11, 4, 3, '#1e120a'); p(11, 12, 2, 1, '#a16207');
@@ -739,7 +762,7 @@ window.Sim = window.Sim || {};
       return;
     }
     if (kind === 'amb_clay_pots') {
-      p(2, 13, 12, 2, 'rgba(0,0,0,0.28)');
+      sd(8, 13.8, 5.8, 1.6, 0.30);
       p(3, 9, 4, 5, '#1e120a'); p(4, 10, 2, 3, '#c2410c'); p(4, 9, 2, 1, '#ea580c');
       p(8, 7, 5, 7, '#1e120a'); p(9, 8, 3, 5, '#9a3412'); p(9, 7, 3, 1, '#fb923c');
       p(9, 5, 3, 2, '#22c55e'); p(10, 4, 1, 2, '#4ade80');
@@ -747,7 +770,7 @@ window.Sim = window.Sim || {};
       return;
     }
     if (kind === 'amb_wash_tub') {
-      p(2, 12, 12, 2, 'rgba(0,0,0,0.3)');
+      sd(8, 13.0, 5.8, 1.6, 0.30);
       p(2, 7, 12, 6, '#1e120a'); p(3, 8, 10, 4, '#78350f');
       p(2, 10, 12, 1, '#334155');
       p(3, 7, 10, 2, '#bae6fd'); p(5, 7, 3, 1, '#f8fafc'); p(9, 8, 2, 1, '#e0f2fe');
@@ -768,7 +791,7 @@ window.Sim = window.Sim || {};
       return;
     }
     if (kind === 'amb_porch_stool') {
-      p(3, 12, 10, 2, 'rgba(0,0,0,0.28)');
+      sd(8, 13.0, 4.8, 1.4, 0.28);
       p(4, 9, 2, 4, '#451a03'); p(10, 9, 2, 4, '#451a03');
       p(3, 7, 10, 3, '#1e120a'); p(4, 7, 8, 2, '#b45309'); p(4, 7, 8, 1, '#d97706');
       return;
@@ -782,7 +805,7 @@ window.Sim = window.Sim || {};
       return;
     }
     if (kind === 'amb_firewood_rack') {
-      p(2, 13, 12, 2, 'rgba(0,0,0,0.32)');
+      sd(8, 13.8, 6.0, 1.7, 0.32);
       p(2, 6, 2, 8, '#1e120a'); p(12, 6, 2, 8, '#1e120a');
       p(3, 7, 10, 1, '#78350f');
       // Stacked cut logs
@@ -827,7 +850,7 @@ window.Sim = window.Sim || {};
     }
     // Civic & Roadside Pool (16..20)
     if (kind === 'amb_ale_kegs') {
-      p(1, 13, 14, 2, 'rgba(0,0,0,0.34)');
+      sd(8, 13.8, 6.8, 1.8, 0.34);
       p(2, 11, 12, 2, '#451a03');
       p(2, 6, 5, 6, '#1e120a'); p(3, 7, 3, 4, '#78350f'); p(2, 8, 5, 1, '#334155');
       p(9, 6, 5, 6, '#1e120a'); p(10, 7, 3, 4, '#92400e'); p(9, 8, 5, 1, '#334155');
@@ -843,7 +866,7 @@ window.Sim = window.Sim || {};
       return;
     }
     if (kind === 'amb_notice_post') {
-      p(3, 13, 10, 2, 'rgba(0,0,0,0.32)');
+      sd(8, 13.8, 5.0, 1.6, 0.32);
       p(4, 9, 2, 5, '#451a03'); p(10, 9, 2, 5, '#451a03');
       p(3, 3, 10, 7, '#1e120a'); p(4, 4, 8, 5, '#78350f');
       p(2, 2, 12, 2, '#451a03'); p(3, 2, 10, 1, '#92400e');
@@ -852,7 +875,7 @@ window.Sim = window.Sim || {};
       return;
     }
     if (kind === 'amb_milestone') {
-      p(4, 13, 8, 2, 'rgba(0,0,0,0.32)');
+      sd(8, 13.8, 4.2, 1.5, 0.32);
       p(5, 6, 6, 8, '#1e293b'); p(6, 5, 4, 1, '#1e293b');
       p(6, 6, 4, 7, '#94a3b8'); p(6, 6, 2, 6, '#cbd5e1');
       p(7, 8, 2, 1, '#475569'); p(7, 10, 2, 1, '#475569');
@@ -872,6 +895,115 @@ window.Sim = window.Sim || {};
       p(8, 7, 2, 2, isAut ? '#ea580c' : '#fde047');
       p(11, 9, 2, 2, isAut ? '#b45309' : '#e0f2fe');
       p(6, 10, 2, 2, isAut ? '#eab308' : '#a78bfa');
+      return;
+    }
+
+    // --- Visual Overhaul Pass 2: Baked Station Sprites, Soft Shadows & 1px Contour Frames ---
+    const frame = (x, y, w, h, col) => {
+      p(x, y, w, 1, col);
+      p(x, y + h - 1, w, 1, col);
+      p(x, y + 1, 1, Math.max(0, h - 2), col);
+      p(x + w - 1, y + 1, 1, Math.max(0, h - 2), col);
+    };
+    const OUTLINE_COL = 'rgba(10, 14, 20, 0.72)';
+
+    if (kind === 'st_shadow_prop_md') { sd(8, 14.0, 6.2, 2.0, 0.34); return; }
+    if (kind === 'st_shadow_prop_sm') { sd(8, 13.8, 4.2, 1.6, 0.32); return; }
+    if (kind === 'st_outline_crate')   { frame(2, 2, 12, 11, OUTLINE_COL); return; }
+    if (kind === 'st_outline_hearth')  { frame(1, 2, 14, 12, OUTLINE_COL); return; }
+    if (kind === 'st_outline_granary') { frame(1, 2, 14, 12, OUTLINE_COL); return; }
+
+    if (kind === 'st_seed_ledger') {
+      sd(8, 13.8, 6.0, 1.8, 0.30);
+      p(2, 3, 12, 11, '#6b4226'); p(3, 4, 10, 9, '#8b5a2b');
+      p(4, 5, 6, 5, '#fef3c7'); p(5, 6, 4, 1, '#475569'); p(5, 8, 3, 1, '#475569');
+      p(11, 5, 2, 3, '#10b981'); p(11, 4, 2, 1, '#fde68a');
+      frame(2, 3, 12, 11, OUTLINE_COL);
+      return;
+    }
+    if (kind === 'st_case_ledger') {
+      sd(8, 13.8, 6.0, 1.8, 0.30);
+      p(2, 3, 12, 11, '#3b2642'); p(3, 4, 10, 9, '#583963');
+      p(4, 5, 6, 5, '#f8fafc'); p(8, 5, 2, 2, '#ef4444');
+      p(5, 7, 4, 1, '#475569'); p(5, 9, 3, 1, '#475569');
+      p(11, 5, 3, 3, '#fbbf24'); p(12, 6, 1, 1, '#bae6fd');
+      frame(2, 3, 12, 11, OUTLINE_COL);
+      return;
+    }
+    if (kind === 'st_forge_ledger') {
+      sd(8, 13.8, 6.0, 1.8, 0.30);
+      p(2, 3, 12, 11, '#4a2511'); p(3, 4, 10, 9, '#7c2d12');
+      p(4, 5, 6, 5, '#e2e8f0'); p(5, 6, 4, 3, '#0f172a');
+      p(11, 6, 3, 2, '#94a3b8'); p(11, 9, 2, 1, '#f59e0b');
+      frame(2, 3, 12, 11, OUTLINE_COL);
+      return;
+    }
+    if (kind === 'st_alchemy_ledger') {
+      sd(8, 13.8, 6.0, 1.8, 0.30);
+      p(2, 3, 12, 11, '#134e4a'); p(3, 4, 10, 7, '#0f766e');
+      p(4, 5, 5, 4, '#fef3c7'); p(10, 6, 3, 3, '#94a3b8'); p(11, 5, 2, 2, '#2dd4bf');
+      frame(2, 3, 12, 11, OUTLINE_COL);
+      return;
+    }
+    if (kind === 'st_morgue_slab') {
+      sd(8, 13.6, 6.2, 1.8, 0.34);
+      p(2, 9, 3, 4, '#5c4028'); p(11, 9, 3, 4, '#5c4028');
+      p(1, 4, 14, 7, '#64748b'); p(2, 5, 12, 5, '#94a3b8');
+      p(3, 7, 8, 1, '#475569'); p(12, 5, 2, 3, '#cbd5e1');
+      frame(1, 4, 14, 7, OUTLINE_COL);
+      return;
+    }
+    if (kind === 'st_iron_ore') {
+      sd(8, 13.8, 6.2, 2.0, 0.36);
+      p(2, 5, 12, 8, '#334155'); p(3, 4, 10, 5, '#475569');
+      p(4, 6, 3, 2, '#b45309'); p(9, 8, 3, 2, '#b45309');
+      p(5, 6, 1, 1, '#ea580c'); p(10, 8, 1, 1, '#ea580c');
+      return;
+    }
+    if (kind === 'st_ironwood_tree') {
+      sd(8, 14.0, 5.6, 2.0, 0.34);
+      p(6, 8, 4, 6, '#3b2416'); p(2, 2, 12, 7, '#1f2937');
+      p(3, 3, 10, 5, '#2d3b2e'); p(7, 9, 2, 4, '#785a46');
+      return;
+    }
+    if (kind === 'st_granite_node') {
+      sd(8, 13.8, 6.2, 2.0, 0.36);
+      p(2, 5, 12, 8, '#64748b'); p(3, 4, 10, 5, '#94a3b8');
+      p(4, 5, 2, 1, '#e2e8f0'); p(9, 6, 2, 1, '#e2e8f0'); p(6, 9, 2, 1, '#e2e8f0');
+      return;
+    }
+    if (kind === 'st_bloomery_cold' || kind === 'st_bloomery_hot') {
+      sd(8, 14.4, 6.4, 2.0, 0.40);
+      p(2, 2, 12, 12, '#334155'); p(3, 1, 10, 4, '#64748b'); p(5, 2, 6, 2, '#0f172a');
+      if (kind === 'st_bloomery_hot') {
+        p(5, 9, 6, 4, '#f97316'); p(6, 10, 4, 2, '#fde047');
+      } else {
+        p(5, 9, 6, 4, '#1e293b');
+      }
+      frame(2, 2, 12, 12, OUTLINE_COL);
+      return;
+    }
+    if (kind === 'st_anvil') {
+      sd(8, 13.8, 5.2, 1.8, 0.34);
+      p(4, 8, 8, 5, '#6b4226'); p(2, 5, 11, 3, '#1e293b');
+      p(1, 6, 3, 2, '#1e293b'); p(4, 5, 8, 1, '#94a3b8');
+      frame(2, 5, 11, 3, OUTLINE_COL);
+      return;
+    }
+    if (kind === 'st_alembic') {
+      sd(8, 14.2, 5.8, 1.8, 0.32);
+      p(3, 10, 10, 4, '#475569'); p(4, 5, 6, 5, '#b45309');
+      p(5, 3, 4, 2, '#d97706'); p(9, 4, 3, 2, '#5eead4'); p(11, 5, 2, 5, '#5eead4');
+      frame(3, 5, 10, 9, OUTLINE_COL);
+      return;
+    }
+    if (kind === 'st_brewing_vat') {
+      sd(8, 14.2, 6.2, 2.0, 0.36);
+      p(2, 3, 11, 10, '#4a250c'); p(3, 4, 9, 8, '#78350f');
+      p(2, 5, 11, 2, '#d97706'); p(2, 10, 11, 2, '#d97706');
+      p(4, 3, 7, 2, '#fde68a');
+      p(12, 6, 3, 6, '#5c2d0e'); p(12, 8, 3, 1, '#fbbf24');
+      frame(2, 3, 11, 10, OUTLINE_COL);
       return;
     }
   }

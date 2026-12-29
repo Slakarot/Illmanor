@@ -6968,6 +6968,57 @@ window.Sim = window.Sim || {};
     }
   }
 
+  // --- v2.9.6a-vis2: Enhanced Visuals (Lighting & Atmosphere) Settings Toggle ---
+  const ENHANCED_VISUALS_KEY = 'illmanor_enhanced_visuals';
+
+  function readEnhancedVisualsPref() {
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.getItem === 'function') {
+        const val = localStorage.getItem(ENHANCED_VISUALS_KEY);
+        if (val === '0') return false;
+      }
+    } catch (_) {}
+    return true;
+  }
+
+  function syncEnhancedVisualsUi() {
+    if (typeof document === 'undefined' || !document.getElementById) return;
+    const enabled = App.enhancedVisuals !== false;
+    const menuEl = document.getElementById('menu-enhanced-visuals');
+    if (menuEl) menuEl.checked = enabled;
+    const helpEl = document.getElementById('help-enhanced-visuals');
+    if (helpEl) helpEl.checked = enabled;
+  }
+
+  function setEnhancedVisuals(enabled) {
+    const val = Boolean(enabled);
+    App.enhancedVisuals = val;
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.setItem === 'function') {
+        localStorage.setItem(ENHANCED_VISUALS_KEY, val ? '1' : '0');
+      }
+    } catch (_) {}
+    syncEnhancedVisualsUi();
+    return val;
+  }
+
+  function isEnhancedVisualsEnabled() {
+    return App.enhancedVisuals !== false;
+  }
+
+  function wireEnhancedVisualsToggle() {
+    if (typeof document === 'undefined' || !document.getElementById) return;
+    const bindChk = (id) => {
+      const el = document.getElementById(id);
+      if (!el || el._evBound) return;
+      el._evBound = true;
+      el.addEventListener('change', () => setEnhancedVisuals(Boolean(el.checked)));
+    };
+    bindChk('menu-enhanced-visuals');
+    bindChk('help-enhanced-visuals');
+    syncEnhancedVisualsUi();
+  }
+
   // --- v2.9.1: "What's New" Patch Notes Modal ---
   const WHATS_NEW_KEY = 'illmanor_last_seen_version';
 
@@ -7082,6 +7133,8 @@ window.Sim = window.Sim || {};
       openWhatsNewModal,
       closeWhatsNewModal,
       checkAutoShowWhatsNew,
+      setEnhancedVisuals,
+      isEnhancedVisualsEnabled,
       toggleDecorDrawer,
       toggleZoneOverlay,
       openHelpPopover,
@@ -7150,8 +7203,16 @@ window.Sim = window.Sim || {};
     };
     Object.assign(App, Sim.UI);
     if (typeof App.showZoneOverlay !== 'boolean') App.showZoneOverlay = false;
+    if (typeof App.enhancedVisuals !== 'boolean') App.enhancedVisuals = readEnhancedVisualsPref();
     wireDefaultDraggables();
     wireWhatsNewEvents();
+    wireEnhancedVisualsToggle();
+    Object.defineProperty(Sim.UI, 'enhancedVisuals', {
+      enumerable: true,
+      configurable: true,
+      get() { return App.enhancedVisuals !== false; },
+      set(v) { setEnhancedVisuals(v); }
+    });
     Object.defineProperty(Sim.UI, 'showZoneOverlay', {
       enumerable: true,
       configurable: true,

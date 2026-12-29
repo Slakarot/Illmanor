@@ -1,5 +1,5 @@
 window.Sim = window.Sim || {};
-Sim.BUILD_VERSION = 'v2.9.6a';
+Sim.BUILD_VERSION = 'v2.9.6b';
 
 // v2.8.10: Module-level frozen bark pools (zero hot-loop allocations, zero Math.random())
 const NPC_BARKS_COLD = Object.freeze([
@@ -546,6 +546,7 @@ Sim.NPC = class NPC {
     this._affairProgress = 0;
     this._affairLastTick = 0;
     this.journeyLock = null;
+    this.burialTaskLock = null;
     this._justArrivedAction = '';
     this._activeIntentTag = '';
     this._arrivedIntentTag = '';
@@ -3916,7 +3917,13 @@ Sim.NPC = class NPC {
       if (this.handleIndoorCorpseHorror && this.handleIndoorCorpseHorror(world, npcs, log)) return;
     }
     const corpseHaulHungerFloor = countEdibleFood(this.inventory) > 0 ? 28 : 18;
-    if (this.carryingCorpse && this.stepGravetenderCustodyLoop && this.warmth > 22 && this.hunger > corpseHaulHungerFloor) {
+    const hasLockedCorpseTask = Boolean(
+      this.calling === 'Gravetender' &&
+      this.burialTaskLock &&
+      this.burialTaskLock.type === 'corpse' &&
+      world.tickCount < this.burialTaskLock.expiresTick
+    );
+    if ((this.carryingCorpse || hasLockedCorpseTask) && this.stepGravetenderCustodyLoop && this.warmth > 22 && this.hunger > corpseHaulHungerFloor) {
       if (this.stepGravetenderCustodyLoop(world, npcs, log)) return;
     }
     if (stage !== 'Child' && world.crimeScenes.length > 0 && this.tryClaimEmergencyIndoorBurial &&
@@ -3955,13 +3962,16 @@ Sim.NPC = class NPC {
       if (this._errandDomain && this._errandDomain !== 'family_care') this.clearWorkErrand();
       if (countEdibleFood(this.inventory) > 0) {
         this.journeyLock = null;
+    this.burialTaskLock = null;
       } else if (this.withdrawFoodFromStorage(world)) {
         return;
       } else {
         this.journeyLock = null;
+    this.burialTaskLock = null;
       }
     } else if (this.warmth < prof.panicWarmth) {
       this.journeyLock = null;
+    this.burialTaskLock = null;
       this._warmingUp = true;
       this._warmCommitUntil = world.tickCount + 36;
       if (this.handleWarmthNeed(world, npcs, log)) return;

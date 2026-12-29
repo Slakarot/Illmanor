@@ -1017,8 +1017,16 @@ Sim.CONFIG.CIVIC_MILESTONES = Object.freeze([
   Object.freeze({ id: 'syndicate_dismantled',  title: 'Broken Underworld (Syndicate)',      reward: 30 })
 ]);
 
-// v2.9.6a: Structured "What's New" patch notes for Main Menu & HUD modal
+// v2.9.6b: Structured "What's New" patch notes for Main Menu & HUD modal
 Sim.PATCH_NOTES = Object.freeze([
+  Object.freeze({
+    version: 'v2.9.6b',
+    title: 'Gravetender Cemetery Gate & Burial Target Lock',
+    highlights: Object.freeze([
+      'Cemetery Gate: Gravetenders and mourners now verify a consecrated Civic Cemetery exists before hauling remains to it, falling back cleanly to homestead graves, outskirts, or wayside cairns instead of looping.',
+      'Strict Burial Priority & Target Lock: Fresh-corpse burials now take strict priority over wayside cairn re-interment. An active burialTaskLock keeps Gravetenders committed until interment (releasing on completion, target loss, or critical hunger/warmth/combat interrupts).'
+    ])
+  }),
   Object.freeze({
     version: 'v2.9.6a',
     title: 'Housing Interior Layout Hotfix',

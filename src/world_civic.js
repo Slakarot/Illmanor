@@ -1384,10 +1384,18 @@ window.Sim = window.Sim || {};
     }
 
     this.cemetery = {
+      exists: true,
+      consecrated: true,
       x0,
       y0,
       w,
       h,
+      cx: x0 + (w >> 1),
+      cy: y0 + (h >> 1),
+      minX: x0,
+      maxX: x0 + w - 1,
+      minY: y0,
+      maxY: y0 + h - 1,
       entranceX,
       entranceY,
       lampX: placedLampX,
@@ -1428,8 +1436,15 @@ window.Sim = window.Sim || {};
     return this.cemetery;
   },
 
+  hasConsecratedCemetery() {
+    const c = this.cemetery;
+    if (!c) return false;
+    if (c.exists === false || c.consecrated === false) return false;
+    return Boolean(Array.isArray(c.slots) && c.slots.length > 0);
+  },
+
   findOpenCemeterySlot() {
-    if (!this.cemetery || !this.cemetery.slots) return null;
+    if (!this.hasConsecratedCemetery()) return null;
     const T = Sim.CONFIG.TILES;
     for (let i = 0; i < this.cemetery.slots.length; i++) {
       const sl = this.cemetery.slots[i];

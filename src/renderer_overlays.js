@@ -2111,10 +2111,21 @@ window.Sim = window.Sim || {};
       const ph = (ws.h || 3) * S;
 
       ctx.save();
-      // Subtle eave shadow along north/side footprint
+      // Subtle eave shadow along north/side footprint + stepped 4px SE grounding shadow band
       ctx.fillStyle = 'rgba(0,0,0,0.28)';
       ctx.fillRect(x + 2, y + 2, pw, ph * 0.72);
+      ctx.fillStyle = 'rgba(4,6,10,0.30)';
+      ctx.fillRect(x + 2, y + ph - 1, pw, 1);
+      ctx.fillStyle = 'rgba(4,6,10,0.18)';
+      ctx.fillRect(x + 2, y + ph, pw, 1);
+      ctx.fillStyle = 'rgba(4,6,10,0.10)';
+      ctx.fillRect(x + 2, y + ph + 1, pw, 1);
+      ctx.fillStyle = 'rgba(4,6,10,0.04)';
+      ctx.fillRect(x + 2, y + ph + 2, pw, 1);
+      ctx.fillStyle = 'rgba(4,6,10,0.18)';
+      ctx.fillRect(x + pw, y + 3, 2, ph - 2);
 
+      const allowWsSmoke = App.enhancedVisuals !== false && !(App.camera && App.camera.zoom <= 1.15 && App.simSpeed >= 10);
       if (ws.kind === 'smithy') {
         // Rustic dark-timber lean-to roof leaving the Bloomery/Anvil/Armory/Ledger bay clearly visible below
         const roofH = ph * 0.44;
@@ -2131,7 +2142,7 @@ window.Sim = window.Sim || {};
         ctx.fillRect(x + S * 1.15 + 1, y - 2, S * 0.72 - 2, 3);
         ctx.fillStyle = `rgba(249, 115, 22, ${0.46 + pulse * 0.28})`;
         ctx.fillRect(x + S * 1.24, y + roofH - 2, S * 0.54, S * 0.24);
-        if (frameMod === ((i * 9 + 3) & 31)) {
+        if (allowWsSmoke && frameMod === ((i * 9 + 3) & 31)) {
           spawnParticle(1, x + S * 1.50, y - 3, 0.12, -0.45, 44, 3.0, 0);
         }
       } else if (ws.kind === 'smokehouse') {
@@ -2150,8 +2161,8 @@ window.Sim = window.Sim || {};
         // Warm glowing firebox doorway
         ctx.fillStyle = `rgba(251, 146, 60, ${0.42 + pulse * 0.25})`;
         ctx.fillRect(x + S * 1.15, y + ph * 0.62 - 2, S * 0.7, S * 0.45);
-        if (frameMod === ((i * 7) & 31)) {
-          spawnParticle(0, x + pw * 0.62 + S * 0.32, y - 3, 0.14, -0.42, 48, 3.2, 0);
+        if (allowWsSmoke && frameMod === ((i * 7) & 31)) {
+          spawnParticle(1, x + pw * 0.62 + S * 0.32, y - 3, 0.14, -0.42, 48, 3.2, 0);
         }
       } else if (ws.kind === 'storehouse') {
         // Timber-and-granite warehouse roof with exterior crates
@@ -2181,8 +2192,8 @@ window.Sim = window.Sim || {};
         ctx.beginPath();
         ctx.arc(x + pw * 0.5, y + ph * 0.52, S * 0.42 + pulse * 1.5, 0, Math.PI * 2);
         ctx.fill();
-        if (frameMod === ((i * 11 + 5) & 31)) {
-          spawnParticle(0, x + pw * 0.5, y + 1, 0.08, -0.5, 42, 2.8, 0);
+        if (allowWsSmoke && frameMod === ((i * 11 + 5) & 31)) {
+          spawnParticle(1, x + pw * 0.5, y + 1, 0.08, -0.5, 42, 2.8, 0);
         }
       } else if (ws.kind === 'masons_yard') {
         // Open timber-truss sawmill roof over hardwood beams & granite blocks

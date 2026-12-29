@@ -19,6 +19,40 @@ window.Sim = window.Sim || {};
     let pingHead = 0;
     let eurekaRingHead = 0;
     let particleHead = 0;
+    let _lastTerrainBakeFrame = -999;
+
+    // Visual Overhaul Pass 2: Enhanced Visuals toggle default (persisted in localStorage)
+    if (typeof App.enhancedVisuals !== 'boolean') {
+      let ev = true;
+      try {
+        if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.getItem === 'function') {
+          if (localStorage.getItem('illmanor_enhanced_visuals') === '0') ev = false;
+        }
+      } catch (_) {}
+      App.enhancedVisuals = ev;
+    }
+
+    // Visual Overhaul Pass 2: Zero-Math.random() deterministic hash helper [0, 1)
+    function detRand01(a, b) {
+      return ((((a * 73856093) ^ (b * 19349663)) >>> 0) & 0xFFFF) * 0.0000152587890625;
+    }
+
+    // Visual Overhaul Pass 2: 1/4-resolution offscreen lighting canvas for near-zero fill-rate cost
+    const LIGHT_SCALE = 0.25;
+    let _lowLightCanvas = null;
+    let _lowLightCtx = null;
+    if (typeof document !== 'undefined' && document && typeof document.createElement === 'function') {
+      try {
+        const llc = document.createElement('canvas');
+        llc.width = Math.max(1, Math.ceil(((canvas && canvas.width) || 1792) * LIGHT_SCALE));
+        llc.height = Math.max(1, Math.ceil(((canvas && canvas.height) || 1088) * LIGHT_SCALE));
+        const llCtx = llc.getContext && llc.getContext('2d');
+        if (llCtx) {
+          _lowLightCanvas = llc;
+          _lowLightCtx = llCtx;
+        }
+      } catch (_) {}
+    }
 
     // v2.4.0c / v2.8.7b: Warm muted medieval tapestry palette tables (zero per-tile/per-frame allocations)
     const BEDCHAMBER_RUG_OUTER = ['#4a1f22', '#213042', '#54421d', '#233627', '#362233'];
@@ -918,11 +952,12 @@ window.Sim = window.Sim || {};
     const cx = (tx + (w || 1) * 0.5) * tileS;
     const cy = (ty + (h || 1) * 0.5) * tileS;
     const count = 14;
+    const fSeed = (App.frameCounter || 0) + tx * 31 + ty * 97;
     for (let k = 0; k < count; k++) {
-      const ang = (k / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
-      const spd = 0.55 + Math.random() * 1.15;
-      const life = 26 + Math.floor(Math.random() * 13);
-      const sz = 1.6 + Math.random() * 1.0;
+      const ang = (k / count) * Math.PI * 2 + (detRand01(fSeed + k * 7, k * 13) - 0.5) * 0.35;
+      const spd = 0.55 + detRand01(fSeed + k * 11, k * 19 + 3) * 1.15;
+      const life = 26 + Math.floor(detRand01(fSeed + k * 17, k * 23 + 5) * 13);
+      const sz = 1.6 + detRand01(fSeed + k * 29, k * 31 + 7) * 1.0;
       spawnParticle(7, cx + Math.cos(ang) * 2.5, cy + Math.sin(ang) * 2.0, Math.cos(ang) * spd, Math.sin(ang) * spd - 0.45, life, sz, k & 3);
     }
   }
@@ -1052,6 +1087,195 @@ window.Sim = window.Sim || {};
 
   let _lastTerrainBakeErrSig = '';
 
+  // Visual Overhaul Pass 1: Pre-allocated static palettes (zero per-tile/per-frame allocations, zero Math.random)
+  const GRASS_FRINGE_SPRING = ['#1d321c', '#2b4728', '#365830'];
+  const GRASS_FRINGE_SUMMER = ['#152319', '#203526', '#2a442f'];
+  const GRASS_FRINGE_AUTUMN = ['#2d2d1d', '#3e3b24', '#504728'];
+  const GRASS_FRINGE_WINTER = ['#161f1a', '#202c24', '#29372d'];
+
+  const AO_SOUTH_WALL_ALPHAS = [
+    'rgba(4,6,10,0.34)', 'rgba(4,6,10,0.23)', 'rgba(4,6,10,0.14)', 'rgba(4,6,10,0.08)', 'rgba(4,6,10,0.03)'
+  ];
+  const AO_EAST_WALL_ALPHAS = [
+    'rgba(4,6,10,0.22)', 'rgba(4,6,10,0.14)', 'rgba(4,6,10,0.07)', 'rgba(4,6,10,0.03)'
+  ];
+  const AO_CLIFF_SOUTH_ALPHAS = [
+    'rgba(4,6,10,0.46)', 'rgba(4,6,10,0.34)', 'rgba(4,6,10,0.23)', 'rgba(4,6,10,0.14)', 'rgba(4,6,10,0.07)', 'rgba(4,6,10,0.03)'
+  ];
+  const AO_CLIFF_EAST_ALPHAS = [
+    'rgba(4,6,10,0.28)', 'rgba(4,6,10,0.18)', 'rgba(4,6,10,0.10)', 'rgba(4,6,10,0.04)'
+  ];
+  const AO_DOOR_SOUTH_ALPHAS = ['rgba(4,6,10,0.22)', 'rgba(4,6,10,0.12)', 'rgba(4,6,10,0.05)'];
+  const AO_DOOR_EAST_ALPHAS = ['rgba(4,6,10,0.16)', 'rgba(4,6,10,0.07)'];
+
+  function drawSteppedAO(targetCtx, x, y, w, h, alphas, horizontal) {
+    if (horizontal) {
+      for (let i = 0; i < alphas.length; i++) {
+        targetCtx.fillStyle = alphas[i];
+        targetCtx.fillRect(x, y + i, w, 1);
+      }
+    } else {
+      for (let i = 0; i < alphas.length; i++) {
+        targetCtx.fillStyle = alphas[i];
+        targetCtx.fillRect(x + i, y, 1, h);
+      }
+    }
+  }
+
+  function drawSoftShadowEllipse(targetCtx, cx, cy, rx, ry, coreAlpha, outerAlpha) {
+    if (typeof targetCtx.ellipse === 'function') {
+      targetCtx.fillStyle = outerAlpha;
+      targetCtx.beginPath();
+      targetCtx.ellipse(cx + 0.5, cy + 0.4, rx + 1.2, ry + 0.7, 0, 0, Math.PI * 2);
+      targetCtx.fill();
+      targetCtx.fillStyle = coreAlpha;
+      targetCtx.beginPath();
+      targetCtx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      targetCtx.fill();
+    } else {
+      targetCtx.fillStyle = outerAlpha;
+      targetCtx.fillRect(cx - rx - 1, cy - ry, (rx + 1) * 2, ry * 2 + 1);
+      targetCtx.fillStyle = coreAlpha;
+      targetCtx.fillRect(cx - rx, cy - ry * 0.5, rx * 2, Math.max(1, ry));
+    }
+  }
+
+  function drawTileMicroNoise(targetCtx, px, py, S, x, y, h, kind, isAutumn, isWinter) {
+    const mh = tileHash(x >> 1, y >> 1);
+    const h2 = tileHash(x * 3 + 17, y * 5 + 31);
+    if (kind === 0) {
+      // Grass macro-patch & deterministic micro-tuft variation
+      if ((mh & 3) === 0) {
+        targetCtx.fillStyle = 'rgba(10, 22, 14, 0.08)';
+        targetCtx.fillRect(px, py, S, S);
+      } else if ((mh & 3) === 2) {
+        targetCtx.fillStyle = isAutumn ? 'rgba(116, 94, 46, 0.07)' : (isWinter ? 'rgba(30, 44, 38, 0.06)' : 'rgba(82, 124, 72, 0.06)');
+        targetCtx.fillRect(px, py, S, S);
+      }
+      targetCtx.fillStyle = 'rgba(8, 16, 10, 0.22)';
+      targetCtx.fillRect(px + ((h >>> 4) % 14), py + ((h >>> 9) % 14), 2, 1);
+      targetCtx.fillRect(px + ((h2 >>> 2) % 14), py + ((h2 >>> 7) % 14), 1, 2);
+      targetCtx.fillStyle = isAutumn ? 'rgba(146, 114, 52, 0.18)' : (isWinter ? 'rgba(72, 92, 80, 0.16)' : 'rgba(92, 138, 76, 0.18)');
+      targetCtx.fillRect(px + ((h >>> 12) % 14), py + ((h >>> 16) % 14), 1, 2);
+      targetCtx.fillRect(px + ((h2 >>> 11) % 14), py + ((h2 >>> 15) % 14), 2, 1);
+    } else if (kind === 1) {
+      // Dirt / cleared plot loam wash & pebble micro-specks
+      if ((mh & 3) === 0) {
+        targetCtx.fillStyle = 'rgba(18, 12, 7, 0.11)';
+        targetCtx.fillRect(px, py, S, S);
+      } else if ((mh & 3) === 2) {
+        targetCtx.fillStyle = 'rgba(98, 76, 54, 0.09)';
+        targetCtx.fillRect(px, py, S, S);
+      }
+      targetCtx.fillStyle = '#4e3e2f';
+      targetCtx.fillRect(px + ((h >>> 4) % 14), py + ((h >>> 8) % 14), 2, 1);
+      targetCtx.fillStyle = '#231a12';
+      targetCtx.fillRect(px + ((h2 >>> 3) % 14), py + ((h2 >>> 7) % 14), 2, 1);
+      targetCtx.fillStyle = '#64584c';
+      targetCtx.fillRect(px + ((h >>> 12) % 14), py + ((h >>> 16) % 14), 1, 1);
+    } else if (kind === 2) {
+      // Indoor stone flagstone slab value variation & mineral flecks
+      if ((h & 3) === 0) {
+        targetCtx.fillStyle = 'rgba(255, 255, 255, 0.025)';
+        targetCtx.fillRect(px, py, S, S);
+      } else if ((h & 3) === 2) {
+        targetCtx.fillStyle = 'rgba(0, 0, 0, 0.05)';
+        targetCtx.fillRect(px, py, S, S);
+      }
+      targetCtx.fillStyle = 'rgba(203, 213, 225, 0.08)';
+      targetCtx.fillRect(px + 2 + ((h >>> 4) % 11), py + 2 + ((h >>> 9) % 11), 2, 1);
+      targetCtx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+      targetCtx.fillRect(px + 2 + ((h2 >>> 3) % 11), py + 2 + ((h2 >>> 8) % 11), 2, 1);
+    } else if (kind === 3) {
+      // Sand grain flecks
+      targetCtx.fillStyle = '#c9ad7c';
+      targetCtx.fillRect(px + ((h >>> 3) % 14), py + ((h >>> 7) % 14), 2, 1);
+      targetCtx.fillStyle = '#8a6d42';
+      targetCtx.fillRect(px + ((h2 >>> 2) % 14), py + ((h2 >>> 6) % 14), 2, 1);
+      targetCtx.fillStyle = '#d8c092';
+      targetCtx.fillRect(px + ((h >>> 11) % 14), py + ((h >>> 15) % 14), 1, 1);
+      if ((h2 & 1) === 0) {
+        targetCtx.fillRect(px + ((h2 >>> 10) % 14), py + ((h2 >>> 14) % 14), 1, 1);
+      }
+    }
+  }
+
+  function isGrassFringeSource(tile, idx, world) {
+    if (!tile || tile.isIndoors || tile.onFire) return false;
+    if (world.roadGrid && world.roadGrid[idx] !== 0) return false;
+    if ((tile.traffic || 0) >= 0.72) return false;
+    const T = cfg.TILES;
+    const tp = tile.type;
+    return tp === T.GRASS || tp === T.TREE || tp === T.BERRY_BUSH || tp === T.HERB_PATCH || tp === T.IRONWOOD_TREE;
+  }
+
+  function drawGrassDirtFringe(targetCtx, world, x, y, px, py, S, h, season) {
+    const W = world.w;
+    const H = world.h;
+    const g = world.grid;
+    let mask = 0;
+    if (y > 0 && isGrassFringeSource(g[y - 1][x], (y - 1) * W + x, world)) mask |= 1;
+    if (x + 1 < W && isGrassFringeSource(g[y][x + 1], y * W + x + 1, world)) mask |= 2;
+    if (y + 1 < H && isGrassFringeSource(g[y + 1][x], (y + 1) * W + x, world)) mask |= 4;
+    if (x > 0 && isGrassFringeSource(g[y][x - 1], y * W + x - 1, world)) mask |= 8;
+    if (mask === 0) return;
+
+    const pal = season === 'Spring' ? GRASS_FRINGE_SPRING
+      : (season === 'Autumn' ? GRASS_FRINGE_AUTUMN
+        : (season === 'Winter' ? GRASS_FRINGE_WINTER : GRASS_FRINGE_SUMMER));
+    const cDark = pal[0];
+    const cMid = pal[1];
+    const cLight = pal[2];
+
+    if (mask & 1) {
+      // North overhang + soft soil undercut beneath tuft
+      targetCtx.fillStyle = 'rgba(15, 10, 6, 0.25)';
+      for (let i = 0; i < 4; i++) {
+        const len = 1 + ((h >>> (i * 2)) % 3);
+        targetCtx.fillRect(px + i * 4, py + len, 4, 1);
+      }
+      for (let i = 0; i < 4; i++) {
+        const len = 1 + ((h >>> (i * 2)) % 3);
+        targetCtx.fillStyle = (i & 1) ? cDark : cMid;
+        targetCtx.fillRect(px + i * 4, py, 4, len);
+        targetCtx.fillStyle = cLight;
+        targetCtx.fillRect(px + i * 4 + 1, py, 2, 1);
+      }
+    }
+    if (mask & 4) {
+      // South upward fringe
+      for (let i = 0; i < 4; i++) {
+        const len = 1 + ((h >>> (8 + i * 2)) % 3);
+        targetCtx.fillStyle = (i & 1) ? cMid : cDark;
+        targetCtx.fillRect(px + i * 4, py + S - len, 4, len);
+        targetCtx.fillStyle = cLight;
+        targetCtx.fillRect(px + i * 4 + 1, py + S - len, 2, 1);
+      }
+    }
+    if (mask & 8) {
+      // West overhang fringe
+      for (let i = 0; i < 4; i++) {
+        const len = 1 + ((h >>> (16 + i * 2)) % 3);
+        targetCtx.fillStyle = (i & 1) ? cDark : cMid;
+        targetCtx.fillRect(px, py + i * 4, len, 4);
+      }
+    }
+    if (mask & 2) {
+      // East inward fringe
+      for (let i = 0; i < 4; i++) {
+        const len = 1 + ((h >>> (22 + i * 2)) % 3);
+        targetCtx.fillStyle = (i & 1) ? cMid : cDark;
+        targetCtx.fillRect(px + S - len, py + i * 4, len, 4);
+      }
+    }
+    // Rounded inner grass corner tufts
+    targetCtx.fillStyle = cMid;
+    if ((mask & 9) === 9) targetCtx.fillRect(px, py, 3, 3);
+    if ((mask & 3) === 3) targetCtx.fillRect(px + S - 3, py, 3, 3);
+    if ((mask & 12) === 12) targetCtx.fillRect(px, py + S - 3, 3, 3);
+    if ((mask & 6) === 6) targetCtx.fillRect(px + S - 3, py + S - 3, 3, 3);
+  }
+
   function bakeTerrainCache() {
     rugBakeSeq++;
     const S = cfg.TILE_SIZE;
@@ -1083,6 +1307,7 @@ window.Sim = window.Sim || {};
         const cellSnow = sg ? sg[rowOff + x] : snowCover;
         const snowQ = cellSnow >= 0.05 ? Math.min(15, Math.max(1, (cellSnow * 15.99) | 0)) : 0;
         const roadKind = App.world.roadGrid ? App.world.roadGrid[rowOff + x] : 0;
+        const isLockedFrontier = Boolean(tile.frontierLocked);
 
         // 1A. Base Ground / Water / Indoor Floor / Cobble Trade Road / 16-Step Snow LUT Blit
         if (tp === T.WATER || tp === T.WOOD_BRIDGE || tp === T.STONE_BRIDGE) {
@@ -1093,31 +1318,106 @@ window.Sim = window.Sim || {};
           const landW = x > 0 && row[x - 1].type !== T.WATER && row[x - 1].type !== T.WOOD_BRIDGE && row[x - 1].type !== T.STONE_BRIDGE;
           const landE = x + 1 < W && row[x + 1].type !== T.WATER && row[x + 1].type !== T.WOOD_BRIDGE && row[x + 1].type !== T.STONE_BRIDGE;
 
+          // Visual Overhaul Pass 1: Layered sandy/pebble shoreline bank + shallow-water tint
           if (landN) {
-            tctx.fillStyle = '#2a221a';
-            tctx.fillRect(px, py, S, 2);
-            tctx.fillStyle = 'rgba(20, 38, 56, 0.55)';
+            tctx.fillStyle = 'rgba(44, 110, 130, 0.34)';
             tctx.fillRect(px, py + 2, S, 2);
+            tctx.fillStyle = 'rgba(36, 92, 114, 0.16)';
+            tctx.fillRect(px, py + 4, S, 2);
+            tctx.fillStyle = '#5c4d3c';
+            tctx.fillRect(px, py, S, 1);
+            tctx.fillStyle = '#221b14';
+            tctx.fillRect(px, py + 1, S, 1);
+            tctx.fillStyle = (h & 1) ? '#94a3b8' : '#78716c';
+            tctx.fillRect(px + ((h >>> 4) % 12), py + 1, 2, 1);
             if ((h & 3) === 0) {
-              tctx.fillStyle = '#4b5563';
-              tctx.fillRect(px + ((h >>> 4) % 12), py + 1, 2, 1);
+              tctx.fillStyle = 'rgba(186, 230, 253, 0.16)';
+              tctx.fillRect(px + 2 + ((h >>> 8) % 9), py + 3, 4, 1);
             }
           }
           if (landS) {
-            tctx.fillStyle = '#241d16';
-            tctx.fillRect(px, py + S - 2, S, 2);
+            tctx.fillStyle = 'rgba(44, 110, 130, 0.34)';
+            tctx.fillRect(px, py + S - 4, S, 2);
+            tctx.fillStyle = 'rgba(36, 92, 114, 0.16)';
+            tctx.fillRect(px, py + S - 6, S, 2);
+            tctx.fillStyle = '#221b14';
+            tctx.fillRect(px, py + S - 2, S, 1);
+            tctx.fillStyle = '#4b3f31';
+            tctx.fillRect(px, py + S - 1, S, 1);
             if ((h & 3) === 1) {
-              tctx.fillStyle = '#525c69';
+              tctx.fillStyle = '#78716c';
               tctx.fillRect(px + ((h >>> 6) % 12), py + S - 2, 2, 1);
+            }
+            if ((h & 3) === 2) {
+              tctx.fillStyle = 'rgba(186, 230, 253, 0.16)';
+              tctx.fillRect(px + 2 + ((h >>> 9) % 9), py + S - 4, 3, 1);
             }
           }
           if (landW) {
-            tctx.fillStyle = '#261f18';
-            tctx.fillRect(px, py, 2, S);
+            tctx.fillStyle = 'rgba(44, 110, 130, 0.34)';
+            tctx.fillRect(px + 2, py, 2, S);
+            tctx.fillStyle = 'rgba(36, 92, 114, 0.16)';
+            tctx.fillRect(px + 4, py, 2, S);
+            tctx.fillStyle = '#5c4d3c';
+            tctx.fillRect(px, py, 1, S);
+            tctx.fillStyle = '#221b14';
+            tctx.fillRect(px + 1, py, 1, S);
+            if ((h & 2) === 0) {
+              tctx.fillStyle = '#78716c';
+              tctx.fillRect(px + 1, py + ((h >>> 5) % 12), 1, 2);
+            }
           }
           if (landE) {
-            tctx.fillStyle = '#261f18';
-            tctx.fillRect(px + S - 2, py, 2, S);
+            tctx.fillStyle = 'rgba(44, 110, 130, 0.34)';
+            tctx.fillRect(px + S - 4, py, 2, S);
+            tctx.fillStyle = 'rgba(36, 92, 114, 0.16)';
+            tctx.fillRect(px + S - 6, py, 2, S);
+            tctx.fillStyle = '#221b14';
+            tctx.fillRect(px + S - 2, py, 1, S);
+            tctx.fillStyle = '#4b3f31';
+            tctx.fillRect(px + S - 1, py, 1, S);
+            if ((h & 2) === 2) {
+              tctx.fillStyle = '#94a3b8';
+              tctx.fillRect(px + S - 2, py + ((h >>> 7) % 12), 1, 2);
+            }
+          }
+          // Subtle inner-corner shallow blend & outer-bend pebble tips
+          tctx.fillStyle = 'rgba(44, 110, 130, 0.24)';
+          if (landN && landW) tctx.fillRect(px + 2, py + 2, 3, 3);
+          if (landN && landE) tctx.fillRect(px + S - 5, py + 2, 3, 3);
+          if (landS && landW) tctx.fillRect(px + 2, py + S - 5, 3, 3);
+          if (landS && landE) tctx.fillRect(px + S - 5, py + S - 5, 3, 3);
+          if (!landN && !landW && y > 0 && x > 0) {
+            const ntNW = App.world.grid[y - 1][x - 1].type;
+            if (ntNW !== T.WATER && ntNW !== T.WOOD_BRIDGE && ntNW !== T.STONE_BRIDGE) {
+              tctx.fillStyle = '#5c4d3c';
+              tctx.fillRect(px, py, 2, 2);
+              tctx.fillStyle = '#94a3b8';
+              tctx.fillRect(px, py, 1, 1);
+            }
+          }
+          if (!landN && !landE && y > 0 && x + 1 < W) {
+            const ntNE = App.world.grid[y - 1][x + 1].type;
+            if (ntNE !== T.WATER && ntNE !== T.WOOD_BRIDGE && ntNE !== T.STONE_BRIDGE) {
+              tctx.fillStyle = '#5c4d3c';
+              tctx.fillRect(px + S - 2, py, 2, 2);
+              tctx.fillStyle = '#94a3b8';
+              tctx.fillRect(px + S - 1, py, 1, 1);
+            }
+          }
+          if (!landS && !landW && y + 1 < App.world.h && x > 0) {
+            const ntSW = App.world.grid[y + 1][x - 1].type;
+            if (ntSW !== T.WATER && ntSW !== T.WOOD_BRIDGE && ntSW !== T.STONE_BRIDGE) {
+              tctx.fillStyle = '#4b3f31';
+              tctx.fillRect(px, py + S - 2, 2, 2);
+            }
+          }
+          if (!landS && !landE && y + 1 < App.world.h && x + 1 < W) {
+            const ntSE = App.world.grid[y + 1][x + 1].type;
+            if (ntSE !== T.WATER && ntSE !== T.WOOD_BRIDGE && ntSE !== T.STONE_BRIDGE) {
+              tctx.fillStyle = '#4b3f31';
+              tctx.fillRect(px + S - 2, py + S - 2, 2, 2);
+            }
           }
 
           if (showShoreIce && tp === T.WATER && (landN || landS || landW || landE)) {
@@ -1167,6 +1467,9 @@ window.Sim = window.Sim || {};
             Boolean(estObj && (estObj.isStoneManor || estObj.isAllStone || estObj.isGaol || estObj.isMootHall) && (estObj.renovationTier || 1) < 2);
           const floorRow = useStoneFloor ? ATLAS_ROW.INDOOR_STONE : ATLAS_ROW.INDOOR_PLANKS;
           tctx.drawImage(atlasCanvas, variant * S, floorRow * S, S, S, px, py, S, S);
+          if (useStoneFloor) {
+            drawTileMicroNoise(tctx, px, py, S, x, y, h, 2, isAutumn, isWinter);
+          }
           // v2.9.1: Tier 2/3 polished Hardwood flooring glaze + crisp plank seams
           if (tile.isIndoors && estObj && !Sim.isCivicEstate(estObj) &&
               (estObj.renovationTier || 1) >= 2 && tp === T.WOOD_FLOOR) {
@@ -1310,22 +1613,22 @@ window.Sim = window.Sim || {};
             }
           }
 
-          tctx.fillStyle = 'rgba(8, 5, 3, 0.38)';
-          if (y > 0 && Sim.isSolidWallTile(App.world.grid[y - 1][x].type)) {
-            tctx.fillRect(px, py, S, 3);
-          }
+          // Subtle 2px inner S/E wall creases (N & W borders get the richer stepped AO pass below)
           if (y + 1 < App.world.h && Sim.isSolidWallTile(App.world.grid[y + 1][x].type)) {
-            tctx.fillRect(px, py + S - 2, S, 2);
-          }
-          if (x > 0 && Sim.isSolidWallTile(row[x - 1].type)) {
-            tctx.fillRect(px, py, 2, S);
+            tctx.fillStyle = 'rgba(6, 4, 3, 0.22)';
+            tctx.fillRect(px, py + S - 1, S, 1);
+            tctx.fillStyle = 'rgba(6, 4, 3, 0.10)';
+            tctx.fillRect(px, py + S - 2, S, 1);
           }
           if (x + 1 < W && Sim.isSolidWallTile(row[x + 1].type)) {
-            tctx.fillRect(px + S - 2, py, 2, S);
+            tctx.fillStyle = 'rgba(6, 4, 3, 0.22)';
+            tctx.fillRect(px + S - 1, py, 1, S);
+            tctx.fillStyle = 'rgba(6, 4, 3, 0.10)';
+            tctx.fillRect(px + S - 2, py, 1, S);
           }
         } else if (tp === T.COBBLE_ROAD || roadKind === 2) {
-          // v1.2.0: Flat Earth-Set Cobble Trade Road — no 3D top bevel or dark wall box so roads read cleanly as flat ground flagstones!
-          tctx.drawImage(atlasCanvas, variant * S, ATLAS_ROW.DIRT * S, S, S, px, py, S, S);
+          // v1.2.0 / Vis Pass 1: Smooth beveled cobble road with weathered curb edges over grass/dirt verge
+          tctx.drawImage(atlasCanvas, variant * S, ATLAS_ROW.GRASS * S, S, S, px, py, S, S);
           const isRoadJoin = (tx, ty) => {
             if (tx < 0 || ty < 0 || tx >= W || ty >= App.world.h) return false;
             const nt = App.world.grid[ty][tx].type;
@@ -1345,9 +1648,31 @@ window.Sim = window.Sim || {};
           const rx0 = px + padL;
           const ry0 = py + padT;
 
-          // Soft recessed loamy-earth mortar bed (no dark outer wall border!)
-          tctx.fillStyle = 'rgba(41, 34, 27, 0.52)';
-          tctx.fillRect(rx0, ry0, rw, rh);
+          // Subtle outer-corner bevel flags (rounds off exposed 90-degree corners)
+          const bevNW = !cN && !cW;
+          const bevNE = !cN && !cE;
+          const bevSW = !cS && !cW;
+          const bevSE = !cS && !cE;
+
+          // Soft packed-verge grounding shadow outside exposed curbs
+          tctx.fillStyle = 'rgba(18, 14, 10, 0.28)';
+          if (!cN) tctx.fillRect(rx0 + (bevNW ? 2 : 0), ry0 - 1, rw - (bevNW ? 2 : 0) - (bevNE ? 2 : 0), 1);
+          if (!cS) tctx.fillRect(rx0 + (bevSW ? 2 : 0), ry0 + rh, rw - (bevSW ? 2 : 0) - (bevSE ? 2 : 0), 1);
+          if (!cW) tctx.fillRect(rx0 - 1, ry0 + (bevNW ? 2 : 0), 1, rh - (bevNW ? 2 : 0) - (bevSW ? 2 : 0));
+          if (!cE) tctx.fillRect(rx0 + rw, ry0 + (bevNE ? 2 : 0), 1, rh - (bevNE ? 2 : 0) - (bevSE ? 2 : 0));
+
+          // Soft recessed loamy-earth mortar bed (beveled outer corners)
+          tctx.fillStyle = 'rgba(41, 34, 27, 0.72)';
+          if (bevNW || bevNE || bevSW || bevSE) {
+            tctx.fillRect(rx0 + 2, ry0, Math.max(0, rw - 4), rh);
+            tctx.fillRect(rx0, ry0 + 2, rw, Math.max(0, rh - 4));
+            if (!bevNW) tctx.fillRect(rx0, ry0, 2, 2);
+            if (!bevNE) tctx.fillRect(rx0 + rw - 2, ry0, 2, 2);
+            if (!bevSW) tctx.fillRect(rx0, ry0 + rh - 2, 2, 2);
+            if (!bevSE) tctx.fillRect(rx0 + rw - 2, ry0 + rh - 2, 2, 2);
+          } else {
+            tctx.fillRect(rx0, ry0, rw, rh);
+          }
 
           // Flat ground-recessed weathered slate flagstones / rounded cobbles with staggered loam mortar seams
           const seamTop = Math.max(3, Math.min(rh - 3, (rh >> 1)));
@@ -1357,21 +1682,45 @@ window.Sim = window.Sim || {};
           const tone2 = (h & 2) ? '#4a5058' : '#454b53';
           const tone3 = (h & 4) ? '#3c4249' : '#424850';
 
-          // Upper course of flat rounded cobbles (1px inset from soft loam seams)
+          // Upper course of flat rounded cobbles (insets avoid bevel corners)
           tctx.fillStyle = tone1;
-          tctx.fillRect(rx0 + 1, ry0 + 1, Math.max(2, seamA - 2), Math.max(2, seamTop - 2));
+          tctx.fillRect(rx0 + (bevNW ? 2 : 1), ry0 + 1, Math.max(2, seamA - (bevNW ? 3 : 2)), Math.max(2, seamTop - 2));
           tctx.fillStyle = tone2;
-          tctx.fillRect(rx0 + seamA, ry0 + 1, Math.max(2, rw - seamA - 1), Math.max(2, seamTop - 2));
+          tctx.fillRect(rx0 + seamA, ry0 + 1, Math.max(2, rw - seamA - (bevNE ? 2 : 1)), Math.max(2, seamTop - 2));
 
           // Lower course of staggered flat cobbles
           tctx.fillStyle = tone3;
-          tctx.fillRect(rx0 + 1, ry0 + seamTop, Math.max(2, seamB - 2), Math.max(2, rh - seamTop - 1));
+          tctx.fillRect(rx0 + (bevSW ? 2 : 1), ry0 + seamTop, Math.max(2, seamB - (bevSW ? 3 : 2)), Math.max(2, rh - seamTop - 1));
           tctx.fillStyle = tone1;
-          tctx.fillRect(rx0 + seamB, ry0 + seamTop, Math.max(2, rw - seamB - 1), Math.max(2, rh - seamTop - 1));
+          tctx.fillRect(rx0 + seamB, ry0 + seamTop, Math.max(2, rw - seamB - (bevSE ? 2 : 1)), Math.max(2, rh - seamTop - 1));
 
           // Subtle worn dusty wheel/foot patina across flat stone surface
           tctx.fillStyle = 'rgba(56, 47, 38, 0.18)';
           tctx.fillRect(rx0 + 2, ry0 + 3, Math.max(2, rw - 4), Math.max(2, rh - 6));
+
+          // Crisp 1px weathered stone curb edge along exposed borders
+          if (!cN) {
+            tctx.fillStyle = '#5a626d';
+            tctx.fillRect(rx0 + (bevNW ? 2 : 0), ry0, rw - (bevNW ? 2 : 0) - (bevNE ? 2 : 0), 1);
+          }
+          if (!cW) {
+            tctx.fillStyle = '#5a626d';
+            tctx.fillRect(rx0, ry0 + (bevNW ? 2 : 0), 1, rh - (bevNW ? 2 : 0) - (bevSW ? 2 : 0));
+          }
+          if (!cS) {
+            tctx.fillStyle = '#2a2f36';
+            tctx.fillRect(rx0 + (bevSW ? 2 : 0), ry0 + rh - 1, rw - (bevSW ? 2 : 0) - (bevSE ? 2 : 0), 1);
+          }
+          if (!cE) {
+            tctx.fillStyle = '#2a2f36';
+            tctx.fillRect(rx0 + rw - 1, ry0 + (bevNE ? 2 : 0), 1, rh - (bevNE ? 2 : 0) - (bevSE ? 2 : 0));
+          }
+          // Bevel curb corner dot
+          tctx.fillStyle = '#4e5661';
+          if (bevNW) tctx.fillRect(rx0 + 1, ry0 + 1, 1, 1);
+          if (bevNE) tctx.fillRect(rx0 + rw - 2, ry0 + 1, 1, 1);
+          if (bevSW) tctx.fillRect(rx0 + 1, ry0 + rh - 2, 1, 1);
+          if (bevSE) tctx.fillRect(rx0 + rw - 2, ry0 + rh - 2, 1, 1);
 
           // Light frost nestled only inside recessed mortar seams during Winter (flat stones shed snow!)
           if (cellSnow > 0.08 && !tile.onFire) {
@@ -1411,8 +1760,10 @@ window.Sim = window.Sim || {};
           }
         } else if (tp === T.ASH) {
           tctx.drawImage(atlasCanvas, variant * S, ATLAS_ROW.ASH * S, S, S, px, py, S, S);
+          if (!isLockedFrontier && snowQ < 4 && roadKind === 0) drawGrassDirtFringe(tctx, App.world, x, y, px, py, S, h, season);
         } else if (tp === T.DIRT || tp === T.CAMPFIRE || tp === T.WOOD_CRATE || tp === T.DRYING_RACK || tp === T.STONE_GRANARY || tp === T.HEARTH || Sim.isAnyDoorTile(tp)) {
           tctx.drawImage(atlasCanvas, variant * S, ATLAS_ROW.DIRT * S, S, S, px, py, S, S);
+          if (!isLockedFrontier && snowQ < 6) drawTileMicroNoise(tctx, px, py, S, x, y, h, 1, isAutumn, isWinter);
           if (tp === T.CAMPFIRE) {
             // Subtle stone firepit ring baked beneath live flame so it never looks like bare dirt
             tctx.fillStyle = '#18181b';
@@ -1426,7 +1777,7 @@ window.Sim = window.Sim || {};
             tctx.fillRect(px + 7, py + S - 3, 2, 2);
           }
           if (roadKind === 1 && tp === T.DIRT && !tile.isIndoors) {
-            // v2.8.1: Crisp cardinal-connected Mason-graded packed-earth lane with grass verge!
+            // v2.8.1 / Vis Pass 1: Crisp cardinal-connected Mason-graded packed-earth lane with beveled corners & grass verge
             tctx.drawImage(atlasCanvas, variant * S, ATLAS_ROW.GRASS * S, S, S, px, py, S, S);
             const isLaneJoin = (tx, ty) => {
               if (tx < 0 || ty < 0 || tx >= W || ty >= App.world.h) return false;
@@ -1446,18 +1797,34 @@ window.Sim = window.Sim || {};
             const lh = S - padT - padB;
             const lx0 = px + padL;
             const ly0 = py + padT;
+            const lBevNW = !lN && !lW;
+            const lBevNE = !lN && !lE;
+            const lBevSW = !lS && !lW;
+            const lBevSE = !lS && !lE;
             tctx.fillStyle = '#5c4632';
-            tctx.fillRect(lx0, ly0, lw, lh);
+            if (lBevNW || lBevNE || lBevSW || lBevSE) {
+              tctx.fillRect(lx0 + 2, ly0, Math.max(0, lw - 4), lh);
+              tctx.fillRect(lx0, ly0 + 2, lw, Math.max(0, lh - 4));
+              if (!lBevNW) tctx.fillRect(lx0, ly0, 2, 2);
+              if (!lBevNE) tctx.fillRect(lx0 + lw - 2, ly0, 2, 2);
+              if (!lBevSW) tctx.fillRect(lx0, ly0 + lh - 2, 2, 2);
+              if (!lBevSE) tctx.fillRect(lx0 + lw - 2, ly0 + lh - 2, 2, 2);
+            } else {
+              tctx.fillRect(lx0, ly0, lw, lh);
+            }
             tctx.fillStyle = '#6f553c';
-            tctx.fillRect(lx0 + (lW ? 0 : 1), ly0 + (lN ? 0 : 1), Math.max(2, lw - (lW ? 0 : 1) - (lE ? 0 : 1)), Math.max(2, lh - (lN ? 0 : 1) - (lS ? 0 : 1)));
+            tctx.fillRect(lx0 + (lW ? 0 : (lBevNW || lBevSW ? 2 : 1)), ly0 + (lN ? 0 : 1), Math.max(2, lw - (lW ? 0 : (lBevNW || lBevSW ? 2 : 1)) - (lE ? 0 : (lBevNE || lBevSE ? 2 : 1))), Math.max(2, lh - (lN ? 0 : 1) - (lS ? 0 : 1)));
             tctx.fillStyle = '#473626';
             tctx.fillRect(lx0 + 2 + (h % Math.max(1, lw - 5)), ly0 + 2 + ((h >>> 3) % Math.max(1, lh - 4)), 2, 1);
             tctx.fillStyle = '#8b7355';
             tctx.fillRect(lx0 + 1 + ((h >>> 5) % Math.max(1, lw - 3)), ly0 + 1 + ((h >>> 7) % Math.max(1, lh - 3)), 1.5, 1.5);
+          } else if (!isLockedFrontier && roadKind === 0 && snowQ < 4 && !tile.isIndoors && tp !== T.HEARTH && !Sim.isAnyDoorTile(tp)) {
+            drawGrassDirtFringe(tctx, App.world, x, y, px, py, S, h, season);
           }
           ctx.stroke();
         } else {
           tctx.drawImage(atlasCanvas, variant * S, ATLAS_ROW.GRASS * S, S, S, px, py, S, S);
+          if (!isLockedFrontier && snowQ < 6) drawTileMicroNoise(tctx, px, py, S, x, y, h, 0, isAutumn, isWinter);
           if (tile.traffic > 0.25) {
             tctx.globalAlpha = Math.min(0.94, (tile.traffic - 0.22) / 0.65);
             tctx.drawImage(atlasCanvas, variant * S, ATLAS_ROW.DIRT * S, S, S, px, py, S, S);
@@ -1501,21 +1868,51 @@ window.Sim = window.Sim || {};
           }
         }
 
-        if (!Sim.isWallTile(tp) && tp !== T.CLIFF && y > 0) {
-          const northT = App.world.grid[y - 1][x].type;
-          if (northT === T.CLIFF) {
-            tctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
-            tctx.fillRect(px, py, S, 3);
-            tctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
-            tctx.fillRect(px, py + 3, S, 3);
-          } else if (Sim.isWallTile(northT) || northT === T.STONE_GRANARY) {
-            tctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
-            tctx.fillRect(px, py, S, 3);
+        // Visual Overhaul Pass 1: Baked stepped grounding AO along wall, cliff, and doorway bases (skipped on locked frontier)
+        if (!isLockedFrontier && !Sim.isWallTile(tp) && tp !== T.CLIFF) {
+          let hasNorthAO = false;
+          let hasWestAO = false;
+          if (y > 0) {
+            const northT = App.world.grid[y - 1][x].type;
+            if (northT === T.CLIFF) {
+              drawSteppedAO(tctx, px, py, S, 1, AO_CLIFF_SOUTH_ALPHAS, true);
+              hasNorthAO = true;
+            } else if (Sim.isWallTile(northT) || northT === T.STONE_GRANARY || northT === T.IRON_BAR_WALL) {
+              drawSteppedAO(tctx, px, py, S, 1, AO_SOUTH_WALL_ALPHAS, true);
+              hasNorthAO = true;
+            } else if (Sim.isAnyDoorTile(northT)) {
+              drawSteppedAO(tctx, px, py, S, 1, AO_DOOR_SOUTH_ALPHAS, true);
+              hasNorthAO = true;
+            } else if (northT === T.GRANITE_NODE || northT === T.STONE_NODE || northT === T.IRON_ORE) {
+              tctx.fillStyle = 'rgba(4,6,10,0.20)';
+              tctx.fillRect(px + 2, py, S - 4, 1);
+              tctx.fillStyle = 'rgba(4,6,10,0.09)';
+              tctx.fillRect(px + 3, py + 1, S - 6, 1);
+            }
           }
-        }
-        if (!Sim.isWallTile(tp) && tp !== T.CLIFF && x > 0 && App.world.grid[y][x - 1].type === T.CLIFF) {
-          tctx.fillStyle = 'rgba(0, 0, 0, 0.20)';
-          tctx.fillRect(px, py, 2, S);
+          if (x > 0) {
+            const westT = row[x - 1].type;
+            if (westT === T.CLIFF) {
+              drawSteppedAO(tctx, px, py, 1, S, AO_CLIFF_EAST_ALPHAS, false);
+              hasWestAO = true;
+            } else if (Sim.isWallTile(westT) || westT === T.STONE_GRANARY || westT === T.IRON_BAR_WALL) {
+              drawSteppedAO(tctx, px, py, 1, S, AO_EAST_WALL_ALPHAS, false);
+              hasWestAO = true;
+            } else if (Sim.isAnyDoorTile(westT)) {
+              drawSteppedAO(tctx, px, py, 1, S, AO_DOOR_EAST_ALPHAS, false);
+              hasWestAO = true;
+            }
+          }
+          if (!hasNorthAO && !hasWestAO && x > 0 && y > 0) {
+            const nwT = App.world.grid[y - 1][x - 1].type;
+            if (nwT === T.CLIFF || Sim.isWallTile(nwT) || nwT === T.STONE_GRANARY || nwT === T.IRON_BAR_WALL) {
+              tctx.fillStyle = 'rgba(4,6,10,0.14)';
+              tctx.fillRect(px, py, 2, 2);
+              tctx.fillStyle = 'rgba(4,6,10,0.06)';
+              tctx.fillRect(px, py + 2, 3, 1);
+              tctx.fillRect(px + 2, py, 1, 2);
+            }
+          }
         }
 
         // v1.2.0: Consecrated Civic Cemetery hallowed ground turf, low mossy stone border curb & 4 stone corner markers!
@@ -1761,6 +2158,49 @@ window.Sim = window.Sim || {};
             }
           }
 
+          // Visual Overhaul Pass 1: 2.5D Wall Facade (beveled top cap + darker 4px south vertical face)
+          const wallN = y > 0 && Sim.isWallTile(App.world.grid[y - 1][x].type);
+          const wallS = y + 1 < H && Sim.isWallTile(App.world.grid[y + 1][x].type);
+          const isStoneFace = (tp === T.STONE_WALL || tp === T.ASHLAR_WALL);
+          const fxL = (mask & 8) ? 0 : 2;
+          const fxR = (mask & 2) ? S : S - 2;
+          const fwW = fxR - fxL;
+          if (!wallN) {
+            tctx.fillStyle = isStoneFace ? 'rgba(255, 248, 232, 0.18)' : 'rgba(255, 236, 200, 0.16)';
+            tctx.fillRect(px + fxL, py + 1, fwW, 1);
+            if (!(mask & 8)) {
+              tctx.fillRect(px + fxL, py + 1, 1, Math.min(S - 2, wallS ? S - 1 : S - 5));
+            }
+          }
+          if (!wallS) {
+            tctx.fillStyle = isStoneFace ? 'rgba(226, 232, 240, 0.20)' : 'rgba(217, 160, 96, 0.16)';
+            tctx.fillRect(px + fxL, py + S - 5, fwW, 1);
+            tctx.fillStyle = 'rgba(6, 8, 12, 0.58)';
+            tctx.fillRect(px + fxL, py + S - 4, fwW, 1);
+            if (isStoneFace) {
+              tctx.fillStyle = 'rgba(14, 20, 28, 0.42)';
+              tctx.fillRect(px + fxL, py + S - 4, fwW, 2);
+              tctx.fillStyle = 'rgba(8, 12, 18, 0.64)';
+              tctx.fillRect(px + fxL, py + S - 2, fwW, 2);
+              tctx.fillStyle = 'rgba(6, 10, 16, 0.34)';
+              const jOff = ((x & 1) === 0) ? 3 : 5;
+              for (let jx = fxL + jOff; jx < fxR - 1; jx += 5) {
+                tctx.fillRect(px + jx, py + S - 4, 1, 3);
+              }
+            } else {
+              tctx.fillStyle = 'rgba(18, 9, 4, 0.46)';
+              tctx.fillRect(px + fxL, py + S - 4, fwW, 2);
+              tctx.fillStyle = 'rgba(10, 5, 2, 0.68)';
+              tctx.fillRect(px + fxL, py + S - 2, fwW, 2);
+              tctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+              for (let pxOff = fxL + 2; pxOff < fxR - 1; pxOff += 4) {
+                tctx.fillRect(px + pxOff, py + S - 4, 1, 3);
+              }
+            }
+            tctx.fillStyle = 'rgba(4, 6, 10, 0.76)';
+            tctx.fillRect(px + fxL, py + S - 1, fwW, 1);
+          }
+
           const wallSnow = getLocalStructureSnow(App.world, sg, x, y);
           if (wallSnow > 0.16 && !tile.onFire && !isWallWarmedAbove15(App.world, x, y, tile)) {
             const wq = Math.min(15, Math.max(2, (wallSnow * 15.99) | 0));
@@ -1825,6 +2265,7 @@ window.Sim = window.Sim || {};
             tctx.fillRect(lx - 1, ly - 2, 3, 4);
           }
         } else if (tp === T.TORCH_POST || tp === T.STONE_BRAZIER) {
+          blitPropSprite(tctx, tp === T.STONE_BRAZIER ? 'st_shadow_prop_md' : 'st_shadow_prop_sm', px, py, S);
           const pCol = tp === T.STONE_BRAZIER ? PROP_COL.STONE_BRAZIER : PROP_COL.TORCH_POST;
           tctx.drawImage(atlasCanvas, pCol * S, ATLAS_ROW.PROPS * S, S, S, px, py, S, S);
           const postLitNow = App.world.isLampPostActive ? App.world.isLampPostActive(x, y, rowOff + x) : tile.lampLit;
@@ -1928,6 +2369,10 @@ window.Sim = window.Sim || {};
           // Heavy brass lock plate
           tctx.fillStyle = '#d97706';
           tctx.fillRect(px + S - 5.2, py + 7, 2.4, 2.6);
+          tctx.fillStyle = 'rgba(6, 8, 12, 0.28)';
+          tctx.fillRect(px + 2, py + S - 2, S - 4, 1);
+          tctx.fillStyle = 'rgba(6, 8, 12, 0.12)';
+          tctx.fillRect(px + 2, py + S - 1, S - 4, 1);
         } else if (tp === T.IRON_DOOR) {
           const leftW = x > 0 && isWallConnectTile(App.world, x - 1, y);
           const rightW = x + 1 < W && isWallConnectTile(App.world, x + 1, y);
@@ -1965,6 +2410,10 @@ window.Sim = window.Sim || {};
             tctx.fillStyle = '#fbbf24';
             tctx.fillRect(px + 7, py + S - 6, 2, 2);
           }
+          tctx.fillStyle = 'rgba(6, 8, 12, 0.28)';
+          tctx.fillRect(px + 2, py + S - 2, S - 4, 1);
+          tctx.fillStyle = 'rgba(6, 8, 12, 0.12)';
+          tctx.fillRect(px + 2, py + S - 1, S - 4, 1);
         } else if (tp === T.WOOD_DOOR) {
           const leftW = x > 0 && isWallConnectTile(App.world, x - 1, y);
           const rightW = x + 1 < W && isWallConnectTile(App.world, x + 1, y);
@@ -1996,6 +2445,10 @@ window.Sim = window.Sim || {};
             tctx.fillRect(px + 5.6, py + 7.5, 1.4, 1.8);
             tctx.fillRect(px + 9.0, py + 7.5, 1.4, 1.8);
           }
+          tctx.fillStyle = 'rgba(6, 8, 12, 0.28)';
+          tctx.fillRect(px + 2, py + S - 2, S - 4, 1);
+          tctx.fillStyle = 'rgba(6, 8, 12, 0.12)';
+          tctx.fillRect(px + 2, py + S - 1, S - 4, 1);
         } else if (tp === T.BED) {
           const bOrient = tile.bedOrient || (App.world.resolveBedOrientation ? App.world.resolveBedOrientation(x, y) : 'N');
           if (bOrient === 'N') {
@@ -2016,9 +2469,13 @@ window.Sim = window.Sim || {};
             tctx.drawImage(atlasCanvas, PROP_COL.BED_H * S, ATLAS_ROW.PROPS * S, S, S, px, py, S, S);
           }
         } else if (tp === T.HEARTH) {
+          blitPropSprite(tctx, 'st_shadow_prop_md', px, py, S);
           tctx.drawImage(atlasCanvas, PROP_COL.HEARTH * S, ATLAS_ROW.PROPS * S, S, S, px, py, S, S);
+          blitPropSprite(tctx, 'st_outline_hearth', px, py, S);
         } else if (tp === T.WOOD_CRATE) {
+          blitPropSprite(tctx, 'st_shadow_prop_md', px, py, S);
           tctx.drawImage(atlasCanvas, PROP_COL.CRATE * S, ATLAS_ROW.PROPS * S, S, S, px, py, S, S);
+          blitPropSprite(tctx, 'st_outline_crate', px, py, S);
           if (snowQ >= 3 && !tile.isIndoors && !isWallWarmedAbove15(App.world, x, y, tile)) {
             const cH = snowQ >= 10 ? 3 : 2;
             tctx.fillStyle = SNOW_LUT_HI[snowQ];
@@ -2027,9 +2484,12 @@ window.Sim = window.Sim || {};
             tctx.fillRect(px + 2, py + cH, S - 4, 1);
           }
         } else if (tp === T.DRYING_RACK) {
+          blitPropSprite(tctx, 'st_shadow_prop_md', px, py, S);
           tctx.drawImage(atlasCanvas, PROP_COL.RACK * S, ATLAS_ROW.PROPS * S, S, S, px, py, S, S);
         } else if (tp === T.STONE_GRANARY) {
+          blitPropSprite(tctx, 'st_shadow_prop_md', px, py, S);
           tctx.drawImage(atlasCanvas, PROP_COL.GRANARY * S, ATLAS_ROW.PROPS * S, S, S, px, py, S, S);
+          blitPropSprite(tctx, 'st_outline_granary', px, py, S);
           if (snowQ >= 3 && !tile.isIndoors && !isWallWarmedAbove15(App.world, x, y, tile)) {
             const gH = snowQ >= 11 ? 4 : (snowQ >= 7 ? 3 : 2);
             tctx.fillStyle = SNOW_LUT_HI[snowQ];
@@ -2040,6 +2500,7 @@ window.Sim = window.Sim || {};
             tctx.fillRect(px + 1, py + gH, S - 2, 1);
           }
         } else if (tp === T.MEMORIAL) {
+          blitPropSprite(tctx, 'st_shadow_prop_sm', px, py, S);
           if (tile.burialKind === 'pariah') {
             // Rough, uncarved dark charcoal stones for outcast Pariah Cairns on the wild fringe
             tctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
@@ -2068,6 +2529,7 @@ window.Sim = window.Sim || {};
             tctx.fillRect(px + 3, py + 7, 4, 1.5);
           }
         } else if (tp === T.STONE_NODE) {
+          blitPropSprite(tctx, 'st_shadow_prop_md', px, py, S);
           const bCol = (h & 1) ? PROP_COL.BOULDER_B : PROP_COL.BOULDER_A;
           tctx.drawImage(atlasCanvas, bCol * S, ATLAS_ROW.PROPS * S, S, S, px, py, S, S);
           if (snowQ >= 3 && !isWallWarmedAbove15(App.world, x, y, tile)) {
@@ -2162,136 +2624,25 @@ window.Sim = window.Sim || {};
             tctx.globalAlpha = 1.0;
           }
         } else if (tp === T.SEED_LEDGER) {
-          // Indoor Scholar's Seed Ledger desk: timber table, open parchment folio & emerald seed jars
-          tctx.fillStyle = '#6b4226';
-          tctx.fillRect(px + 2, py + 3, S - 4, S - 5);
-          tctx.fillStyle = '#8b5a2b';
-          tctx.fillRect(px + 3, py + 4, S - 6, S - 7);
-          tctx.fillStyle = '#fef3c7';
-          tctx.fillRect(px + 4, py + 5, 6, 5);
-          tctx.fillStyle = '#475569';
-          tctx.fillRect(px + 5, py + 6, 4, 1);
-          tctx.fillRect(px + 5, py + 8, 3, 1);
-          tctx.fillStyle = '#10b981';
-          tctx.fillRect(px + 11, py + 5, 2, 3);
-          tctx.fillStyle = '#fde68a';
-          tctx.fillRect(px + 11, py + 4, 2, 1);
+          blitPropSprite(tctx, 'st_seed_ledger', px, py, S);
         } else if (tp === T.CASE_LEDGER) {
-          // Indoor Sleuth's Case Ledger desk: dark mahogany study table, ivory dossier, crimson seal & brass lens
-          tctx.fillStyle = '#3b2642';
-          tctx.fillRect(px + 2, py + 3, S - 4, S - 5);
-          tctx.fillStyle = '#583963';
-          tctx.fillRect(px + 3, py + 4, S - 6, S - 7);
-          tctx.fillStyle = '#f8fafc';
-          tctx.fillRect(px + 4, py + 5, 6, 5);
-          tctx.fillStyle = '#ef4444';
-          tctx.fillRect(px + 8, py + 5, 2, 2);
-          tctx.fillStyle = '#475569';
-          tctx.fillRect(px + 5, py + 7, 4, 1);
-          tctx.fillRect(px + 5, py + 9, 3, 1);
-          tctx.fillStyle = '#fbbf24';
-          tctx.fillRect(px + 11, py + 5, 3, 3);
-          tctx.fillStyle = '#bae6fd';
-          tctx.fillRect(px + 12, py + 6, 1, 1);
+          blitPropSprite(tctx, 'st_case_ledger', px, py, S);
         } else if (tp === T.MORGUE_SLAB) {
-          // Indoor Gravetender's Autopsy Morgue Slab: oak trestle base, pale slate slab with drainage groove & surgical tray
-          tctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
-          tctx.fillRect(px + 1, py + 12, S - 2, 2);
-          tctx.fillStyle = '#5c4028';
-          tctx.fillRect(px + 2, py + 9, 3, 4);
-          tctx.fillRect(px + S - 5, py + 9, 3, 4);
-          tctx.fillStyle = '#64748b';
-          tctx.fillRect(px + 1, py + 4, S - 2, 7);
-          tctx.fillStyle = '#94a3b8';
-          tctx.fillRect(px + 2, py + 5, S - 4, 5);
-          tctx.fillStyle = '#475569';
-          tctx.fillRect(px + 3, py + 7, S - 8, 1);
-          tctx.fillStyle = '#cbd5e1';
-          tctx.fillRect(px + S - 4, py + 5, 2, 3);
+          blitPropSprite(tctx, 'st_morgue_slab', px, py, S);
         } else if (tp === T.IRON_ORE) {
-          // Dark basalt outcrop veined with oxidized rust-orange iron ore
-          tctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
-          tctx.fillRect(px + 2, py + 12, S - 4, 2);
-          tctx.fillStyle = '#334155';
-          tctx.fillRect(px + 2, py + 5, S - 4, 8);
-          tctx.fillStyle = '#475569';
-          tctx.fillRect(px + 3, py + 4, S - 6, 5);
-          tctx.fillStyle = '#b45309';
-          tctx.fillRect(px + 4, py + 6, 3, 2);
-          tctx.fillRect(px + 9, py + 8, 3, 2);
-          tctx.fillStyle = '#ea580c';
-          tctx.fillRect(px + 5, py + 6, 1, 1);
-          tctx.fillRect(px + 10, py + 8, 1, 1);
+          blitPropSprite(tctx, 'st_iron_ore', px, py, S);
         } else if (tp === T.IRONWOOD_TREE) {
-          // Dense bronze-bark trunk + deep blue-emerald hardwood canopy
-          tctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-          tctx.fillRect(px + 3, py + 12, 10, 3);
-          tctx.fillStyle = '#3b2416';
-          tctx.fillRect(px + 6, py + 8, 4, 6);
-          tctx.fillStyle = '#1f2937';
-          tctx.fillRect(px + 2, py + 2, 12, 7);
-          tctx.fillStyle = '#2d3b2e';
-          tctx.fillRect(px + 3, py + 3, 10, 5);
-          tctx.fillStyle = '#785a46';
-          tctx.fillRect(px + 7, py + 9, 2, 4);
+          blitPropSprite(tctx, 'st_ironwood_tree', px, py, S);
         } else if (tp === T.GRANITE_NODE) {
-          // Pale speckled dressed-granite outcrop
-          tctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
-          tctx.fillRect(px + 2, py + 12, S - 4, 2);
-          tctx.fillStyle = '#64748b';
-          tctx.fillRect(px + 2, py + 5, S - 4, 8);
-          tctx.fillStyle = '#94a3b8';
-          tctx.fillRect(px + 3, py + 4, S - 6, 5);
-          tctx.fillStyle = '#e2e8f0';
-          tctx.fillRect(px + 4, py + 5, 2, 1);
-          tctx.fillRect(px + 9, py + 6, 2, 1);
-          tctx.fillRect(px + 6, py + 9, 2, 1);
+          blitPropSprite(tctx, 'st_granite_node', px, py, S);
         } else if (tp === T.FORGE_LEDGER) {
-          // Dark charred drafting desk with brass caliper & iron ingot sample
-          tctx.fillStyle = '#4a2511';
-          tctx.fillRect(px + 2, py + 3, S - 4, S - 5);
-          tctx.fillStyle = '#7c2d12';
-          tctx.fillRect(px + 3, py + 4, S - 6, S - 7);
-          tctx.fillStyle = '#e2e8f0';
-          tctx.fillRect(px + 4, py + 5, 6, 5);
-          tctx.fillStyle = '#0f172a';
-          tctx.fillRect(px + 5, py + 6, 4, 3);
-          tctx.fillStyle = '#94a3b8';
-          tctx.fillRect(px + 11, py + 6, 3, 2);
-          tctx.fillStyle = '#f59e0b';
-          tctx.fillRect(px + 11, py + 9, 2, 1);
+          blitPropSprite(tctx, 'st_forge_ledger', px, py, S);
         } else if (tp === T.BLOOMERY) {
-          // Tall stone smelting kiln with glowing ember hearth slit when lit
-          tctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
-          tctx.fillRect(px + 1, py + 13, S - 2, 2);
-          tctx.fillStyle = '#334155';
-          tctx.fillRect(px + 2, py + 2, S - 4, 12);
-          tctx.fillStyle = '#64748b';
-          tctx.fillRect(px + 3, py + 1, S - 6, 4);
-          tctx.fillStyle = '#0f172a';
-          tctx.fillRect(px + 5, py + 2, 6, 2);
-          const hot = tile.fuel > 0;
-          tctx.fillStyle = hot ? '#f97316' : '#1e293b';
-          tctx.fillRect(px + 5, py + 9, 6, 4);
-          if (hot) {
-            tctx.fillStyle = '#fde047';
-            tctx.fillRect(px + 6, py + 10, 4, 2);
-          }
+          blitPropSprite(tctx, tile.fuel > 0 ? 'st_bloomery_hot' : 'st_bloomery_cold', px, py, S);
         } else if (tp === T.ANVIL) {
-          // Oak stump + horned black-iron forging anvil
-          tctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
-          tctx.fillRect(px + 3, py + 12, 10, 2);
-          tctx.fillStyle = '#6b4226';
-          tctx.fillRect(px + 4, py + 8, 8, 5);
-          tctx.fillStyle = '#1e293b';
-          tctx.fillRect(px + 2, py + 5, 11, 3);
-          tctx.fillRect(px + 1, py + 6, 3, 2);
-          tctx.fillStyle = '#94a3b8';
-          tctx.fillRect(px + 4, py + 5, 8, 1);
+          blitPropSprite(tctx, 'st_anvil', px, py, S);
         } else if (tp === T.ARMORY_RACK) {
-          // Wooden weapons rack showing steel blade/axe & mail silhouettes when stocked
-          tctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
-          tctx.fillRect(px + 2, py + 13, 12, 2);
+          blitPropSprite(tctx, 'st_shadow_prop_md', px, py, S);
           tctx.fillStyle = '#5c3a1e';
           tctx.fillRect(px + 2, py + 3, 2, 11);
           tctx.fillRect(px + 12, py + 3, 2, 11);
@@ -2308,18 +2659,7 @@ window.Sim = window.Sim || {};
             tctx.fillRect(px + 6, py + 6, 4, 4);
           }
         } else if (tp === T.ALEMBIC) {
-          // Stone pedestal + copper distillation vessel + teal condenser coil + spirit flame
-          tctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
-          tctx.fillRect(px + 2, py + 13, 12, 2);
-          tctx.fillStyle = '#475569';
-          tctx.fillRect(px + 3, py + 10, 10, 4);
-          tctx.fillStyle = '#b45309';
-          tctx.fillRect(px + 4, py + 5, 6, 5);
-          tctx.fillStyle = '#d97706';
-          tctx.fillRect(px + 5, py + 3, 4, 2);
-          tctx.fillStyle = '#5eead4';
-          tctx.fillRect(px + 9, py + 4, 3, 1.5);
-          tctx.fillRect(px + 11, py + 5, 1.5, 5);
+          blitPropSprite(tctx, 'st_alembic', px, py, S);
           if (tile.alembicStock && tile.alembicStock.progress > 0) {
             tctx.fillStyle = '#2dd4bf';
             tctx.fillRect(px + 6, py + 10, 2, 2);
@@ -2327,9 +2667,7 @@ window.Sim = window.Sim || {};
             tctx.fillRect(px + 10, py + 10, 2, 2);
           }
         } else if (tp === T.APOTHECARY_SHELF) {
-          // Dark timber shelf stocked with colored glass phials
-          tctx.fillStyle = 'rgba(0, 0, 0, 0.30)';
-          tctx.fillRect(px + 2, py + 13, 12, 2);
+          blitPropSprite(tctx, 'st_shadow_prop_md', px, py, S);
           tctx.fillStyle = '#4a2511';
           tctx.fillRect(px + 2, py + 2, 12, 12);
           tctx.fillStyle = '#1f2937';
@@ -2341,17 +2679,7 @@ window.Sim = window.Sim || {};
           if (!ap || (ap.calmingDraught || 0) > 0) { tctx.fillStyle = '#c084fc'; tctx.fillRect(px + 10, py + 4, 2, 2); }
           if (ap && (ap.herbs || 0) > 0) { tctx.fillStyle = '#14b8a6'; tctx.fillRect(px + 4, py + 9, 5, 2); }
         } else if (tp === T.ALCHEMY_LEDGER) {
-          // Dark teal wooden formulary desk with open codex & mortar/pestle
-          tctx.fillStyle = '#134e4a';
-          tctx.fillRect(px + 2, py + 3, S - 4, S - 5);
-          tctx.fillStyle = '#0f766e';
-          tctx.fillRect(px + 3, py + 4, S - 6, 7);
-          tctx.fillStyle = '#fef3c7';
-          tctx.fillRect(px + 4, py + 5, 5, 4);
-          tctx.fillStyle = '#94a3b8';
-          tctx.fillRect(px + 10, py + 6, 3, 3);
-          tctx.fillStyle = '#2dd4bf';
-          tctx.fillRect(px + 11, py + 5, 1.5, 2);
+          blitPropSprite(tctx, 'st_alchemy_ledger', px, py, S);
         } else if (tp === T.LOFT_STAIRS) {
           // Timber Boarding Loft stairwell with receding step treads & oak railing
           tctx.fillStyle = '#2b1b10';
@@ -2506,6 +2834,7 @@ window.Sim = window.Sim || {};
           // Warm 3-tone raked sand floor with outer hemp ring ropes & drop shadow (DVR-safe neighbor fallback!)
           tctx.fillStyle = '#a88959';
           tctx.fillRect(px, py, S, S);
+          drawTileMicroNoise(tctx, px, py, S, x, y, h, 3, isAutumn, isWinter);
           tctx.fillStyle = '#947649';
           tctx.fillRect(px, py + ((y & 1) ? 4 : 11), S, 1);
           tctx.fillStyle = '#c4a776';
@@ -2554,23 +2883,7 @@ window.Sim = window.Sim || {};
             tctx.stroke();
           }
         } else if (tp === T.BREWING_VAT) {
-          // Copper-hooped oak Brewing Vat + twin mini ale kegs + golden ale foam
-          tctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
-          tctx.fillRect(px + 1, py + 13, S - 2, 2);
-          tctx.fillStyle = '#4a250c';
-          tctx.fillRect(px + 2, py + 3, S - 5, 10);
-          tctx.fillStyle = '#78350f';
-          tctx.fillRect(px + 3, py + 4, S - 7, 8);
-          tctx.fillStyle = '#d97706';
-          tctx.fillRect(px + 2, py + 5, S - 5, 1.5);
-          tctx.fillRect(px + 2, py + 10, S - 5, 1.5);
-          tctx.fillStyle = '#fde68a';
-          tctx.fillRect(px + 4, py + 3, S - 9, 2);
-          // Flanking brass-tapped keg
-          tctx.fillStyle = '#5c2d0e';
-          tctx.fillRect(px + 12, py + 6, 3, 6);
-          tctx.fillStyle = '#fbbf24';
-          tctx.fillRect(px + 12, py + 8, 3, 1);
+          blitPropSprite(tctx, 'st_brewing_vat', px, py, S);
         } else if (tp === T.BAR_COUNTER) {
           // Dark oak Bar Counter slab + amber rail + twin iron-hooped Ale Casks with brass taps
           tctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
@@ -2701,6 +3014,7 @@ window.Sim = window.Sim || {};
     App.world.terrainDirtySoft = false;
     App.lastTerrainBakeTick = App.world.tickCount;
     App.lastTerrainBakeMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    _lastTerrainBakeFrame = App.frameCounter || 0;
     App.lastTerrainSeason = season;
     App.lastTerrainShoreIce = showShoreIce;
   }
@@ -2788,27 +3102,39 @@ window.Sim = window.Sim || {};
     const wx = Math.cos(App.world.windAngle);
     const wy = Math.sin(App.world.windAngle);
     const nightWave = Math.max(0, -Math.sin(((App.world.hour - 6) / 24) * Math.PI * 2));
+    const hrNow = typeof App.world.hour === 'number' ? App.world.hour : 12;
+    let duskWave = 0;
+    if (hrNow >= 5.0 && hrNow <= 7.5) {
+      duskWave = 1.0 - Math.min(1.0, Math.abs(hrNow - 6.25) / 1.25);
+    } else if (hrNow >= 17.0 && hrNow <= 19.8) {
+      duskWave = 1.0 - Math.min(1.0, Math.abs(hrNow - 18.4) / 1.4);
+    }
     const isLampNight = App.world.isExteriorLampHours
       ? App.world.isExteriorLampHours()
-      : (App.world.hour >= 18.0 || App.world.hour < 6.0);
+      : (hrNow >= 18.0 || hrNow < 6.0);
     const isDarkOrStorm = nightWave > 0.08 || App.world.weather === 'Rain' || App.world.weather === 'Snow';
     const season = App.world.season || 'Spring';
     const snowCover = App.world.snowCover || 0;
     const isWinter = season === 'Winter';
     const showShoreIce = App.world.ambientTemp < -4;
 
-    // Re-bake static terrain & 16-step snowpack cache with wall-clock throttling so wildfires & ash regrowth never thrash every rAF!
+    // Re-bake static terrain & 16-step snowpack cache with frame + wall-clock debouncing so 10x never re-bakes consecutively
     const nowMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
     const elapsedBakeMs = nowMs - (App.lastTerrainBakeMs || 0);
+    const curFrame = App.frameCounter || 0;
+    const minBakeFrames = App.simSpeed >= 10 ? 28 : (App.simSpeed >= 3 ? 14 : 4);
+    const frameGapOk = (curFrame - _lastTerrainBakeFrame) >= minBakeFrames || curFrame < _lastTerrainBakeFrame;
     const forceTerrainBake = App.lastTerrainBakeTick < 0 ||
       season !== App.lastTerrainSeason ||
       showShoreIce !== App.lastTerrainShoreIce;
-    const urgentBakeMs = App.simSpeed >= 10 ? 200 : (App.simSpeed >= 3 ? 110 : 65);
-    const urgentTerrainBake = App.world.terrainDirty && elapsedBakeMs >= urgentBakeMs;
-    const periodicTerrainBake = (
+    const urgentBakeMs = App.simSpeed >= 10 ? 450 : (App.simSpeed >= 3 ? 180 : 75);
+    const periodicBakeMs = App.simSpeed >= 10 ? 650 : (App.simSpeed >= 3 ? 300 : 220);
+    const periodicTickStep = App.simSpeed >= 10 ? 45 : 20;
+    const urgentTerrainBake = App.world.terrainDirty && frameGapOk && elapsedBakeMs >= urgentBakeMs;
+    const periodicTerrainBake = frameGapOk && (
       App.world.terrainDirtySoft ||
-      (App.world.tickCount !== App.lastTerrainBakeTick && (App.world.tickCount - App.lastTerrainBakeTick) >= 20)
-    ) && elapsedBakeMs >= 220;
+      (App.world.tickCount !== App.lastTerrainBakeTick && (App.world.tickCount - App.lastTerrainBakeTick) >= periodicTickStep)
+    ) && elapsedBakeMs >= periodicBakeMs;
 
     if (forceTerrainBake || urgentTerrainBake || periodicTerrainBake) {
       try {
@@ -2820,6 +3146,7 @@ window.Sim = window.Sim || {};
         App.world.terrainDirtySoft = false;
         App.lastTerrainBakeTick = App.world.tickCount;
         App.lastTerrainBakeMs = nowMs;
+        _lastTerrainBakeFrame = curFrame;
         App.lastTerrainSeason = season;
         App.lastTerrainShoreIce = showShoreIce;
         const errMsg = (bakeErr && bakeErr.message) ? bakeErr.message : String(bakeErr);
@@ -2837,6 +3164,10 @@ window.Sim = window.Sim || {};
     // --- PASS 1A: SINGLE GPU BLIT OF PRE-BAKED TERRAIN + 16-STEP SNOWPACK + WALLS ---
     const cam = App.camera;
     const camZoom = (cam && Number.isFinite(cam.zoom) && cam.zoom > 1.0001) ? cam.zoom : 1.0;
+    const enhancedVisuals = App.enhancedVisuals !== false;
+    const isZoomedOut = camZoom <= 1.15;
+    const cullMicroDetail = isZoomedOut && (App.simSpeed >= 10);
+    const runMicroAnims = enhancedVisuals && !cullMicroDetail;
     const camX = (cam && Number.isFinite(cam.x)) ? cam.x : 0;
     const camY = (cam && Number.isFinite(cam.y)) ? cam.y : 0;
     const camW = (cam && Number.isFinite(cam.w)) ? cam.w : (canvas.width / S);
@@ -2872,6 +3203,7 @@ window.Sim = window.Sim || {};
       const row = App.world.grid[y];
       for (let x = visMinX; x <= visMaxX; x++) {
         const tile = row[x];
+        if (tile.frontierLocked) continue;
         const tp = tile.type;
         const hasFire = tile.onFire;
         const cellIdx = y * W + x;
@@ -2880,6 +3212,7 @@ window.Sim = window.Sim || {};
 
         if (!hasFire && !tile.isIndoors && porchState === 0 && !tp.isLamp && !tp.isAnimatedDecor && !isNightCairn &&
             tp !== T.WATER && !tp.isDoor && tp !== T.IRON_BAR_WALL && tp !== T.HEARTH && tp !== T.CAMPFIRE &&
+            tp !== T.BLOOMERY && tp !== T.GRANITE_FOUNDRY &&
             tp !== T.WOOD_CRATE && tp !== T.DRYING_RACK && tp !== T.STONE_GRANARY &&
             !(tp === T.BERRY_BUSH && tile.berries > 0)) {
           continue;
@@ -2890,16 +3223,22 @@ window.Sim = window.Sim || {};
         const h = tileHash(x, y);
 
         if (tp === T.WATER) {
-          if (((h >>> 3) & 3) === 0) {
-            const streakX = (App.frameCounter * 0.32 + (h % 16)) % (S - 5);
-            ctx.fillStyle = 'rgba(148, 197, 235, 0.11)';
-            ctx.fillRect(px + streakX, py + 5 + ((h >>> 8) % 6), 5, 1);
-          }
-          if (App.simSpeed > 0 && App.world.weather === 'Rain' && Math.random() < 0.004) {
-            spawnParticle(3, px + 3 + Math.random() * 10, py + 3 + Math.random() * 10, 0, 0, 22, 1.2);
+          if (runMicroAnims) {
+            if (((h >>> 3) & 3) === 0) {
+              const streakX = (App.frameCounter * 0.32 + (h % 16)) % (S - 5);
+              ctx.fillStyle = 'rgba(166, 214, 248, 0.16)';
+              ctx.fillRect(px + streakX, py + 5 + ((h >>> 8) % 6), 5, 1);
+            } else if (((h >>> 5) & 7) === 1) {
+              const glintX = ((App.frameCounter * 0.18 + (h % 13)) % (S - 3));
+              ctx.fillStyle = 'rgba(224, 242, 254, 0.14)';
+              ctx.fillRect(px + glintX, py + 3 + ((h >>> 9) % 10), 2, 1);
+            }
+            if (App.simSpeed > 0 && App.world.weather === 'Rain' && detRand01(x * 13 + curFrame, y * 29 + 7) < 0.004) {
+              spawnParticle(3, px + 3 + detRand01(x + curFrame, y * 11) * 10, py + 3 + detRand01(x * 7, y + curFrame) * 10, 0, 0, 22, 1.2);
+            }
           }
         } else if (tile.isIndoors && !tp.isDoor && tp !== T.HEARTH) {
-          if (isDarkOrStorm && tile.roomId > 0 && tile.roomId < 512 &&
+          if ((isDarkOrStorm || duskWave > 0.05) && tile.roomId > 0 && tile.roomId < 512 &&
               (_occupiedRooms[tile.roomId] || App.world._litRoomHearth[tile.roomId]) && ((x + y) & 1) === 0) {
             pushLight(px + S * 0.5, py + S * 0.5, S * 1.85, 3);
           }
@@ -2908,14 +3247,32 @@ window.Sim = window.Sim || {};
         if (tp.isDoor || tp === T.IRON_BAR_WALL) {
           const dRm = tile.doorRoomId || tile.roomId || (App.world.wallBordersIndoorRoom ? App.world.wallBordersIndoorRoom(x, y) : 0);
           const dRmB = tile.doorRoomIdB || 0;
-          if (isDarkOrStorm && (
+          if ((isDarkOrStorm || duskWave > 0.05) && (
               (dRm > 0 && dRm < 512 && (_occupiedRooms[dRm] || App.world._litRoomHearth[dRm])) ||
               (dRmB > 0 && dRmB < 512 && (_occupiedRooms[dRmB] || App.world._litRoomHearth[dRmB])))) {
-            pushLight(px + S * 0.5, py + S * 0.5, S * 2.25, 3);
+            let spX = 0;
+            let spY = 0;
+            if (y + 1 < H && !App.world.grid[y + 1][x].isIndoors && !Sim.isWallTile(App.world.grid[y + 1][x].type)) spY = S * 0.38;
+            else if (y > 0 && !App.world.grid[y - 1][x].isIndoors && !Sim.isWallTile(App.world.grid[y - 1][x].type)) spY = -S * 0.38;
+            else if (x + 1 < W && !row[x + 1].isIndoors && !Sim.isWallTile(row[x + 1].type)) spX = S * 0.38;
+            else if (x > 0 && !row[x - 1].isIndoors && !Sim.isWallTile(row[x - 1].type)) spX = -S * 0.38;
+            pushLight(px + S * 0.5 + spX, py + S * 0.5 + spY, S * 2.55, 3);
+          }
+        } else if (tp === T.BLOOMERY || tp === T.GRANITE_FOUNDRY) {
+          if (tile.fuel > 0 || (tile.forgeStock && tile.forgeStock.progress > 0)) {
+            const fFlick = Math.sin(App.frameCounter * 0.19 + x * 2.7 + y * 1.3);
+            ctx.fillStyle = '#f97316';
+            ctx.fillRect(px + 5, py + 9, 6, 4);
+            ctx.fillStyle = '#fef08a';
+            ctx.fillRect(px + 6, py + 10, 4, 2);
+            pushLight(px + S * 0.5, py + S * 0.55, S * (4.15 + fFlick * 0.22), 0);
+            if (runMicroAnims && App.simSpeed > 0 && detRand01(x * 37 + y * 97, curFrame) < 0.08) {
+              spawnParticle(1, px + S * 0.5 + (detRand01(x + curFrame, y) - 0.5) * 3, py - 2, wx * App.world.windSpeed * 0.42, wy * App.world.windSpeed * 0.25 - 0.38, 50, 2.7);
+            }
           }
         } else if (tp === T.HEARTH && tile.fuel > 0) {
           const hFlick = Math.sin(App.frameCounter * 0.14 + x * 2 + y);
-          if (tile.isIndoors && warmGlowSprite) {
+          if (tile.isIndoors && warmGlowSprite && enhancedVisuals) {
             ctx.save();
             ctx.globalAlpha = 0.26;
             const gRad = S * 1.6;
@@ -2930,12 +3287,12 @@ window.Sim = window.Sim || {};
           ctx.fillRect(px + 6, py + 7, 4, 3);
           pushLight(px + S * 0.5, py + S * 0.5, S * (4.0 + hFlick * 0.12), 1);
 
-          if (App.simSpeed > 0 && Math.random() < 0.09) {
+          if (runMicroAnims && App.simSpeed > 0 && detRand01(x * 19 + curFrame, y * 43 + 3) < 0.09) {
             const smokeY = tile.isIndoors ? py - 4 : py + 3;
-            spawnParticle(1, px + S * 0.5 + (Math.random() - 0.5) * 3, smokeY, wx * App.world.windSpeed * 0.38, wy * App.world.windSpeed * 0.25 - 0.34, 46, 2.2);
+            spawnParticle(1, px + S * 0.5 + (detRand01(x + curFrame, y * 7) - 0.5) * 3, smokeY, wx * App.world.windSpeed * 0.38, wy * App.world.windSpeed * 0.25 - 0.34, 46, 2.2);
             const hEst = (tile.roomId > 0 && App.world.getEstateByRoomId) ? App.world.getEstateByRoomId(tile.roomId) : null;
-            if (hEst && (hEst.tier || 1) >= 2 && Math.random() < 0.45) {
-              spawnParticle(1, px + S * 0.5 + (Math.random() - 0.5) * 2, py - 7, wx * App.world.windSpeed * 0.45, wy * App.world.windSpeed * 0.3 - 0.42, 54, 2.8);
+            if (hEst && (hEst.tier || 1) >= 2 && detRand01(x * 23, y * 17 + curFrame) < 0.45) {
+              spawnParticle(1, px + S * 0.5 + (detRand01(x * 5, y + curFrame) - 0.5) * 2, py - 7, wx * App.world.windSpeed * 0.45, wy * App.world.windSpeed * 0.3 - 0.42, 54, 2.8);
             }
           }
         } else if (tp === T.WOOD_CRATE && tile.storage) {
@@ -2956,7 +3313,7 @@ window.Sim = window.Sim || {};
             ctx.fillStyle = '#be123c';
             ctx.fillRect(px + 5, py + 6, 2, 3);
             if (tile.storage.berries > 2) ctx.fillRect(px + 9, py + 6, 2, 3);
-            if (App.simSpeed > 0 && tile.temp >= 21 && App.world.weather !== 'Rain' && Math.random() < 0.05) {
+            if (runMicroAnims && App.simSpeed > 0 && tile.temp >= 21 && App.world.weather !== 'Rain' && detRand01(x * 31 + curFrame, y * 17) < 0.05) {
               spawnParticle(1, px + S * 0.5, py + 3, wx * App.world.windSpeed * 0.3, -0.25, 34, 1.6);
             }
           }
@@ -2995,8 +3352,8 @@ window.Sim = window.Sim || {};
           ctx.fill();
 
           pushLight(px + S * 0.5, py + S * 0.5, S * (4.55 + flick * 0.24), 0);
-          if (App.simSpeed > 0 && Math.random() < 0.13) {
-            spawnParticle(1, px + S * 0.5 + (Math.random() - 0.5) * 3, py + 3, wx * App.world.windSpeed * 0.45, wy * App.world.windSpeed * 0.3 - 0.36, 44, 2.3);
+          if (runMicroAnims && App.simSpeed > 0 && detRand01(x * 17 + curFrame, y * 53 + 11) < 0.13) {
+            spawnParticle(1, px + S * 0.5 + (detRand01(x + curFrame, y * 3) - 0.5) * 3, py + 3, wx * App.world.windSpeed * 0.45, wy * App.world.windSpeed * 0.3 - 0.36, 44, 2.3);
           }
         } else if (tp === T.TORCH_POST || tp === T.STONE_BRAZIER || tp === T.CARVED_LANTERN) {
           const isBrazier = tp === T.STONE_BRAZIER;
@@ -3015,14 +3372,14 @@ window.Sim = window.Sim || {};
             ctx.fillRect(px + (isBrazier ? 6.5 : 7.2), fy - 1.2, isBrazier ? 3 : 2, 2.2);
 
             pushLight(px + S * 0.5, fy + 1, S * ((indoorCivicBrazier ? 4.55 : ((isBrazier || isCarved) ? 4.25 : 3.40)) + tFlick * 0.15), isCarved ? 4 : 5);
-            if (App.simSpeed > 0 && Math.random() < (isBrazier ? 0.045 : 0.03)) {
+            if (runMicroAnims && App.simSpeed > 0 && detRand01(x * 29 + curFrame, y * 41) < (isBrazier ? 0.045 : 0.03)) {
               spawnParticle(1, px + S * 0.5, fy - 1, wx * App.world.windSpeed * 0.28, -0.26, 28, 1.4);
             }
           } else if (!tile.onFire) {
             // Unlit cold timber torch tip or cold stone bowl (06:00-18:00 daytime, abandoned estate, snuffed, or rain-doused)
             ctx.fillStyle = '#0f172a';
             ctx.fillRect(px + (isBrazier ? 5 : 6), py + (isBrazier ? 4 : 3), isBrazier ? 6 : 4, 2);
-            if (isLampNight && App.simSpeed > 0 && tile.lampSnuffedTick > 0 && (App.world.tickCount - tile.lampSnuffedTick) < 30 && Math.random() < 0.08) {
+            if (runMicroAnims && isLampNight && App.simSpeed > 0 && tile.lampSnuffedTick > 0 && (App.world.tickCount - tile.lampSnuffedTick) < 30 && detRand01(x * 13 + curFrame, y * 37) < 0.08) {
               spawnParticle(1, px + S * 0.5, py + 3, wx * 0.15, -0.22, 24, 1.3);
             }
           }
@@ -3068,7 +3425,7 @@ window.Sim = window.Sim || {};
           if (isLampNight && !tile.onFire) {
             pushLight(px + S * 0.5, py + 5, S * (3.9 + bFlick * 0.22), 5);
           }
-          if (App.simSpeed > 0 && Math.random() < 0.025) {
+          if (runMicroAnims && App.simSpeed > 0 && detRand01(x * 41 + curFrame, y * 19) < 0.025) {
             spawnParticle(1, px + S * 0.5, py + 2.5, wx * App.world.windSpeed * 0.25, -0.24, 24, 1.2);
           }
         } else if (tp === T.DECOR_BANNER_POST) {
@@ -3106,7 +3463,7 @@ window.Sim = window.Sim || {};
           } else if (isLampNight) {
             ctx.fillStyle = '#090d16';
             ctx.fillRect(lx - 1, ly - 1.5, 2.5, 3);
-            if (porchState === 2 && App.simSpeed > 0 && tile.lampSnuffedTick > 0 && (App.world.tickCount - tile.lampSnuffedTick) < 30 && Math.random() < 0.08) {
+            if (runMicroAnims && porchState === 2 && App.simSpeed > 0 && tile.lampSnuffedTick > 0 && (App.world.tickCount - tile.lampSnuffedTick) < 30 && detRand01(x * 11 + curFrame, y * 23) < 0.08) {
               spawnParticle(1, lx, ly - 2, wx * 0.15, -0.20, 22, 1.2);
             }
           }
@@ -3136,21 +3493,22 @@ window.Sim = window.Sim || {};
               (activeBurning <= 80 ? (((x + y) & 1) === 0) : (((x & 3) === 0) && ((y & 3) === 0)))) {
             pushLight(px + S * 0.5, py + S * 0.5, S * (5.55 + wFlick * 0.42), 2);
           }
-          if (App.simSpeed > 0 && frameFireParticles < 6) {
-            if (Math.random() < 0.28 * fireParticleScale) {
-              const spd = 0.75 + App.world.windSpeed * 1.35 + Math.random() * 0.4;
+          if (runMicroAnims && App.simSpeed > 0 && frameFireParticles < 6) {
+            const rf = detRand01(x * 59 + curFrame, y * 73 + 5);
+            if (rf < 0.28 * fireParticleScale) {
+              const spd = 0.75 + App.world.windSpeed * 1.35 + detRand01(x + curFrame, y + 17) * 0.4;
               spawnParticle(
                 2,
-                px + S * 0.5 + (Math.random() - 0.5) * 6,
-                py + S * 0.5 + (Math.random() - 0.5) * 6,
-                wx * spd + (Math.random() - 0.5) * 0.25,
-                wy * spd - 0.22 + (Math.random() - 0.5) * 0.25,
-                26 + Math.floor(Math.random() * 16),
+                px + S * 0.5 + (detRand01(x * 3, curFrame + y) - 0.5) * 6,
+                py + S * 0.5 + (detRand01(y * 3, curFrame + x) - 0.5) * 6,
+                wx * spd + (detRand01(x + 7, curFrame + 13) - 0.5) * 0.25,
+                wy * spd - 0.22 + (detRand01(y + 11, curFrame + 19) - 0.5) * 0.25,
+                26 + Math.floor(detRand01(x * 7 + y, curFrame * 3) * 16),
                 1.7
               );
               frameFireParticles++;
             }
-            if (frameFireParticles < 6 && Math.random() < 0.14 * fireParticleScale) {
+            if (frameFireParticles < 6 && detRand01(x * 61 + y, curFrame * 5 + 9) < 0.14 * fireParticleScale) {
               spawnParticle(1, px + S * 0.5, py + 2, wx * App.world.windSpeed * 0.6, wy * App.world.windSpeed * 0.4 - 0.45, 42, 3.0);
               frameFireParticles++;
             }
@@ -3290,7 +3648,13 @@ window.Sim = window.Sim || {};
           const an = p.animals[ai];
           const ax = an.x * S;
           const ay = an.y * S;
-          ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+          if (!cullMicroDetail) {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.17)';
+            ctx.beginPath();
+            ctx.ellipse(ax + 0.5, ay + 2.8, 4.3, 1.8, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
           ctx.beginPath();
           ctx.ellipse(ax, ay + 2.4, 3.3, 1.3, 0, 0, Math.PI * 2);
           ctx.fill();
@@ -3299,6 +3663,9 @@ window.Sim = window.Sim || {};
             ctx.beginPath();
             ctx.ellipse(ax, ay, 3.1, 2.2, 0, 0, Math.PI * 2);
             ctx.fill();
+            ctx.strokeStyle = '#0d1016';
+            ctx.lineWidth = 1.0;
+            ctx.stroke();
             ctx.fillStyle = '#1e293b';
             ctx.fillRect(ax + 1.8, ay - 1.5, 2.0, 2.0);
             ctx.fillRect(ax - 2.0, ay + 1.5, 1.0, 1.6);
@@ -3309,6 +3676,9 @@ window.Sim = window.Sim || {};
             ctx.beginPath();
             ctx.ellipse(ax, ay, 3.0, 2.0, 0, 0, Math.PI * 2);
             ctx.fill();
+            ctx.strokeStyle = '#0d1016';
+            ctx.lineWidth = 1.0;
+            ctx.stroke();
             ctx.fillStyle = '#78350f';
             ctx.fillRect(ax - 3.4, ay - 1.8, 2.0, 2.0);
             ctx.fillStyle = '#fde68a';
@@ -3320,12 +3690,12 @@ window.Sim = window.Sim || {};
     }
 
     // --- PASS 2: MIXED BOREAL PINES (40%) & STAGGERED DECIDUOUS HARDWOODS (60%), WILD GAME, LINKS & PAWNS ---
-    drawForestTrees(S, wx, wy);
+    drawForestTrees(S, wx, wy, cullMicroDetail);
     drawFishShoals(S);
-    drawWildlife(S);
+    drawWildlife(S, cullMicroDetail);
     drawCrimeScenesAndCorpses(S);
     drawConversationLinks(S);
-    drawVillagerPawns(S);
+    drawVillagerPawns(S, isZoomedOut, cullMicroDetail);
     drawMarketDay(S, frameDt);
     drawIndustrialWorkshops(S);
     drawScorchMarks(S);
@@ -3337,7 +3707,7 @@ window.Sim = window.Sim || {};
     drawActivePlaceableAnims(S);
 
     // --- PASS 3: SMOKE, TUMBLING LEAVES, SNOWFLAKES, RAIN RIPPLES & WEATHER ATMOSPHERE ---
-    stepAndDrawParticles(false, frameDt);
+    stepAndDrawParticles(false, frameDt, enhancedVisuals);
 
     if (App.world.weather === 'Rain') {
       ctx.strokeStyle = 'rgba(148, 197, 235, 0.24)';
@@ -3355,15 +3725,15 @@ window.Sim = window.Sim || {};
     } else if (App.world.weather === 'Snow' || ((isWinter || snowCover > 0.35) && App.world.ambientTemp < 1)) {
       const isHeavySnow = App.world.weather === 'Snow';
       const spawnRate = isHeavySnow ? 0.62 : (0.12 + App.world.windSpeed * 0.16);
-      if (App.simSpeed > 0 && Math.random() < spawnRate) {
+      if (runMicroAnims && App.simSpeed > 0 && detRand01(curFrame * 31, 911) < spawnRate) {
         spawnParticle(
           4,
-          camX * S + Math.random() * canvas.width,
+          camX * S + detRand01(curFrame * 17, 353) * canvas.width,
           camY * S - 4,
           wx * ((isHeavySnow ? 0.40 : 0.22) + App.world.windSpeed * 0.72),
-          (isHeavySnow ? 0.70 : 0.45) + Math.random() * 0.50,
+          (isHeavySnow ? 0.70 : 0.45) + detRand01(curFrame * 23, 577) * 0.50,
           140,
-          (isHeavySnow ? 1.6 : 1.3) + Math.random() * 1.1
+          (isHeavySnow ? 1.6 : 1.3) + detRand01(curFrame * 29, 739) * 1.1
         );
       }
       if (isHeavySnow) {
@@ -3381,11 +3751,18 @@ window.Sim = window.Sim || {};
       ctx.fillRect(camX * S, camY * S, canvas.width, canvas.height);
     }
 
-    // --- PASS 4: DYNAMIC NIGHT & STORM LIGHTING LAYER ---
-    drawDynamicLighting(nightWave);
+    // Drifting Cloud Shadows (daytime clear/non-overcast only, gated on runMicroAnims)
+    if (runMicroAnims && nightWave < 0.35 && App.world.weather !== 'Rain' && App.world.weather !== 'Snow') {
+      drawDriftingCloudShadows(S, camX, camY, camW, camH, wx, wy);
+    }
+
+    // --- PASS 4: DYNAMIC NIGHT, DUSK/DAWN & STORM LIGHTING LAYER (1/4-RES) ---
+    if (enhancedVisuals) {
+      drawDynamicLighting(nightWave, duskWave, camX, camY, camW, camH, S);
+    }
 
     // --- PASS 5: GLOWING WILDFIRE EMBERS, STORY OVERLAYS, SELECTION HIGHLIGHTS & BUBBLES ---
-    stepAndDrawParticles(true, frameDt);
+    stepAndDrawParticles(true, frameDt, enhancedVisuals);
     if (App.viewMode === 'danger' || App.viewMode === 'crime') {
       drawDangerForecastView(S);
     } else if (App.viewMode === 'turf') {
@@ -3399,7 +3776,7 @@ window.Sim = window.Sim || {};
     drawPlacementGhost(S);
     drawFloatingLabels(S);
     if (App.showBubbles) {
-      drawBubbles(S);
+      drawBubbles(S, cullMicroDetail);
     }
     ctx.restore();
 
@@ -3420,7 +3797,7 @@ window.Sim = window.Sim || {};
     ['#3b1111', '#5c1d1d', '#732626']  // Dark Oxblood Crimson
   ];
 
-  function drawForestTrees(S, wx, wy) {
+  function drawForestTrees(S, wx, wy, cullMicroDetail) {
     const T = cfg.TILES;
     const windMag = App.world.windSpeed;
     const season = App.world.season || 'Spring';
@@ -3459,6 +3836,12 @@ window.Sim = window.Sim || {};
 
         // 40% Evergreen Boreal Pines (h % 10 < 4)
         if ((h % 10) < 4) {
+          if (!cullMicroDetail) {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+            ctx.beginPath();
+            ctx.ellipse(cx + 2.4 + pushX * 0.4, baseY + 0.1, S * 0.46, S * 0.22, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
           ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
           ctx.beginPath();
           ctx.ellipse(cx + 1.5 + pushX * 0.35, baseY - 0.5, S * 0.36, S * 0.17, 0, 0, Math.PI * 2);
@@ -3466,6 +3849,10 @@ window.Sim = window.Sim || {};
 
           ctx.fillStyle = '#291a10';
           ctx.fillRect(cx - 1.5, baseY - 4, 3, 4);
+          if (!cullMicroDetail) {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+            ctx.fillRect(cx - 2, baseY - 0.5, 4, 1);
+          }
 
           // Lower boughs
           ctx.fillStyle = tile.onFire ? '#7c2d12' : '#101f15';
@@ -3527,6 +3914,12 @@ window.Sim = window.Sim || {};
         );
 
         // Ground shadow (slimmer under bare winter limbs, fuller under summer/autumn canopy)
+        if (!cullMicroDetail) {
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+          ctx.beginPath();
+          ctx.ellipse(cx + 2.3 + pushX * 0.35, baseY + 0.1, (isBare ? S * 0.32 : S * 0.48), S * 0.21, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.fillStyle = isBare ? 'rgba(0, 0, 0, 0.24)' : 'rgba(0, 0, 0, 0.38)';
         ctx.beginPath();
         ctx.ellipse(cx + 1.4 + pushX * 0.3, baseY - 0.5, isBare ? S * 0.24 : S * 0.38, S * 0.16, 0, 0, Math.PI * 2);
@@ -3537,6 +3930,10 @@ window.Sim = window.Sim || {};
         ctx.fillRect(cx - 1.5, baseY - 6, 3, 6);
         ctx.fillStyle = '#3b291e';
         ctx.fillRect(cx - 1.5, baseY - 6, 1.1, 5);
+        if (!cullMicroDetail) {
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+          ctx.fillRect(cx - 2, baseY - 0.5, 4, 1);
+        }
 
         if (isBare) {
           // Blit pre-baked bare winter hardwood limbs swaying subtly in winter gusts (zero per-frame ctx.stroke()!)
@@ -3612,8 +4009,8 @@ window.Sim = window.Sim || {};
         ctx.arc(cx + 1.8 + pushX * 0.90, py + 3.1 + pushY * 0.80, 2.5, 0, Math.PI * 2);
         ctx.fill();
 
-        // Tiny pale Spring blossoms on budding hardwoods
-        if (isSpring && !tile.onFire && treeSnow < 0.22 && (h % 3) === 0) {
+        // Tiny pale Spring blossoms on budding hardwoods (culled when zoomed out at 10x speed)
+        if (!cullMicroDetail && isSpring && !tile.onFire && treeSnow < 0.22 && (h % 3) === 0) {
           ctx.fillStyle = (h & 1) ? '#fbcfe8' : '#e2e8f0';
           ctx.fillRect(cx - 2.6 + pushX * 0.7, py + 2.8 + pushY * 0.6, 1.5, 1.5);
           ctx.fillRect(cx + 2.0 + pushX * 0.8, py + 4.2 + pushY * 0.6, 1.4, 1.4);
@@ -3630,14 +4027,16 @@ window.Sim = window.Sim || {};
         }
 
         // Tumbling Autumn Leaves drifting downwind from turning hardwoods!
-        if (isAutumn && isTurnedAutumn && App.simSpeed > 0 && Math.random() < (0.0012 + windMag * 0.0014)) {
+        if (!cullMicroDetail && isAutumn && isTurnedAutumn && App.simSpeed > 0 &&
+            detRand01(x * 71 + (App.frameCounter || 0), y * 53 + 17) < (0.0012 + windMag * 0.0014)) {
+          const fcL = App.frameCounter || 0;
           spawnParticle(
             5,
-            cx + (Math.random() - 0.5) * 7,
-            py + 3 + Math.random() * 5,
-            wx * (0.35 + windMag * 0.68) + (Math.random() - 0.5) * 0.18,
-            Math.max(0.18, wy * windMag * 0.32 + 0.34 + Math.random() * 0.22),
-            95 + Math.floor(Math.random() * 45),
+            cx + (detRand01(x + fcL, y * 13) - 0.5) * 7,
+            py + 3 + detRand01(y + fcL, x * 11) * 5,
+            wx * (0.35 + windMag * 0.68) + (detRand01(fcL + 7, x * 3 + y) - 0.5) * 0.18,
+            Math.max(0.18, wy * windMag * 0.32 + 0.34 + detRand01(fcL + 19, y * 5 + x) * 0.22),
+            95 + Math.floor(detRand01(x * 29 + y, fcL) * 45),
             2.2,
             autumnIdx
           );
@@ -3853,7 +4252,7 @@ window.Sim = window.Sim || {};
     }
   }
 
-  function drawWildlife(S) {
+  function drawWildlife(S, cullMicroDetail) {
     const w = App.world;
     if (!w || !w.wildlife) return;
     const cam = App.camera;
@@ -3877,7 +4276,13 @@ window.Sim = window.Sim || {};
       const hop = isMoving ? Math.abs(Math.sin(phase)) * (an.fleeTicks > 0 ? 2.4 : 1.1) : 0;
       const stride = isMoving ? Math.sin(phase) * 1.2 : 0;
 
-      // Ground shadow
+      // Ground shadow (two-tier penumbra when not zoomed out at 10x)
+      if (!cullMicroDetail) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.17)';
+        ctx.beginPath();
+        ctx.ellipse(cx + 0.5, cy + 4.0, (an.kind === 'boar' ? 5.6 : 5.2), 2.3, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
       ctx.beginPath();
       ctx.ellipse(cx, cy + 3.6, an.kind === 'boar' ? 4.5 : 4.2, 1.7, 0, 0, Math.PI * 2);
@@ -3895,8 +4300,8 @@ window.Sim = window.Sim || {};
         ctx.beginPath();
         ctx.ellipse(cx - dir * 0.4, by, 4.4, 2.8, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#1c130e';
-        ctx.lineWidth = 0.8;
+        ctx.strokeStyle = '#0d1016';
+        ctx.lineWidth = 1.0;
         ctx.stroke();
 
         ctx.fillStyle = '#291d17';
@@ -3906,6 +4311,9 @@ window.Sim = window.Sim || {};
         const hx = cx + dir * 3.8;
         ctx.fillStyle = '#3b2b22';
         ctx.fillRect(hx - 1.5, by - 1.3, 3.0, 2.4);
+        ctx.strokeStyle = '#0d1016';
+        ctx.lineWidth = 0.85;
+        ctx.strokeRect(hx - 1.5, by - 1.3, 3.0, 2.4);
         ctx.fillStyle = '#f8fafc';
         ctx.fillRect(hx + dir * 1.2, by + 0.1, 1.3, 1.1);
       } else {
@@ -3924,8 +4332,8 @@ window.Sim = window.Sim || {};
         ctx.beginPath();
         ctx.ellipse(cx - dir * 0.4, by + 0.4, 4.1, 2.2, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#432310';
-        ctx.lineWidth = 0.7;
+        ctx.strokeStyle = '#0d1016';
+        ctx.lineWidth = 1.0;
         ctx.stroke();
 
         // White tail & chest fleck
@@ -3939,9 +4347,12 @@ window.Sim = window.Sim || {};
         ctx.fillRect(nx - 0.9, by - 2.0 + grazeDip * 0.5, 1.8, 2.6);
         ctx.fillStyle = '#c27843';
         ctx.fillRect(nx + (dir > 0 ? -0.6 : -1.9), hy, 2.5, 1.9);
+        ctx.strokeStyle = '#0d1016';
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(nx + (dir > 0 ? -0.6 : -1.9), hy, 2.5, 1.9);
 
-        // Pale ivory antlers on stags
-        if ((an.id & 1) === 1) {
+        // Pale ivory antlers on stags (skipped when zoomed out at 10x speed)
+        if (!cullMicroDetail && (an.id & 1) === 1) {
           ctx.strokeStyle = '#fde68a';
           ctx.lineWidth = 0.9;
           ctx.beginPath();
@@ -3993,7 +4404,24 @@ window.Sim = window.Sim || {};
     ctx.restore();
   }
 
-  function drawVillagerPawns(S) {
+  function isPawnWorkingOrFighting(npc) {
+    if (!npc) return false;
+    if (npc.combatTargetId > 0) return true;
+    const act = npc.action;
+    if (typeof act !== 'string' || !act) return false;
+    return act.indexOf('Chop') !== -1 || act.indexOf('Fell') !== -1 ||
+      act.indexOf('Min') !== -1 || act.indexOf('Quarr') !== -1 ||
+      act.indexOf('Build') !== -1 || act.indexOf('Repair') !== -1 ||
+      act.indexOf('Forg') !== -1 || act.indexOf('Smelt') !== -1 ||
+      act.indexOf('Hammer') !== -1 || act.indexOf('Salvag') !== -1 ||
+      act.indexOf('Clear') !== -1 || act.indexOf('Construct') !== -1 ||
+      act.indexOf('Attack') !== -1 || act.indexOf('Fight') !== -1 ||
+      act.indexOf('Brawl') !== -1 || act.indexOf('Defend') !== -1 ||
+      act.indexOf('Renovat') !== -1;
+  }
+
+  function drawVillagerPawns(S, isZoomedOut, cullMicroDetail) {
+    const pawnOutlineW = isZoomedOut ? 1.0 : 1.15;
     for (let i = 0; i < App.npcs.length; i++) {
       const npc = App.npcs[i];
       if (!npc.alive || npc.isOffMap || npc.inLodging) continue;
@@ -4052,8 +4480,8 @@ window.Sim = window.Sim || {};
         ctx.beginPath();
         ctx.ellipse(cx - 0.8, cy + 1, isChild ? 3.6 : 4.8, isChild ? 2.2 : 2.8, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#111827';
-        ctx.lineWidth = 1;
+        ctx.strokeStyle = '#090d14';
+        ctx.lineWidth = pawnOutlineW;
         ctx.stroke();
 
         // Resting head
@@ -4095,8 +4523,8 @@ window.Sim = window.Sim || {};
         ctx.lineTo(cx - 3.6, cy + 4.8);
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = '#0f141c';
-        ctx.lineWidth = 0.9;
+        ctx.strokeStyle = '#090d14';
+        ctx.lineWidth = pawnOutlineW;
         ctx.stroke();
         if (npc.bloodiedTimer > 0) {
           ctx.fillStyle = '#dc2626';
@@ -4134,8 +4562,8 @@ window.Sim = window.Sim || {};
         ctx.beginPath();
         ctx.arc(cx, pHeadY, pHeadR, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#111827';
-        ctx.lineWidth = 0.85;
+        ctx.strokeStyle = '#090d14';
+        ctx.lineWidth = pawnOutlineW;
         ctx.stroke();
         ctx.fillStyle = pawnHairCol;
         ctx.beginPath();
@@ -4164,13 +4592,29 @@ window.Sim = window.Sim || {};
         continue;
       }
 
-      const walkPhase = App.frameCounter * 0.32 + npc.id * 1.7;
-      const bob = isMoving ? Math.abs(Math.sin(walkPhase)) * 1.4 : 0;
+      // Visual Overhaul Pass 2: Smooth clamped walk bob (skipped when zoomed out at 10x) + rhythmic work/combat tilt
+      const bobFreq = App.simSpeed >= 10 ? 0.26 : (App.simSpeed >= 3 ? 0.28 : 0.24);
+      const walkPhase = App.frameCounter * bobFreq + npc.id * 1.7;
+      const moveBlend = Math.min(1, moveDist * 3.5);
+      const bob = (!cullMicroDetail && isMoving) ? Math.abs(Math.sin(walkPhase)) * 1.65 * moveBlend : 0;
+      const isWorking = !cullMicroDetail && (!isMoving || npc.combatTargetId > 0) && isPawnWorkingOrFighting(npc);
+      const swFreq = App.simSpeed >= 10 ? 0.24 : 0.34;
+      const workSwing = isWorking ? Math.sin(App.frameCounter * swFreq + npc.id * 2.3) : 0;
+      const leanX = workSwing * 1.15;
+      const toolSwingX = workSwing * 2.2;
+      const toolSwingY = Math.abs(workSwing) * 1.3;
 
-      // Ground drop-shadow & subtle clan allegiance foot-ring
+      // Two-tier ground drop-shadow (shrinks subtly with walk bob) & clan allegiance foot-ring
+      const shScale = Math.max(0.76, 1 - bob * 0.10);
+      if (!cullMicroDetail) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+        ctx.beginPath();
+        ctx.ellipse(cx + 0.5, cy + 4.8, (isChild ? 4.4 : 6.0) * shScale, (isChild ? 2.2 : 2.8) * shScale, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
       ctx.beginPath();
-      ctx.ellipse(cx, cy + 4.4, isChild ? 3.4 : 4.8, isChild ? 1.7 : 2.2, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy + 4.4, (isChild ? 3.4 : 4.8) * shScale, (isChild ? 1.7 : 2.2) * shScale, 0, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.save();
@@ -4182,17 +4626,17 @@ window.Sim = window.Sim || {};
       ctx.stroke();
       ctx.restore();
 
-      // Tiny dark boots (alternating stride when walking)
-      const stride = isMoving ? Math.sin(walkPhase) * 1.2 : 0;
-      ctx.fillStyle = '#1c1613';
+      // Tiny dark boots (alternating stride when walking, clamped at 10x zoom-out)
+      const stride = (!cullMicroDetail && isMoving) ? Math.sin(walkPhase) * 1.2 : 0;
+      ctx.fillStyle = '#090d14';
       ctx.fillRect(cx - 2.6, cy + 2.8 - (stride > 0 ? 0.6 : 0), 1.8, 1.8);
       ctx.fillRect(cx + 0.8, cy + 2.8 - (stride < 0 ? 0.6 : 0), 1.8, 1.8);
 
-      // Rugged tunic / cloak torso silhouette
+      // Rugged tunic / cloak torso silhouette (subtle rhythmic lean when chopping/mining/hammering/fighting)
       const torsoW = isChild ? 5.2 : (isElder ? 6.8 : 7.2);
       const torsoH = isChild ? 4.6 : (isElder ? 5.8 : 6.4);
       const torsoTop = cy - (isChild ? 1.2 : 2.4) - bob;
-      const stoopX = isElder ? 0.7 : 0;
+      const stoopX = (isElder ? 0.7 : 0) + leanX;
 
       ctx.fillStyle = (npc.isCommonfolk && !npc.geniusRole && (!npc.calling || npc.calling === 'Villager'))
         ? npc.color
@@ -4204,11 +4648,11 @@ window.Sim = window.Sim || {};
       ctx.lineTo(cx - torsoW * 0.52, torsoTop + torsoH);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = '#0f141c';
-      ctx.lineWidth = 1.0;
+      ctx.strokeStyle = '#090d14';
+      ctx.lineWidth = pawnOutlineW;
       ctx.stroke();
-      // Subtle clan shoulder trim pip
-      if (npc.clanId > 0 && faction.color && faction.color !== '#64748b') {
+      // Subtle clan shoulder trim pip (culled when zoomed out at 10x speed)
+      if (!cullMicroDetail && npc.clanId > 0 && faction.color && faction.color !== '#64748b') {
         ctx.fillStyle = faction.color;
         ctx.fillRect(cx - torsoW * 0.34 + stoopX * 0.3, torsoTop + 0.4, 2.0, 1.5);
       }
@@ -4333,8 +4777,8 @@ window.Sim = window.Sim || {};
       ctx.beginPath();
       ctx.arc(headX, headY, headR, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#111827';
-      ctx.lineWidth = 0.9;
+      ctx.strokeStyle = '#090d14';
+      ctx.lineWidth = pawnOutlineW;
       ctx.stroke();
 
       if (facingNorth) {
@@ -4343,8 +4787,8 @@ window.Sim = window.Sim || {};
         ctx.beginPath();
         ctx.arc(headX, headY, headR - 0.1, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#111827';
-        ctx.lineWidth = 0.7;
+        ctx.strokeStyle = '#090d14';
+        ctx.lineWidth = 0.85;
         ctx.stroke();
       } else if (drawHood) {
         // Pulled-up hood reserved for Outcasts, Gravetenders, Cult vigils, or heavy rain/snow
@@ -4353,25 +4797,27 @@ window.Sim = window.Sim || {};
         ctx.arc(headX, headY - 0.2, headR + 0.55, Math.PI * 0.80, Math.PI * 2.20);
         ctx.fill();
       } else {
-        // Distinct family hair color & silhouette (2-3px micro-variety)
+        // Distinct family hair color & silhouette (2-3px micro-variety, sub-pixel flecks culled at 10x zoomed-out)
         ctx.fillStyle = pawnHairCol;
         ctx.beginPath();
         ctx.arc(headX, headY - 0.45, headR * 0.98, Math.PI * 0.92, Math.PI * 2.08);
         ctx.fill();
-        if (hairStyle === 5 || hairStyle === 9) {
-          // Topknot / high braided bun pip
-          ctx.fillRect(headX - 0.9, headY - headR - 0.8, 1.8, 1.3);
-        } else if (hairStyle >= 6) {
-          // Longer side-locks / waves framing face
-          ctx.fillRect(headX - headR, headY - 0.2, 1.0, 2.4);
-          ctx.fillRect(headX + headR - 1.0, headY - 0.2, 1.0, 2.4);
-        }
-        // Subtle 1-2px beard speck on bearded adult/elder males
-        if (!isChild && !isFemale && facialHair >= 3) {
-          ctx.fillRect(headX - 0.9, headY + 1.15, 1.8, 1.1);
+        if (!cullMicroDetail) {
+          if (hairStyle === 5 || hairStyle === 9) {
+            // Topknot / high braided bun pip
+            ctx.fillRect(headX - 0.9, headY - headR - 0.8, 1.8, 1.3);
+          } else if (hairStyle >= 6) {
+            // Longer side-locks / waves framing face
+            ctx.fillRect(headX - headR, headY - 0.2, 1.0, 2.4);
+            ctx.fillRect(headX + headR - 1.0, headY - 0.2, 1.0, 2.4);
+          }
+          // Subtle 1-2px beard speck on bearded adult/elder males
+          if (!isChild && !isFemale && facialHair >= 3) {
+            ctx.fillRect(headX - 0.9, headY + 1.15, 1.8, 1.1);
+          }
         }
       }
-      if (!facingNorth && ((npc.facingY || 0) > 0 || isPresiding)) {
+      if (!cullMicroDetail && !facingNorth && ((npc.facingY || 0) > 0 || isPresiding)) {
         // Crisp southward gaze specks facing the assembled townsfolk
         ctx.fillStyle = '#0f172a';
         ctx.fillRect(headX - 1.15, headY + 0.1, 0.9, 0.9);
@@ -4407,12 +4853,20 @@ window.Sim = window.Sim || {};
         ctx.fill();
       }
 
-      // Equipped Weapon / Tool Silhouette (Wood Club vs Stone Axe)
+      // Equipped Weapon / Tool Silhouette (dark backing stroke + rhythmic work/combat swing offset)
       if (npc.tool && npc.tool !== 'none') {
-        const handX = cx + torsoW * 0.48;
-        const handY = torsoTop + 2.8;
+        const handX = cx + torsoW * 0.48 + leanX * 0.5 + toolSwingX;
+        const handY = torsoTop + 2.8 + toolSwingY;
         if (npc.tool === 'iron_blade') {
           // Gleaming steel sword blade + brass crossguard
+          if (!cullMicroDetail) {
+            ctx.strokeStyle = '#090d14';
+            ctx.lineWidth = 2.8;
+            ctx.beginPath();
+            ctx.moveTo(handX - 0.4, handY + 1.2);
+            ctx.lineTo(handX + 3.2, handY - 5.2);
+            ctx.stroke();
+          }
           ctx.strokeStyle = '#e2e8f0';
           ctx.lineWidth = 1.6;
           ctx.beginPath();
@@ -4423,6 +4877,14 @@ window.Sim = window.Sim || {};
           ctx.fillRect(handX - 1.2, handY - 0.1, 3.0, 1.2);
         } else if (npc.tool === 'iron_axe') {
           // Hardwood haft + gleaming steel iron axe head
+          if (!cullMicroDetail) {
+            ctx.strokeStyle = '#090d14';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(handX - 0.5, handY + 1.5);
+            ctx.lineTo(handX + 2.8, handY - 4.4);
+            ctx.stroke();
+          }
           ctx.strokeStyle = '#5c3a1e';
           ctx.lineWidth = 1.4;
           ctx.beginPath();
@@ -4436,8 +4898,21 @@ window.Sim = window.Sim || {};
           ctx.lineTo(handX + 2.8, handY - 1.2);
           ctx.closePath();
           ctx.fill();
+          if (!cullMicroDetail) {
+            ctx.strokeStyle = '#090d14';
+            ctx.lineWidth = 0.8;
+            ctx.stroke();
+          }
         } else if (npc.tool === 'stone_axe') {
           // Wooden haft + pale flint axe blade
+          if (!cullMicroDetail) {
+            ctx.strokeStyle = '#090d14';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(handX - 0.5, handY + 1.5);
+            ctx.lineTo(handX + 2.6, handY - 4.2);
+            ctx.stroke();
+          }
           ctx.strokeStyle = '#784418';
           ctx.lineWidth = 1.4;
           ctx.beginPath();
@@ -4452,6 +4927,11 @@ window.Sim = window.Sim || {};
           ctx.lineTo(handX + 2.8, handY - 1.4);
           ctx.closePath();
           ctx.fill();
+          if (!cullMicroDetail) {
+            ctx.strokeStyle = '#090d14';
+            ctx.lineWidth = 0.8;
+            ctx.stroke();
+          }
         } else if (npc.tool === 'fishing_rod') {
           // Slender curved timber fishing pole
           ctx.strokeStyle = '#a16207';
@@ -4571,7 +5051,7 @@ window.Sim = window.Sim || {};
     }
   }
 
-  function stepAndDrawParticles(embersOnly, frameDt) {
+  function stepAndDrawParticles(embersOnly, frameDt, enhancedVisuals = true) {
     const stepMotion = App.simSpeed > 0 && !embersOnly;
     const dt60 = Math.min(2.5, Math.max(0.2, (frameDt || (1 / 60)) * 60));
     for (let i = 0; i < MAX_PARTICLES; i++) {
@@ -4616,6 +5096,7 @@ window.Sim = window.Sim || {};
 
       const t = p.life / p.maxLife;
       if (p.kind === 1) {
+        if (!enhancedVisuals) continue;
         // Chimney / Campfire / Hearth Smoke Wisp (zero per-frame rgba string alloc!)
         ctx.globalAlpha = (1 - t) * 0.34;
         ctx.fillStyle = '#88929e';
@@ -4681,83 +5162,142 @@ window.Sim = window.Sim || {};
     }
   }
 
-  function drawDynamicLighting(nightWave) {
+  // Visual Overhaul Pass 2: Faint daytime drifting cloud shadows (zero allocations, zero Math.random)
+  function drawDriftingCloudShadows(S, camX, camY, camW, camH, wx, wy) {
+    const worldPxW = Math.max(1, (App.world ? App.world.w : 112) * S);
+    const worldPxH = Math.max(1, (App.world ? App.world.h : 68) * S);
+    const vMinX = camX * S - 260;
+    const vMaxX = (camX + camW) * S + 260;
+    const vMinY = camY * S - 180;
+    const vMaxY = (camY + camH) * S + 180;
+    const driftT = (App.frameCounter || 0) * 0.28;
+    const dirX = Math.abs(wx) > 0.15 ? wx : 0.85;
+    const dirY = wy * 0.35;
+    for (let ci = 0; ci < 3; ci++) {
+      const seedX = ci * 613 + 190;
+      const seedY = ci * 347 + 160;
+      const cx = (((seedX + driftT * dirX * (0.75 + ci * 0.22)) % worldPxW) + worldPxW) % worldPxW;
+      const cy = (((seedY + driftT * dirY * (0.55 + ci * 0.15)) % worldPxH) + worldPxH) % worldPxH;
+      if (cx < vMinX || cx > vMaxX || cy < vMinY || cy > vMaxY) continue;
+      const rx = 140 + ci * 34;
+      const ry = 66 + ci * 14;
+      if (typeof ctx.ellipse === 'function') {
+        ctx.fillStyle = 'rgba(8, 14, 24, 0.055)';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, -0.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(8, 14, 24, 0.035)';
+        ctx.beginPath();
+        ctx.ellipse(cx + rx * 0.22, cy - ry * 0.18, rx * 0.65, ry * 0.58, -0.12, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = 'rgba(8, 14, 24, 0.05)';
+        ctx.fillRect(cx - rx, cy - ry, rx * 2, ry * 2);
+      }
+    }
+  }
+
+  function drawDynamicLighting(nightWave, duskWave, camX, camY, camW, camH, S) {
     const amberGlow = amberLanternGlowSprite || warmGlowSprite;
     const torchGlow = goldenTorchGlowSprite || warmGlowSprite;
     const isStorm = App.world.weather === 'Rain' || App.world.weather === 'Snow';
 
-    // 1. Cast subtle warm fire/hearth/lantern color radiance onto nearby ground, walls, bridges, and pawns
-    for (let i = 0; i < _lightCount; i++) {
-      const lx = _lightX[i];
-      const ly = _lightY[i];
-      const lr = _lightR[i];
-      const kind = _lightKind[i];
-      if (kind === 2) {
-        ctx.drawImage(wildfireGlowSprite, lx - lr, ly - lr, lr * 2, lr * 2);
-      } else if (kind === 0 || kind === 1) {
-        ctx.drawImage(warmGlowSprite, lx - lr * 0.85, ly - lr * 0.85, lr * 1.7, lr * 1.7);
-      } else if (kind === 5) {
-        // Torch Post & Stone Brazier rich golden-orange pool (only pushed 18:00-06:00 when active)
-        ctx.globalAlpha = 0.95;
-        ctx.drawImage(torchGlow, lx - lr * 0.88, ly - lr * 0.88, lr * 1.76, lr * 1.76);
-        ctx.globalAlpha = 1.0;
-      } else if (kind === 4) {
-        // Wall-Mounted Porch Lantern warm amber stoop halo (only pushed 18:00-06:00 when active)
-        ctx.drawImage(amberGlow, lx - lr * 0.90, ly - lr * 0.90, lr * 1.80, lr * 1.80);
-      } else if (kind === 6) {
-        // Memorial Cairn soft candle halo (only pushed 18:00-06:00)
-        ctx.globalAlpha = 0.72;
-        ctx.drawImage(amberGlow, lx - lr * 0.85, ly - lr * 0.85, lr * 1.70, lr * 1.70);
-        ctx.globalAlpha = 1.0;
-      } else if (kind === 3 && nightWave > 0.12) {
-        ctx.globalAlpha = 0.45;
-        ctx.drawImage(warmGlowSprite, lx - lr * 0.75, ly - lr * 0.75, lr * 1.5, lr * 1.5);
-        ctx.globalAlpha = 1.0;
+    // 1. Warm flickering additive radiance around hearths, forges, campfires, lamps & doorways
+    if (_lightCount > 0) {
+      const prevComp = ctx.globalCompositeOperation;
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < _lightCount; i++) {
+        const lx = _lightX[i];
+        const ly = _lightY[i];
+        const lr = _lightR[i];
+        const kind = _lightKind[i];
+        const fPulse = 0.92 + 0.08 * Math.sin((App.frameCounter || 0) * 0.16 + lx * 0.05 + ly * 0.07);
+        if (kind === 2) {
+          ctx.globalAlpha = 0.92 * fPulse;
+          ctx.drawImage(wildfireGlowSprite, lx - lr, ly - lr, lr * 2, lr * 2);
+        } else if (kind === 0 || kind === 1) {
+          ctx.globalAlpha = 0.85 * fPulse;
+          ctx.drawImage(warmGlowSprite, lx - lr * 0.85, ly - lr * 0.85, lr * 1.7, lr * 1.7);
+        } else if (kind === 5) {
+          ctx.globalAlpha = 0.82 * fPulse;
+          ctx.drawImage(torchGlow, lx - lr * 0.88, ly - lr * 0.88, lr * 1.76, lr * 1.76);
+        } else if (kind === 4) {
+          ctx.globalAlpha = 0.85 * fPulse;
+          ctx.drawImage(amberGlow, lx - lr * 0.90, ly - lr * 0.90, lr * 1.80, lr * 1.80);
+        } else if (kind === 6) {
+          ctx.globalAlpha = 0.65 * fPulse;
+          ctx.drawImage(amberGlow, lx - lr * 0.85, ly - lr * 0.85, lr * 1.70, lr * 1.70);
+        } else if (kind === 3 && (nightWave > 0.08 || duskWave > 0.05 || isStorm)) {
+          ctx.globalAlpha = (isStorm ? 0.52 : 0.42) * fPulse;
+          ctx.drawImage(warmGlowSprite, lx - lr * 0.78, ly - lr * 0.78, lr * 1.56, lr * 1.56);
+        }
       }
+      ctx.globalAlpha = 1.0;
+      ctx.globalCompositeOperation = prevComp || 'source-over';
     }
 
-    // 2. Compute survival darkness & storm overcast alpha
-    let darkAlpha = nightWave * 0.78;
+    // 2. Compute time-of-day ambient wash (deep cool indigo at night, amber-rose at dusk/dawn)
+    let darkAlpha = nightWave * 0.76;
     if (isStorm) {
-      darkAlpha = Math.min(0.82, Math.max(App.world.weather === 'Snow' ? 0.18 : 0.24, darkAlpha + 0.16));
+      darkAlpha = Math.min(0.80, Math.max(App.world.weather === 'Snow' ? 0.16 : 0.22, darkAlpha + 0.14));
     }
-    if (darkAlpha < 0.03) return;
+    const showDuskTint = duskWave > 0.03 && nightWave < 0.55;
+    if (darkAlpha < 0.025 && !showDuskTint) return;
 
-    lightCtx.globalCompositeOperation = 'source-over';
-    lightCtx.clearRect(0, 0, lightCanvas.width, lightCanvas.height);
-    lightCtx.globalAlpha = darkAlpha;
-    lightCtx.fillStyle = App.world.weather === 'Snow'
-      ? '#0c1422'
-      : (App.world.weather === 'Rain' ? '#08101c' : '#050912');
-    lightCtx.fillRect(0, 0, lightCanvas.width, lightCanvas.height);
-    lightCtx.globalAlpha = 1.0;
+    // 3. Render ambient darkness + smooth cutouts on the 1/4-res offscreen lighting canvas
+    const targetC = _lowLightCanvas || lightCanvas;
+    const targetCtx = _lowLightCtx || lightCtx;
+    const lowW = targetC.width;
+    const lowH = targetC.height;
+    const viewPxW = Math.max(1, camW * S);
+    const viewPxH = Math.max(1, camH * S);
+    const sxScale = lowW / viewPxW;
+    const syScale = lowH / viewPxH;
+    const lOffX = camX * S;
+    const lOffY = camY * S;
 
-    // 3. Punch flickering radial light pools out of the darkness using pre-baked sprite
-    const camL = App.camera;
-    const lOffX = camL ? (camL.x * 16) : 0;
-    const lOffY = camL ? (camL.y * 16) : 0;
-    lightCtx.globalCompositeOperation = 'destination-out';
+    targetCtx.globalCompositeOperation = 'source-over';
+    targetCtx.clearRect(0, 0, lowW, lowH);
+    if (darkAlpha >= 0.025) {
+      targetCtx.globalAlpha = darkAlpha;
+      targetCtx.fillStyle = App.world.weather === 'Snow'
+        ? '#0e1a2e'
+        : (App.world.weather === 'Rain' ? '#0b162a' : '#081126');
+      targetCtx.fillRect(0, 0, lowW, lowH);
+    }
+    if (showDuskTint) {
+      const isDawn = (App.world.hour || 12) < 12;
+      targetCtx.globalAlpha = duskWave * (isDawn ? 0.13 : 0.16);
+      targetCtx.fillStyle = isDawn ? '#d6885e' : '#c46640';
+      targetCtx.fillRect(0, 0, lowW, lowH);
+    }
+    targetCtx.globalAlpha = 1.0;
+
+    targetCtx.globalCompositeOperation = 'destination-out';
     for (let i = 0; i < _lightCount; i++) {
-      const lx = _lightX[i] - lOffX;
-      const ly = _lightY[i] - lOffY;
-      const lr = _lightR[i];
+      const lx = (_lightX[i] - lOffX) * sxScale;
+      const ly = (_lightY[i] - lOffY) * syScale;
+      const lr = _lightR[i] * sxScale;
       const kind = _lightKind[i];
       let cutAlpha = 0.98;
-      if (kind === 3) cutAlpha = 0.62;
+      if (kind === 3) cutAlpha = 0.72; // Warm doorway spill shines cleanly beyond thresholds
       else if (kind === 1) cutAlpha = 0.92;
-      else if (kind === 4) cutAlpha = 0.88; // Porch Lantern crisp doorway pool
-      else if (kind === 5) cutAlpha = 0.95; // Bridge/Street Torch & Stone Brazier pool
-      else if (kind === 6) cutAlpha = 0.56; // Soft 2-tile Memorial Cairn candle
-      lightCtx.globalAlpha = cutAlpha;
-      lightCtx.drawImage(cutoutGlowSprite, lx - lr, ly - lr, lr * 2, lr * 2);
+      else if (kind === 4) cutAlpha = 0.88;
+      else if (kind === 5) cutAlpha = 0.95;
+      else if (kind === 6) cutAlpha = 0.56;
+      targetCtx.globalAlpha = cutAlpha;
+      targetCtx.drawImage(cutoutGlowSprite, lx - lr, ly - lr, lr * 2, lr * 2);
     }
-    lightCtx.globalAlpha = 1.0;
-    lightCtx.globalCompositeOperation = 'source-over';
+    targetCtx.globalAlpha = 1.0;
+    targetCtx.globalCompositeOperation = 'source-over';
 
-    ctx.drawImage(lightCanvas, lOffX, lOffY);
+    const prevSmooth = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(targetC, lOffX, lOffY, viewPxW, viewPxH);
+    ctx.imageSmoothingEnabled = prevSmooth;
   }
 
-  function drawBubbles(S) {
+  function drawBubbles(S, cullMicroDetail) {
     ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
     ctx.textBaseline = 'middle';
 
@@ -4768,6 +5308,7 @@ window.Sim = window.Sim || {};
       social:  '#38bdf8'
     };
 
+    const maxAmbient = cullMicroDetail ? 2 : 3;
     let ambientCount = 0;
 
     for (let i = 0; i < App.npcs.length; i++) {
@@ -4783,7 +5324,7 @@ window.Sim = window.Sim || {};
 
       if (!b.priority && App.selectedNpc !== npc) {
         ambientCount++;
-        if (ambientCount > 3) continue;
+        if (ambientCount > maxAmbient) continue;
       }
 
       const label = `${npc.name}: ${b.text}`;

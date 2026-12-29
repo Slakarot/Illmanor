@@ -955,7 +955,9 @@ window.Sim = window.Sim || {};
           doused++;
         }
         if (this.fireSmolderGrid) this.fireSmolderGrid[idx] = 0;
-        if (this.fireDampGrid && this.fireDampGrid[idx] < dampTicks) this.fireDampGrid[idx] = dampTicks;
+        const emberCd = (Sim.CONFIG && Sim.CONFIG.EMBER_IGNITION_COOLDOWN) || 660;
+        const targetDamp = Math.max(dampTicks, emberCd);
+        if (this.fireDampGrid && this.fireDampGrid[idx] < targetDamp) this.fireDampGrid[idx] = targetDamp;
         if (t.temp > 38) t.temp = 38;
         const nextMoist = Math.min(1.0, (t.moisture || 0.3) + 0.55);
         t.moisture = nextMoist;
@@ -1002,7 +1004,27 @@ window.Sim = window.Sim || {};
     this._activeBurningCount = Math.max(0, (this._activeBurningCount || 0) - 1);
     const wasBurningGrass = (t.type === T.GRASS);
     if (this.fireSmolderGrid) this.fireSmolderGrid[idx] = 0;
-    if (this.fireDampGrid && this.fireDampGrid[idx] < 160) this.fireDampGrid[idx] = 160;
+    const emberCd = (Sim.CONFIG && Sim.CONFIG.EMBER_IGNITION_COOLDOWN) || 660;
+    if (this.fireDampGrid && this.fireDampGrid[idx] < emberCd) this.fireDampGrid[idx] = emberCd;
+    // v2.9.4: Snuff unsafe outdoor campfires within 2 tiles when dousing a burning wooden door/wall
+    if (t.type === T.WOOD_DOOR || t.type === T.WOOD_WALL || t.type === T.HARDWOOD_WALL) {
+      for (let sdy = -2; sdy <= 2; sdy++) {
+        const sny = ty + sdy;
+        if (sny < 0 || sny >= this.h) continue;
+        for (let sdx = -2; sdx <= 2; sdx++) {
+          const snx = tx + sdx;
+          if (snx < 0 || snx >= this.w) continue;
+          const nt = this.grid[sny][snx];
+          if (nt && nt.type === T.CAMPFIRE && !nt.isIndoors && nt.fuel > 0) {
+            nt.fuel = 0;
+            nt.temp = Math.min(nt.temp || 35, 35);
+            this.setTile(snx, sny, T.ASH, null, null, true);
+            const snIdx = sny * this.w + snx;
+            if (this.fireDampGrid && this.fireDampGrid[snIdx] < emberCd) this.fireDampGrid[snIdx] = emberCd;
+          }
+        }
+      }
+    }
     if (t.temp > 40) t.temp = 40;
     const nextMoist = Math.min(1.0, (t.moisture || 0.3) + 0.50);
     t.moisture = nextMoist;
@@ -1476,7 +1498,10 @@ window.Sim = window.Sim || {};
             tile.blazeId = 0;
             tile.onFire = false;
             if (this.fireSmolderGrid) this.fireSmolderGrid[fIdx] = 0;
-            if (this.fireDampGrid && this.fireDampGrid[fIdx] < 75) this.fireDampGrid[fIdx] = 75;
+            const rainIsStruct = this.isWallTile(tile.type) || this.isAnyDoorTile(tile.type) ||
+              tile.type === T.WOOD_CRATE || tile.type === T.DRYING_RACK;
+            const rainDamp = rainIsStruct ? ((Sim.CONFIG && Sim.CONFIG.EMBER_IGNITION_COOLDOWN) || 660) : 240;
+            if (this.fireDampGrid && this.fireDampGrid[fIdx] < rainDamp) this.fireDampGrid[fIdx] = rainDamp;
             tile.temp = 65;
             if (wasRainGrass) {
               const rainMoist = tile.moisture;
@@ -1815,12 +1840,25 @@ window.Sim = window.Sim || {};
           }
         }
 
-        // Emergent Desire-Path Foot-Traffic Decay & Wilderness Reclamation (primary decay runs at midnight via stepDailyRoadDecay)
+        // Emergent Desire-Path Foot-Traffic Decay & Natural Grass Regrowth on Bare Cleared Plots
         if (tile.traffic > 0 && (!this.roadGrid || this.roadGrid[cellIdx] === 0)) {
           tile.traffic = Math.max(0, tile.traffic - 0.00015);
         } else if (tile.type === T.DIRT && tile.isRoadDirt && (!this.roadGrid || this.roadGrid[cellIdx] === 0) &&
                    !tile.isIndoors && this.weather !== 'Drought' && tile.temp < 35 && Math.random() < 0.0006) {
           this.setTile(x, y, T.GRASS, null, null, true);
+        } else if (tile.type === T.DIRT && !tile.isRoadDirt && !tile.isIndoors && !tile.onFire &&
+                   tile.temp < 35 && (tile.traffic || 0) < 0.08 &&
+                   this.season !== 'Winter' && this.weather !== 'Drought' &&
+                   (!this.roadGrid || this.roadGrid[cellIdx] === 0) &&
+                   (!this.structureEstateGrid || this.structureEstateGrid[cellIdx] === 0) &&
+                   (!this.roomGrid || this.roomGrid[cellIdx] === 0) &&
+                   !tile.industrialWorkshopId && !tile.playerPropId && !tile.arenaId &&
+                   (!this.isAdjacentToAnyDoor || !this.isAdjacentToAnyDoor(x, y))) {
+          tile.regrowTimer = (tile.regrowTimer || 0) + 1;
+          const regrowChance = this.season === 'Spring' ? 0.006 : (this.season === 'Summer' ? 0.004 : 0.0025);
+          if (tile.regrowTimer >= 360 && Math.random() < regrowChance) {
+            this.setTile(x, y, T.GRASS, null, null, true);
+          }
         }
 
         // Ecological Regeneration (4-Season Cycle: 1.4x Spring bloom, 0x Deep Winter dormancy!)
@@ -2042,8 +2080,11 @@ window.Sim = window.Sim || {};
     const masterMult = smokeTended ? 1.40 : 1.0;
     const isSmokehouse = tile.type === T.SMOKEHOUSE;
     const isStorehouse = tile.type === T.STOREHOUSE;
-    const cureSpeedMult = isSmokehouse ? 3.0 : 1.0;
-    const cureBatchMax = isSmokehouse ? 3 : 2;
+    const rawSurplus = (this.stats.storedBerries || 0) + (this.stats.storedRawMeat || 0) + (this.stats.storedRawFish || 0);
+    const surplusSpeedMult = rawSurplus > 220 ? 1.9 : (rawSurplus > 100 ? 1.45 : 1.0);
+    const surplusBatchBonus = rawSurplus > 220 ? 2 : (rawSurplus > 100 ? 1 : 0);
+    const cureSpeedMult = (isSmokehouse ? 3.0 : 1.0) * surplusSpeedMult;
+    const cureBatchMax = (isSmokehouse ? 3 : 2) + surplusBatchBonus;
     const effCureTemp = isSmokehouse ? Math.max(tile.temp || 0, 38) : (tile.temp || 0);
     // v2.4.0a: Larder Annex rooms reduce food spoilage by 40% (0.60x)
     const larderSpoilMult = (tile.isIndoors && tile.roomId > 0 && this.getRoomRole && this.getRoomRole(tile.roomId) === 'larder') ? 0.60 : 1.0;
@@ -2668,9 +2709,14 @@ window.Sim = window.Sim || {};
       }
 
       if (an.moveCd <= 0) {
+        const ubW = this.unlockedBounds || { minX: 0, minY: 0, maxX: this.w, maxY: this.h };
+        const wMinX = (ubW.minX | 0);
+        const wMaxX = (ubW.maxX | 0) - 1;
+        const wMinY = (ubW.minY | 0);
+        const wMaxY = (ubW.maxY | 0) - 1;
         if (an.fleeTicks > 0) {
-          const refX = spookX >= 0 ? spookX : (this.w >> 1);
-          const refY = spookY >= 0 ? spookY : (this.h >> 1);
+          const refX = spookX >= 0 ? spookX : ((wMinX + wMaxX) >> 1);
+          const refY = spookY >= 0 ? spookY : ((wMinY + wMaxY) >> 1);
           let bestNx = -1;
           let bestNy = -1;
           let bestSc = -999;
@@ -2680,7 +2726,16 @@ window.Sim = window.Sim || {};
             const nx = an.x + d[0];
             const ny = an.y + d[1];
             if (!this.isValidWildlifeTile(nx, ny, false)) continue;
-            const sc = Math.abs(nx - refX) + Math.abs(ny - refY);
+            let sc = Math.abs(nx - refX) + Math.abs(ny - refY);
+            // v2.9.5: Repel fleeing wildlife away from unlocked Frontier borders & corners so they never clump
+            const edgeDist = Math.min(nx - wMinX, wMaxX - nx, ny - wMinY, wMaxY - ny);
+            const cdNW = Math.max(Math.abs(nx - wMinX), Math.abs(ny - wMinY));
+            const cdNE = Math.max(Math.abs(wMaxX - nx), Math.abs(ny - wMinY));
+            const cdSW = Math.max(Math.abs(nx - wMinX), Math.abs(wMaxY - ny));
+            const cdSE = Math.max(Math.abs(wMaxX - nx), Math.abs(wMaxY - ny));
+            const minCornerDist = Math.min(cdNW, cdNE, cdSW, cdSE);
+            if (edgeDist < 5) sc -= (5 - edgeDist) * 2.0;
+            if (minCornerDist < 12) sc -= (12 - minCornerDist) * 1.25;
             if (sc > bestSc) {
               bestSc = sc;
               bestNx = nx;
@@ -2697,10 +2752,15 @@ window.Sim = window.Sim || {};
           an.moveCd = an.kind === 'deer' ? 2 : 3;
         } else {
           if ((an.x === an.tx && an.y === an.ty) || Math.random() < 0.24) {
-            const ox = Math.floor(Math.random() * 9) - 4;
-            const oy = Math.floor(Math.random() * 7) - 3;
-            const candX = Math.max(2, Math.min(this.w - 3, an.x + ox));
-            const candY = Math.max(2, Math.min(this.h - 3, an.y + oy));
+            let ox = Math.floor(Math.random() * 9) - 4;
+            let oy = Math.floor(Math.random() * 7) - 3;
+            // v2.9.5: Gently steer grazing wildlife inward from unlocked Frontier edges
+            if (an.x < wMinX + 8) ox += 3;
+            else if (an.x > wMaxX - 8) ox -= 3;
+            if (an.y < wMinY + 8) oy += 3;
+            else if (an.y > wMaxY - 8) oy -= 3;
+            const candX = Math.max(wMinX + 2, Math.min(wMaxX - 2, an.x + ox));
+            const candY = Math.max(wMinY + 2, Math.min(wMaxY - 2, an.y + oy));
             if (this.isValidWildlifeTile(candX, candY, false)) {
               an.tx = candX;
               an.ty = candY;

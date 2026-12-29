@@ -29,6 +29,7 @@ Sim.CONFIG = {
   ROAD_COBBLE_STONE_RESERVE: 18,
   FIRE_SMOLDER_TICKS: 75,
   FIRE_DAMP_TICKS: 240,
+  EMBER_IGNITION_COOLDOWN: 660,
   QUENCH_FLASK_RESERVE_CAP: 6,
   TAVERN_STONE_FORTIFY_RESERVE: 24,
   FEUD_COOL_DAYS: 18,
@@ -979,7 +980,7 @@ Sim.CONFIG.FRONTIER = Object.freeze({
   PAD_Y: 24,
   STARTER_W: 112,
   STARTER_H: 68,
-  COSTS: Object.freeze([50, 100, 175, 250, 325, 400, 500, 600]),
+  COSTS: Object.freeze([125, 225, 350, 500, 650, 800, 1000, 1200]),
   CHUNKS: Object.freeze([
     Object.freeze({ id: 'center', name: 'Illmanor Valley',       x0: 32,  y0: 24, w: 112, h: 68, kind: 'starter',  req: Object.freeze([]),                      biome: 'starter' }),
     Object.freeze({ id: 'north',  name: 'North Timberlands',     x0: 32,  y0: 0,  w: 112, h: 24, kind: 'cardinal', req: Object.freeze(['center']),              biome: 'hardwood' }),
@@ -1016,8 +1017,37 @@ Sim.CONFIG.CIVIC_MILESTONES = Object.freeze([
   Object.freeze({ id: 'syndicate_dismantled',  title: 'Broken Underworld (Syndicate)',      reward: 30 })
 ]);
 
-// v2.9.3: Structured "What's New" patch notes for Main Menu & HUD modal
+// v2.9.6: Structured "What's New" patch notes for Main Menu & HUD modal
 Sim.PATCH_NOTES = Object.freeze([
+  Object.freeze({
+    version: 'v2.9.6',
+    title: 'Stabilization Batch 2 — Zone Spread, Interiors & Cleanup',
+    highlights: Object.freeze([
+      'Zone Spread Scoring: Added balanced spacing + deterministic spatial tie-breaking across residential, Craft, Municipal, Tavern, and Boarding Hall site-finders so buildings spread cleanly across painted zones instead of cramming into one corner.',
+      'Cleaner Interiors & Decor Spacing: Interior placement now preserves 1-tile walkable corridor lanes, favors wall-hugging spots with hearth clearance, distributes furniture across multi-room estates, and enforces >= 4-tile spacing between seasonal/village decorations (player-placed decor remains freely pairable).',
+      'Abandoned Cleanup, Dead-End Road Pruning & Grass Regrowth: Boosted priority for clearing incomplete/abandoned foundations, added automatic dead-end road stub pruning after demolition/salvage, and enabled natural grass regrowth on bare cleared plots in non-Winter weather.'
+    ])
+  }),
+  Object.freeze({
+    version: 'v2.9.5',
+    title: 'Stabilization Batch 1 — Caps, Frontier & Bark Fixes',
+    highlights: Object.freeze([
+      'Frontier & Ownership Fixes: Home planning now validates full footprint + clearance margins against unlocked Frontier chunks, and bed/fish-trap ownership clears cleanly when an NPC dies or is exiled.',
+      'Strict Workstation, Crate & Campfire Caps: Unique specialist stations (Case/Seed/Forge/Alchemy Ledgers, Bloomery, Anvil, Alembic, Morgue Slab) are capped at 1 town-wide with automatic reclamation; wood crates cap at 2–3 per estate (skipping duplicates when empty crates exist); outdoor campfires cap at 2 per 10x10 area and Craft zone.',
+      'Forensic Bark Deduplication & Wildlife Steering: Crime/arson/wound/accusation discovery barks now use per-case and global cooldowns so the village never parrots one line in unison. Wildlife smoothly steers inward from Frontier edges/corners.',
+      'Frontier Land Pricing: Chunk purchase prices scaled up (125 -> 225 -> 350 -> 500...) to pace expansion with town progression.'
+    ])
+  }),
+  Object.freeze({
+    version: 'v2.9.4',
+    title: 'Exile Deadlock, Jail Alibis & Winter Rations',
+    highlights: Object.freeze([
+      'Exile / Shelter Deadlock Fix: Nocturnal raiding exiles abort at dawn or after 140 stalled ticks and exit cleanly via unlocked Frontier borders. Armed Guards/defenders never hide indoors, and critical hunger (< 15) overrides shelter locks.',
+      'Jail Alibis & Forensic Proof Precedence: Villagers locked in Town Jail when a murder/arson occurs hold an airtight alibi across suspicions, rumors, and trials. Sleuth forensic anchors strictly override panic/rumor accusations, and unreformed exiles cleanly drop former titles to Drifter.',
+      'Fire Clearance & Ember Cooldown: Outdoor campfires require at least 2-tile clearance from wooden walls and doors, and extinguished doors/walls gain a 660-tick ember-ignition cooldown (adjacent unsafe campfires are snuffed on bucket douse).',
+      'Winter Rations & Curing Backlog: Hungry Main Cast villagers eat raw berries when dried rations run out (especially in Winter), and high raw food surpluses (> 100) scale up curing speed, batch size, and adult rack loading.'
+    ])
+  }),
   Object.freeze({
     version: 'v2.9.3',
     title: 'Specialist Succession & Petition Safety Valves',

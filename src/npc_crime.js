@@ -31,6 +31,7 @@
   setDirectSuspicion(caseId, suspectId, val, anchorReason = 'eyewitness') {
     if (!caseId || !suspectId || suspectId === this.id) return;
     const world = this._world;
+    if (val > 0 && world && world.hasJailAlibiForCase && world.hasJailAlibiForCase(caseId, suspectId)) return;
     if (!this.suspicion[caseId]) this.suspicion[caseId] = Object.create(null);
     // v1.2.1: 'Iron Law' Reeve intimidates [Coward] witnesses from openly accusing the Reeve until non-coward investigators rally hard physical proof!
     if (world && world.council && world.council.formed &&
@@ -55,6 +56,7 @@
     if (!caseId || !suspectId || suspectId === this.id) return;
     const npcs = this._npcs;
     const world = this._world;
+    if (delta > 0 && world && world.hasJailAlibiForCase && world.hasJailAlibiForCase(caseId, suspectId)) return;
     let suspect = null;
     if (npcs) {
       suspect = npcs[suspectId - 1];
@@ -1386,7 +1388,18 @@
       scrubbed: false,
       isNaturalCorpse: false,
       isSkeletal: false,
-      spottedByMap: Object.create(null)
+      spottedByMap: Object.create(null),
+      alibiJailedIds: (() => {
+        const ids = [];
+        const rosterSnap = npcs || world._npcsRef;
+        if (rosterSnap) {
+          for (let ji = 0; ji < rosterSnap.length; ji++) {
+            const jn = rosterSnap[ji];
+            if (jn && jn.alive && jn.isImprisoned && !jn.isOffMap) ids.push(jn.id);
+          }
+        }
+        return ids;
+      })()
     };
 
     const csTile = world.grid[my][mx];
@@ -2008,7 +2021,9 @@
 
     // If fugitive reached the valley map perimeter cleanly clear of pursuers & town, convert into permanent Outcast!
     // (v1.1.8: Repeat-offender Outlaws already exiled near the border must survive >= 95 ticks of active bounty pursuit before escaping!)
-    const atMapEdge = this.x <= 2 || this.x >= world.w - 3 || this.y <= 2 || this.y >= world.h - 3;
+    const ubFug = world.unlockedBounds || { minX: 0, maxX: world.w - 1, minY: 0, maxY: world.h - 1 };
+    const atMapEdge = this.x <= (ubFug.minX | 0) + 2 || this.x >= (ubFug.maxX | 0) - 3 ||
+                      this.y <= (ubFug.minY | 0) + 2 || this.y >= (ubFug.maxY | 0) - 3;
     const distFromTown = world.minDistToClanTown ? world.minDistToClanTown(this.x, this.y, npcs) : 99;
     const outlawPursuitElapsed = !this.wasAlreadyExiledOutlaw || (260 - (this.condemnedTimer || 0)) >= 95;
     if (atMapEdge && nearestD > 5 && distFromTown >= 20 && outlawPursuitElapsed) {
@@ -3174,6 +3189,7 @@
     const prevAction = this.action;
     this.alive = false;
     this.isImprisoned = false;
+    this.jailedSinceTick = 0;
     this.isOffMap = false;
     this._inOutlands = false;
     this.bubble = null;
@@ -3280,14 +3296,16 @@
         const isPoisonScene = cs.woundType === 'poison';
         this.investigatingTimer = 150;
         this.action = `Found ${cs.victimName}'s body!`;
-        this.say(
-          isPoisonScene
-            ? `A body! ${cs.victimName} collapsed with no wounds—call the Undertaker!`
-            : `Guard! A body! ${cs.victimName} was murdered!!`,
-          'danger',
-          true,
-          isPoisonScene ? 'Discovered a suspicious sudden death!' : 'Discovered a murder scene!!'
-        );
+        if (!world.canEmitForensicBark || world.canEmitForensicBark(cs, 'body_found', 2, 180)) {
+          this.say(
+            isPoisonScene
+              ? `A body! ${cs.victimName} collapsed with no wounds—call the Undertaker!`
+              : `Guard! A body! ${cs.victimName} was murdered!!`,
+            'danger',
+            true,
+            isPoisonScene ? 'Discovered a suspicious sudden death!' : 'Discovered a murder scene!!'
+          );
+        }
         const hasInsp = world.hasReachableInspectorForScene ? world.hasReachableInspectorForScene(cs.x, cs.y, npcs) : false;
         cs.custodyStage = hasInsp ? 'reported' : 'awaiting_pickup';
         const c = world.openMurderCase(cs);
@@ -3710,14 +3728,16 @@
     }
 
     if (isArson) {
-      this.say(
-        snuffedClue
-          ? 'Lantern snuffed out beside charred flint tinder—cold, calculated arson!'
-          : 'Charred flint tinder at the origin... someone set this fire deliberately!',
-        'eureka',
-        true,
-        'Found deliberate arson tinder at fire origin!'
-      );
+      if (!world.canEmitForensicBark || world.canEmitForensicBark(targetCase, 'arson_origin', 1, 420)) {
+        this.say(
+          snuffedClue
+            ? 'Lantern snuffed out beside charred flint tinder—cold, calculated arson!'
+            : 'Charred flint tinder at the origin... someone set this fire deliberately!',
+          'eureka',
+          true,
+          'Found deliberate arson tinder at fire origin!'
+        );
+      }
       const spotsSoot = isInq || this.calling === 'Watchman' || this.hasTrait('vengeful') || this.hasTrait('paranoid');
       for (let i = 0; i < npcs.length; i++) {
         const s = npcs[i];
@@ -3740,11 +3760,15 @@
     if (isPoisonCase) {
       const hasCoroner = Boolean(targetCase.coronerVerdict && !targetCase.coronerVerdict.corrupt);
       if (!hasCoroner) {
-        this.say(`No blood or wounds on ${targetCase.victimName}... awaiting the Undertaker's autopsy!`, 'thought', false, 'Noted unwounded sudden death.');
+        if (!world.canEmitForensicBark || world.canEmitForensicBark(targetCase, 'poison_wait', 1, 420)) {
+          this.say(`No blood or wounds on ${targetCase.victimName}... awaiting the Undertaker's autopsy!`, 'thought', false, 'Noted unwounded sudden death.');
+        }
         this.moveCooldown = 5;
         return true;
       }
-      this.say(`Toxicology points to nightshade alkaloid on ${targetCase.victimName}... checking for residue!`, 'eureka', true, 'Investigating nightshade poisoning!');
+      if (!world.canEmitForensicBark || world.canEmitForensicBark(targetCase, 'poison_clue', 1, 420)) {
+        this.say(`Toxicology points to nightshade alkaloid on ${targetCase.victimName}... checking for residue!`, 'eureka', true, 'Investigating nightshade poisoning!');
+      }
       for (let i = 0; i < npcs.length; i++) {
         const s = npcs[i];
         if (!s || s.isOffMapOrOut(world) || s.isImprisoned || s === this || s.getStage() === 'Child') continue;
@@ -3761,14 +3785,16 @@
 
     const bloodLvl = (tile && tile.crimeScene) ? tile.crimeScene.bloodLevel : 0.15;
 
-    if (snuffedClue && bloodLvl >= 0.18) {
-      this.say(`Nearby lantern was pinched out right before ${targetCase.victimName} was attacked!`, 'eureka', true, 'Noticed a snuffed lantern at a crime scene!');
-    } else if (bloodLvl < 0.18) {
-      this.say('Weather washed the tracks... hard to read the scene.', 'thought', false, 'Examined washed-out crime scene.');
-    } else if (targetCase.woundType === 'slash') {
-      this.say(`Deep axe cuts on ${targetCase.victimName}... suspect wields a stone axe!`, 'eureka', true, 'Deduced killer used a stone axe!');
-    } else {
-      this.say(`Heavy blunt wounds on ${targetCase.victimName}... club or bare force!`, 'eureka', true, 'Deduced killer used blunt force!');
+    if (!world.canEmitForensicBark || world.canEmitForensicBark(targetCase, 'wound_clue', 1, 420)) {
+      if (snuffedClue && bloodLvl >= 0.18) {
+        this.say(`Nearby lantern was pinched out right before ${targetCase.victimName} was attacked!`, 'eureka', true, 'Noticed a snuffed lantern at a crime scene!');
+      } else if (bloodLvl < 0.18) {
+        this.say('Weather washed the tracks... hard to read the scene.', 'thought', false, 'Examined washed-out crime scene.');
+      } else if (targetCase.woundType === 'slash') {
+        this.say(`Deep axe cuts on ${targetCase.victimName}... suspect wields a stone axe!`, 'eureka', true, 'Deduced killer used a stone axe!');
+      } else {
+        this.say(`Heavy blunt wounds on ${targetCase.victimName}... club or bare force!`, 'eureka', true, 'Deduced killer used blunt force!');
+      }
     }
 
     const clarity = (0.55 + bloodLvl * 0.55) * (isInq ? 1.45 : 1.0);
@@ -4596,6 +4622,7 @@
       if (rc && rc.remandedSuspectId === this.id) rc.remandedSuspectId = 0;
       this.remandCaseId = 0;
       this.isImprisoned = false;
+      this.jailedSinceTick = 0;
       this.jailTicksRemaining = 0;
       this.jailShortDetention = false;
       this.jailReason = '';
@@ -4612,6 +4639,7 @@
 
     // Step prisoner cleanly out past CELL_DOOR onto the exterior stoop
     this.isImprisoned = false;
+    this.jailedSinceTick = 0;
     this.jailTicksRemaining = 0;
     this.isSleeping = false;
     this._canTraverseCellDoor = false;
@@ -4768,17 +4796,26 @@
   findNearestMapEdgeExit(world) {
     const W = world.w;
     const H = world.h;
+    const ub = world.unlockedBounds || { minX: 0, maxX: W - 1, minY: 0, maxY: H - 1 };
+    const edgeMinX = Math.max(1, (ub.minX | 0) + 1);
+    const edgeMaxX = Math.min(W - 2, (ub.maxX | 0) - 1);
+    const edgeMinY = Math.max(1, (ub.minY | 0) + 1);
+    const edgeMaxY = Math.min(H - 2, (ub.maxY | 0) - 1);
     const isSafe = (tx, ty) => {
+      if (tx < edgeMinX || tx > edgeMaxX || ty < edgeMinY || ty > edgeMaxY) return false;
+      if (world.isTileFrontierLocked && world.isTileFrontierLocked(tx, ty)) return false;
       if (world.isSafeWalkableBorderTile) return world.isSafeWalkableBorderTile(tx, ty);
       if (!world.inBounds(tx, ty)) return false;
       const t = world.grid[ty][tx];
       return Boolean(t && !t.isIndoors && this.isPassableForPath(t));
     };
+    const clampY = Math.max(edgeMinY, Math.min(edgeMaxY, this.y));
+    const clampX = Math.max(edgeMinX, Math.min(edgeMaxX, this.x));
     const candidates = [
-      [1, Math.max(1, Math.min(H - 2, this.y))],
-      [W - 2, Math.max(1, Math.min(H - 2, this.y))],
-      [Math.max(1, Math.min(W - 2, this.x)), 1],
-      [Math.max(1, Math.min(W - 2, this.x)), H - 2]
+      [edgeMinX, clampY],
+      [edgeMaxX, clampY],
+      [clampX, edgeMinY],
+      [clampX, edgeMaxY]
     ];
     let best = null;
     let bestD = 9999;
@@ -4786,8 +4823,8 @@
       const bx = candidates[c][0];
       const by = candidates[c][1];
       for (let off = -12; off <= 12; off++) {
-        const tx = (bx === 1 || bx === W - 2) ? bx : Math.max(1, Math.min(W - 2, bx + off));
-        const ty = (by === 1 || by === H - 2) ? by : Math.max(1, Math.min(H - 2, by + off));
+        const tx = (bx === edgeMinX || bx === edgeMaxX) ? bx : Math.max(edgeMinX, Math.min(edgeMaxX, bx + off));
+        const ty = (by === edgeMinY || by === edgeMaxY) ? by : Math.max(edgeMinY, Math.min(edgeMaxY, by + off));
         if (!isSafe(tx, ty)) continue;
         const d = Math.abs(tx - this.x) + Math.abs(ty - this.y);
         if (d < bestD) {
@@ -4797,16 +4834,16 @@
       }
     }
     if (!best) {
-      // Full-perimeter safe fallback so exiles never target water or rock corners
+      // Full-perimeter safe fallback inside unlockedBounds so exiles never target water, rock corners, or locked frontier
       const checkEdge = (tx, ty) => {
         if (!isSafe(tx, ty)) return;
         const d = Math.abs(tx - this.x) + Math.abs(ty - this.y);
         if (d < bestD) { bestD = d; best = { x: tx, y: ty }; }
       };
-      for (let x = 1; x < W - 1; x++) { checkEdge(x, 1); checkEdge(x, H - 2); }
-      for (let y = 1; y < H - 1; y++) { checkEdge(1, y); checkEdge(W - 2, y); }
+      for (let x = edgeMinX; x <= edgeMaxX; x++) { checkEdge(x, edgeMinY); checkEdge(x, edgeMaxY); }
+      for (let y = edgeMinY; y <= edgeMaxY; y++) { checkEdge(edgeMinX, y); checkEdge(edgeMaxX, y); }
     }
-    return best || { x: world.spawnAnchorX || (W >> 1), y: world.spawnAnchorY || (H >> 1) };
+    return best || { x: world.spawnAnchorX || ((edgeMinX + edgeMaxX) >> 1), y: world.spawnAnchorY || ((edgeMinY + edgeMaxY) >> 1) };
   },
 
   checkExileSpottedByVillage(world, npcs, log = null) {
@@ -4909,8 +4946,30 @@
       }
     }
 
-    // 2. Desperate Tier-2 outcasts disable border-flee and brawl intercepting Guards!
-    if (despTier >= 2 && nearestGuard && nearestGuardD <= 7) {
+    // v2.9.4: Track stationary stall ticks so spotted/raiding exiles never deadlock against village alerts
+    if (this.x === this._exileStallX && this.y === this._exileStallY) {
+      this._exileStallTicks = (this._exileStallTicks || 0) + 1;
+    } else {
+      this._exileStallX = this.x;
+      this._exileStallY = this.y;
+      this._exileStallTicks = 0;
+    }
+    const isDawnOrDay = world.hour >= 4.2 && world.hour < 19.5;
+    const isStalledOut = (this._exileStallTicks || 0) >= 140;
+    if (isDawnOrDay || isStalledOut) {
+      this.exileMission = null;
+      this.combatTargetId = 0;
+      this._lethalFightTargetId = 0;
+      this.fleeingToOutlands = true;
+      if ((this._exileStallTicks || 0) >= 180) {
+        this._exileStallTicks = 0;
+        world.enterOutlands(this, log);
+        return true;
+      }
+    }
+
+    // 2. Desperate Tier-2 outcasts disable border-flee and brawl intercepting Guards (unless dawn/stall forced abort)!
+    if (!isDawnOrDay && !isStalledOut && despTier >= 2 && nearestGuard && nearestGuardD <= 7) {
       this.fleeingToOutlands = false;
       this.combatTargetId = nearestGuard.id;
       this.combatTimer = Math.max(this.combatTimer || 0, 36);
@@ -4920,7 +4979,7 @@
     }
 
     // If engaged in melee at <= 1 tile and unable to break free, fight for life!
-    if (this.combatTargetId > 0) {
+    if (!isDawnOrDay && !isStalledOut && this.combatTargetId > 0) {
       const foe = npcs[this.combatTargetId - 1];
       if (foe && !foe.isOffMapOrOut(world) && !foe.isImprisoned && (Math.abs(foe.x - this.x) + Math.abs(foe.y - this.y) <= 1)) {
         if (despTier >= 2 || !this.fleeingToOutlands || Math.random() < 0.45) {
@@ -4929,41 +4988,49 @@
       }
     }
 
-    const isDawnOrDay = world.hour >= 4.2 && world.hour < 19.0;
     const m = this.exileMission;
     const guardClose = Boolean(nearestGuard && nearestGuardD <= 7);
     const alertChasingMe = (world.exileAlertTimer > 0 && world.exileAlertTargetId === this.id) &&
       (despTier === 0 || (despTier === 1 && guardClose));
     const inEntryGrace = Boolean(
-      m && !isDawnOrDay && !alertChasingMe &&
+      m && !isDawnOrDay && !isStalledOut && !alertChasingMe &&
       (world.tickCount - (m.startTick || 0)) < 24
     );
     const inRaidGrace = Boolean(
-      m && !m.completed && !isDawnOrDay && !alertChasingMe &&
+      m && !m.completed && !isDawnOrDay && !isStalledOut && !alertChasingMe &&
       (world.tickCount < (this._raidGraceUntil || 0) || inEntryGrace)
     );
-    if (despTier >= 2 && ((m && !m.completed) || guardClose)) {
+    if (!isDawnOrDay && !isStalledOut && despTier >= 2 && ((m && !m.completed) || guardClose)) {
       this.fleeingToOutlands = false;
     } else if (despTier === 1 && guardClose) {
       this.fleeingToOutlands = true;
     } else if (inRaidGrace && !alertChasingMe) {
       this.fleeingToOutlands = false;
     }
-    const shouldLeaveMap = despTier >= 2
-      ? (!m || isDawnOrDay || (Boolean(m.completed) && !inEntryGrace && !guardClose))
-      : (!m || (despTier === 1 && guardClose) || (!inRaidGrace && this.fleeingToOutlands) || isDawnOrDay || (Boolean(m.completed) && !inEntryGrace));
+    const shouldLeaveMap = isDawnOrDay || isStalledOut || (despTier >= 2
+      ? (!m || (Boolean(m.completed) && !inEntryGrace && !guardClose))
+      : (!m || (despTier === 1 && guardClose) || (!inRaidGrace && this.fleeingToOutlands) || (Boolean(m.completed) && !inEntryGrace)));
 
-    // 3. Flee / Retreat across the nearest valley map edge into world.outlands (zero perimeter rubber-banding!)
+    // 3. Flee / Retreat across the nearest unlocked valley edge into world.outlands (zero perimeter rubber-banding!)
     if (shouldLeaveMap) {
       this.fleeingToOutlands = true;
       this.squatEstateId = 0;
       this.isSleeping = false;
       this.combatTargetId = 0;
+      this._lethalFightTargetId = 0;
       if (this.evaluateEscapeWatchdog && this.evaluateEscapeWatchdog(world, log)) {
         return true;
       }
 
-      if (!inRaidGrace && !inEntryGrace && (this.x <= 1 || this.x >= world.w - 2 || this.y <= 1 || this.y >= world.h - 2)) {
+      const ub = world.unlockedBounds || { minX: 0, maxX: world.w - 1, minY: 0, maxY: world.h - 1 };
+      const atUnlockedEdge = (
+        this.x <= (ub.minX | 0) + 1 ||
+        this.x >= (ub.maxX | 0) - 2 ||
+        this.y <= (ub.minY | 0) + 1 ||
+        this.y >= (ub.maxY | 0) - 2
+      );
+      if (!inRaidGrace && !inEntryGrace && atUnlockedEdge) {
+        this._exileStallTicks = 0;
         world.enterOutlands(this, log);
         return true;
       }
@@ -4981,7 +5048,7 @@
         return true;
       }
 
-      // Greedy step toward closest map edge if A* radius exceeded from center of map
+      // Greedy step toward closest unlocked border if A* radius exceeded from center of map
       let bestNx = -1;
       let bestNy = -1;
       let bestEdgeDist = 999;
@@ -4990,7 +5057,7 @@
         const ny = this.y + DIRS_8[k][1];
         if (!this.canStepBetween(world, this.x, this.y, nx, ny)) continue;
         if (world.grid[ny][nx].isIndoors) continue;
-        const edgeD = Math.min(nx, world.w - 1 - nx, ny, world.h - 1 - ny);
+        const edgeD = Math.min(nx - (ub.minX | 0), (ub.maxX | 0) - nx, ny - (ub.minY | 0), (ub.maxY | 0) - ny);
         if (edgeD < bestEdgeDist) {
           bestEdgeDist = edgeD;
           bestNx = nx;
@@ -5004,7 +5071,8 @@
         return true;
       }
       // Emergency safeguard if completely boxed in at border
-      if (world.tickCount - (m ? m.startTick : 0) > 260) {
+      if (isStalledOut || (m && world.tickCount - (m.startTick || 0) > 260)) {
+        this._exileStallTicks = 0;
         world.enterOutlands(this, log);
       }
       return true;
@@ -5311,7 +5379,8 @@
   },
 
   stepShelterFromExileAlert(world) {
-    if (!world || this.isOffMapOrOut(world) || this.homeRoomId <= 0) {
+    if (!world || this.isOffMapOrOut(world) || this.homeRoomId <= 0 ||
+        this.hunger < 15 || this.calling === 'Watchman' || this.combatTargetId > 0 || this.tool === 'iron_blade') {
       this._exileShelterUntil = 0;
       return false;
     }

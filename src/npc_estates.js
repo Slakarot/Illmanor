@@ -1630,10 +1630,12 @@
       return false;
     }
     const isSalvager = this.hasTrait('salvager');
+    const isFoundationVolunteer = this.calling === 'Mason' || this.calling === 'Villager' ||
+      this.calling === 'Provisioner' || this.hasTrait('workaholic');
     const isAggrievedVol = this.calling === 'Hunter' || this.calling === 'Grove Tender' ||
       this.geniusRole === 'Alchemist' || this.geniusRole === 'Cultivator' ||
       this.hasTrait('green_thumb') || this.hunger < 55;
-    if (!isSalvager && !isAggrievedVol) return false;
+    if (!isSalvager && !isFoundationVolunteer && !isAggrievedVol) return false;
     const T = Sim.CONFIG.TILES;
     const emitLog = (typeof log === 'function') ? log : (world.addLog ? world.addLog.bind(world) : null);
 
@@ -1735,7 +1737,7 @@
     for (let si = sites.length - 1; si >= 0; si--) {
       const site = sites[si];
       if (!site || !site.salvageable) continue;
-      if (!isSalvager && !site.isDemolition) continue;
+      if (!isSalvager && !isFoundationVolunteer && !site.isDemolition) continue;
       let siteHasTile = false;
       const x0 = Math.max(0, site.x0);
       const y0 = Math.max(0, site.y0);
@@ -1768,7 +1770,8 @@
           }
           if (inActiveProj) continue;
           siteHasTile = true;
-          const d = Math.abs(x - this.x) + Math.abs(y - this.y);
+          // v2.9.6: Prioritize clearing abandoned incomplete foundations over routine errands
+          const d = Math.abs(x - this.x) + Math.abs(y - this.y) - (site.isDemolition ? 0 : 12);
           if (d < bestDist) {
             bestDist = d;
             bestSiteIdx = si;
@@ -1780,6 +1783,9 @@
       }
       if (!siteHasTile) {
         sites.splice(si, 1);
+        if (world.pruneDeadEndRoadsNear) {
+          world.pruneDeadEndRoadsNear(site.x0 + ((site.w || 1) >> 1), site.y0 + ((site.h || 1) >> 1), 14);
+        }
         if (site.isDemolition && site.estateId > 0) {
           const demDisp = world.getEstateDisplayName ? world.getEstateDisplayName(site.estateId, npcs) : `Estate #${site.estateId}`;
           if (world.recalculateRooms) world.recalculateRooms();
@@ -1849,6 +1855,9 @@
             if (world.clearEstateVacancyState) world.clearEstateVacancyState(bestDerelictId);
             else { hist.derelictForSalvage = false; hist.vacantSinceDay = 0; hist.isVacant = false; }
             if (world.recalculateRooms) world.recalculateRooms();
+            if (world.pruneDeadEndRoadsNear) {
+              world.pruneDeadEndRoadsNear(((hx0 + hx1) >> 1), ((hy0 + hy1) >> 1), 14);
+            }
             if (emitLog) {
               emitLog(`${this.name} reclaimed derelict ${derDisp2}, returning the ground to the commons.`, 'build', { pos: [hx0, hy0], npcId: this.id, vignetteId: null });
             }
@@ -1997,6 +2006,11 @@
       world.grid[bestY][bestX].traffic = 0;
       if (tp === T.TORCH_POST || tp === T.STONE_BRAZIER || hadDecor) {
         world.lightDirty = true;
+      }
+      if (world.pruneDeadEndRoadsNear &&
+          (tp === T.WOOD_WALL || tp === T.HARDWOOD_WALL || tp === T.STONE_WALL || tp === T.ASHLAR_WALL ||
+           tp === T.WOOD_DOOR || tp === T.IRON_DOOR || tp === T.WOOD_FLOOR || tp === T.STONE_FLOOR)) {
+        world.pruneDeadEndRoadsNear(bestX, bestY, 14);
       }
       if (world.stats) world.stats.clearTilesReclaimed = (world.stats.clearTilesReclaimed || 0) + 1;
       if (world._clearTileCount > 0 && world.clearGrid[bIdx] === 1) {
@@ -2453,6 +2467,8 @@
       // v2.8.0a / v2.8.3c: Hard default district filtering + full-map scan before any fallback!
       const evalResCand = (cx, cy, candW, candH, buf, allowLotEncroach, zoneMode) => {
         if (cx < 2 || cy < 2 || cx + candW + 1 >= world.w || cy + candH + 1 >= world.h) return -1e9;
+        const ubR = world.unlockedBounds;
+        if (ubR && (cx - buf < ubR.minX || cy - buf < ubR.minY || cx + candW - 1 + buf >= ubR.maxX || cy + candH - 1 + buf >= ubR.maxY)) return -1e9;
         const zScore = world.scoreFootprintForZone(cx, cy, candW, candH, 'residential');
         const isEstMode = zoneMode === 'estates_only' || zoneMode === 'estates_relaxed';
         const isNonForbMode = zoneMode === 'non_forbidden' || zoneMode === 'non_forbidden_relaxed';
@@ -2535,7 +2551,9 @@
           if (amb.isHighStatus) ringAdj = (ringInfo.ring === 'outer' ? 10 : (ringInfo.ring === 'mid' ? 5 : -4)) + Math.max(0, (candW * candH - 25) * 0.5);
           else if (amb.prefersCore) ringAdj = ringInfo.ring === 'inner' ? 8 : (ringInfo.ring === 'mid' ? 3 : -6);
         }
-        const sc = (isHermit ? distToAnchor : (24 - distToAnchor * (amb.isHighStatus ? 0.35 : 1.0) - treesInside * 2)) + encroachAdj + resAdj + ringAdj + zBonus + (zAllEst ? 40 : 0);
+        const spreadBonus = world.scoreZoneSpreadBonus ? world.scoreZoneSpreadBonus(cx, cy, candW, candH, npcs) : 0;
+        const distWt = amb.isHighStatus ? 0.35 : (isEstMode ? 0.22 : 1.0);
+        const sc = (isHermit ? distToAnchor : (24 - distToAnchor * distWt - treesInside * 2)) + encroachAdj + resAdj + ringAdj + zBonus + spreadBonus + (zAllEst ? 40 : 0);
         if (sc > bestScore) {
           bestScore = sc;
           chosenX = cx; chosenY = cy; chosenW = candW; chosenH = candH;
@@ -2679,6 +2697,8 @@
           const cy = Math.round(anchorY + Math.sin(angle) * rad - candH * 0.5);
 
           if (cx < 2 || cy < 2 || cx + candW + 1 >= world.w || cy + candH + 1 >= world.h) continue;
+          const ubU = world.unlockedBounds;
+          if (ubU && (cx - buf < ubU.minX || cy - buf < ubU.minY || cx + candW - 1 + buf >= ubU.maxX || cy + candH - 1 + buf >= ubU.maxY)) continue;
           const ringInfo = world.getHousingRingInfo ? world.getHousingRingInfo(cx + candW * 0.5, cy + candH * 0.5) : null;
           if (ringInfo) {
             const fitsRing = (candW <= ringInfo.maxW && candH <= ringInfo.maxH) ||
@@ -2699,7 +2719,7 @@
             const bOff = by * world.w;
             for (let bx = cx - buf; bx <= cx + candW - 1 + buf; bx++) {
               const tt = world.grid[by][bx];
-              if (tt.onFire || tt.isIndoors || (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(bx, by))) { valid = false; break; }
+              if (tt.frontierLocked || tt.onFire || tt.isIndoors || (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(bx, by))) { valid = false; break; }
               if ((world.structureEstateGrid && world.structureEstateGrid[bOff + bx] > 0) ||
                   (world.roomGrid && world.roomGrid[bOff + bx] > 0)) {
                 valid = false;
@@ -3905,11 +3925,15 @@
     let missingCorner = null;
     let hasHearth = false;
     let totalStores = 0;
+    let estateWoodCrates = 0;
+    let estateEmptyWoodCrates = 0;
     let totalBeds = 0;
     let hearthSpot = null;
+    let hearthSpotScore = -9999;
     let storeSpot = null;
+    let storeSpotScore = -9999;
     let bedSpot = null;
-    let bedSpotScore = -999;
+    let bedSpotScore = -9999;
     let floorToStoneSpot = null;
     let freeIndoorFloors = 0;
 
@@ -3940,13 +3964,37 @@
       const maxX = Math.min(world.w - 2, rm.maxX + 1);
 
       let rmFreeFloors = 0;
+      let rmProps = 0;
+      let rmHasFrontDoor = false;
+      for (let py = minY; py <= maxY; py++) {
+        for (let px = minX; px <= maxX; px++) {
+          const pt = world.grid[py][px];
+          if (!pt) continue;
+          if (pt.isIndoors && pt.roomId === rm.id) {
+            if (pt.type === T.BED || pt.type === T.HEARTH || pt.type.isStorage ||
+                (world.isSpecialistPropTile && world.isSpecialistPropTile(pt.type))) {
+              rmProps++;
+            }
+          } else if (Sim.isAnyDoorTile(pt.type) && pt.doorRoomId === rm.id && (!pt.doorRoomIdB || pt.doorRoomIdB === 0)) {
+            rmHasFrontDoor = true;
+          }
+        }
+      }
       const rmHasBlood = !this.hasTrait('bloodthirsty') && Boolean(world.roomHasBloodiedCorpse && world.roomHasBloodiedCorpse(rm.id));
       for (let y = minY; y <= maxY; y++) {
         for (let x = minX; x <= maxX; x++) {
           const t = world.grid[y][x];
           if (t.isIndoors && t.roomId === rm.id) {
             if (t.type === T.HEARTH) hasHearth = true;
-            else if (t.type.isStorage) totalStores++;
+            else if (t.type.isStorage) {
+              totalStores++;
+              if (t.type === T.WOOD_CRATE) {
+                estateWoodCrates++;
+                if (t.storage && (world.getStorageUsed ? world.getStorageUsed(t.storage) : 0) <= 0) {
+                  estateEmptyWoodCrates++;
+                }
+              }
+            }
             else if (t.type === T.BED) totalBeds++;
 
             const isBareOrFloor = (t.type === T.GRASS || t.type === T.DIRT || t.type === T.ASH ||
@@ -3959,18 +4007,54 @@
                   floorToStoneSpot = { x, y };
                 }
                 if (!this.blocksAnyDoorway(world, x, y)) {
-                  if (!hearthSpot && rm.role === 'hearth' && this.isValidHearthBuildSpot(world, x, y)) {
-                    hearthSpot = { x, y };
-                  }
-                  if (!storeSpot && (rm.role === 'larder' || (!est || est.larderRoomId === 0)) &&
-                      this.canPlaceInteriorPropAt(world, x, y, false)) {
-                    storeSpot = { x, y };
-                  }
                   const adjWalls = world.countAdjacentWalls(x, y);
+                  let nearHearthOrStation = false;
+                  for (let hk = 0; hk < 4; hk++) {
+                    const hx = x + DIRS_4[hk][0];
+                    const hy = y + DIRS_4[hk][1];
+                    if (!world.inBounds(hx, hy)) continue;
+                    const htp = world.grid[hy][hx].type;
+                    if (htp === T.HEARTH || (world.isSpecialistPropTile && world.isSpecialistPropTile(htp))) {
+                      nearHearthOrStation = true;
+                      break;
+                    }
+                  }
+                  let nearDoor2 = false;
+                  for (let dy2 = -2; dy2 <= 2 && !nearDoor2; dy2++) {
+                    for (let dx2 = -2; dx2 <= 2; dx2++) {
+                      if (Math.abs(dx2) + Math.abs(dy2) > 2) continue;
+                      const dnx = x + dx2;
+                      const dny = y + dy2;
+                      if (world.inBounds(dnx, dny) && Sim.isAnyDoorTile(world.grid[dny][dnx].type)) {
+                        nearDoor2 = true;
+                        break;
+                      }
+                    }
+                  }
+                  if (rm.role === 'hearth' && this.isValidHearthBuildSpot(world, x, y)) {
+                    const hSc = (rm.role === 'hearth' ? 30 : 0) + (adjWalls === 1 ? 12 : (adjWalls === 2 ? 10 : 0)) - (nearDoor2 ? 10 : 0) - (nearHearthOrStation ? 8 : 0);
+                    if (hSc > hearthSpotScore) {
+                      hearthSpotScore = hSc;
+                      hearthSpot = { x, y };
+                    }
+                  }
+                  if ((rm.role === 'larder' || (!est || est.larderRoomId === 0 || roomIds.length > 1)) &&
+                      this.canPlaceInteriorPropAt(world, x, y, false)) {
+                    const sSc = (rm.role === 'larder' ? 35 : (roomIds.length > 1 && rmHasFrontDoor ? -8 : 5)) +
+                      (adjWalls >= 2 ? 16 : (adjWalls === 1 ? 12 : -6)) +
+                      (nearHearthOrStation ? -14 : 10) - rmProps * 8;
+                    if (sSc > storeSpotScore) {
+                      storeSpotScore = sSc;
+                      storeSpot = { x, y };
+                    }
+                  }
                   const bedFloorReserve = (residents >= 2 && totalBeds < 2) ? 2 : 4;
                   if (rmFreeFloors >= 1 && this.canPlaceInteriorPropAt(world, x, y, false, bedFloorReserve) &&
                       (adjWalls >= 1 || (residents >= 2 && totalBeds < 2))) {
-                    const bSc = (rm.role === 'bedchamber' ? 30 : (rm.role === 'hearth' ? 10 : -15)) + adjWalls * 3;
+                    const bSc = (rm.role === 'bedchamber' ? 35 : (rm.role === 'hearth' ? 8 : -10)) +
+                      (roomIds.length > 1 && rmHasFrontDoor ? -8 : 0) +
+                      (adjWalls >= 1 ? 8 : 0) + adjWalls * 4 +
+                      (nearHearthOrStation ? -12 : 10) - rmProps * 6;
                     if (bSc > bedSpotScore) {
                       bedSpotScore = bSc;
                       bedSpot = { x, y };
@@ -4377,6 +4461,10 @@
     if (totalStores < desiredStores && freeIndoorFloors >= 2 && storeSpot &&
         (this.dna.industriousness > 0.36 || this.memory.spoilAwareness >= 0.25 || world.season === 'Autumn' || (est && est.larderRoomId > 0))) {
       const buildGranary = useStone && (this.memory.spoilAwareness >= 0.45 || (est && est.roomCount >= 2));
+      // v2.9.5: Hard cap wood crates per estate (max 2, never build if an empty crate already exists inside)
+      if (!buildGranary && (estateWoodCrates >= 2 || estateEmptyWoodCrates > 0)) {
+        // skip duplicate/unneeded wood crate
+      } else {
       const sType = buildGranary ? T.STONE_GRANARY : T.WOOD_CRATE;
       const sMat = buildGranary ? 'stone' : 'wood';
       const sCost = buildGranary ? 3 : 2;
@@ -4423,6 +4511,7 @@
       this.commitWorkErrand(world, 'home_furnish', 90);
       this.action = 'Heading home to add storage';
       return true;
+      }
     }
 
     // 5. v1.1.0 Multi-Room Annexation: expand established cottages into 2-3 Room Homesteads (Bedchamber & Larder wings)!

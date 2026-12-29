@@ -1942,6 +1942,252 @@ window.Sim = window.Sim || {};
       }
     }
     return bestVip;
+  },
+
+  // v2.9.5: O(K) lookup enforcing town-wide cap of 1 per unique specialist workstation
+  findExistingUniqueStation(tileType) {
+    if (!tileType) return null;
+    const T = Sim.CONFIG.TILES;
+    let reg = null;
+    if (tileType === T.CASE_LEDGER) reg = this._caseLedgers;
+    else if (tileType === T.SEED_LEDGER) reg = this._seedLedgers;
+    else if (tileType === T.FORGE_LEDGER) reg = this._forgeLedgers;
+    else if (tileType === T.ALCHEMY_LEDGER) reg = this._alchemyLedgers;
+    else if (tileType === T.BLOOMERY) reg = this._bloomeries;
+    else if (tileType === T.ANVIL) reg = this._anvils;
+    else if (tileType === T.ALEMBIC) reg = this._alembics;
+    else if (tileType === T.MORGUE_SLAB) reg = this._morgueSlabs;
+    else if (tileType === T.GRANITE_FOUNDRY) reg = this._graniteFoundries;
+    if (reg) {
+      for (let i = 0; i < reg.length; i++) {
+        const ref = reg[i];
+        if (!ref || !this.inBounds(ref.x, ref.y)) continue;
+        const t = this.grid[ref.y][ref.x];
+        if (t && !t.onFire && t.type === tileType) return { x: ref.x, y: ref.y, tile: t };
+      }
+      return null;
+    }
+    for (let y = 0; y < this.h; y++) {
+      const row = this.grid[y];
+      for (let x = 0; x < this.w; x++) {
+        const t = row[x];
+        if (t && !t.onFire && t.type === tileType) return { x, y, tile: t };
+      }
+    }
+    return null;
+  },
+
+  // v2.9.5: Unified outdoor campfire placement cap (2-tile wood/door clearance, max 2 per 10x10 window, max 2 in Craft zone)
+  canPlaceOutdoorCampfireAt(fx, fy) {
+    if (!this.inBounds(fx, fy)) return false;
+    const ft = this.grid[fy][fx];
+    if (!ft || ft.frontierLocked || ft.isIndoors || ft.onFire) return false;
+    const T = Sim.CONFIG.TILES;
+    const isCraft = Boolean(this.zoneGrid && this.zoneGrid[fy * this.w + fx] === 3);
+    let nearbyFires = 0;
+    let nearbyForge = false;
+    const minY = Math.max(0, fy - 9);
+    const maxY = Math.min(this.h - 1, fy + 9);
+    const minX = Math.max(0, fx - 9);
+    const maxX = Math.min(this.w - 1, fx + 9);
+    for (let y = minY; y <= maxY; y++) {
+      const row = this.grid[y];
+      for (let x = minX; x <= maxX; x++) {
+        if (x === fx && y === fy) continue;
+        const nt = row[x];
+        const ntp = nt && nt.type;
+        if (!ntp) continue;
+        if (Math.abs(x - fx) <= 2 && Math.abs(y - fy) <= 2) {
+          if (ntp === T.WOOD_WALL || ntp === T.HARDWOOD_WALL || Sim.isAnyDoorTile(ntp) ||
+              (this.roomGrid && this.roomGrid[y * this.w + x] > 0)) {
+            return false;
+          }
+        }
+        if (ntp === T.CAMPFIRE && !nt.isIndoors) nearbyFires++;
+        else if (ntp === T.BLOOMERY || ntp === T.GRANITE_FOUNDRY) nearbyForge = true;
+      }
+    }
+    if (nearbyFires >= 2) return false;
+    if (isCraft) {
+      let craftFires = 0;
+      const zg = this.zoneGrid;
+      for (let y = 0; y < this.h; y++) {
+        const off = y * this.w;
+        const row = this.grid[y];
+        for (let x = 0; x < this.w; x++) {
+          if (x === fx && y === fy) continue;
+          if (zg[off + x] === 3 && row[x] && !row[x].isIndoors && row[x].type === T.CAMPFIRE) {
+            craftFires++;
+            if (craftFires >= 2 || (nearbyForge && craftFires >= 1)) return false;
+          }
+        }
+      }
+    }
+    return true;
+  },
+
+  // v2.9.6: Zero-alloc spatial spread bonus so zoned districts distribute buildings instead of cramming into top-left corners
+  scoreZoneSpreadBonus(x0, y0, w, h, npcs = null) {
+    const W = this.w;
+    const H = this.h;
+    const maxR = 10;
+    const x1 = x0 + w - 1;
+    const y1 = y0 + h - 1;
+    const minY = Math.max(0, y0 - maxR);
+    const maxY = Math.min(H - 1, y1 + maxR);
+    const minX = Math.max(0, x0 - maxR);
+    const maxX = Math.min(W - 1, x1 + maxR);
+    let minStructDist = maxR + 1;
+    let nearRoad = false;
+
+    const seg = this.structureEstateGrid;
+    const rg = this.roomGrid;
+    const roadG = this.roadGrid;
+    for (let y = minY; y <= maxY; y++) {
+      const off = y * W;
+      const dy = y < y0 ? (y0 - y) : (y > y1 ? (y - y1) : 0);
+      const row = this.grid[y];
+      for (let x = minX; x <= maxX; x++) {
+        const dx = x < x0 ? (x0 - x) : (x > x1 ? (x - x1) : 0);
+        const dist = dx > dy ? dx : dy;
+        if (dist === 0) continue;
+        const idx = off + x;
+        if (!nearRoad && dist <= 3 && roadG && roadG[idx] > 0) nearRoad = true;
+        if (dist < minStructDist) {
+          const t = row[x];
+          const hasStruct = (seg && seg[idx] > 0) || (rg && rg[idx] > 0) ||
+            (t && (t.industrialWorkshopId > 0 || (this.isWallTile && this.isWallTile(t.type))));
+          if (hasStruct) minStructDist = dist;
+        }
+      }
+    }
+
+    // Check active planned projects for spacing distance too
+    const checkProj = (p) => {
+      if (!p) return;
+      const px0 = p.x0;
+      const py0 = p.y0;
+      const pw = p.w || 1;
+      const ph = p.h || 1;
+      if (typeof px0 !== 'number' || typeof py0 !== 'number') return;
+      const px1 = px0 + pw - 1;
+      const py1 = py0 + ph - 1;
+      const dx = px1 < x0 ? (x0 - px1) : (px0 > x1 ? (px0 - x1) : 0);
+      const dy = py1 < y0 ? (y0 - py1) : (py0 > y1 ? (py0 - y1) : 0);
+      const dist = dx > dy ? dx : dy;
+      if (dist < minStructDist) minStructDist = dist;
+    };
+    checkProj(this.mootHallProject);
+    checkProj(this.tavernProject);
+    checkProj(this.gaolProject);
+    checkProj(this.boardingHallProject);
+    const roster = npcs || this._npcsRef;
+    if (roster) {
+      for (let i = 0; i < roster.length; i++) {
+        const o = roster[i];
+        if (o && o.alive && o.homeProject && !(o.homeProject.x0 === x0 && o.homeProject.y0 === y0)) {
+          checkProj(o.homeProject);
+        }
+      }
+    }
+
+    let bonus = 0;
+    if (minStructDist >= 4) bonus += 22;
+    else if (minStructDist === 3) bonus += 18;
+    else if (minStructDist === 2) bonus += 11;
+    else if (minStructDist === 1) bonus -= 6;
+    else bonus -= 18;
+    if (nearRoad) bonus += 6;
+    // Deterministic spatial hash tie-breaker (0.0..3.0) eliminates top-left scan order bias
+    bonus += ((((x0 * 73856093) ^ (y0 * 19349663)) >>> 0) % 16) * 0.2;
+    return bonus;
+  },
+
+  // v2.9.6: Zero-alloc leaf pruning of orphaned dead-end road stubs after structure demolition/salvage
+  pruneDeadEndRoadsNear(cx, cy, radius = 14) {
+    const T = Sim.CONFIG.TILES;
+    const W = this.w;
+    const H = this.h;
+    const xMin = Math.max(1, (cx | 0) - radius);
+    const xMax = Math.min(W - 2, (cx | 0) + radius);
+    const yMin = Math.max(1, (cy | 0) - radius);
+    const yMax = Math.min(H - 2, (cy | 0) + radius);
+    const rg = this.roadGrid;
+    const seg = this.structureEstateGrid;
+    const rmg = this.roomGrid;
+
+    const isRoad = (x, y) => {
+      if (x < 0 || y < 0 || x >= W || y >= H) return false;
+      const t = this.grid[y][x];
+      if (!t) return false;
+      return Boolean((rg && rg[y * W + x] > 0) || t.type === T.COBBLE_ROAD || t.isRoadDirt);
+    };
+
+    const isAnchorTile = (x, y) => {
+      if (x < 0 || y < 0 || x >= W || y >= H) return false;
+      const idx = y * W + x;
+      const t = this.grid[y][x];
+      if (!t) return false;
+      if ((seg && seg[idx] > 0) || (rmg && rmg[idx] > 0)) return true;
+      if (t.industrialWorkshopId > 0 || t.playerPropId > 0 || t.arenaId > 0) return true;
+      const tp = t.type;
+      if (!tp) return false;
+      if (tp.isStorage || Sim.isWallTile(tp) || Sim.isAnyDoorTile(tp)) return true;
+      if (tp === T.WOOD_BRIDGE || tp === T.STONE_BRIDGE || tp === T.WOOD_BRIDGE_H || tp === T.STONE_BRIDGE_H || tp === T.FISHING_DOCK) return true;
+      return false;
+    };
+
+    let totalPruned = 0;
+    for (let pass = 0; pass < 24; pass++) {
+      let prunedThisPass = 0;
+      for (let y = yMin; y <= yMax; y++) {
+        const off = y * W;
+        for (let x = xMin; x <= xMax; x++) {
+          if (!isRoad(x, y)) continue;
+          // Keep road tiles belonging to thoroughfares / junctions (>= 2 orthogonal road neighbors)
+          let roadDeg = 0;
+          if (isRoad(x + 1, y)) roadDeg++;
+          if (isRoad(x - 1, y)) roadDeg++;
+          if (isRoad(x, y + 1)) roadDeg++;
+          if (isRoad(x, y - 1)) roadDeg++;
+          if (roadDeg >= 2) continue;
+
+          // Keep stub if anchored within Chebyshev <= 2 of an active building, bridge, dock, prop, arena, or civic zone
+          let anchored = false;
+          const ayMin = Math.max(0, y - 2);
+          const ayMax = Math.min(H - 1, y + 2);
+          const axMin = Math.max(0, x - 2);
+          const axMax = Math.min(W - 1, x + 2);
+          for (let ay = ayMin; ay <= ayMax && !anchored; ay++) {
+            for (let ax = axMin; ax <= axMax; ax++) {
+              if (isAnchorTile(ax, ay)) { anchored = true; break; }
+            }
+          }
+          if (!anchored && this.isTileInAnyCivicZone && this.isTileInAnyCivicZone(x, y, '', 1, 1, 1, 1, 1, true)) {
+            anchored = true;
+          }
+          if (anchored) continue;
+
+          const idx = off + x;
+          const t = this.grid[y][x];
+          if (rg && rg[idx] > 0) {
+            if (rg[idx] === 1 && this.stats) this.stats.dirtPaths = Math.max(0, (this.stats.dirtPaths || 0) - 1);
+            else if (rg[idx] === 2 && this.stats) this.stats.cobbleRoads = Math.max(0, (this.stats.cobbleRoads || 0) - 1);
+            rg[idx] = 0;
+          }
+          t.isRoadDirt = false;
+          t.traffic = 0;
+          if (t.type === T.COBBLE_ROAD) {
+            this.setTile(x, y, T.DIRT, null, null, true);
+          }
+          prunedThisPass++;
+          totalPruned++;
+        }
+      }
+      if (prunedThisPass === 0) break;
+    }
+    if (totalPruned > 0) this.terrainDirty = true;
+    return totalPruned;
   }
   });
 })();

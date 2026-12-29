@@ -1222,12 +1222,12 @@ window.Sim = window.Sim || {};
         return false;
       }
     }
-    // Keep seasonal ornaments cleanly spaced (Chebyshev > 2)
+    // Keep seasonal ornaments cleanly spaced (Chebyshev > 3, i.e., >= 4 tiles apart)
     const list = this.seasonalDecor || [];
     for (let i = 0; i < list.length; i++) {
       const o = list[i];
       if (!o) continue;
-      if (Math.max(Math.abs(o.x - x), Math.abs(o.y - y)) <= 2) return false;
+      if (Math.max(Math.abs(o.x - x), Math.abs(o.y - y)) <= 3) return false;
     }
     return true;
   },
@@ -2895,7 +2895,8 @@ window.Sim = window.Sim || {};
           if (nearWorkshop) continue;
           if (!this.isFootprintClear(x0, y0, w, h, { alleyPad: 1, allowTreesAndBushes: true, npcs })) continue;
           const dist = Math.abs((x0 + 1) - vc.x) + Math.abs((y0 + 1) - vc.y);
-          let sc = 100 - dist * 1.1;
+          const spreadB = this.scoreZoneSpreadBonus ? this.scoreZoneSpreadBonus(x0, y0, w, h, npcs) : 0;
+          let sc = 100 - dist * (tier === 'craft' ? 0.35 : 1.1) + spreadB;
           if (tier === 'craft') {
             sc += 80 + zs.craft * 30;
             if (zs.craft === zs.total) sc += 200;
@@ -2937,6 +2938,17 @@ window.Sim = window.Sim || {};
     const coreTileDef = T[def.tileKey];
     const sideWallDef = (kind === 'foundry') ? T.ASHLAR_WALL : T.HARDWOOD_WALL;
     const southCornerDef = (kind === 'masons_yard') ? T.STONE_FLOOR : T.HARDWOOD_WALL;
+    // v2.9.5: Absorb any older standalone Bloomery outside the new Smithy footprint to enforce town-wide cap of 1
+    if (kind === 'smithy' && this._bloomeries) {
+      for (let bi = this._bloomeries.length - 1; bi >= 0; bi--) {
+        const br = this._bloomeries[bi];
+        if (!br || !this.inBounds(br.x, br.y)) continue;
+        if (br.x >= x0 && br.x < x0 + w && br.y >= y0 && br.y < y0 + h) continue;
+        if (this.grid[br.y][br.x].type === T.BLOOMERY) {
+          this.setTile(br.x, br.y, T.DIRT, null, null, true);
+        }
+      }
+    }
 
     for (let dy = 0; dy < h; dy++) {
       for (let dx = 0; dx < w; dx++) {

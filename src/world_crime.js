@@ -63,8 +63,19 @@ window.Sim = window.Sim || {};
       accuserCount: 0,
       resolved: false
     };
-    this.activeCases.push(c);
-    return c;
+      // v2.9.4: Snapshot NPCs imprisoned at crime time for airtight jail alibis
+      let alibiJailedIds = [];
+      if (Array.isArray(cs.alibiJailedIds)) {
+        alibiJailedIds = cs.alibiJailedIds.slice();
+      } else if (this._npcsRef) {
+        for (let ji = 0; ji < this._npcsRef.length; ji++) {
+          const jn = this._npcsRef[ji];
+          if (jn && jn.alive && jn.isImprisoned && !jn.isOffMap) alibiJailedIds.push(jn.id);
+        }
+      }
+      c.alibiJailedIds = alibiJailedIds;
+      this.activeCases.push(c);
+      return c;
   },
 
   getCaseById(caseId) {
@@ -137,6 +148,7 @@ window.Sim = window.Sim || {};
     for (let si = 0; si < npcs.length; si++) {
       const s = npcs[si];
       if (!s || !s.alive || s.getStage() === 'Child') continue;
+      if (this.hasJailAlibiForCase && this.hasJailAlibiForCase(c, s.id)) continue;
       const anchors = this.getCaseAnchors ? this.getCaseAnchors(c.id, s.id) : [];
       const softClues = this.getCaseSoftClues ? this.getCaseSoftClues(c.id, s.id) : [];
       const hasAnchor = anchors.length > 0;
@@ -355,10 +367,53 @@ window.Sim = window.Sim || {};
     }
   },
 
+  // v2.9.5: Deduplicate forensic/crime/accusation barks per case and globally so the whole town never parrots the same line
+  canEmitForensicBark(caseOrKey, barkKey, maxPerCase = 1, globalCdTicks = 300) {
+    if (!barkKey) return true;
+    if (!this._forensicBarkTick) this._forensicBarkTick = Object.create(null);
+    const now = this.tickCount || 0;
+    const lastGlobal = this._forensicBarkTick[barkKey];
+    if (lastGlobal !== undefined && (now - lastGlobal) < globalCdTicks) return false;
+    if (caseOrKey && typeof caseOrKey === 'object') {
+      if (!caseOrKey._barkCounts) caseOrKey._barkCounts = Object.create(null);
+      const cur = caseOrKey._barkCounts[barkKey] || 0;
+      if (cur >= maxPerCase) return false;
+      caseOrKey._barkCounts[barkKey] = cur + 1;
+    }
+    this._forensicBarkTick[barkKey] = now;
+    return true;
+  },
+
+  // v2.9.4: Airtight in-jail alibi check for murder/arson cases
+  hasJailAlibiForCase(caseOrId, suspectId) {
+    if (!caseOrId || !suspectId) return false;
+    const c = typeof caseOrId === 'object' ? caseOrId : this.getCaseById(caseOrId);
+    if (!c) return false;
+    const cType = c.crimeType || 'murder';
+    if (cType !== 'murder' && cType !== 'arson') return false;
+    if (c.alibiJailedIds && c.alibiJailedIds.indexOf(suspectId) >= 0) return true;
+    const roster = this._npcsRef;
+    const s = roster && roster[suspectId - 1];
+    if (s && s.isImprisoned && s.jailedSinceTick > 0 && s.jailedSinceTick <= (c.tickCreated || 0)) return true;
+    return false;
+  },
+
+  // v2.9.4: Centralized exile title cleanup so unreformed exiles never keep civic/craft callings
+  applyExileStatusCleanup(npc) {
+    if (!npc) return;
+    if (npc.calling && npc.calling !== 'Drifter') {
+      npc.formerCalling = npc.calling;
+    }
+    npc.calling = 'Drifter';
+    npc.callingLocked = true;
+    if (npc.geniusRole) npc.geniusRole = '';
+  },
+
   recordCaseAnchor(caseId, suspectId, reason) {
     if (!caseId || !suspectId || !reason) return false;
     const c = this.getCaseById(caseId);
     if (!c || c.resolved) return false;
+    if (this.hasJailAlibiForCase(c, suspectId)) return false;
     if (!this.isHardAnchorReason(reason)) {
       let soft = c.softClues[suspectId];
       if (!soft) {
@@ -387,6 +442,15 @@ window.Sim = window.Sim || {};
     if (!caseId || !suspectId || !accuserId || !isEligibleScapegoat) return false;
     const c = this.getCaseById(caseId);
     if (!c || c.resolved) return false;
+    if (this.hasJailAlibiForCase(c, suspectId)) return false;
+    // v2.9.4: Sleuth hard forensic anchor strictly blocks panic pile-on against any other suspect
+    if (c.sleuthSuspectId > 0 && c.sleuthSuspectId !== suspectId) {
+      const ss = this._npcsRef && this._npcsRef[c.sleuthSuspectId - 1];
+      if (ss && ss.alive && !this.hasJailAlibiForCase(c, ss.id)) {
+        const sAnch = this.getCaseAnchors(c.id, ss.id);
+        if (sAnch.indexOf('sleuth_forensic_anchor') >= 0) return false;
+      }
+    }
     let fanatics = c.panicAccusers[suspectId];
     if (!fanatics) {
       fanatics = [];
@@ -814,6 +878,7 @@ window.Sim = window.Sim || {};
     convict.pendingPilloryUntilTick = 0;
 
     convict.isImprisoned = true;
+    convict.jailedSinceTick = this.tickCount;
     convict.arrestWantedUntil = 0;
     convict.detainedById = 0;
     convict._escortTicks = 0;
@@ -1055,6 +1120,7 @@ window.Sim = window.Sim || {};
     caseObj.remandedSuspectId = 0;
     if (!s || !s.alive || !s.isImprisoned || s.remandCaseId !== caseObj.id) return false;
     s.isImprisoned = false;
+    s.jailedSinceTick = 0;
     s.remandCaseId = 0;
     s.jailTicksRemaining = 0;
     s.jailShortDetention = false;
@@ -1118,8 +1184,10 @@ window.Sim = window.Sim || {};
     this.cleanupDeadOrExiledNpcRefs(npc.id, roster, true, 0);
     this.recordUniqueExile(npc, false);
 
+    this.applyExileStatusCleanup(npc);
     npc.isExiled = true;
     npc.isImprisoned = false;
+    npc.jailedSinceTick = 0;
     npc.isCondemned = false;
     npc.condemnedTimer = 0;
     npc.isOffMap = true;
@@ -1191,6 +1259,7 @@ window.Sim = window.Sim || {};
   returnFromOutlands(npc, entryX, entryY, mission) {
     if (!npc || !npc.alive) return false;
     this.removeFromOutlands(npc);
+    this.applyExileStatusCleanup(npc);
     npc.isExiled = true;
     npc.isOffMap = false;
     npc.fleeingToOutlands = false;
@@ -1771,6 +1840,7 @@ window.Sim = window.Sim || {};
         ? (isWatchman || isBrawler || isVengefulGrudge)
         : (isWatchman || isBrawler || isVengefulGrudge || isWronged);
 
+      const isArmedDefender = isWatchman || o.combatTargetId > 0 || o.tool === 'iron_blade' || (o.calling === 'Hunter' && !o.hasTrait('coward'));
       if (warmAndFed && !(isSleuth && hasNonSleuthWatchman) && citizenShouldHunt && !isChild && !isCoward && o.hp >= 36 && dist <= 34) {
         o._huntingExileId = exile.id;
         o._huntingExileUntil = this.tickCount + 165;
@@ -1780,7 +1850,9 @@ window.Sim = window.Sim || {};
         if (o.clearWorkErrand) o.clearWorkErrand();
         o.action = 'Hunting spotted exile!';
         huntersRallied++;
-      } else if ((isChild || isCoward || hasNonSleuthWatchman || (!isWatchman && o.dna.aggression < 0.52)) && o.homeRoomId > 0 && dist <= 28) {
+      } else if (!isArmedDefender && o.hunger >= 15 &&
+                 (isChild || isCoward || hasNonSleuthWatchman || (!isWatchman && o.dna.aggression < 0.52)) &&
+                 o.homeRoomId > 0 && dist <= 28) {
         o._exileShelterUntil = this.tickCount + 145;
         o._huntingExileId = 0;
         o.journeyLock = null;
@@ -1887,16 +1959,31 @@ window.Sim = window.Sim || {};
       let bestWeightedAccusers = 0;
       let bestWeightedConf = 0;
       let bestHasAnchor = false;
+      let bestHasSleuthAnchor = false;
 
       let displaySuspect = null;
       let displayConf = 0;
       let displayAccusers = 0;
+      let displayHasSleuth = false;
+
+      // v2.9.4: Pre-resolve living suspect holding Sleuth hard forensic anchor for strict tribunal precedence
+      let sleuthAnchoredId = 0;
+      if (c.sleuthSuspectId > 0) {
+        const ss = npcs[c.sleuthSuspectId - 1];
+        if (ss && ss.alive && ss.getStage() !== 'Child' && !this.hasJailAlibiForCase(c, ss.id)) {
+          const sAnch = this.getCaseAnchors(c.id, ss.id);
+          if (sAnch.indexOf('sleuth_forensic_anchor') >= 0) sleuthAnchoredId = ss.id;
+        }
+      }
 
       for (let si = 0; si < npcs.length; si++) {
         const s = npcs[si];
         if (!s.alive || s.getStage() === 'Child') continue;
+        if (this.hasJailAlibiForCase(c, s.id)) continue;
 
-        const hasAnchor = this.hasCaseAnchor(c.id, s.id);
+        const anchorsForS = this.getCaseAnchors(c.id, s.id);
+        const hasAnchor = anchorsForS.length > 0;
+        const hasSleuthAnchor = (sleuthAnchoredId > 0 && s.id === sleuthAnchoredId);
         let accusers = 0;
         let weightedAccusers = 0;
         let sumTop = 0;
@@ -1934,16 +2021,35 @@ window.Sim = window.Sim || {};
         if (voters === 0) continue;
         const conf = Math.min(1.0, (sumTop / Math.max(2, Math.min(4, clanAdults))) * 0.82 + peak * 0.25);
 
-        if (conf > displayConf) {
+        if ((hasSleuthAnchor && !displayHasSleuth) || (hasSleuthAnchor === displayHasSleuth && conf > displayConf)) {
           displayConf = Math.max(conf, peak * 0.85);
           displaySuspect = s;
           displayAccusers = accusers;
+          displayHasSleuth = hasSleuthAnchor;
         }
 
         // v1.0.1: Tribunal conviction REQUIRES at least one concrete physical/circumstantial/Zealot-panic anchor!
         if (!hasAnchor) continue;
 
-        if (weightedAccusers > bestWeightedAccusers || (weightedAccusers === bestWeightedAccusers && conf > bestWeightedConf)) {
+        // v2.9.4: Panic-only mob accusations cannot override a Sleuth's hard forensic anchor
+        if (sleuthAnchoredId > 0 && !hasSleuthAnchor) {
+          let isPanicOnly = true;
+          for (let pai = 0; pai < anchorsForS.length; pai++) {
+            if (anchorsForS[pai] !== 'zealot_doomsayer_panic') {
+              isPanicOnly = false;
+              break;
+            }
+          }
+          if (isPanicOnly) continue;
+        }
+
+        const beatsBest = (hasSleuthAnchor && !bestHasSleuthAnchor) ||
+          (hasSleuthAnchor === bestHasSleuthAnchor && (
+            weightedAccusers > bestWeightedAccusers ||
+            (weightedAccusers === bestWeightedAccusers && conf > bestWeightedConf)
+          ));
+        if (beatsBest) {
+          bestHasSleuthAnchor = hasSleuthAnchor;
           bestAccuserCount = accusers;
           bestWeightedAccusers = weightedAccusers;
           bestWeightedConf = conf;
@@ -2450,6 +2556,7 @@ window.Sim = window.Sim || {};
         if (isExecution) {
           if (isRemandedForThisCase) {
             bestSuspect.isImprisoned = false;
+            bestSuspect.jailedSinceTick = 0;
             bestSuspect.remandCaseId = 0;
             bestSuspect.jailTicksRemaining = 0;
             c.remandedSuspectId = 0;
@@ -2588,6 +2695,7 @@ window.Sim = window.Sim || {};
         } else {
           if (isRemandedForThisCase) {
             bestSuspect.isImprisoned = false;
+            bestSuspect.jailedSinceTick = 0;
             bestSuspect.remandCaseId = 0;
             bestSuspect.jailTicksRemaining = 0;
             c.remandedSuspectId = 0;
@@ -2625,9 +2733,7 @@ window.Sim = window.Sim || {};
           bestSuspect.bedY = -1;
           bestSuspect.homeProject = null;
           bestSuspect.savedHomeShells = null;
-          bestSuspect.formerCalling = bestSuspect.calling || 'Villager';
-          bestSuspect.calling = 'Drifter';
-          bestSuspect.callingLocked = true;
+          this.applyExileStatusCleanup(bestSuspect);
           bestSuspect.isExiled = true;
           if (bestSuspect.societyId > 0 && bestSuspect.societyRank === 'leader' && this.dismantleSociety) {
             this.dismantleSociety(this.getSocietyById(bestSuspect.societyId), 'leader_exiled', leadAccuser, npcs, log);
@@ -2809,6 +2915,7 @@ window.Sim = window.Sim || {};
       thief.houseX = -1;
       thief.houseY = -1;
       thief.homeProject = null;
+      this.applyExileStatusCleanup(thief);
       thief.isExiled = true;
       thief.fleeingToOutlands = true;
       thief._banishGraceUntil = this.tickCount + 110;

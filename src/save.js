@@ -655,6 +655,7 @@ window.Sim = window.Sim || {};
         for (let ti = 0; ti < n.traits.length; ti++) n.traitSet[n.traits[ti]] = true;
       }
       // Forward-compatible v2.0.0i arrest/escort defaults
+      n.jailedSinceTick = nd.jailedSinceTick ?? 0;
       n.arrestWantedUntil = nd.arrestWantedUntil ?? 0;
       n.detainedById = nd.detainedById ?? 0;
       n.escortPrisonerId = nd.escortPrisonerId ?? 0;
@@ -839,11 +840,20 @@ window.Sim = window.Sim || {};
     if (Array.isArray(world.crimeScenes)) {
       for (let i = 0; i < world.crimeScenes.length; i++) {
         const cs = world.crimeScenes[i];
-        if (!cs || !world.inBounds(cs.x, cs.y)) continue;
+        if (!cs) continue;
+        if (!Array.isArray(cs.alibiJailedIds)) cs.alibiJailedIds = [];
+        if (!world.inBounds(cs.x, cs.y)) continue;
         const ct = world.grid[cs.y][cs.x];
         if (ct && ct.crimeScene && ct.crimeScene.id === cs.id) {
+          if (!Array.isArray(ct.crimeScene.alibiJailedIds)) ct.crimeScene.alibiJailedIds = cs.alibiJailedIds;
           world.crimeScenes[i] = ct.crimeScene;
         }
+      }
+    }
+    if (Array.isArray(world.activeCases)) {
+      for (let ci = 0; ci < world.activeCases.length; ci++) {
+        const ac = world.activeCases[ci];
+        if (ac && !Array.isArray(ac.alibiJailedIds)) ac.alibiJailedIds = [];
       }
     }
 

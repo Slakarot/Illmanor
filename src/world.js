@@ -979,7 +979,7 @@ Sim.World = class World {
               for (let x = rm.minX; x <= rm.maxX; x++) {
                 const t = row[x];
                 if (!t || !t.isIndoors || t.roomId !== rm.id) continue;
-                if (t.bedOwnerId === deadNpc.id) t.bedOwnerId = heirId;
+                if (t.bedOwnerId === deadNpc.id) t.bedOwnerId = (heirId > 0 && heir && heir.alive && !heir.isExiled) ? heirId : 0;
                 if (t.storage && t.storage.ownerId === deadNpc.id) t.storage.ownerId = heirId;
               }
             }
@@ -1255,14 +1255,34 @@ Sim.World = class World {
         }
       }
     }
-    if (isExileOnly && this._storageTiles) {
+    if (this._storageTiles) {
       for (let i = 0; i < this._storageTiles.length; i++) {
         const p = this._storageTiles[i];
         const t = this.inBounds(p.x, p.y) ? this.grid[p.y][p.x] : null;
-        if (t && t.storage && t.storage.ownerId === npcId) {
+        if (t && t.storage && t.storage.ownerId === npcId && (isExileOnly || !replacementOwner)) {
           t.storage.ownerId = replacementOwner;
         }
       }
+    }
+    // v2.9.5: Clear lingering bedOwnerId & fishTrap.ownerId (and any un-indexed dead/exiled owner) on death/exile
+    const validHeir = Boolean(!isExileOnly && replacementOwner > 0);
+    for (let gy = 0; gy < this.h; gy++) {
+      const row = this.grid[gy];
+      if (!row) continue;
+      for (let gx = 0; gx < this.w; gx++) {
+        const t = row[gx];
+        if (!t) continue;
+        if (t.bedOwnerId === npcId) t.bedOwnerId = 0;
+        if (t.fishTrap && t.fishTrap.ownerId === npcId) t.fishTrap.ownerId = validHeir ? replacementOwner : 0;
+      }
+    }
+    if (this.council) {
+      if (this.council.reeveId === npcId) this.council.reeveId = 0;
+      if (this.council.wardenId === npcId) this.council.wardenId = 0;
+      if (this.council.stewardId === npcId) this.council.stewardId = 0;
+    }
+    if (this.tavern && this.tavern.keeperId === npcId) {
+      this.tavern.keeperId = 0;
     }
     if (this.onSpecialistVacancyCheck) {
       this.onSpecialistVacancyCheck(list, this.log);

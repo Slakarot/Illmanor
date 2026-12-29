@@ -701,7 +701,8 @@ window.Sim = window.Sim || {};
 
       const d = Math.abs(slabFloor.x - this.x) + Math.abs(slabFloor.y - this.y);
       if (d <= 1) {
-        const capSlab = world.findAnyIntactMorgueSlab ? world.findAnyIntactMorgueSlab() : null;
+        const capSlab = (world.findExistingUniqueStation && world.findExistingUniqueStation(T.MORGUE_SLAB)) ||
+          (world.findAnyIntactMorgueSlab ? world.findAnyIntactMorgueSlab() : null);
         if (capSlab) {
           if (capSlab.tile && !world.isSpecialistPropOwnerActive(T.MORGUE_SLAB, capSlab.tile.morgueOwnerId)) {
             capSlab.tile.morgueOwnerId = this.id;

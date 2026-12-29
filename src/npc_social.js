@@ -2398,19 +2398,22 @@
         if (this.seekAlternateShelterFromCorpse) return this.seekAlternateShelterFromCorpse(world, npcs, log, false);
       } else {
         const hRm = (this.homeRoomId > 0 && world.getRoomById) ? world.getRoomById(this.homeRoomId) : null;
-        const anchorX = (hRm && hRm.cx) ? hRm.cx : this.houseX;
-        const anchorY = (hRm && hRm.cy) ? hRm.cy : this.houseY;
-        const openSpot = (world.findOpenIndoorFloorTile && hRm)
-          ? world.findOpenIndoorFloorTile(this.homeRoomId, anchorX, anchorY, npcs, this.id)
-          : null;
-        const destX = openSpot ? openSpot.x : anchorX;
-        const destY = openSpot ? openSpot.y : anchorY;
-        if (this.moveToward(world, destX, destY)) {
-          this.setActivityLock('dusk_hearth', world.tickCount + 60, destX, destY, 'dusk_hearth');
-          this.action = 'Returning to hearth for evening';
-          return true;
+        const boardingHold = Boolean(this.inLodging || (this._actLockDomain === 'boarding_evening' && world.tickCount < (this._actLockUntil || 0)) || (hRm && hRm.isBoardingHallRoom));
+        if (!boardingHold) {
+          const anchorX = (hRm && hRm.cx) ? hRm.cx : this.houseX;
+          const anchorY = (hRm && hRm.cy) ? hRm.cy : this.houseY;
+          const openSpot = (world.findOpenIndoorFloorTile && hRm)
+            ? world.findOpenIndoorFloorTile(this.homeRoomId, anchorX, anchorY, npcs, this.id)
+            : null;
+          const destX = openSpot ? openSpot.x : anchorX;
+          const destY = openSpot ? openSpot.y : anchorY;
+          if (this.moveToward(world, destX, destY)) {
+            this.setActivityLock('dusk_hearth', world.tickCount + 60, destX, destY, 'dusk_hearth');
+            this.action = 'Returning to hearth for evening';
+            return true;
+          }
+          this._duskStrollUntil = 0;
         }
-        this._duskStrollUntil = 0;
       }
     }
 
@@ -2602,18 +2605,21 @@
         if (this.seekAlternateShelterFromCorpse && this.seekAlternateShelterFromCorpse(world, npcs, log, false)) return true;
       } else {
         const hRm = (this.homeRoomId > 0 && world.getRoomById) ? world.getRoomById(this.homeRoomId) : null;
-        const anchorX = (hRm && hRm.cx) ? hRm.cx : this.houseX;
-        const anchorY = (hRm && hRm.cy) ? hRm.cy : this.houseY;
-        const openSpot = (world.findOpenIndoorFloorTile && hRm)
-          ? world.findOpenIndoorFloorTile(this.homeRoomId, anchorX, anchorY, npcs, this.id)
-          : null;
-        const destX = openSpot ? openSpot.x : anchorX;
-        const destY = openSpot ? openSpot.y : anchorY;
-        if (this.moveToward(world, destX, destY)) {
-          this.setActivityLock('dusk_hearth', world.tickCount + 60, destX, destY, 'dusk_hearth');
-          this._duskStrollUntil = 0;
-          this.action = 'Returning to hearth for evening';
-          return true;
+        const boardingHold = Boolean(this.inLodging || (this._actLockDomain === 'boarding_evening' && world.tickCount < (this._actLockUntil || 0)) || (hRm && hRm.isBoardingHallRoom));
+        if (!boardingHold) {
+          const anchorX = (hRm && hRm.cx) ? hRm.cx : this.houseX;
+          const anchorY = (hRm && hRm.cy) ? hRm.cy : this.houseY;
+          const openSpot = (world.findOpenIndoorFloorTile && hRm)
+            ? world.findOpenIndoorFloorTile(this.homeRoomId, anchorX, anchorY, npcs, this.id)
+            : null;
+          const destX = openSpot ? openSpot.x : anchorX;
+          const destY = openSpot ? openSpot.y : anchorY;
+          if (this.moveToward(world, destX, destY)) {
+            this.setActivityLock('dusk_hearth', world.tickCount + 60, destX, destY, 'dusk_hearth');
+            this._duskStrollUntil = 0;
+            this.action = 'Returning to hearth for evening';
+            return true;
+          }
         }
       }
     }
@@ -2964,6 +2970,7 @@
         const s = npcs[i];
         if (!s || s.isOffMapOrOut(world) || s === this || s === listener || s.getStage() === 'Child') continue;
         if (s.id === this.partnerId) continue;
+        if (world.hasJailAlibiForCase && world.hasJailAlibiForCase(c, s.id)) continue;
         let sc = 0;
         if (s.hasTrait('scapegoat')) sc += 5;
         if (s.calling === 'Drifter' || s.isExiled) sc += 4;
@@ -3046,7 +3053,8 @@
           const iSoc = world.getSocietyById ? world.getSocietyById(this._intimidatedBySocietyId) : null;
           if (!iSoc || !iSoc.warrantIssued) continue;
         }
-        if (sObj && sObj.alive && sid !== listener.id && val > topVal) {
+        if (sObj && sObj.alive && sid !== listener.id && val > topVal &&
+            !(world.hasJailAlibiForCase && world.hasJailAlibiForCase(c, sid))) {
           topVal = val;
           topId = sid;
         }
@@ -3083,7 +3091,8 @@
           listener.setVendetta(topId);
         }
       }
-      if (this.thoughtCooldown <= 0 && Math.random() < 0.45) {
+      if (this.thoughtCooldown <= 0 && Math.random() < 0.45 &&
+          (!world.canEmitForensicBark || world.canEmitForensicBark(c, `accuse_${topId}`, 2, 320))) {
         this.say(
           isRacketCase
             ? `Mark my words, ${suspect.name} is running ${c.victimName}'s extortion conspiracy!`
@@ -3130,6 +3139,7 @@
       const s = npcs[i];
       if (!s || s.isOffMapOrOut(world) || s === this || s === listener || s.getStage() === 'Child') continue;
       if (s.id === this.partnerId) continue;
+      if (world.hasJailAlibiForCase && world.hasJailAlibiForCase(c, s.id)) continue;
 
       let score = 0;
       let rTag = '';

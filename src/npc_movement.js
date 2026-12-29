@@ -900,6 +900,25 @@
     if (this.blocksAnyDoorway(world, tx, ty)) return false;
     if (this.countRoomBareFloors(world, t.roomId) <= minBareFloorReserve) return false;
     if (this.wouldBlockRoomDoorEgress(world, tx, ty, isSolid)) return false;
+    // v2.9.6: Preserve 1-tile interior walkway lanes & avoid choking narrow corridor bottlenecks
+    if (isSolid || true) {
+      const checkN = (nx, ny) => {
+        if (!world.inBounds(nx, ny)) return 1; // blocked
+        const nt = world.grid[ny][nx];
+        if (!nt) return 1;
+        if (Sim.isAnyDoorTile(nt.type)) return 2; // open lane
+        if (Sim.isSolidWallTile(nt.type) || !this.isPassableForPath(nt)) return 1;
+        return nt.isIndoors ? 2 : 1;
+      };
+      const nSt = checkN(tx, ty - 1);
+      const sSt = checkN(tx, ty + 1);
+      const eSt = checkN(tx + 1, ty);
+      const wSt = checkN(tx - 1, ty);
+      if ((nSt === 1 && sSt === 1 && eSt === 2 && wSt === 2) ||
+          (eSt === 1 && wSt === 1 && nSt === 2 && sSt === 2)) {
+        return false;
+      }
+    }
     return true;
   },
 
@@ -989,6 +1008,7 @@
     }
 
     if (this._escBoxTicks === undefined || this._escBoxTicks === 0) {
+      this._escBoxTicks = 0;
       this._escMinX = this.x;
       this._escMaxX = this.x;
       this._escMinY = this.y;
@@ -1009,13 +1029,16 @@
       return false;
     }
 
-    this._escBoxTicks++;
+    this._escBoxTicks = (this._escBoxTicks || 0) + 1;
     if (this._escBoxTicks <= 25) return false;
 
     this._escBoxTicks = 0;
     this._escEjectCount = (this._escEjectCount || 0) + 1;
     const isTrulyExiled = Boolean(this.isExiled || this.isCondemned);
-    if (isTrulyExiled && (this.x <= 2 || this.x >= world.w - 3 || this.y <= 2 || this.y >= world.h - 3 || this._escEjectCount >= 3)) {
+    const ub = world.unlockedBounds || { minX: 0, maxX: world.w - 1, minY: 0, maxY: world.h - 1 };
+    const nearEdge = this.x <= (ub.minX | 0) + 2 || this.x >= (ub.maxX | 0) - 3 ||
+                     this.y <= (ub.minY | 0) + 2 || this.y >= (ub.maxY | 0) - 3;
+    if (isTrulyExiled && (nearEdge || this._escEjectCount >= 3)) {
       if (world.enterOutlands) {
         world.enterOutlands(this, log);
         return true;

@@ -1,5 +1,5 @@
 window.Sim = window.Sim || {};
-Sim.BUILD_VERSION = 'v2.9.3';
+Sim.BUILD_VERSION = 'v2.9.6';
 
 // v2.8.10: Module-level frozen bark pools (zero hot-loop allocations, zero Math.random())
 const NPC_BARKS_COLD = Object.freeze([
@@ -609,6 +609,7 @@ Sim.NPC = class NPC {
     this.condemnedCase = null;
     // v1.1.9: Stone Gaol Custody, Rehabilitation & Off-Map Outlands Exile Incursions
     this.isImprisoned = false;
+    this.jailedSinceTick = 0;
     this.arrestWantedUntil = 0;
     this.detainedById = 0;
     this.escortPrisonerId = 0;
@@ -633,6 +634,13 @@ Sim.NPC = class NPC {
     this._lastValleyEdgeX = x;
     this._lastValleyEdgeY = y;
     this.exileMission = null;
+    this._exileStallX = -1;
+    this._exileStallY = -1;
+    this._exileStallTicks = 0;
+    this._fishTrapWx = -1;
+    this._fishTrapWy = -1;
+    this._fishTrapLx = -1;
+    this._fishTrapLy = -1;
     this._exileShelterUntil = 0;
     this._huntingExileId = 0;
     this._huntingExileUntil = 0;
@@ -1706,7 +1714,14 @@ Sim.NPC = class NPC {
 
   canEatRawBerriesNow(world = null) {
     if (this.hunger < 25 || this.isCommonfolk) return true;
-    return this.hunger <= 28 && !this.hasAccessibleHighTierFood(world);
+    const w = world || this._world;
+    const wStats = (w && w.stats) ? w.stats : null;
+    const dryAndHighTierTotal = wStats
+      ? ((wStats.storedRations || 0) + (wStats.storedSmokedMeat || 0) + (wStats.storedSmokedFish || 0) + (wStats.storedGrain || 0))
+      : 0;
+    const winterNoDry = Boolean(w && w.season === 'Winter' && (!wStats || (wStats.storedRations || 0) <= 0));
+    if (this.hunger <= 58 && (winterNoDry || dryAndHighTierTotal <= 4)) return true;
+    return this.hunger <= 42 && !this.hasAccessibleHighTierFood(w);
   }
 
   canCommonfolkEatHighTierNow(world = null) {
@@ -2016,8 +2031,10 @@ Sim.NPC = class NPC {
     this.wasCondemned = true;
     this.condemnedCase = null;
     this.isExiled = true;
+    if (this.calling && this.calling !== 'Drifter') this.formerCalling = this.calling;
     this.calling = 'Drifter';
     this.callingLocked = true;
+    if (this.geniusRole) this.geniusRole = '';
     this.homeRoomId = 0;
     this.houseX = -1;
     this.houseY = -1;
@@ -3109,6 +3126,7 @@ Sim.NPC = class NPC {
           const pReason = this.pendingPilloryReason || this.jailReason || 'minor offense';
           const pTicks = this.pendingPilloryTicks || 420;
           this.isImprisoned = false;
+          this.jailedSinceTick = 0;
           this.jailTicksRemaining = 0;
           this.jailShortDetention = false;
           this.jailReason = '';
@@ -3843,9 +3861,13 @@ Sim.NPC = class NPC {
       if (this.stepActiveEntertainmentSession(world, npcs, log)) return;
     }
 
-    // -0.5. v1.1.9 + v1.3.0 Town-Wide Alert Reactions ("Exile Spotted!") — abort hunt immediately if freezing or starving!
+    // -0.5. v1.1.9 + v1.3.0 + v2.9.4 Town-Wide Alert Reactions ("Exile Spotted!") — armed defenders & starving villagers never shelter!
     if (world.tickCount < (this._exileShelterUntil || 0)) {
-      if (this.stepShelterFromExileAlert && this.stepShelterFromExileAlert(world)) return;
+      if (this.hunger < 15 || this.calling === 'Watchman' || this.combatTargetId > 0 || this.tool === 'iron_blade') {
+        this._exileShelterUntil = 0;
+      } else if (this.stepShelterFromExileAlert && this.stepShelterFromExileAlert(world)) {
+        return;
+      }
     }
     if (this._huntingExileId > 0 && world.tickCount < (this._huntingExileUntil || 0) && stage !== 'Child') {
       if (this.warmth < 25 || this.hunger < 18) {
@@ -4250,7 +4272,9 @@ Sim.NPC = class NPC {
         if (this.hunger < 25 && this.tryEmergencyEatFromInventory && this.tryEmergencyEatFromInventory(world, sit, false)) return;
       } else {
         if (this.withdrawFoodFromStorage(world)) return;
-        const skipMainCastBerryFallback = !this.isCommonfolk && this.hunger > 28 && (this.inventory.berries || 0) >= 1 && !this.hasAccessibleHighTierFood(world);
+        const skipMainCastBerryFallback = !this.isCommonfolk && this.hunger > 42 &&
+          !(world.season === 'Winter' && ((world.stats && world.stats.storedRations) || 0) <= 0) &&
+          (this.inventory.berries || 0) >= 1 && !this.hasAccessibleHighTierFood(world);
         if (!skipMainCastBerryFallback && (!duskFieldBlocked || this.hunger < (sleepingWindowNow ? 30 : 45))) {
           if (this.seekAndHarvest(world, T.BERRY_BUSH, 'Foraging berries', log, stage === 'Child', forageSearchRad)) return;
         }
@@ -4923,11 +4947,17 @@ Sim.NPC = class NPC {
         const hearthPred = (t) => (world.isFireLit ? world.isFireLit(t) : t.fuel > 0) &&
           !(t.isIndoors && this.isRoomBloodiedForMe(world, t.roomId));
         const ownHomeHearth = (this.homeRoomId > 0 && !this.isHomeRoomBloodiedForMe(world) && this.findHomeTile) ? this.findHomeTile(world, 'hearth') : null;
-        const hearth = (ownHomeHearth && world.grid[ownHomeHearth.y] && world.grid[ownHomeHearth.y][ownHomeHearth.x] &&
-                        hearthPred(world.grid[ownHomeHearth.y][ownHomeHearth.x]))
-          ? ownHomeHearth
-          : (this.findNearestReachableTile(world, T.HEARTH, 22, hearthPred) ||
-             this.findNearestReachableTile(world, T.CAMPFIRE, 18, hearthPred));
+        const homeRmEv = (this.homeRoomId > 0 && world.getRoomById) ? world.getRoomById(this.homeRoomId) : null;
+        const curRmEv = (curTile && curTile.isIndoors && curTile.roomId > 0 && world.getRoomById) ? world.getRoomById(curTile.roomId) : null;
+        const isBoardingEvening = Boolean(this.inLodging || (homeRmEv && homeRmEv.isBoardingHallRoom) || (curRmEv && curRmEv.isBoardingHallRoom));
+        const ownHomeHearthLit = Boolean(ownHomeHearth && world.grid[ownHomeHearth.y] && world.grid[ownHomeHearth.y][ownHomeHearth.x] &&
+          hearthPred(world.grid[ownHomeHearth.y][ownHomeHearth.x]));
+        const hearth = isBoardingEvening
+          ? (ownHomeHearthLit ? ownHomeHearth : null)
+          : (ownHomeHearthLit
+            ? ownHomeHearth
+            : (this.findNearestReachableTile(world, T.HEARTH, 22, hearthPred) ||
+               this.findNearestReachableTile(world, T.CAMPFIRE, 18, hearthPred)));
         if (hearth) {
           const hTile = world.grid[hearth.y] && world.grid[hearth.y][hearth.x];
           const hLit = Boolean(hTile && (world.isFireLit ? world.isFireLit(hTile) : hTile.fuel > 0));
@@ -4989,6 +5019,7 @@ Sim.NPC = class NPC {
           if ((!curTile.isIndoors || curTile.roomId !== this.homeRoomId || onTransit || stacked) &&
               openSpot && (openSpot.x !== this.x || openSpot.y !== this.y)) {
             if (this.moveToward(world, openSpot.x, openSpot.y)) {
+              if (isBoardingRm) this.setActivityLock('boarding_evening', world.tickCount + 60, openSpot.x, openSpot.y, 'boarding_evening');
               this.action = isBoardingRm ? 'Heading inside Boarding Hall' : 'Heading indoors for the evening';
               return;
             }
@@ -4996,6 +5027,7 @@ Sim.NPC = class NPC {
           if (curTile.isIndoors && !onTransit) {
             const lh = world.getRoomLitHearth ? world.getRoomLitHearth(curTile.roomId) : null;
             const nearLit = Boolean(lh && lh.isLit && Math.max(Math.abs(lh.x - this.x), Math.abs(lh.y - this.y)) <= 2);
+            if (isBoardingRm) this.setActivityLock('boarding_evening', world.tickCount + 60, this.x, this.y, 'boarding_evening');
             this.action = nearLit
               ? 'Relaxing by evening hearth'
               : (isBoardingRm ? 'Unwinding inside Boarding Hall' : 'Resting indoors for the evening');
@@ -5006,6 +5038,7 @@ Sim.NPC = class NPC {
           const destX = openSpot ? openSpot.x : this.houseX;
           const destY = openSpot ? openSpot.y : this.houseY;
           if (this.moveToward(world, destX, destY)) {
+            if (isBoardingRm) this.setActivityLock('boarding_evening', world.tickCount + 60, destX, destY, 'boarding_evening');
             this.action = isBoardingRm ? 'Heading inside Boarding Hall' : 'Heading indoors for the evening';
             return;
           }
@@ -5210,6 +5243,16 @@ Sim.NPC = class NPC {
 
     // 6c. Settlement Sufficiency Throttle: only run non-dusk home furnishing/leisure when secure or allowed
     if (isSecure && !arrivedForNonDutyHarvest) {
+      // v2.9.6: Prioritize clearing abandoned/incomplete foundations before routine furnishing & new workshops
+      if (dailyPhase === 'day' &&
+          this.stepSalvagerDuty &&
+          ((world.abandonedSites && world.abandonedSites.length > 0 &&
+            (this.hasTrait('salvager') || this.calling === 'Mason' || this.calling === 'Villager' || this.calling === 'Provisioner' ||
+             this.hasTrait('workaholic') || world.abandonedSites.some((s) => s && s.isDemolition))) ||
+           (this.hasTrait('salvager') && (world._derelictEstateCount || 0) > 0)) &&
+          this.stepSalvagerDuty(world, npcs, log)) {
+        return;
+      }
       const activeHomeErrand = this._errandDomain === 'home_furnish' && this.hasActiveWorkErrand(world);
       if (sit.hasHome && !this.isErrandLockedToOther(world, 'home_furnish') && (dailyPhase === 'day' || duskWorksLate || arrivedForHome || activeHomeErrand) && (arrivedForHome || activeHomeErrand || Math.random() < 0.42)) {
         if (this.maintainAndFurnishHome(world, npcs, log)) return;
@@ -5219,13 +5262,6 @@ Sim.NPC = class NPC {
           (this.calling === 'Mason' || this.geniusRole === 'Blacksmith' || this.calling === 'Provisioner' || (this.dna && this.dna.industriousness > 0.65)) &&
           ((world.stats && ((world.stats.storedHardwood || 0) + (this.inventory.hardwood || 0)) >= 2 && ((world.stats.storedAshlar || 0) + (this.inventory.ashlar || 0)) >= 2)) &&
           this.tryBuildIndustrialWorkshop(world, npcs, log)) {
-        return;
-      }
-      if (dailyPhase === 'day' &&
-          this.stepSalvagerDuty &&
-          ((world.abandonedSites && world.abandonedSites.length > 0 && (this.hasTrait('salvager') || world.abandonedSites.some((s) => s && s.isDemolition))) ||
-           (this.hasTrait('salvager') && (world._derelictEstateCount || 0) > 0)) &&
-          this.stepSalvagerDuty(world, npcs, log)) {
         return;
       }
       if (dailyPhase === 'day' && !this.geniusRole && !this.hasActiveWorkErrand(world) &&
@@ -6281,6 +6317,10 @@ Sim.NPC = class NPC {
       }
 
       // Outer Woodland Patrol during Day Shift when no game is immediately in range
+      // v2.9.4: Do not preempt an active fish-trap placement walk with outer patrol
+      if (this._actLockDomain === 'fish_trap' && world.tickCount < (this._actLockUntil || 0)) {
+        return false;
+      }
       if (world.hour >= 6.0 && world.hour < 17.5 && !shelteredHunter) {
         if (this.stepExitIndoorsFirst(world, 'Heading out to hunting grounds')) {
           this._hunterPatrolTarget = null;
@@ -6453,6 +6493,7 @@ Sim.NPC = class NPC {
     this.causeOfDeath = causeKey || 'combat';
     this.deathTick = (world || this._world) ? (((world || this._world).tickCount) | 0) : 0;
     this.isImprisoned = false;
+    this.jailedSinceTick = 0;
     this.arrestWantedUntil = 0;
     if (this.escortPrisonerId > 0 && this._npcs) {
       const pr = this._npcs[this.escortPrisonerId - 1];
@@ -6505,6 +6546,10 @@ Sim.NPC = class NPC {
       w.transferDeceasedOwnership(this, this._npcs, log);
     } else if (w && w.cleanupDeadOrExiledNpcRefs) {
       w.cleanupDeadOrExiledNpcRefs(this.id, this._npcs, false, 0);
+    }
+    if (this.isExiled && this.calling !== 'Drifter') {
+      this.formerCalling = this.formerCalling || this.calling;
+      this.calling = 'Drifter';
     }
     if (Sim.Logger) {
       Sim.Logger.record('AUTOPSY', `${this.name} (G${this.gen} ${this.getStage()}) died [${causeKey}] at (${this.x},${this.y}) — ${message}`, {

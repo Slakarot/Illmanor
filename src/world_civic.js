@@ -494,7 +494,8 @@ window.Sim = window.Sim || {};
                 const distHub = Math.hypot((x0 + mw * 0.5) - hubX, (y0 + mh * 0.5) - hubY);
                 const munFrac = mainTotal > 0 ? (mainMun / mainTotal) : 0;
                 const zBonus = munFrac * 300 + (mainMun === mainTotal ? 80 : 0);
-                const score = 100 + zBonus - distHub * 1.4 - treePen - lotPen + Math.min(8, roadBonus) + (mw >= 11 ? 6 : 0);
+                const spreadB = this.scoreZoneSpreadBonus ? this.scoreZoneSpreadBonus(x0, y0, mw, mh, npcs) : 0;
+                const score = 100 + zBonus + spreadB - distHub * 0.7 - treePen - lotPen + Math.min(8, roadBonus) + (mw >= 11 ? 6 : 0);
                 if (score > bestScore) {
                   bestScore = score;
                   const benches = [];

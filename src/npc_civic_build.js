@@ -465,7 +465,8 @@ window.Sim = window.Sim || {};
             const distSelf = Math.abs((x0 + (gw >> 1)) - this.x) + Math.abs((y0 + (gh >> 1)) - this.y);
             const sizeBonus = (gw === 5 && gh === 4) ? 8 : (gw * gh >= 20 ? 5 : 0);
             const hubFit = distHub < 4 ? -14 : -Math.abs(distHub - 8) * 1.8;
-            const score = 120 + munBonus + sizeBonus + hubFit - distSelf * 0.45 - treePenalty - lotPenalty - roadPenalty;
+            const spreadB = world.scoreZoneSpreadBonus ? world.scoreZoneSpreadBonus(x0, y0, gw, gh, npcs) : 0;
+            const score = 120 + munBonus + sizeBonus + hubFit + spreadB - distSelf * 0.30 - treePenalty - lotPenalty - roadPenalty;
             if (score > bestScore) {
               bestScore = score;
               bestSite = {
@@ -1025,13 +1026,13 @@ window.Sim = window.Sim || {};
       else if (this.inventory.berries > 0 && this.hunger > 60) this.inventory.berries--;
     }
     if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, mat, 1, 28)) {
-      this.commitWorkErrand(world, 'civic_tavern', 90);
+      this.commitWorkErrand(world, 'civic_tavern', 120);
       return true;
     }
     const nodeType = mat === 'stone' ? T.STONE_NODE : T.TREE;
     const label = mat === 'stone' ? 'Quarrying stone for Mead Hall' : 'Felling timber for Mead Hall';
     if (this.seekAndHarvest(world, nodeType, label, log, false, 84)) {
-      this.commitWorkErrand(world, 'civic_tavern', 90);
+      this.commitWorkErrand(world, 'civic_tavern', 120);
       return true;
     }
     const store = this.findNearestReachableStorage(world, 76, (tile, sx, sy) => {
@@ -1045,20 +1046,20 @@ window.Sim = window.Sim || {};
         if (st && st[mat] > 0 && this.freeCarrySpace() > 0) {
           st[mat]--;
           this.inventory[mat]++;
-          this.commitWorkErrand(world, 'civic_tavern', 90);
+          this.commitWorkErrand(world, 'civic_tavern', 120);
           this.action = `Fetching ${mat} for Mead Hall`;
           this._didStationaryWork = true;
           this.moveCooldown = 2;
           return true;
         }
       } else if (this.moveAdjacentTo(world, store.x, store.y)) {
-        this.commitWorkErrand(world, 'civic_tavern', 90);
+        this.commitWorkErrand(world, 'civic_tavern', 120);
         this.action = `Fetching ${mat} for Mead Hall`;
         return true;
       }
     }
     if (mat === 'stone' && this.trySalvageRuin(world, npcs, 'stone', log)) {
-      this.commitWorkErrand(world, 'civic_tavern', 90);
+      this.commitWorkErrand(world, 'civic_tavern', 120);
       return true;
     }
     return false;
@@ -1209,7 +1210,8 @@ window.Sim = window.Sim || {};
             const zTav = (world._zonedTileCount > 0 && world.scoreFootprintForZone)
               ? world.scoreFootprintForZone(x0, y0, tw, th, 'civic_plaza').bonus
               : 0;
-            const score = 100 - distHub * 1.4 - treePen - lotPen + Math.min(8, roadBonus) + zTav;
+            const spreadB = world.scoreZoneSpreadBonus ? world.scoreZoneSpreadBonus(x0, y0, tw, th, npcs) : 0;
+            const score = 100 - distHub * 0.75 + spreadB - treePen - lotPen + Math.min(8, roadBonus) + zTav;
             if (score > bestScore) {
               bestScore = score;
               // North-wall service layout (hearth, bar counter, brewing vat on y0+1) & tucked side tables leaving wide open common room!
@@ -1388,6 +1390,11 @@ window.Sim = window.Sim || {};
     if (!world || !npcs || !world.tavernCharterPassed || this.isOffMapOrOut(world)) return false;
     if (this.isExiled || this.isImprisoned || this.isCondemned || this.getStage() === 'Child') return false;
     if (this.hunger < 44 || this.warmth < 40) return false;
+    // v2.9.4: Respect active Town Hall builder stint so builders don't ping-pong between civic sites
+    if (this._errandDomain === 'civic_moot' && world.tickCount < (this._errandUntil || 0) &&
+        world.mootHallProject && !world.mootHall && world.mootEstateId <= 0) {
+      return false;
+    }
     if (world.tavernEstateId > 0 && world.tavern) {
       const tpDone = world.tavernProject;
       const wasRepairing = Boolean(tpDone && tpDone.isRepair);
@@ -1432,7 +1439,7 @@ window.Sim = window.Sim || {};
       site.stakedTick = world.tickCount;
       site.lastProgressTick = world.tickCount;
       world.tavernProject = site;
-      this.commitWorkErrand(world, 'civic_tavern', 100);
+      this.commitWorkErrand(world, 'civic_tavern', 120);
       if (site.isRepair) {
         this.say('Re-sealing the breached Mead Hall!', 'eureka', false, 'Repairing the breached Mead Hall!');
         if (Sim.Logger) {
@@ -1517,14 +1524,14 @@ window.Sim = window.Sim || {};
         if (world.grid[clearSpot.y][clearSpot.x].type === T.TREE && this.freeCarrySpace() > 0) this.inventory.wood++;
         world.setTile(clearSpot.x, clearSpot.y, T.DIRT, null, this);
         tp.lastProgressTick = world.tickCount;
-        this.commitWorkErrand(world, 'civic_tavern', 90);
+        this.commitWorkErrand(world, 'civic_tavern', 120);
         this.action = 'Clearing Mead Hall site';
         this._didStationaryWork = true;
         this.moveCooldown = 3;
         return true;
       }
       if (this.moveAdjacentTo(world, clearSpot.x, clearSpot.y)) {
-        this.commitWorkErrand(world, 'civic_tavern', 90);
+        this.commitWorkErrand(world, 'civic_tavern', 120);
         this.action = 'Heading to clear Mead Hall site';
         return true;
       }
@@ -1567,7 +1574,7 @@ window.Sim = window.Sim || {};
         world.setTile(nextWall.x, nextWall.y, nextWall.wantType, null, this);
         tp.lastProgressTick = world.tickCount;
         this.inventory[nextWall.mat]--;
-        this.commitWorkErrand(world, 'civic_tavern', 90);
+        this.commitWorkErrand(world, 'civic_tavern', 120);
         this.action = 'Raising Mead Hall walls';
         this._didStationaryWork = true;
         this.moveCooldown = 3;
@@ -1576,12 +1583,12 @@ window.Sim = window.Sim || {};
       const stand = this.findGaolWorkStandTile(world, tp, nextWall.x, nextWall.y, true) ||
                     this.findGaolWorkStandTile(world, tp, nextWall.x, nextWall.y, false);
       if (stand && this.moveToward(world, stand.x, stand.y)) {
-        this.commitWorkErrand(world, 'civic_tavern', 90);
+        this.commitWorkErrand(world, 'civic_tavern', 120);
         this.action = 'Building Mead Hall walls';
         return true;
       }
       if (this.moveAdjacentTo(world, nextWall.x, nextWall.y)) {
-        this.commitWorkErrand(world, 'civic_tavern', 90);
+        this.commitWorkErrand(world, 'civic_tavern', 120);
         this.action = 'Building Mead Hall walls';
         return true;
       }
@@ -1645,14 +1652,14 @@ window.Sim = window.Sim || {};
           world.grid[nextFurn.y][nextFurn.x].temp = 210;
         }
         this.inventory[nextFurn.mat]--;
-        this.commitWorkErrand(world, 'civic_tavern', 90);
+        this.commitWorkErrand(world, 'civic_tavern', 120);
         this.action = nextFurn.action;
         this._didStationaryWork = true;
         this.moveCooldown = 3;
         return true;
       }
       if (this.moveAdjacentTo(world, nextFurn.x, nextFurn.y)) {
-        this.commitWorkErrand(world, 'civic_tavern', 90);
+        this.commitWorkErrand(world, 'civic_tavern', 120);
         this.action = nextFurn.action;
         return true;
       }
@@ -1798,7 +1805,7 @@ window.Sim = window.Sim || {};
 
     const doorStand = this.findGaolWorkStandTile(world, tp, tp.doorX, tp.doorY, true) || { x: tp.stoopX, y: tp.stoopY };
     if (this.moveToward(world, doorStand.x, doorStand.y)) {
-      this.commitWorkErrand(world, 'civic_tavern', 90, 'civic_tavern', doorStand.x, doorStand.y);
+      this.commitWorkErrand(world, 'civic_tavern', 120, 'civic_tavern', doorStand.x, doorStand.y);
       this.action = 'Heading to hang Mead Hall door';
       return true;
     }
@@ -1809,6 +1816,11 @@ window.Sim = window.Sim || {};
     if (!world || !npcs || this.isOffMapOrOut(world)) return false;
     if (this.isExiled || this.isImprisoned || this.isCondemned || this.getStage() === 'Child') return false;
     if (this.hunger < 42 || this.warmth < 38) return false;
+    // v2.9.4: Respect active Mead Hall builder stint so builders don't ping-pong between civic sites
+    if (this._errandDomain === 'civic_tavern' && world.tickCount < (this._errandUntil || 0) &&
+        world.tavernProject && !world.tavern && world.tavernEstateId <= 0) {
+      return false;
+    }
     if (world.mootEstateId > 0 && world.mootHall) {
       world.mootHallProject = null;
       this.clearWorkErrand('civic_moot');
@@ -1832,7 +1844,7 @@ window.Sim = window.Sim || {};
         return false;
       }
       world.mootHallProject = site;
-      this.commitWorkErrand(world, 'civic_moot', 100);
+      this.commitWorkErrand(world, 'civic_moot', 120);
       this.say(`Staking out the ${site.w}x${site.h} Town Hall!`, 'eureka', false, 'Started building the Town Hall!');
       if (Sim.Logger) {
         Sim.Logger.record('ESTATE_EXPAND', `${this.name} (${this.getRoleLabel()}) staked ${site.w}x${site.h} Town Hall at (${site.x0},${site.y0}) [door (${site.doorX},${site.doorY})]`, {
@@ -1899,14 +1911,14 @@ window.Sim = window.Sim || {};
       if (inReach) {
         if (world.grid[clearSpot.y][clearSpot.x].type === T.TREE && this.freeCarrySpace() > 0) this.inventory.wood++;
         world.setTile(clearSpot.x, clearSpot.y, T.DIRT, null, this);
-        this.commitWorkErrand(world, 'civic_moot', 90);
+        this.commitWorkErrand(world, 'civic_moot', 120);
         this.action = 'Clearing Town Hall site';
         this._didStationaryWork = true;
         this.moveCooldown = 3;
         return true;
       }
       if (this.moveAdjacentTo(world, clearSpot.x, clearSpot.y)) {
-        this.commitWorkErrand(world, 'civic_moot', 90);
+        this.commitWorkErrand(world, 'civic_moot', 120);
         this.action = 'Heading to clear Town Hall site';
         return true;
       }
@@ -1939,14 +1951,14 @@ window.Sim = window.Sim || {};
       if (inReach) {
         world.setTile(nextWall.x, nextWall.y, nextWall.wantType, null, this);
         this.inventory[nextWall.mat]--;
-        this.commitWorkErrand(world, 'civic_moot', 90);
+        this.commitWorkErrand(world, 'civic_moot', 120);
         this.action = 'Building Grand Town Hall walls';
         this._didStationaryWork = true;
         this.moveCooldown = 3;
         return true;
       }
       if (this.moveAdjacentTo(world, nextWall.x, nextWall.y)) {
-        this.commitWorkErrand(world, 'civic_moot', 90);
+        this.commitWorkErrand(world, 'civic_moot', 120);
         this.action = 'Heading to build Town Hall walls';
         return true;
       }
@@ -1996,14 +2008,14 @@ window.Sim = window.Sim || {};
           world.grid[nextFurn.y][nextFurn.x].lampLit = true;
         }
         this.inventory[nextFurn.mat]--;
-        this.commitWorkErrand(world, 'civic_moot', 90);
+        this.commitWorkErrand(world, 'civic_moot', 120);
         this.action = nextFurn.action;
         this._didStationaryWork = true;
         this.moveCooldown = 3;
         return true;
       }
       if (this.moveAdjacentTo(world, nextFurn.x, nextFurn.y)) {
-        this.commitWorkErrand(world, 'civic_moot', 90);
+        this.commitWorkErrand(world, 'civic_moot', 120);
         this.action = nextFurn.action;
         return true;
       }
@@ -2158,7 +2170,7 @@ window.Sim = window.Sim || {};
 
     const doorStand = this.findGaolWorkStandTile(world, mp, mp.doorX, mp.doorY, true) || { x: mp.stoopX, y: mp.stoopY };
     if (this.moveToward(world, doorStand.x, doorStand.y)) {
-      this.commitWorkErrand(world, 'civic_moot', 90, 'civic_moot', doorStand.x, doorStand.y);
+      this.commitWorkErrand(world, 'civic_moot', 120, 'civic_moot', doorStand.x, doorStand.y);
       this.action = 'Heading to hang Town Hall door';
       return true;
     }
@@ -2266,7 +2278,8 @@ window.Sim = window.Sim || {};
               continue;
             }
             const distHub = Math.abs(doorX - hubX) + Math.abs(doorY - hubY);
-            const sc = (bw * bh) - clearPen - distHub * 0.8 + zBhBonus;
+            const spreadB = world.scoreZoneSpreadBonus ? world.scoreZoneSpreadBonus(x0, y0, bw, bh, npcs) : 0;
+            const sc = (bw * bh) - clearPen - distHub * 0.45 + zBhBonus + spreadB;
             if (sc > bestScore) {
               bestScore = sc;
               best = {

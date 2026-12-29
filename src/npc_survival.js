@@ -75,8 +75,16 @@ Object.assign(Sim.NPC.prototype, {
     const isCriticalHunger = this.hunger < 25;
     const cfAllowHighTier = this.isCommonfolk && (isCriticalHunger || (this.hunger <= 24 &&
       (!this.hasAccessibleBerryStaple || !this.hasAccessibleBerryStaple(world))));
-    const mcAllowRawBerries = !this.isCommonfolk && (isCriticalHunger || (this.hunger <= 28 &&
-      (!this.hasAccessibleHighTierFood || !this.hasAccessibleHighTierFood(world))));
+    const wStats = (world && world.stats) ? world.stats : null;
+    const dryAndHighTierTotal = wStats
+      ? ((wStats.storedRations || 0) + (wStats.storedSmokedMeat || 0) + (wStats.storedSmokedFish || 0) + (wStats.storedGrain || 0))
+      : 0;
+    const winterNoDry = Boolean(world && world.season === 'Winter' && (!wStats || (wStats.storedRations || 0) <= 0));
+    const mcAllowRawBerries = !this.isCommonfolk && (
+      isCriticalHunger ||
+      (this.hunger <= 58 && (winterNoDry || dryAndHighTierTotal <= 4)) ||
+      (this.hunger <= 42 && (!this.hasAccessibleHighTierFood || !this.hasAccessibleHighTierFood(world)))
+    );
 
     const hasEligibleFoodInStore = (tile, allowNonFriendlyGrainMeat, sx = -1, sy = -1) => {
       const st = tile && tile.storage;
@@ -114,7 +122,8 @@ Object.assign(Sim.NPC.prototype, {
     if (!storePos && !this.isExiled && this.hunger < emergencyReliefCut) {
       storePos = this.findNearestReachableStorage(world, isStarvingEmergency ? 68 : 36, (tile, sx, sy) => {
         if (!hasEligibleFoodInStore(tile, isStarvingEmergency, sx, sy)) return false;
-        if (tile.type !== T.STONE_GRANARY && tile.type !== T.WOOD_CRATE && tile.type !== T.DRYING_RACK) return false;
+        if (tile.type !== T.STONE_GRANARY && tile.type !== T.WOOD_CRATE && tile.type !== T.DRYING_RACK &&
+            tile.type !== T.SMOKEHOUSE && tile.type !== T.STOREHOUSE) return false;
         const oid = tile.storage.ownerId;
         const ownerNpc = (oid > 0 && npcs) ? npcs[oid - 1] : null;
         if (ownerNpc && ownerNpc.alive && ownerNpc.isExiled) return false;
@@ -559,24 +568,29 @@ Object.assign(Sim.NPC.prototype, {
       return false;
     }
     if (this.inventory.berries >= 2) {
-      // 1. Load a friendly Drying Rack with open capacity (Commonfolk & Provisioners load racks immediately down to 1 meal berry!)
+      // 1. Load a friendly Drying Rack or Smokehouse with open capacity (surplus raw food > 100 unlocks all adults to pitch in!)
+      const stAllPre = world.stats || {};
+      const rawSurplusPre = (stAllPre.storedBerries || 0) + (stAllPre.storedRawMeat || 0) + (stAllPre.storedRawFish || 0);
+      const highRawBacklog = rawSurplusPre > 100;
       const allowRackLoad = this.isCommonfolk || this.calling === 'Provisioner' ||
+        highRawBacklog ||
         (this.memory.spoilAwareness >= 0.35 && this.inventory.berries > 2);
       if (allowRackLoad &&
           world.tickCount >= (this._rackCooldownUntil || 0) &&
           !this.isIntentBlocked(world, 'hang_rack') &&
           !this.isActionBlocked(world, 'Taking berries to drying rack')) {
         const rack = this.findHomeAnchoredStorage(world, (tile, sx, sy) => {
-          if (tile.type !== T.DRYING_RACK || !this.isFriendlyStorage(world, tile, sx, sy)) return false;
+          if ((tile.type !== T.DRYING_RACK && tile.type !== T.SMOKEHOUSE) || !this.isFriendlyStorage(world, tile, sx, sy)) return false;
           const st = tile.storage;
           return (st.berries + st.rations) < tile.type.cap;
         }, 48);
         if (rack) {
           const d = Math.abs(rack.x - this.x) + Math.abs(rack.y - this.y);
           if (d <= 1) {
-            const st = world.grid[rack.y][rack.x].storage;
+            const rTile = world.grid[rack.y][rack.x];
+            const st = rTile.storage;
             if (!st.ownerId) st.ownerId = this.id;
-            const space = T.DRYING_RACK.cap - (st.berries + st.rations);
+            const space = rTile.type.cap - (st.berries + st.rations);
             const give = Math.min(space, this.inventory.berries - 1);
             if (give > 0) {
               this.inventory.berries = Math.max(0, (this.inventory.berries || 0) - give);
@@ -586,7 +600,7 @@ Object.assign(Sim.NPC.prototype, {
               const edibleAll = (stAll.storedBerries || 0) + (stAll.storedRations || 0) + (stAll.storedGrain || 0) + (stAll.storedSmokedMeat || 0);
               const popEst = Math.max(1, (this._npcs && this._npcs.length) || 1);
               const lowWinterReserves = (edibleAll / popEst) < 10.0;
-              this._rackCooldownUntil = world.tickCount + ((lowWinterReserves && (this.hasTrait('smokemaster') || this.calling === 'Provisioner')) ? 24 : 150);
+              this._rackCooldownUntil = world.tickCount + ((highRawBacklog || (lowWinterReserves && (this.hasTrait('smokemaster') || this.calling === 'Provisioner'))) ? 24 : 150);
               if (this.hasTrait('smokemaster') || this.calling === 'Provisioner') {
                 st.smokemasterUntil = world.tickCount + 300;
                 if (!lowWinterReserves) {
@@ -743,7 +757,8 @@ Object.assign(Sim.NPC.prototype, {
                     this._tendCuringCooldownUntil = world.tickCount + 180;
                   } else {
                     let relightSafe = !(world.roadGrid && world.roadGrid[fireSpot.y * world.w + fireSpot.x] > 0) &&
-                      !(world.isTileInCemeteryZone && world.isTileInCemeteryZone(fireSpot.x, fireSpot.y, true));
+                      !(world.isTileInCemeteryZone && world.isTileInCemeteryZone(fireSpot.x, fireSpot.y, true)) &&
+                      (!world.canPlaceOutdoorCampfireAt || world.canPlaceOutdoorCampfireAt(fireSpot.x, fireSpot.y));
                     if (relightSafe && world._zonedTileCount > 0 && world.zoneGrid) {
                       const rz = world.zoneGrid[fireSpot.y * world.w + fireSpot.x];
                       if (rz === 1 || rz === 2 || rz === 4 || rz === 5) relightSafe = false;
@@ -943,7 +958,8 @@ Object.assign(Sim.NPC.prototype, {
         const isValidCuringFireSpot = (fx, fy) => {
           if (!world.inBounds(fx, fy)) return false;
           const ft = world.grid[fy][fx];
-          if (!ft || ft.isIndoors || (world.roomGrid && world.roomGrid[fy * world.w + fx] > 0) || ft.onFire) return false;
+          if (!ft || ft.frontierLocked || ft.isIndoors || (world.roomGrid && world.roomGrid[fy * world.w + fx] > 0) || ft.onFire) return false;
+          if (world.canPlaceOutdoorCampfireAt && !world.canPlaceOutdoorCampfireAt(fx, fy)) return false;
           if (ft.type !== T.GRASS && ft.type !== T.DIRT && ft.type !== T.ASH) return false;
           if (world.roadGrid && world.roadGrid[fy * world.w + fx] > 0) return false;
           if (world.isTileInBoardingHallZone && world.isTileInBoardingHallZone(fx, fy, 4, 5)) return false;
@@ -1280,6 +1296,7 @@ Object.assign(Sim.NPC.prototype, {
     if (!world.inBounds(tx, ty)) return false;
     const T = Sim.CONFIG.TILES;
     const tile = world.grid[ty][tx];
+    if (!tile || tile.frontierLocked) return false;
     if (world.isPlayerPlacedPropTile && world.isPlayerPlacedPropTile(tile)) return false;
     if (world.roadGrid && world.roadGrid[ty * world.w + tx] > 0) return false;
     if (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(tx, ty)) return false;
@@ -1416,6 +1433,7 @@ Object.assign(Sim.NPC.prototype, {
         if (tx === this.x && ty === this.y && this.inventory[matName] >= cost) return false;
         if (this.isSpotClaimedByOtherBuilder(world, this._npcs, tx, ty)) return false;
         const tile = world.grid[ty][tx];
+    if (!tile || tile.frontierLocked) return false;
         if (structType === T.DRYING_RACK) {
           if (tile.isIndoors || (world.roomGrid && world.roomGrid[ty * world.w + tx] > 0)) return false;
           if (world.isTileInBoardingHallZone && world.isTileInBoardingHallZone(tx, ty, 3, 4)) return false;
@@ -1442,6 +1460,7 @@ Object.assign(Sim.NPC.prototype, {
               const ty = camp.y + dy;
               if (!world.inBounds(tx, ty)) continue;
               const tile = world.grid[ty][tx];
+    if (!tile || tile.frontierLocked) return false;
               if (tile && tile.isIndoors && tile.roomId === this.homeRoomId && isOkStorageTile(tx, ty, true)) {
                 spot = { x: tx, y: ty };
               }
@@ -1458,6 +1477,7 @@ Object.assign(Sim.NPC.prototype, {
             const rOff = ty * world.w;
             for (let tx = 1; tx < world.w - 1; tx++) {
               const tile = world.grid[ty][tx];
+    if (!tile || tile.frontierLocked) return false;
               if (!tile || tile.onFire || tile.isIndoors) continue;
               const zVal = zg[rOff + tx];
               if (zVal === 3) {
@@ -1560,6 +1580,39 @@ Object.assign(Sim.NPC.prototype, {
         this.blacklistTarget(world, spot.x, spot.y, 150);
         this.clearWorkErrand('camp_storage');
         return false;
+      }
+      // v2.9.5: Enforce per-estate WOOD_CRATE cap (max 3, never add if an empty crate exists in same building)
+      if (!oldStorage && structType === T.WOOD_CRATE) {
+        const sIdx = spot.y * world.w + spot.x;
+        let eid = (world.structureEstateGrid && world.structureEstateGrid[sIdx]) || 0;
+        if (!eid && spotTile.roomId > 0 && world.getEstateIdForRoom) eid = world.getEstateIdForRoom(spotTile.roomId) || 0;
+        if (eid > 0) {
+          const estObj = world.getEstateById ? world.getEstateById(eid) : null;
+          let crateCnt = 0;
+          let emptyCrateCnt = 0;
+          if (estObj && estObj.roomIds && world.getRoomById) {
+            for (let ri = 0; ri < estObj.roomIds.length; ri++) {
+              const rm = world.getRoomById(estObj.roomIds[ri]);
+              if (!rm) continue;
+              for (let ry = rm.minY; ry <= rm.maxY; ry++) {
+                const row = world.grid[ry];
+                if (!row) continue;
+                for (let rx = rm.minX; rx <= rm.maxX; rx++) {
+                  const rt = row[rx];
+                  if (rt && rt.type === T.WOOD_CRATE) {
+                    crateCnt++;
+                    if (rt.storage && (world.getStorageUsed ? world.getStorageUsed(rt.storage) : 0) <= 0) emptyCrateCnt++;
+                  }
+                }
+              }
+            }
+          }
+          if (crateCnt >= 3 || emptyCrateCnt > 0) {
+            this.blacklistTarget(world, spot.x, spot.y, 240);
+            this.clearWorkErrand('camp_storage');
+            return false;
+          }
+        }
       }
       world.setTile(spot.x, spot.y, structType, oldStorage, this);
       const newStore = world.grid[spot.y][spot.x].storage;
@@ -1931,6 +1984,28 @@ Object.assign(Sim.NPC.prototype, {
     const validSurface = ft.type === T.GRASS || ft.type === T.DIRT || ft.type === T.ASH || (ft.isIndoors && ft.type.isFloor);
     if (!validSurface) return false;
     const wasIndoors = Boolean(ft.isIndoors);
+    // v2.9.4 / v2.9.5: Unified outdoor campfire check (2-tile wood/door clearance, max 2 per 10x10 window, max 2 in Craft zone)
+    if (!wasIndoors) {
+      if (world.canPlaceOutdoorCampfireAt) {
+        if (!world.canPlaceOutdoorCampfireAt(fx, fy)) return false;
+      } else {
+        for (let cdy = -2; cdy <= 2; cdy++) {
+          const ny = fy + cdy;
+          if (ny < 0 || ny >= world.h) continue;
+          for (let cdx = -2; cdx <= 2; cdx++) {
+            const nx = fx + cdx;
+            if (nx < 0 || nx >= world.w) continue;
+            const nt = world.grid[ny][nx];
+            const ntp = nt && nt.type;
+            if (!ntp) continue;
+            if (ntp === T.WOOD_WALL || ntp === T.HARDWOOD_WALL || Sim.isAnyDoorTile(ntp) ||
+                (world.roomGrid && world.roomGrid[ny * world.w + nx] > 0)) {
+              return false;
+            }
+          }
+        }
+      }
+    }
     if (!wasIndoors && this.memory.fireFear >= 0.35) {
       this.clearGrassRing(world, fx, fy, 1);
     }
@@ -2432,6 +2507,7 @@ Object.assign(Sim.NPC.prototype, {
       }
       const emberClear = (fx, fy, rad) => {
         if (world.isTileEmberClear && !world.isTileEmberClear(fx, fy)) return false;
+        if (world.canPlaceOutdoorCampfireAt && !world.canPlaceOutdoorCampfireAt(fx, fy)) return false;
         const scanR = Math.max(rad, 3);
         for (let cdy = -scanR; cdy <= scanR; cdy++) {
           for (let cdx = -scanR; cdx <= scanR; cdx++) {
@@ -3703,8 +3779,9 @@ Object.assign(Sim.NPC.prototype, {
       ft.blazeId = 0;
       ft.onFire = false;
       if (world.fireSmolderGrid) world.fireSmolderGrid[fy * world.w + fx] = 0;
-      if (world.fireDampGrid && world.fireDampGrid[fy * world.w + fx] < 90) {
-        world.fireDampGrid[fy * world.w + fx] = 90;
+      const stompEmberCd = (Sim.CONFIG && Sim.CONFIG.EMBER_IGNITION_COOLDOWN) || 660;
+      if (world.fireDampGrid && world.fireDampGrid[fy * world.w + fx] < stompEmberCd) {
+        world.fireDampGrid[fy * world.w + fx] = stompEmberCd;
       }
       ft.temp = Math.min(ft.temp, 45);
       if (wasBurningGrass) {
@@ -5279,28 +5356,46 @@ Object.assign(Sim.NPC.prototype, {
     const D4 = Sim.NPCHelpers.DIRS_4;
     let best = null;
     let bestSc = -9999;
-    for (let si = 0; si < shoals.length; si++) {
-      const sh = shoals[si];
-      if (!sh || !sh.active) continue;
-      for (let dy = -2; dy <= 2; dy++) {
-        for (let dx = -2; dx <= 2; dx++) {
-          const wx = sh.x + dx;
-          const wy = sh.y + dy;
-          if (!world.inBounds(wx, wy) || world.grid[wy][wx].type !== T.WATER) continue;
-          if (world.isNearBridgeSpan && world.isNearBridgeSpan(wx, wy, 2)) continue;
-          let tooClose = false;
-          for (let ti = 0; ti < traps.length; ti++) {
-            if (Math.max(Math.abs(traps[ti].x - wx), Math.abs(traps[ti].y - wy)) < 5) { tooClose = true; break; }
-          }
-          if (tooClose) continue;
-          for (let k = 0; k < 4; k++) {
-            const lx = wx + D4[k][0];
-            const ly = wy + D4[k][1];
-            if (!world.inBounds(lx, ly)) continue;
-            const lt = world.grid[ly][lx];
-            if (!lt || lt.isIndoors || !lt.type.walkable || lt.type === T.WATER || world.isHardNaturalObstacle(lt.type)) continue;
-            const sc = 40 - Math.abs(wx - this.x) * 0.4 - Math.abs(wy - this.y) * 0.4;
-            if (sc > bestSc) { bestSc = sc; best = { wx, wy, lx, ly }; }
+    // v2.9.4: Reuse locked fish-trap target so Hunters commit to finishing placement before patrolling
+    if (this._actLockDomain === 'fish_trap' && world.tickCount < (this._actLockUntil || 0) &&
+        this._fishTrapWx >= 0 && this._fishTrapWy >= 0 && this._fishTrapLx >= 0 && this._fishTrapLy >= 0) {
+      if (world.inBounds(this._fishTrapWx, this._fishTrapWy) && world.inBounds(this._fishTrapLx, this._fishTrapLy)) {
+        const wTileL = world.grid[this._fishTrapWy][this._fishTrapWx];
+        const lTileL = world.grid[this._fishTrapLy][this._fishTrapLx];
+        if (wTileL && wTileL.type === T.WATER && lTileL && !lTileL.isIndoors && lTileL.type.walkable &&
+            lTileL.type !== T.WATER && !world.isHardNaturalObstacle(lTileL.type)) {
+          best = { wx: this._fishTrapWx, wy: this._fishTrapWy, lx: this._fishTrapLx, ly: this._fishTrapLy };
+        }
+      }
+      if (!best) {
+        if (this.clearActivityLock) this.clearActivityLock('fish_trap');
+        this._fishTrapWx = -1;
+      }
+    }
+    if (!best) {
+      for (let si = 0; si < shoals.length; si++) {
+        const sh = shoals[si];
+        if (!sh || !sh.active) continue;
+        for (let dy = -2; dy <= 2; dy++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            const wx = sh.x + dx;
+            const wy = sh.y + dy;
+            if (!world.inBounds(wx, wy) || world.grid[wy][wx].type !== T.WATER) continue;
+            if (world.isNearBridgeSpan && world.isNearBridgeSpan(wx, wy, 2)) continue;
+            let tooClose = false;
+            for (let ti = 0; ti < traps.length; ti++) {
+              if (Math.max(Math.abs(traps[ti].x - wx), Math.abs(traps[ti].y - wy)) < 5) { tooClose = true; break; }
+            }
+            if (tooClose) continue;
+            for (let k = 0; k < 4; k++) {
+              const lx = wx + D4[k][0];
+              const ly = wy + D4[k][1];
+              if (!world.inBounds(lx, ly)) continue;
+              const lt = world.grid[ly][lx];
+              if (!lt || lt.isIndoors || !lt.type.walkable || lt.type === T.WATER || world.isHardNaturalObstacle(lt.type)) continue;
+              const sc = 40 - Math.abs(wx - this.x) * 0.4 - Math.abs(wy - this.y) * 0.4;
+              if (sc > bestSc) { bestSc = sc; best = { wx, wy, lx, ly }; }
+            }
           }
         }
       }
@@ -5316,6 +5411,8 @@ Object.assign(Sim.NPC.prototype, {
       }
       this.inventory.wood -= 2;
       world._landCompDirty = true;
+      if (this.clearActivityLock) this.clearActivityLock('fish_trap');
+      this._fishTrapWx = -1;
       this.action = 'Set wicker fish trap!';
       if (log) log(`${this.name} set a Wicker Fish Trap at (${best.wx},${best.wy}).`, 'build', { pos: [best.wx, best.wy], npcId: this.id });
       this._didStationaryWork = true;
@@ -5323,9 +5420,17 @@ Object.assign(Sim.NPC.prototype, {
       return true;
     }
     if (this.moveToward(world, best.lx, best.ly)) {
+      this._fishTrapWx = best.wx;
+      this._fishTrapWy = best.wy;
+      this._fishTrapLx = best.lx;
+      this._fishTrapLy = best.ly;
+      this._hunterPatrolTarget = null;
+      if (this.setActivityLock) this.setActivityLock('fish_trap', world.tickCount + 80, best.lx, best.ly, 'Heading to set fish trap');
       this.action = 'Heading to set fish trap';
       return true;
     }
+    if (this.clearActivityLock) this.clearActivityLock('fish_trap');
+    this._fishTrapWx = -1;
     return false;
   },
 

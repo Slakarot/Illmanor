@@ -513,13 +513,20 @@ window.Sim = window.Sim || {};
                   }
                   if (blocksShelf) continue;
                 }
-                // Score workstations farthest from household beds & away from top-left bed corner
+                // v2.9.6: Prefer wall-hugging slots with 1-tile hearth clearance & multi-room distribution
                 let minBedD = 6;
                 for (let bi = 0; bi < roomBeds.length; bi++) {
                   const bd = Math.abs(roomBeds[bi][0] - x) + Math.abs(roomBeds[bi][1] - y);
                   if (bd < minBedD) minBedD = bd;
                 }
-                const cSc = minBedD * 6 + ((x === rm.minX && y === rm.minY) ? -4 : 0) + (x === rm.maxX ? 3 : 0);
+                const adjWallsL = world.countAdjacentWalls ? world.countAdjacentWalls(x, y) : 0;
+                let nearHearthL = false;
+                for (let hk = 0; hk < 4; hk++) {
+                  const hx = x + DIRS_4[hk][0];
+                  const hy = y + DIRS_4[hk][1];
+                  if (world.inBounds(hx, hy) && world.grid[hy][hx].type === T.HEARTH) { nearHearthL = true; break; }
+                }
+                const cSc = minBedD * 6 + (adjWallsL >= 1 ? 10 : -4) + (nearHearthL ? -10 : 8) + ((x === rm.minX && y === rm.minY) ? -2 : 0);
                 if (cSc > candScore) {
                   candScore = cSc;
                   candidate = { x, y };
@@ -535,6 +542,21 @@ window.Sim = window.Sim || {};
             if (sameDiscCount > 0 && otherDiscCount === 0) sc += 40;
             if (pass === 0) sc += 10;
             sc -= otherDiscCount * 20;
+            sc -= (sameDiscCount + otherDiscCount) * 5;
+            if (est.roomIds.length > 1) {
+              for (let dyD = -1; dyD <= 1; dyD++) {
+                const dny = rm.minY + dyD;
+                for (let dxD = rm.minX - 1; dxD <= rm.maxX + 1; dxD++) {
+                  if (!world.inBounds(dxD, dny)) continue;
+                  const dtD = world.grid[dny][dxD];
+                  if (dtD && Sim.isAnyDoorTile(dtD.type) && dtD.doorRoomId === rm.id && dtD.doorRoomIdB === 0) {
+                    sc -= 6;
+                    dyD = 99;
+                    break;
+                  }
+                }
+              }
+            }
             sc += candScore;
             if (sc > bestScore) {
               bestScore = sc;
@@ -599,6 +621,19 @@ window.Sim = window.Sim || {};
 
       const T = Sim.CONFIG.TILES;
       const targetTileType = isSleuth ? T.CASE_LEDGER : T.SEED_LEDGER;
+      // v2.9.5: Town-wide cap of 1 per unique specialist ledger desk — reclaim existing instead of building duplicates
+      const existingUnique = world.findExistingUniqueStation ? world.findExistingUniqueStation(targetTileType) : null;
+      if (existingUnique && existingUnique.tile) {
+        const et = existingUnique.tile;
+        if (!et.ledgerOwnerId || !world.isSpecialistPropOwnerActive || !world.isSpecialistPropOwnerActive(targetTileType, et.ledgerOwnerId)) {
+          et.ledgerOwnerId = this.id;
+        }
+        et.ledgerAuthorId = this.id;
+        et.ledgerAuthorName = this.name;
+        this._ledgerCraftPool = { role: '', stone: 0, wood: 0 };
+        this.clearWorkErrand('eureka_ledger');
+        return false;
+      }
       const existingLedger = world.findAccessibleSpecialistProp
         ? world.findAccessibleSpecialistProp(this, targetTileType, npcs)
         : null;
@@ -1057,10 +1092,21 @@ window.Sim = window.Sim || {};
       const myToolRank = (Sim.CONFIG.TOOLS[this.tool] && Sim.CONFIG.TOOLS[this.tool].rank) || 0;
       if (myToolRank < 2 && this.tryCraftTool(world, emitLog)) return true;
 
-      const bloomery = this.findBlacksmithStation(world, T.BLOOMERY, 36);
-      const anvil = this.findBlacksmithStation(world, T.ANVIL, 36);
+      const bloomery = this.findBlacksmithStation(world, T.BLOOMERY, 36) || (world.findExistingUniqueStation && world.findExistingUniqueStation(T.BLOOMERY));
+      const anvil = this.findBlacksmithStation(world, T.ANVIL, 36) || (world.findExistingUniqueStation && world.findExistingUniqueStation(T.ANVIL));
       const armory = this.findBlacksmithStation(world, T.ARMORY_RACK, 36);
-      const forgeLedger = this.findBlacksmithStation(world, T.FORGE_LEDGER, 36);
+      const forgeLedger = this.findBlacksmithStation(world, T.FORGE_LEDGER, 36) || (world.findExistingUniqueStation && world.findExistingUniqueStation(T.FORGE_LEDGER));
+      // v2.9.5: Reclaim unowned/orphaned existing unique Blacksmith stations so town cap stays strictly 1
+      if (bloomery && bloomery.tile && (!bloomery.tile.forgeOwnerId || (world.isSpecialistPropOwnerActive && !world.isSpecialistPropOwnerActive(T.BLOOMERY, bloomery.tile.forgeOwnerId)))) {
+        bloomery.tile.forgeOwnerId = this.id;
+      }
+      if (anvil && anvil.tile && (!anvil.tile.forgeOwnerId || (world.isSpecialistPropOwnerActive && !world.isSpecialistPropOwnerActive(T.ANVIL, anvil.tile.forgeOwnerId)))) {
+        anvil.tile.forgeOwnerId = this.id;
+      }
+      if (forgeLedger && forgeLedger.tile && (!forgeLedger.tile.forgeOwnerId || (world.isSpecialistPropOwnerActive && !world.isSpecialistPropOwnerActive(T.FORGE_LEDGER, forgeLedger.tile.forgeOwnerId)))) {
+        forgeLedger.tile.forgeOwnerId = this.id;
+        forgeLedger.tile.ledgerOwnerId = this.id;
+      }
       if (!forgeLedger && this.homeRoomId > 0 && this.tryRelocateOrphanedProp(world, [T.FORGE_LEDGER], null, 1, 2, emitLog)) {
         return true;
       }
@@ -2501,7 +2547,22 @@ window.Sim = window.Sim || {};
         return false;
       };
 
-      // 1. Build missing apothecary stations (single-instance deduplicated!)
+      // 1. Build missing apothecary stations (v2.9.5: town-wide cap of 1 per unique station!)
+      const existingAlembicGlobal = (!alembic && world.findExistingUniqueStation) ? world.findExistingUniqueStation(T.ALEMBIC) : null;
+      if (existingAlembicGlobal && existingAlembicGlobal.tile) {
+        if (!existingAlembicGlobal.tile.alchemyOwnerId || (world.isSpecialistPropOwnerActive && !world.isSpecialistPropOwnerActive(T.ALEMBIC, existingAlembicGlobal.tile.alchemyOwnerId))) {
+          existingAlembicGlobal.tile.alchemyOwnerId = this.id;
+        }
+        alembic = existingAlembicGlobal;
+      }
+      const existingAlchLedgerGlobal = (!ledger && world.findExistingUniqueStation) ? world.findExistingUniqueStation(T.ALCHEMY_LEDGER) : null;
+      if (existingAlchLedgerGlobal && existingAlchLedgerGlobal.tile) {
+        if (!existingAlchLedgerGlobal.tile.alchemyOwnerId || (world.isSpecialistPropOwnerActive && !world.isSpecialistPropOwnerActive(T.ALCHEMY_LEDGER, existingAlchLedgerGlobal.tile.alchemyOwnerId))) {
+          existingAlchLedgerGlobal.tile.alchemyOwnerId = this.id;
+          existingAlchLedgerGlobal.tile.ledgerOwnerId = this.id;
+        }
+        ledger = existingAlchLedgerGlobal;
+      }
       if (!alembic && est) {
         const useIngot = (this.inventory.ingot || 0) >= 1;
         if (useIngot) {

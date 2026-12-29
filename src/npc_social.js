@@ -425,11 +425,24 @@
       if (this.stepExitIndoorsFirst(world, 'Heading outside to play')) return;
     }
 
-    // v2.4.1 / v2.5.1 Starving Child Override (strictly above shelter & shadowing; pulls rawStored berries in winter!)
+    // v2.4.1 / v2.5.1 / v2.9.6f Starving Child Override (hunger < 15 strictly breaks snow shelter!)
     if (this.hunger < 25) {
+      if (this.hunger < 15) {
+        this._shelteringIndoors = false;
+        this._indoorDwellUntil = 0;
+        this._emptyGranaryBackoffUntil = 0;
+        this.warmingUpIndoors = false;
+        this._warmingUp = false;
+        if (Sim.NPCHelpers.countEdibleFood(this.inventory) === 0 && this.freeCarrySpace() <= 0) {
+          if (this.inventory.wood > 0) this.inventory.wood--;
+          else if (this.inventory.stone > 0) this.inventory.stone--;
+          else if ((this.inventory.ore || 0) > 0) this.inventory.ore--;
+        }
+      }
+      if (this.consumeCarriedMeal && this.consumeCarriedMeal(world, this.situation, false)) return;
       if (this.tryEmergencyEatFromInventory && this.tryEmergencyEatFromInventory(world, this.situation, false)) return;
       if (this.withdrawFoodFromStorage && this.withdrawFoodFromStorage(world)) return;
-      if (this.warmth >= 28 && this.seekAndHarvest && this.seekAndHarvest(world, T.BERRY_BUSH, 'Foraging berries', log, true, 16)) return;
+      if ((this.hunger < 15 || this.warmth >= 28) && this.seekAndHarvest && this.seekAndHarvest(world, T.BERRY_BUSH, 'Foraging berries', log, this.hunger >= 15, this.hunger < 15 ? 24 : 16)) return;
     }
 
     // Deposit any extra picked berries into camp storage if holding > 2
@@ -482,7 +495,7 @@
       const lethalWeather = world.weather === 'Snow' || world.ambientTemp <= 0;
       const coldOrStorm = world.weather === 'Rain' || lethalWeather || world.ambientTemp <= 2;
       const onShelterCd = Boolean(Sim.CD && Sim.CD.CHILD_SHELTER !== undefined && this.onCd && this.onCd(Sim.CD.CHILD_SHELTER, world.tickCount));
-      if (coldOrStorm || inSleep || holdingIndoorDwell || (insideEstate && onShelterCd)) {
+      if (this.hunger >= 15 && (coldOrStorm || inSleep || holdingIndoorDwell || (insideEstate && onShelterCd))) {
         if (!insideEstate) {
           // v1.1.6 / v2.4.1: Respect shelter hysteresis so Youth don't U-turn at the doorway
           const urgentChildShelter = inSleep || this.warmth < 42 || lethalWeather;
@@ -2399,7 +2412,12 @@
       } else {
         const hRm = (this.homeRoomId > 0 && world.getRoomById) ? world.getRoomById(this.homeRoomId) : null;
         const boardingHold = Boolean(this.inLodging || (this._actLockDomain === 'boarding_evening' && world.tickCount < (this._actLockUntil || 0)) || (hRm && hRm.isBoardingHallRoom));
-        if (!boardingHold) {
+        const meadHold = Boolean(
+          this._eveningDestKind === 'mead_hall' && world.tickCount < (this._eveningDestUntil || 0) &&
+          world.tavern && world.tavernEstateId > 0 && this.warmth >= 26 && this.hunger >= 32 &&
+          !(world.estateHasBloodiedCorpse && !this.hasTrait('bloodthirsty') && world.estateHasBloodiedCorpse(world.tavernEstateId))
+        );
+        if (!boardingHold && !meadHold) {
           const anchorX = (hRm && hRm.cx) ? hRm.cx : this.houseX;
           const anchorY = (hRm && hRm.cy) ? hRm.cy : this.houseY;
           const openSpot = (world.findOpenIndoorFloorTile && hRm)
@@ -2408,6 +2426,8 @@
           const destX = openSpot ? openSpot.x : anchorX;
           const destY = openSpot ? openSpot.y : anchorY;
           if (this.moveToward(world, destX, destY)) {
+            this._eveningDestKind = 'home_hearth';
+            this._eveningDestUntil = Math.max(this._eveningDestUntil || 0, world.tickCount + 80);
             this.setActivityLock('dusk_hearth', world.tickCount + 60, destX, destY, 'dusk_hearth');
             this.action = 'Returning to hearth for evening';
             return true;
@@ -2606,7 +2626,12 @@
       } else {
         const hRm = (this.homeRoomId > 0 && world.getRoomById) ? world.getRoomById(this.homeRoomId) : null;
         const boardingHold = Boolean(this.inLodging || (this._actLockDomain === 'boarding_evening' && world.tickCount < (this._actLockUntil || 0)) || (hRm && hRm.isBoardingHallRoom));
-        if (!boardingHold) {
+        const meadHold = Boolean(
+          this._eveningDestKind === 'mead_hall' && world.tickCount < (this._eveningDestUntil || 0) &&
+          world.tavern && world.tavernEstateId > 0 && this.warmth >= 26 && this.hunger >= 32 &&
+          !(world.estateHasBloodiedCorpse && !this.hasTrait('bloodthirsty') && world.estateHasBloodiedCorpse(world.tavernEstateId))
+        );
+        if (!boardingHold && !meadHold) {
           const anchorX = (hRm && hRm.cx) ? hRm.cx : this.houseX;
           const anchorY = (hRm && hRm.cy) ? hRm.cy : this.houseY;
           const openSpot = (world.findOpenIndoorFloorTile && hRm)
@@ -2615,6 +2640,8 @@
           const destX = openSpot ? openSpot.x : anchorX;
           const destY = openSpot ? openSpot.y : anchorY;
           if (this.moveToward(world, destX, destY)) {
+            this._eveningDestKind = 'home_hearth';
+            this._eveningDestUntil = Math.max(this._eveningDestUntil || 0, world.tickCount + 80);
             this.setActivityLock('dusk_hearth', world.tickCount + 60, destX, destY, 'dusk_hearth');
             this._duskStrollUntil = 0;
             this.action = 'Returning to hearth for evening';
@@ -2626,7 +2653,7 @@
 
     const cfCalmOut = this.isCommonfolk && !this._shelteringIndoors &&
       world.hour >= 6.0 && world.hour < 21.0 && world.weather !== 'Snow' && this.warmth >= 55;
-    if (sit.hasHome && !cfCalmOut && (world.season === 'Winter' || world.weather === 'Snow' || world.weather === 'Rain' || this.warmth < 68) &&
+    if (this.hunger >= 15 && sit.hasHome && !cfCalmOut && (world.season === 'Winter' || world.weather === 'Snow' || world.weather === 'Rain' || this.warmth < 68) &&
         this.stepIndoorHomeLife && this.stepIndoorHomeLife(world, npcs, log)) {
       return true;
     }
@@ -2753,10 +2780,11 @@
         !this.hasTrait('bloodthirsty') && world.tavernEstateId > 0 &&
         world.estateHasBloodiedCorpse && world.estateHasBloodiedCorpse(world.tavernEstateId)
       );
-      const civicSpot = (!tavernBloodied && world.tavern && world.tavern.stoopX >= 0 && world.inBounds(world.tavern.stoopX, world.tavern.stoopY))
-        ? { x: world.tavern.stoopX, y: world.tavern.stoopY, label: 'Socializing outside Mead Hall', move: 'Heading to Mead Hall' }
-        : (!tavernBloodied && world.tavern && world.tavern.doorX >= 0 && world.inBounds(world.tavern.doorX, world.tavern.doorY + 1))
-          ? { x: world.tavern.doorX, y: world.tavern.doorY + 1, label: 'Socializing outside Mead Hall', move: 'Heading to Mead Hall' }
+      const homeHearthLock = this._eveningDestKind === 'home_hearth' && world.tickCount < (this._eveningDestUntil || 0);
+      const civicSpot = (!homeHearthLock && !tavernBloodied && world.tavern && world.tavern.stoopX >= 0 && world.inBounds(world.tavern.stoopX, world.tavern.stoopY))
+        ? { x: world.tavern.stoopX, y: world.tavern.stoopY, label: 'Socializing outside Mead Hall', move: 'Heading to Mead Hall', isMeadHall: true }
+        : (!homeHearthLock && !tavernBloodied && world.tavern && world.tavern.doorX >= 0 && world.inBounds(world.tavern.doorX, world.tavern.doorY + 1))
+          ? { x: world.tavern.doorX, y: world.tavern.doorY + 1, label: 'Socializing outside Mead Hall', move: 'Heading to Mead Hall', isMeadHall: true }
           : null;
       const fireSpot = civicSpot || (() => {
         if (world.tickCount < (this._leisureFireScanUntil || 0)) return null;
@@ -2792,12 +2820,20 @@
         const curT = world.inBounds(this.x, this.y) ? world.grid[this.y][this.x] : null;
         if (Math.abs(fireSpot.x - this.x) + Math.abs(fireSpot.y - this.y) <= 2 && fsSameRm &&
             !(curT && curT.type === T.LOFT_STAIRS)) {
+          if (fireSpot.isMeadHall) {
+            this._eveningDestKind = 'mead_hall';
+            this._eveningDestUntil = Math.max(this._eveningDestUntil || 0, world.tickCount + 80);
+          }
           this.action = fireSpot.label;
           this._didStationaryWork = true;
           this.moveCooldown = 6;
           return true;
         }
         if (this.moveToward(world, fsStand.x, fsStand.y)) {
+          if (fireSpot.isMeadHall) {
+            this._eveningDestKind = 'mead_hall';
+            this._eveningDestUntil = Math.max(this._eveningDestUntil || 0, world.tickCount + 80);
+          }
           this.action = fireSpot.move;
           return true;
         }
@@ -3824,6 +3860,10 @@
       }
       return false;
     }
+    if (!inside && !committedVisit && !tavernRoundActive &&
+        this._eveningDestKind === 'home_hearth' && world.tickCount < (this._eveningDestUntil || 0)) {
+      return false;
+    }
     if (!inside && !committedVisit && world.tickCount < (this._tavernCooldownUntil || 0)) return false;
     const curPatrons = world.countTavernPatrons ? world.countTavernPatrons(npcs) : 0;
 
@@ -3869,6 +3909,8 @@
         if (this.setActivityLock && world.tickCount >= (this._actLockUntil || 0)) {
           this.setActivityLock('tavern', Math.max(this._tavernVisitUntil || 0, world.tickCount + 95), destX, destY, 'tavern');
         }
+        this._eveningDestKind = 'mead_hall';
+        this._eveningDestUntil = Math.max(this._eveningDestUntil || 0, world.tickCount + 80);
         this._activeIntentTag = 'tavern';
         this.action = 'Heading to the Tavern';
         return true;
@@ -3880,6 +3922,10 @@
     }
 
     // Inside the Tavern: extend brief stay window if newly arrived, drink mug if thirsty & ale available
+    this._eveningDestKind = 'mead_hall';
+    this._eveningDestUntil = Math.max(this._eveningDestUntil || 0, world.tickCount + 80);
+    if (this.warmth <= 35) this.warmingUpIndoors = true;
+    else if (this.warmth >= 65) this.warmingUpIndoors = false;
     if (world.tickCount >= (this._tavernVisitUntil || 0)) {
       if (this.setActivityLock) {
         this.setActivityLock('tavern', world.tickCount + 85, this.x, this.y, 'tavern');

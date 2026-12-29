@@ -1017,8 +1017,27 @@ Sim.CONFIG.CIVIC_MILESTONES = Object.freeze([
   Object.freeze({ id: 'syndicate_dismantled',  title: 'Broken Underworld (Syndicate)',      reward: 30 })
 ]);
 
-// v2.9.6d: Structured "What's New" patch notes for Main Menu & HUD modal
+// v2.9.6f: Structured "What's New" patch notes for Main Menu & HUD modal
 Sim.PATCH_NOTES = Object.freeze([
+  Object.freeze({
+    version: 'v2.9.6f',
+    title: 'Warmth Hysteresis, Snow-Shelter Hunger Override, Trial Deduplication & Crate-Haul Lock',
+    highlights: Object.freeze([
+      'Warmth & Mead Hall Hysteresis: Added warmingUpIndoors lock (latches <= 25, holds until warmth >= 65 unless critical hunger/danger) so freezing Undertakers and villagers finish warming up before heading back outside, plus an 80-tick Mead Hall vs. home hearth evening commitment lock.',
+      'Snow-Shelter Hunger Override: Critical hunger (< 15) strictly overrides "Sheltering indoors from snow" for both adults and children so starving villagers can fetch and eat stored food during blizzards.',
+      'Theft Trial Deduplication & Nightshade Fix: Added hasPendingArrestOrWarrant() + 600-tick cooldown to evaluateTheftTribunals() so repeat thieves cannot be re-tried while a warrant/escort is active, and linked nightshade_residue forensic anchors strictly to actual victim dosing (never unused vials or Alchemist brewing).',
+      'Wood Depot Pickup Lock: Added stepCommittedMaterialPickup() and withdraw-first ordering in tryBuildStorageStructure() so villagers complete their wood pickup before building Wood Crates without doorway oscillation.'
+    ])
+  }),
+  Object.freeze({
+    version: 'v2.9.6e',
+    title: 'Hotfix — BFS Unreachable Cache, Burial Lock Release & Craft-Zone Fix',
+    highlights: Object.freeze([
+      'Eliminated 4.9s BFS Thrashing: Added a zero-alloc 8-slot negative path cache (invalidated immediately on terrain/Frontier changes via world._pathRev), collapsed moveAdjacentTo() into a single multi-goal BFS pass, and capped BFS node expansions for fast bailouts.',
+      'Burial Lock Release: Undertakers immediately release burialTaskLock and apply a 240-tick cooldown when a corpse, cairn, morgue slab, or burial plot is unreachable or inside a locked Frontier chunk.',
+      'Craft-Zone Placement Fix: Fixed an early return on locked Frontier tile (1,1) inside tryBuildStorageStructure() that blocked drying racks & granaries from building in painted Craft zones, added compact Craft-zone fallback spacing + center pre-filtering to planIndustrialWorkshopSite(), and reset Blacksmith retry cooldown when zoning changes.'
+    ])
+  }),
   Object.freeze({
     version: 'v2.9.6d',
     title: 'Perf Hotfix — Zone Spread Cache & Canvas Readback Warning',

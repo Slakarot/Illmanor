@@ -2920,21 +2920,26 @@ window.Sim = window.Sim || {};
     const tiers = (hasZones && hasCraftTiles) ? ['craft', 'unzoned'] : ['unzoned'];
     const W = this.w;
 
-    const scanTier = (tier, sx0, sy0, sx1, sy1, step) => {
+    const scanTier = (tier, sx0, sy0, sx1, sy1, step, wsPad = 2, alleyPad = 1, allowLotYard = false) => {
       let best = null;
       let bestScore = -99999;
       let evalCount = 0;
-      const MAX_EVALS = 900;
+      const MAX_EVALS = 1200;
+      const halfW = w >> 1;
+      const halfH = h >> 1;
       for (let y0 = sy0; y0 <= sy1 && evalCount < MAX_EVALS; y0 += step) {
         const rowTop = y0 * W;
+        const rowMid = (y0 + halfH) * W;
         const rowBot = (y0 + h - 1) * W;
         for (let x0 = sx0; x0 <= sx1 && evalCount < MAX_EVALS; x0 += step) {
           let zs = null;
           if (hasZones) {
             if (tier === 'craft') {
-              // O(1) corner pre-filter before expensive zone/footprint checks
+              // O(1) corner + center pre-filter so narrow/L-shaped Craft strips are never missed
               const x1c = x0 + w - 1;
-              if (zg[rowTop + x0] !== 3 && zg[rowTop + x1c] !== 3 && zg[rowBot + x0] !== 3 && zg[rowBot + x1c] !== 3) {
+              if (zg[rowTop + x0] !== 3 && zg[rowTop + x1c] !== 3 &&
+                  zg[rowBot + x0] !== 3 && zg[rowBot + x1c] !== 3 &&
+                  zg[rowMid + x0 + halfW] !== 3) {
                 continue;
               }
             }
@@ -2942,10 +2947,10 @@ window.Sim = window.Sim || {};
             if (zs.restricted) continue;
             if (tier === 'craft' && zs.craft <= 0) continue;
           }
-          evalCount++;
           const dist = Math.abs((x0 + 1) - vc.x) + Math.abs((y0 + 1) - vc.y);
           const spreadB = this.scoreZoneSpreadBonus ? this.scoreZoneSpreadBonus(x0, y0, w, h, npcs) : 0;
-          let sc = 100 - dist * (tier === 'craft' ? 0.35 : 1.1) + spreadB;
+          const safeSpread = Number.isFinite(spreadB) ? spreadB : 0;
+          let sc = 100 - dist * (tier === 'craft' ? 0.35 : 1.1) + safeSpread;
           if (tier === 'craft') {
             sc += 80 + zs.craft * 30;
             if (zs.craft === zs.total) sc += 200;
@@ -2953,16 +2958,17 @@ window.Sim = window.Sim || {};
           if (sc <= bestScore) continue;
           if (needSameBank && !this.isSameRiverBank(builderNpc.x, builderNpc.y, x0 + 1, y0 + 1)) continue;
           // Strict v2.8.17 Park/Decor footprint + apron protection
-          if (this.hasPlayerPropInFootprint(x0 - 1, y0 - 1, w + 2, h + 2)) continue;
-          // Clean lane spacing between workshops
+          if (this.hasPlayerPropInFootprint(x0 - alleyPad, y0 - alleyPad, w + alleyPad * 2, h + alleyPad * 2)) continue;
+          // Clean lane spacing between workshops (relaxed to 1 in tight-Craft fallback)
           let nearWorkshop = false;
           for (let wy = y0; wy < y0 + h && !nearWorkshop; wy++) {
             for (let wx = x0; wx < x0 + w; wx++) {
-              if (this.isTileInIndustrialWorkshopZone(wx, wy, 2)) { nearWorkshop = true; break; }
+              if (this.isTileInIndustrialWorkshopZone(wx, wy, wsPad)) { nearWorkshop = true; break; }
             }
           }
           if (nearWorkshop) continue;
-          if (!this.isFootprintClear(x0, y0, w, h, { alleyPad: 1, allowTreesAndBushes: true, npcs })) continue;
+          evalCount++;
+          if (!this.isFootprintClear(x0, y0, w, h, { alleyPad, allowLotYard, allowTreesAndBushes: true, npcs })) continue;
           bestScore = sc;
           best = { x0, y0, w, h, cx: x0 + 1, cy: y0 + 1, kind };
         }
@@ -2979,9 +2985,13 @@ window.Sim = window.Sim || {};
       if (sx0 > sx1 || sy0 > sy1) continue;
       const area = (sx1 - sx0 + 1) * (sy1 - sy0 + 1);
       const step = area > 256 ? 2 : 1;
-      let best = scanTier(tier, sx0, sy0, sx1, sy1, step);
+      let best = scanTier(tier, sx0, sy0, sx1, sy1, step, 2, 1, false);
       if (!best && tier === 'craft' && step > 1) {
-        best = scanTier(tier, sx0, sy0, sx1, sy1, 1);
+        best = scanTier(tier, sx0, sy0, sx1, sy1, 1, 2, 1, false);
+      }
+      // Compact Craft-zone fallback: relax spacing buffers so tight 4x3/5x5 Craft strips still accept workshops
+      if (!best && tier === 'craft') {
+        best = scanTier(tier, sx0, sy0, sx1, sy1, 1, 1, 0, true);
       }
       if (best) return best;
     }
@@ -3172,6 +3182,7 @@ window.Sim = window.Sim || {};
         }
       }
     }
+    this._pathRev = (this._pathRev | 0) + 1;
     return this.unlockedBounds;
   },
 

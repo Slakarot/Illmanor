@@ -261,6 +261,15 @@ window.Sim = window.Sim || {};
     return rows.slice(0, 5);
   },
 
+  matchesNightshadeResidueAnchor(suspect, victimId, killerId = 0) {
+    if (!suspect || (suspect.nightshadeResidueTimer || 0) <= 0) return false;
+    const dosedId = suspect.nightshadeDosedVictimId || 0;
+    if (dosedId <= 0) return false;
+    if (victimId > 0 && dosedId === victimId) return true;
+    if (killerId > 0 && suspect.id === killerId) return true;
+    return false;
+  },
+
   isHardAnchorReason(reason) {
     return reason === 'eyewitness' ||
            reason === 'bloodied_cloak' ||
@@ -407,6 +416,11 @@ window.Sim = window.Sim || {};
     npc.calling = 'Drifter';
     npc.callingLocked = true;
     if (npc.geniusRole) npc.geniusRole = '';
+    npc.warmingUpIndoors = false;
+    npc._eveningDestKind = '';
+    npc._eveningDestUntil = 0;
+    npc._matPickupKey = '';
+    npc._matPickupUntil = 0;
   },
 
   recordCaseAnchor(caseId, suspectId, reason) {
@@ -880,6 +894,11 @@ window.Sim = window.Sim || {};
     convict.isImprisoned = true;
     convict.jailedSinceTick = this.tickCount;
     convict.arrestWantedUntil = 0;
+    convict.warmingUpIndoors = false;
+    convict._eveningDestKind = '';
+    convict._eveningDestUntil = 0;
+    convict._matPickupKey = '';
+    convict._matPickupUntil = 0;
     convict.detainedById = 0;
     convict._escortTicks = 0;
     convict._pendingJailDays = 0;
@@ -2834,6 +2853,21 @@ window.Sim = window.Sim || {};
     }
   },
 
+  hasPendingArrestOrWarrant(npc, npcs) {
+    if (!npc || !npc.alive || npc.isImprisoned || npc.isCondemned || npc.isExiled) return true;
+    if ((npc.detainedById || 0) > 0) return true;
+    if (this.tickCount < (npc.arrestWantedUntil || 0)) return true;
+    if ((npc._pendingJailDays || 0) > 0) return true;
+    if (npc.inPillory || npc.pendingPillory) return true;
+    if (npcs) {
+      for (let i = 0; i < npcs.length; i++) {
+        const o = npcs[i];
+        if (o && o.alive && o.escortPrisonerId === npc.id) return true;
+      }
+    }
+    return false;
+  },
+
   evaluateTheftTribunals(npcs, log) {
     let stillPending = false;
     for (let ti = 0; ti < npcs.length; ti++) {
@@ -2841,6 +2875,11 @@ window.Sim = window.Sim || {};
       if (!thief.alive || thief.isExiled || thief.isCondemned || thief.isImprisoned || thief.getStage() === 'Child') continue;
       const theftCount = thief.witnessedThefts || 0;
       if (theftCount < 3) continue;
+      if (this.hasPendingArrestOrWarrant(thief, npcs)) continue;
+      if (this.tickCount < (thief._theftTrialCooldownUntil || 0)) {
+        stillPending = true;
+        continue;
+      }
 
       let clanAdults = 0;
       let leadAuthority = null;
@@ -2902,11 +2941,13 @@ window.Sim = window.Sim || {};
           overridePillory: true,
           immediate: Boolean(thief.inPillory)
         });
+        thief._theftTrialCooldownUntil = this.tickCount + 600;
         if (this.stats) this.stats.tribunalsCompleted = (this.stats.tribunalsCompleted || 0) + 1;
         if (this.evaluateCivicMilestones) this.evaluateCivicMilestones(npcs, log);
         continue;
       }
 
+      thief._theftTrialCooldownUntil = this.tickCount + 600;
       this.recordUniqueExile(thief, true);
       if (thief.societyId > 0 && thief.societyRank === 'leader' && this.dismantleSociety) {
         this.dismantleSociety(this.getSocietyById(thief.societyId), 'leader_exiled', leadAuthority, npcs, log);

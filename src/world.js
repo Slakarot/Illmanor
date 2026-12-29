@@ -197,6 +197,7 @@ Sim.World = class World {
     this._npcsRef = null;
     this.rooms = [];
     this._roomsRevision = 0;
+    this._pathRev = 0;
     this.estates = [];
     this.gaolEstateId = 0;
     this.gaol = null;
@@ -2657,6 +2658,9 @@ Sim.World = class World {
     if (!this.inBounds(x, y) || !tileDef) return;
     const T = Sim.CONFIG.TILES;
     const prev = (this.grid[y] && this.grid[y][x]) ? this.grid[y][x] : null;
+    if (!prev || prev.type !== tileDef) {
+      this._pathRev = (this._pathRev | 0) + 1;
+    }
     const prevTemp = prev ? prev.temp : this.ambientTemp;
     const prevBarrier = prev ? (this.isEnclosureBarrier(prev.type) || prev.type === T.WATER) : false;
     const nextBarrier = this.isEnclosureBarrier(tileDef) || tileDef === T.WATER;

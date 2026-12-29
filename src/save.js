@@ -659,6 +659,11 @@ window.Sim = window.Sim || {};
       // Forward-compatible v2.0.0i arrest/escort defaults
       n.jailedSinceTick = nd.jailedSinceTick ?? 0;
       n.arrestWantedUntil = nd.arrestWantedUntil ?? 0;
+      n.nightshadeResidueTimer = nd.nightshadeResidueTimer ?? 0;
+      n.nightshadeDosedVictimId = nd.nightshadeDosedVictimId ?? 0;
+      n.nightshadeDosedTick = nd.nightshadeDosedTick ?? 0;
+      n.warmingUpIndoors = Boolean(nd.warmingUpIndoors ?? false);
+      n._theftTrialCooldownUntil = nd._theftTrialCooldownUntil ?? 0;
       n.detainedById = nd.detainedById ?? 0;
       n.escortPrisonerId = nd.escortPrisonerId ?? 0;
       n._escortTicks = nd._escortTicks ?? 0;

@@ -921,13 +921,18 @@ window.Sim = window.Sim || {};
         let bestUnzWX = -1, bestUnzWY = -1, bestUnzWD = Infinity;
         let bestFbX = -1, bestFbY = -1, bestFbD = Infinity;
         const zg = world.zoneGrid;
-        for (let fy = 1; fy < world.h - 1; fy++) {
+        const ubY = world.unlockedBounds || { minX: 1, minY: 1, maxX: world.w - 1, maxY: world.h - 1 };
+        const fyMin = Math.max(1, ubY.minY | 0);
+        const fyMax = Math.min(world.h - 1, ubY.maxY | 0);
+        const fxMin = Math.max(1, ubY.minX | 0);
+        const fxMax = Math.min(world.w - 1, ubY.maxX | 0);
+        for (let fy = fyMin; fy < fyMax; fy++) {
           const rOff = fy * world.w;
-          for (let fx = 1; fx < world.w - 1; fx++) {
+          for (let fx = fxMin; fx < fxMax; fx++) {
             const d = Math.abs(fx - cx) + Math.abs(fy - cy);
             if (d < 2) continue;
             const ft = world.grid[fy][fx];
-            if (!ft || ft.isIndoors || ft.onFire) continue;
+            if (!ft || ft.frontierLocked || ft.isIndoors || ft.onFire) continue;
             if (ft.type !== T.GRASS && ft.type !== T.DIRT && ft.type !== T.ASH) continue;
             const zv = zg[rOff + fx];
             if (zv === 3) {
@@ -1119,6 +1124,11 @@ window.Sim = window.Sim || {};
 
       // 1. Construct Basic 4x3 Blacksmith's Smithy workshop in Craft Zone (unzoned fallback; bare bloomery if no 4x3 fits)
       if (!bloomery) {
+        const curZonedCount = world._zonedTileCount | 0;
+        if (this._smithyLastZonedCount !== curZonedCount) {
+          this._smithyLastZonedCount = curZonedCount;
+          this._smithyPlanRetryTick = 0;
+        }
         let smithySite = null;
         const cachedSmithy = this._smithySite;
         if (cachedSmithy && cachedSmithy.kind === 'smithy' &&

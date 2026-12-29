@@ -281,17 +281,92 @@ Object.assign(Sim.NPC.prototype, {
       }
       st[matKey] -= take;
       this.inventory[matKey] = (this.inventory[matKey] || 0) + take;
+      this._matPickupKey = '';
+      this._matPickupNeed = 0;
+      this._matPickupX = -1;
+      this._matPickupY = -1;
+      this._matPickupUntil = 0;
       this.action = matKey === 'stone' ? 'Drawing stone from depot' : 'Fetching firewood from depot';
       this._didStationaryWork = true;
       this.moveCooldown = 3;
       return true;
     }
     if (!this.moveAdjacentTo(world, storePos.x, storePos.y)) {
+      this._matPickupKey = '';
+      this._matPickupNeed = 0;
+      this._matPickupX = -1;
+      this._matPickupY = -1;
+      this._matPickupUntil = 0;
       this.blacklistTarget(world, storePos.x, storePos.y, 120);
       return false;
     }
+    this._matPickupKey = matKey;
+    this._matPickupNeed = (this.inventory[matKey] || 0) + Math.min(needed, this.freeCarrySpace());
+    this._matPickupX = storePos.x;
+    this._matPickupY = storePos.y;
+    this._matPickupUntil = world.tickCount + 75;
     this.action = matKey === 'stone' ? 'Heading to stone depot' : 'Heading to wood depot';
     return true;
+  },
+
+  stepCommittedMaterialPickup(world) {
+    const key = this._matPickupKey;
+    if (!key || !world || world.tickCount >= (this._matPickupUntil || 0)) {
+      this._matPickupKey = '';
+      this._matPickupNeed = 0;
+      this._matPickupX = -1;
+      this._matPickupY = -1;
+      this._matPickupUntil = 0;
+      return false;
+    }
+    if ((this.inventory[key] || 0) >= (this._matPickupNeed || 1) || this.freeCarrySpace() <= 0) {
+      this._matPickupKey = '';
+      this._matPickupNeed = 0;
+      this._matPickupX = -1;
+      this._matPickupY = -1;
+      this._matPickupUntil = 0;
+      return false;
+    }
+    const sx = this._matPickupX;
+    const sy = this._matPickupY;
+    if (!world.inBounds(sx, sy)) {
+      this._matPickupKey = '';
+      this._matPickupUntil = 0;
+      return false;
+    }
+    const T = Sim.CONFIG.TILES;
+    const tile = world.grid[sy][sx];
+    if (!tile || (tile.type !== T.WOOD_CRATE && tile.type !== T.STONE_GRANARY) ||
+        !tile.storage || (tile.storage[key] || 0) < 1 || !this.isFriendlyStorage(world, tile, sx, sy)) {
+      this._matPickupKey = '';
+      this._matPickupUntil = 0;
+      return false;
+    }
+    const d = Math.abs(sx - this.x) + Math.abs(sy - this.y);
+    if (d <= 1) {
+      const rem = Math.max(1, (this._matPickupNeed || 1) - (this.inventory[key] || 0));
+      const take = Math.min(rem, this.freeCarrySpace(), tile.storage[key] || 0);
+      this._matPickupKey = '';
+      this._matPickupNeed = 0;
+      this._matPickupX = -1;
+      this._matPickupY = -1;
+      this._matPickupUntil = 0;
+      if (take <= 0) return false;
+      tile.storage[key] -= take;
+      this.inventory[key] = (this.inventory[key] || 0) + take;
+      this.action = key === 'stone' ? 'Drawing stone from depot' : 'Fetching firewood from depot';
+      this._didStationaryWork = true;
+      this.moveCooldown = 3;
+      return true;
+    }
+    if (this.moveAdjacentTo(world, sx, sy)) {
+      this.action = key === 'stone' ? 'Heading to stone depot' : 'Heading to wood depot';
+      return true;
+    }
+    this.blacklistTarget(world, sx, sy, 120);
+    this._matPickupKey = '';
+    this._matPickupUntil = 0;
+    return false;
   },
 
   depositMaterialToDepot(world, matKey, keepCount = 1, depotCap = 14, maxRad = 24) {
@@ -1007,9 +1082,14 @@ Object.assign(Sim.NPC.prototype, {
           let bestCX = -1, bestCY = -1, bestCD = Infinity;
           let bestUX = -1, bestUY = -1, bestUD = Infinity;
           const zg = world.zoneGrid;
-          for (let fy = 2; fy < world.h - 2; fy++) {
+          const ubF = world.unlockedBounds || { minX: 2, minY: 2, maxX: world.w - 2, maxY: world.h - 2 };
+          const fyMin = Math.max(2, ubF.minY | 0);
+          const fyMax = Math.min(world.h - 2, ubF.maxY | 0);
+          const fxMin = Math.max(2, ubF.minX | 0);
+          const fxMax = Math.min(world.w - 2, ubF.maxX | 0);
+          for (let fy = fyMin; fy < fyMax; fy++) {
             const rOff = fy * world.w;
-            for (let fx = 2; fx < world.w - 2; fx++) {
+            for (let fx = fxMin; fx < fxMax; fx++) {
               const zv = zg[rOff + fx];
               if (zv === 3) {
                 const d = Math.abs(fx - ax) + Math.abs(fy - ay);
@@ -1460,7 +1540,7 @@ Object.assign(Sim.NPC.prototype, {
               const ty = camp.y + dy;
               if (!world.inBounds(tx, ty)) continue;
               const tile = world.grid[ty][tx];
-    if (!tile || tile.frontierLocked) return false;
+              if (!tile || tile.frontierLocked) continue;
               if (tile && tile.isIndoors && tile.roomId === this.homeRoomId && isOkStorageTile(tx, ty, true)) {
                 spot = { x: tx, y: ty };
               }
@@ -1473,12 +1553,16 @@ Object.assign(Sim.NPC.prototype, {
           let bestFbX = -1, bestFbY = -1, bestFbD = Infinity;
           const zg = world.zoneGrid;
           const isRack = structType === T.DRYING_RACK;
-          for (let ty = 1; ty < world.h - 1; ty++) {
+          const ubS = world.unlockedBounds || { minX: 1, minY: 1, maxX: world.w - 1, maxY: world.h - 1 };
+          const tyMin = Math.max(1, ubS.minY | 0);
+          const tyMax = Math.min(world.h - 1, ubS.maxY | 0);
+          const txMin = Math.max(1, ubS.minX | 0);
+          const txMax = Math.min(world.w - 1, ubS.maxX | 0);
+          for (let ty = tyMin; ty < tyMax; ty++) {
             const rOff = ty * world.w;
-            for (let tx = 1; tx < world.w - 1; tx++) {
+            for (let tx = txMin; tx < txMax; tx++) {
               const tile = world.grid[ty][tx];
-    if (!tile || tile.frontierLocked) return false;
-              if (!tile || tile.onFire || tile.isIndoors) continue;
+              if (!tile || tile.frontierLocked || tile.onFire || tile.isIndoors) continue;
               const zVal = zg[rOff + tx];
               if (zVal === 3) {
                 const tp = tile.type;
@@ -1563,6 +1647,9 @@ Object.assign(Sim.NPC.prototype, {
     if (this.inventory[matName] < cost) {
       if (this.freeCarrySpace() < cost && this.inventory.berries > 2) {
         this.inventory.berries = 2;
+      }
+      if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, matName, cost - (this.inventory[matName] || 0), 24)) {
+        return true;
       }
       const nodeType = matName === 'stone' ? T.STONE_NODE : T.TREE;
       if (this.seekAndHarvest(world, nodeType, `Gathering ${matName} for ${structType.name}`, log, false)) {
@@ -2049,6 +2136,7 @@ Object.assign(Sim.NPC.prototype, {
     const wt = this._warmingTarget;
     if (!wt || this.warmth >= 72 || !world.inBounds(this.x, this.y)) {
       this._warmingTarget = null;
+      if (this.warmth >= 65) this.warmingUpIndoors = false;
       if (this.warmth >= 72) {
         this._warmingUp = false;
         this.clearStaleWarmingAction();
@@ -2083,9 +2171,11 @@ Object.assign(Sim.NPC.prototype, {
           this.inventory.wood--;
           ht.fuel += 145;
           ht.temp = 240;
+          if (this.warmth < 65) this.warmingUpIndoors = true;
           this.action = 'Lighting home stone hearth';
           this.say('Warming our cabin by the stone hearth!', 'social');
         } else {
+          if (this.warmth < 65) this.warmingUpIndoors = true;
           this.action = 'Warming inside by home hearth';
           if (this.calling === 'Drifter') this.extendCd(Sim.CD.DRIFT, world.tickCount + 140);
           if (this.isLawKeeper && this.isLawKeeper(world) && this.psyche < 82) {
@@ -2110,6 +2200,7 @@ Object.assign(Sim.NPC.prototype, {
       if (movedHome) {
         this._wasWarmingAction = true;
         this._activeIntentTag = 'warming';
+        if (this.warmth < 65) this.warmingUpIndoors = true;
         this.action = ht.fuel > 0 ? 'Heading home to lit stone hearth' : 'Hurrying to light home hearth';
         return true;
       }
@@ -2214,6 +2305,7 @@ Object.assign(Sim.NPC.prototype, {
           return false;
         }
         this._wasWarmingAction = false;
+        if (this.warmth < 65) this.warmingUpIndoors = true;
         this.action = 'Warming up indoors';
         this._didStationaryWork = true;
         this.moveCooldown = 4;
@@ -2222,6 +2314,7 @@ Object.assign(Sim.NPC.prototype, {
       if (this.moveToward(world, wt.x, wt.y)) {
         this._wasWarmingAction = true;
         this._activeIntentTag = 'warming';
+        if (this.warmth < 65) this.warmingUpIndoors = true;
         this.action = 'Retreating indoors from freezing cold';
         return true;
       }
@@ -2250,6 +2343,7 @@ Object.assign(Sim.NPC.prototype, {
         ? sameRoom
         : (dist <= 1 || (dist === 2 && Math.abs(wt.fireX - this.x) === 1 && Math.abs(wt.fireY - this.y) === 1 && cur.temp >= 14));
       if (inWarmZone) {
+        if (fireTile.isIndoors && this.warmth < 65) this.warmingUpIndoors = true;
         if (!cur.isIndoors && (cur.temp < 14 || (world.ambientTemp < 0 && this.warmth < 28 && this.warmth <= (this._prevWarmth || this.warmth)))) {
           const retreat = this.findWarmIndoorRetreatTile(world, npcs);
           if (retreat) {
@@ -2257,6 +2351,7 @@ Object.assign(Sim.NPC.prototype, {
             if (this.moveToward(world, retreat.x, retreat.y)) {
               this._wasWarmingAction = true;
               this._activeIntentTag = 'warming';
+              if (this.warmth < 65) this.warmingUpIndoors = true;
               this.action = 'Retreating indoors from freezing cold';
               return true;
             }
@@ -2326,9 +2421,11 @@ Object.assign(Sim.NPC.prototype, {
 
   handleWarmthNeed(world, npcs, log) {
     const T = Sim.CONFIG.TILES;
+    if (this.warmth >= 65) this.warmingUpIndoors = false;
     if (this.warmth >= 72) {
       this._warmingTarget = null;
       this._warmingUp = false;
+      this.warmingUpIndoors = false;
       this._pendingFireX = -1;
       this._pendingFireY = -1;
       this._pendingFireKind = 0;
@@ -2905,6 +3002,18 @@ Object.assign(Sim.NPC.prototype, {
     const T = Sim.CONFIG.TILES;
     const carriedFood = Sim.NPCHelpers.countEdibleFood(this.inventory);
     if (this.isCommonfolk && world.getAssignedBoardingHall) {
+      if (this.hunger < 15) {
+        if (carriedFood > 0) {
+          if (this.consumeCarriedMeal && this.consumeCarriedMeal(world, this.situation, false)) return true;
+          if (this.tryEmergencyEatFromInventory && this.tryEmergencyEatFromInventory(world, this.situation, false)) return true;
+        }
+        this._shelteringIndoors = false;
+        this._warmthRetreatLock = false;
+        this.warmingUpIndoors = false;
+        this._emptyGranaryBackoffUntil = 0;
+        if (this.withdrawFoodFromStorage(world)) return true;
+        return false;
+      }
       if (this.hunger < 28 && carriedFood === 0) {
         this._shelteringIndoors = false;
         if (this.withdrawFoodFromStorage(world)) return true;
@@ -2957,6 +3066,18 @@ Object.assign(Sim.NPC.prototype, {
     }
     if (this.homeRoomId <= 0) return false;
     // v1.7.2: Never starve while resting warm & safe indoors!
+    if (this.hunger < 15) {
+      if (carriedFood > 0) {
+        if (this.consumeCarriedMeal && this.consumeCarriedMeal(world, this.situation, false)) return true;
+        if (this.tryEmergencyEatFromInventory && this.tryEmergencyEatFromInventory(world, this.situation, false)) return true;
+      }
+      this._shelteringIndoors = false;
+      this._warmthRetreatLock = false;
+      this.warmingUpIndoors = false;
+      this._emptyGranaryBackoffUntil = 0;
+      if (this.withdrawFoodFromStorage(world)) return true;
+      return false;
+    }
     if (this.hunger < 28 && carriedFood === 0) {
       this._shelteringIndoors = false;
       this._warmthRetreatLock = false;

@@ -575,6 +575,50 @@
     this.unreachableTarget.expireTick = world.tickCount + duration;
   },
 
+  // v2.9.6e: Zero-alloc 8-slot negative path cache (invalidated early whenever world._pathRev changes)
+  isPathTargetUnreachable(world, tx, ty, adjacent = false) {
+    const keys = this._negPathKey;
+    if (!keys || !world) return false;
+    const key = ((adjacent ? 1 : 0) << 20) | ((ty & 0x3FF) << 10) | (tx & 0x3FF);
+    const now = world.tickCount | 0;
+    const rev = world._pathRev | 0;
+    const untils = this._negPathUntil;
+    const revs = this._negPathRev;
+    for (let i = 0; i < 8; i++) {
+      if (keys[i] === key && now < untils[i] && revs[i] === rev) return true;
+    }
+    return false;
+  },
+
+  recordUnreachablePathTarget(world, tx, ty, adjacent = false, duration = 90) {
+    if (!world || tx < 0 || ty < 0) return;
+    if (!this._negPathKey) {
+      this._negPathKey = new Int32Array(8);
+      this._negPathKey.fill(-1);
+      this._negPathUntil = new Int32Array(8);
+      this._negPathRev = new Int32Array(8);
+      this._negPathHead = 0;
+    }
+    const key = ((adjacent ? 1 : 0) << 20) | ((ty & 0x3FF) << 10) | (tx & 0x3FF);
+    const until = (world.tickCount | 0) + (duration | 0);
+    const rev = world._pathRev | 0;
+    const keys = this._negPathKey;
+    const untils = this._negPathUntil;
+    const revs = this._negPathRev;
+    for (let i = 0; i < 8; i++) {
+      if (keys[i] === key) {
+        untils[i] = until;
+        revs[i] = rev;
+        return;
+      }
+    }
+    const slot = this._negPathHead & 7;
+    this._negPathHead = (slot + 1) & 7;
+    keys[slot] = key;
+    untils[slot] = until;
+    revs[slot] = rev;
+  },
+
   commitFootstep(world, nx, ny, baseCooldown = 0) {
     if (world && world.isTileUnlocked && !world.isTileUnlocked(nx, ny)) return false;
     const T = Sim.CONFIG.TILES;
@@ -1542,9 +1586,10 @@
     return lotEid === this._feudEst0 || lotEid === this._feudEst1 || lotEid === this._feudEst2 || lotEid === this._feudEst3;
   },
 
-  _findNextStepUnweightedBFS(world, tx, ty, maxRadius, avoidRivalYards, nodeCap, requireLitNight = false) {
+  _findNextStepUnweightedBFS(world, tx, ty, maxRadius, avoidRivalYards, nodeCap, requireLitNight = false, adjacentOnly = false) {
     const targetTile = world.grid[ty][tx];
     const targetPassable = this.isPassableForPath(targetTile);
+    const stopAdjacent = adjacentOnly || !targetPassable;
     const curStart = world.grid[this.y] && world.grid[this.y][this.x];
     const startExiting = Boolean(curStart && (curStart.isIndoors || curStart.type.isDoor));
     const lg = (requireLitNight && !startExiting) ? world.lightGrid : null;
@@ -1565,8 +1610,8 @@
       const nx = this.x + DIRS_8[i][0];
       const ny = this.y + DIRS_8[i][1];
       if (this.canStepBetween(world, this.x, this.y, nx, ny)) {
-        if (nx === tx && ny === ty) return { x: nx, y: ny };
-        if (!targetPassable && (Math.abs(nx - tx) + Math.abs(ny - ty) === 1)) {
+        if (!stopAdjacent && nx === tx && ny === ty) return { x: nx, y: ny };
+        if (stopAdjacent && (Math.abs(nx - tx) + Math.abs(ny - ty) === 1)) {
           return { x: nx, y: ny };
         }
         if (avoidRivalYards && !startExiting && this.isRivalTurfYardTile(world, nx, ny)) continue;
@@ -1590,7 +1635,7 @@
       const steps = st[head];
       head++;
 
-      if (!targetPassable && (Math.abs(cx - tx) + Math.abs(cy - ty) === 1)) {
+      if (stopAdjacent && (Math.abs(cx - tx) + Math.abs(cy - ty) === 1)) {
         return { x: firstX, y: firstY };
       }
       if (steps >= maxRadius) continue;
@@ -1604,8 +1649,8 @@
         if (sg[idx] === stamp) continue;
 
         if (this.canStepBetween(world, cx, cy, nx, ny)) {
-          if (nx === tx && ny === ty) return { x: firstX, y: firstY };
-          if (!targetPassable && (Math.abs(nx - tx) + Math.abs(ny - ty) === 1)) {
+          if (!stopAdjacent && nx === tx && ny === ty) return { x: firstX, y: firstY };
+          if (stopAdjacent && (Math.abs(nx - tx) + Math.abs(ny - ty) === 1)) {
             return { x: firstX, y: firstY };
           }
           if (avoidRivalYards && this.isRivalTurfYardTile(world, nx, ny)) continue;
@@ -1623,20 +1668,40 @@
     return null;
   },
 
-  _findNextStepBFSPass(world, tx, ty, maxRadius, avoidRivalYards, nodeCap, requireLitNight = false) {
+  _findNextStepBFSPass(world, tx, ty, maxRadius, avoidRivalYards, nodeCap, requireLitNight = false, adjacentOnly = false) {
+    const T = Sim.CONFIG.TILES;
+    const W = world.w;
+    const targetTile = world.grid[ty][tx];
+    const targetPassable = this.isPassableForPath(targetTile);
+    const stopAdjacent = adjacentOnly || !targetPassable;
+
+    // Fast O(1) rejection before allocating/expanding any BFS queue
+    if (!stopAdjacent) {
+      if ((world.isTileUnlocked && !world.isTileUnlocked(tx, ty)) || !targetPassable) return null;
+    } else {
+      let hasPassableAdj = false;
+      for (let i = 0; i < 4; i++) {
+        const ax = tx + DIRS_4[i][0];
+        const ay = ty + DIRS_4[i][1];
+        if (!world.inBounds(ax, ay)) continue;
+        if (world.isTileUnlocked && !world.isTileUnlocked(ax, ay)) continue;
+        if (this.isPassableForPath(world.grid[ay][ax])) {
+          hasPassableAdj = true;
+          break;
+        }
+      }
+      if (!hasPassableAdj) return null;
+    }
+
     // Fast-path for short/medium radii when no worn roads, deep snow, or sneaking exile shadow-preference apply; for long valley-wide radii (>24), directional A* reaches targets in ~35 nodes!
     const hasRoads = world.stats && ((world.stats.dirtPaths || 0) > 0 || (world.stats.cobbleRoads || 0) > 0);
     const hasCairns = Boolean(world._activeCairns && world._activeCairns.length > 0);
     const hasDeepSnow = (world.snowCover || 0) > 0.25;
     const exileAvoidLight = Boolean(this.isExiled && !this.fleeingToOutlands && world.lightGrid);
     if (!hasRoads && !hasCairns && !hasDeepSnow && !exileAvoidLight && maxRadius <= 24) {
-      return this._findNextStepUnweightedBFS(world, tx, ty, maxRadius, avoidRivalYards, nodeCap, requireLitNight);
+      return this._findNextStepUnweightedBFS(world, tx, ty, maxRadius, avoidRivalYards, nodeCap, requireLitNight, adjacentOnly);
     }
 
-    const T = Sim.CONFIG.TILES;
-    const W = world.w;
-    const targetTile = world.grid[ty][tx];
-    const targetPassable = this.isPassableForPath(targetTile);
     const curStart = world.grid[this.y] && world.grid[this.y][this.x];
     const startExiting = Boolean(curStart && (curStart.isIndoors || curStart.type.isDoor));
     const lg = (requireLitNight && !startExiting) ? world.lightGrid : null;
@@ -1654,10 +1719,10 @@
     for (let i = 0; i < 8; i++) {
       const nx = this.x + DIRS_8[i][0];
       const ny = this.y + DIRS_8[i][1];
-      if (nx === tx && ny === ty && this.canStepBetween(world, this.x, this.y, nx, ny)) {
+      if (!stopAdjacent && nx === tx && ny === ty && this.canStepBetween(world, this.x, this.y, nx, ny)) {
         return { x: nx, y: ny };
       }
-      if (!targetPassable && (Math.abs(nx - tx) + Math.abs(ny - ty) === 1) &&
+      if (stopAdjacent && (Math.abs(nx - tx) + Math.abs(ny - ty) === 1) &&
           this.canStepBetween(world, this.x, this.y, nx, ny)) {
         return { x: nx, y: ny };
       }
@@ -1719,7 +1784,7 @@
     }
 
     let expanded = 0;
-    const cap = Math.min(nodeCap, maxRadius > 96 ? 5600 : (maxRadius > 56 ? 4400 : (maxRadius > 36 ? 3200 : 1800)));
+    const cap = Math.min(nodeCap, maxRadius > 96 ? 2400 : (maxRadius > 56 ? 1800 : (maxRadius > 36 ? 1400 : 950)));
     while (_heapSize > 0 && expanded < cap) {
       const slot = heapPop();
       const cx = qx[slot];
@@ -1731,10 +1796,10 @@
 
       const firstX = fx[slot];
       const firstY = fy[slot];
-      if (cx === tx && cy === ty) {
+      if (!stopAdjacent && cx === tx && cy === ty) {
         return { x: firstX, y: firstY };
       }
-      if (!targetPassable && (Math.abs(cx - tx) + Math.abs(cy - ty) === 1)) {
+      if (stopAdjacent && (Math.abs(cx - tx) + Math.abs(cy - ty) === 1)) {
         return { x: firstX, y: firstY };
       }
 
@@ -1754,7 +1819,9 @@
         if (!this.canStepBetween(world, cx, cy, nx, ny)) continue;
 
         const nt = world.grid[ny][nx];
-        const isGoal = (nx === tx && ny === ty) || (!targetPassable && (Math.abs(nx - tx) + Math.abs(ny - ty) === 1));
+        const isGoal = stopAdjacent
+          ? (Math.abs(nx - tx) + Math.abs(ny - ty) === 1)
+          : (nx === tx && ny === ty);
         if (!isGoal) {
           if (avoidRivalYards && this.isRivalTurfYardTile(world, nx, ny)) continue;
           if (lg && lg[idx] === 0 && !nt.isIndoors) continue;
@@ -1796,15 +1863,22 @@
     return null;
   },
 
-  findNextStepBFS(world, tx, ty, maxRadius = 36) {
+  findNextStepBFS(world, tx, ty, maxRadius = 36, adjacentOnly = false) {
     if (!world || tx === null || ty === null || tx === undefined || ty === undefined || !(tx >= 0) || !(ty >= 0) || !world.inBounds(tx, ty)) {
       return null;
     }
     if (this.x === tx && this.y === ty) return null;
+    if (adjacentOnly && Math.abs(this.x - tx) + Math.abs(this.y - ty) === 1) return null;
+    if (this.isPathTargetUnreachable(world, tx, ty, adjacentOnly)) return null;
 
     const targetTile = world.grid[ty][tx];
     const targetPassable = this.isPassableForPath(targetTile);
-    if (!targetPassable && (Math.abs(this.x - tx) + Math.abs(this.y - ty) === 1)) {
+    const stopAdjacent = adjacentOnly || !targetPassable;
+    if (!stopAdjacent && world.isTileUnlocked && !world.isTileUnlocked(tx, ty)) {
+      this.recordUnreachablePathTarget(world, tx, ty, adjacentOnly, 90);
+      return null;
+    }
+    if (!stopAdjacent && !targetPassable && (Math.abs(this.x - tx) + Math.abs(this.y - ty) === 1)) {
       return null;
     }
 
@@ -1816,18 +1890,22 @@
         this.combatTargetId <= 0 && !this.fleeTarget && maxRadius <= 22 &&
         world.isNightDark && world.isNightDark() && world.lightGrid &&
         (world.lightGrid[this.y * world.w + this.x] > 0 || world.lightGrid[ty * world.w + tx] > 0)) {
-      const litStep = this._findNextStepBFSPass(world, tx, ty, Math.min(18, maxRadius), canAvoidYards, 420, true);
+      const litStep = this._findNextStepBFSPass(world, tx, ty, Math.min(18, maxRadius), canAvoidYards, 420, true, adjacentOnly);
       if (litStep) return litStep;
     }
 
     // Soft detour around feuding rivals' 2-tile Homestead Yards when walking elsewhere (falling back cleanly if blocked!)
     if (canAvoidYards) {
-      const detour = this._findNextStepBFSPass(world, tx, ty, maxRadius, true, 900, false);
+      const detour = this._findNextStepBFSPass(world, tx, ty, maxRadius, true, 700, false, adjacentOnly);
       if (detour) return detour;
     }
 
-    const finalCap = maxRadius > 96 ? 5600 : (maxRadius > 56 ? 4400 : (maxRadius > 36 ? 3200 : 1800));
-    return this._findNextStepBFSPass(world, tx, ty, maxRadius, false, finalCap, false);
+    const finalCap = maxRadius > 96 ? 2400 : (maxRadius > 56 ? 1800 : (maxRadius > 36 ? 1400 : 950));
+    const step = this._findNextStepBFSPass(world, tx, ty, maxRadius, false, finalCap, false, adjacentOnly);
+    if (!step) {
+      this.recordUnreachablePathTarget(world, tx, ty, adjacentOnly, 90);
+    }
+    return step;
   },
 
   findNearestReachableTile(world, tileType, maxRadius, extraPredicate = null) {
@@ -1939,47 +2017,49 @@
     this._targetY = ty;
     this._lastStepMode = 'adjacent';
     if (Math.abs(this.x - tx) + Math.abs(this.y - ty) === 1) return true;
-    if (world.isSameRiverBank && !world.isSameRiverBank(this.x, this.y, tx, ty) &&
-        world.hasAnyRiverBridge && !world.hasAnyRiverBridge()) {
+    if (this.isPathTargetUnreachable(world, tx, ty, true)) {
+      this._targetX = -1;
+      this._targetY = -1;
+      return false;
+    }
+    const crossesRiver = Boolean(world.isSameRiverBank && !world.isSameRiverBank(this.x, this.y, tx, ty));
+    if (crossesRiver && world.hasAnyRiverBridge && !world.hasAnyRiverBridge()) {
+      this.recordUnreachablePathTarget(world, tx, ty, true, 90);
       this._targetX = -1;
       this._targetY = -1;
       return false;
     }
 
-    // If (tx, ty) itself is an impassable structure (e.g. HEARTH or STONE_WALL),
-    // findNextStepBFS natively finds the shortest path to ANY passable cardinal neighbor!
-    if (!this.isPassableForPath(world.grid[ty][tx])) {
-      if (this.moveToward(world, tx, ty, true)) return true;
-      this._targetX = -1;
-      this._targetY = -1;
-      return false;
-    }
-
-    // Try up to 2 passable cardinal neighbors of (tx, ty) ordered by Manhattan distance
-    let usedMask = 0;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      let bestIdx = -1;
-      let bestDist = Infinity;
-      for (let i = 0; i < 4; i++) {
-        if (usedMask & (1 << i)) continue;
-        const nx = tx + DIRS_4[i][0];
-        const ny = ty + DIRS_4[i][1];
-        if (!world.inBounds(nx, ny) || !this.isPassableForPath(world.grid[ny][nx])) {
-          usedMask |= (1 << i);
-          continue;
-        }
-        const d = Math.abs(nx - this.x) + Math.abs(ny - this.y);
-        if (d < bestDist) {
-          bestDist = d;
-          bestIdx = i;
-        }
+    // O(1) check that at least one cardinal neighbor of (tx, ty) is unlocked & passable
+    let hasAdjGoal = false;
+    for (let i = 0; i < 4; i++) {
+      const nx = tx + DIRS_4[i][0];
+      const ny = ty + DIRS_4[i][1];
+      if (!world.inBounds(nx, ny)) continue;
+      if (world.isTileUnlocked && !world.isTileUnlocked(nx, ny)) continue;
+      if (this.isPassableForPath(world.grid[ny][nx])) {
+        hasAdjGoal = true;
+        break;
       }
-      if (bestIdx < 0) break;
-      usedMask |= (1 << bestIdx);
-      const sx = tx + DIRS_4[bestIdx][0];
-      const sy = ty + DIRS_4[bestIdx][1];
-      if (this.moveToward(world, sx, sy, true)) return true;
     }
+    if (!hasAdjGoal) {
+      this.recordUnreachablePathTarget(world, tx, ty, true, 90);
+      this._targetX = -1;
+      this._targetY = -1;
+      return false;
+    }
+
+    // Single multi-goal BFS pass resolves ALL valid cardinal neighbors at once!
+    const rawDist = Math.abs(tx - this.x) + Math.abs(ty - this.y);
+    const searchRad = crossesRiver
+      ? Math.max(120, rawDist + 40)
+      : Math.min(96, Math.max(36, rawDist + 24));
+    const step = this.findNextStepBFS(world, tx, ty, searchRad, true);
+    if (step && (step.x !== this.x || step.y !== this.y)) {
+      this.commitFootstep(world, step.x, step.y, 2);
+      return true;
+    }
+    this.recordUnreachablePathTarget(world, tx, ty, true, 90);
     this._targetX = -1;
     this._targetY = -1;
     return false;
@@ -1999,12 +2079,28 @@
       this._lastStepMode = 'toward';
     }
     if (this.x === tx && this.y === ty) return true;
+    if (this.isPathTargetUnreachable(world, tx, ty, false)) {
+      if (!keepRawTarget) {
+        this._targetX = -1;
+        this._targetY = -1;
+      }
+      return false;
+    }
 
     const targetTile = world.grid[ty][tx];
     const targetPassable = this.isPassableForPath(targetTile);
+    if (targetPassable && world.isTileUnlocked && !world.isTileUnlocked(tx, ty)) {
+      this.recordUnreachablePathTarget(world, tx, ty, false, 90);
+      if (!keepRawTarget) {
+        this._targetX = -1;
+        this._targetY = -1;
+      }
+      return false;
+    }
     const curStart = world.grid[this.y] && world.grid[this.y][this.x];
     const crossesRiver = Boolean(world.isSameRiverBank && !world.isSameRiverBank(this.x, this.y, tx, ty));
     if (crossesRiver && world.hasAnyRiverBridge && !world.hasAnyRiverBridge()) {
+      this.recordUnreachablePathTarget(world, tx, ty, false, 90);
       if (!keepRawTarget) {
         this._targetX = -1;
         this._targetY = -1;
@@ -2014,13 +2110,9 @@
 
     const rawDist = Math.abs(tx - this.x) + Math.abs(ty - this.y);
     const searchRad = crossesRiver
-      ? Math.max(144, rawDist + 56)
-      : Math.min(112, Math.max(36, rawDist + 14));
-    let step = this.findNextStepBFS(world, tx, ty, searchRad);
-    if (!step && rawDist >= 6 && rawDist <= 56) {
-      const detourRad = Math.max(76, rawDist + 48);
-      step = this.findNextStepBFS(world, tx, ty, detourRad);
-    }
+      ? Math.max(120, rawDist + 40)
+      : Math.min(96, Math.max(36, rawDist + 24));
+    const step = this.findNextStepBFS(world, tx, ty, searchRad, false);
     if (step && (step.x !== this.x || step.y !== this.y)) {
       this.commitFootstep(world, step.x, step.y, 2);
       return true;
@@ -2051,6 +2143,7 @@
         return true;
       }
     }
+    this.recordUnreachablePathTarget(world, tx, ty, false, 90);
     if (!keepRawTarget) {
       this._targetX = -1;
       this._targetY = -1;

@@ -1,5 +1,5 @@
 window.Sim = window.Sim || {};
-Sim.BUILD_VERSION = 'v2.9.6d';
+Sim.BUILD_VERSION = 'v2.9.6f';
 
 // v2.8.10: Module-level frozen bark pools (zero hot-loop allocations, zero Math.random())
 const NPC_BARKS_COLD = Object.freeze([
@@ -473,6 +473,8 @@ Sim.NPC = class NPC {
     this._poisonDistressSaid = false;
     this.poisonVialBrewedById = 0;
     this.nightshadeResidueTimer = 0;
+    this.nightshadeDosedVictimId = 0;
+    this.nightshadeDosedTick = 0;
     this.toxinsBrewed = 0;
     this.poisonsSold = 0;
     this.sleuthCasesAnchored = 0;
@@ -612,6 +614,11 @@ Sim.NPC = class NPC {
     this.isImprisoned = false;
     this.jailedSinceTick = 0;
     this.arrestWantedUntil = 0;
+    this.warmingUpIndoors = false;
+    this._eveningDestKind = '';
+    this._eveningDestUntil = 0;
+    this._matPickupKey = '';
+    this._matPickupUntil = 0;
     this.detainedById = 0;
     this.escortPrisonerId = 0;
     this._escortTicks = 0;
@@ -661,6 +668,15 @@ Sim.NPC = class NPC {
     this.lastSawBloodiedTick = -9999;
     this.lastAutumnWarnYear = 0;
     this._warmingUp = false;
+    this.warmingUpIndoors = false;
+    this._eveningDestKind = '';
+    this._eveningDestUntil = 0;
+    this._theftTrialCooldownUntil = 0;
+    this._matPickupKey = '';
+    this._matPickupNeed = 0;
+    this._matPickupX = -1;
+    this._matPickupY = -1;
+    this._matPickupUntil = 0;
 
     this._sitTimer = Math.floor(Math.random() * 15);
     this.situation = {
@@ -3277,6 +3293,9 @@ Sim.NPC = class NPC {
     }
     if (this.nightshadeResidueTimer > 0) {
       this.nightshadeResidueTimer--;
+      if (this.nightshadeResidueTimer <= 0) {
+        this.nightshadeDosedVictimId = 0;
+      }
     }
     if (this.poisonedTicks > 0) {
       const onWalkableMap = !this.isOffMap && !this.isExiled && !this.inLodging && world.inBounds(this.x, this.y) &&
@@ -3912,6 +3931,23 @@ Sim.NPC = class NPC {
     }
 
     // 0b. Discover nearby physical Crime Scenes & flee/panic from unburied indoor corpses!
+    // v2.9.6f: Warmth-recovery hysteresis (latch <= 25, hold until warmth >= 65 unless emergency)
+    const hasWarmupEmergency = this.hunger < 15 || this.combatTargetId > 0 || (sit && sit.dangerNearby) ||
+      (this.hasUncontrolledFireNear && this.hasUncontrolledFireNear(world, 2));
+    if (hasWarmupEmergency) {
+      this._eveningDestKind = '';
+      this._eveningDestUntil = 0;
+    }
+    if (this.warmingUpIndoors && (this.warmth >= 65 || hasWarmupEmergency)) {
+      this.warmingUpIndoors = false;
+    } else if (!this.warmingUpIndoors && this.warmth <= 25 && !hasWarmupEmergency) {
+      this.warmingUpIndoors = true;
+      this._warmingUp = true;
+      this._eveningDestKind = '';
+      this._eveningDestUntil = 0;
+    }
+    const warmingUpHold = Boolean(this.warmingUpIndoors && this.warmth < 65 && !hasWarmupEmergency);
+
     if (stage !== 'Child' && world.crimeScenes.length > 0) {
       if (this.checkCrimeSceneDiscovery(world, npcs, log)) return;
       if (this.handleIndoorCorpseHorror && this.handleIndoorCorpseHorror(world, npcs, log)) return;
@@ -3923,10 +3959,10 @@ Sim.NPC = class NPC {
       this.burialTaskLock.type === 'corpse' &&
       world.tickCount < this.burialTaskLock.expiresTick
     );
-    if ((this.carryingCorpse || hasLockedCorpseTask) && this.stepGravetenderCustodyLoop && this.warmth > 22 && this.hunger > corpseHaulHungerFloor) {
+    if ((this.carryingCorpse || hasLockedCorpseTask) && this.stepGravetenderCustodyLoop && !warmingUpHold && this.warmth > 22 && this.hunger > corpseHaulHungerFloor) {
       if (this.stepGravetenderCustodyLoop(world, npcs, log)) return;
     }
-    if (stage !== 'Child' && world.crimeScenes.length > 0 && this.tryClaimEmergencyIndoorBurial &&
+    if (stage !== 'Child' && world.crimeScenes.length > 0 && !warmingUpHold && this.tryClaimEmergencyIndoorBurial &&
         (this.calling === 'Gravetender' || this.calling === 'Watchman' || this.calling === 'Hearth Priest' || this.homeRoomId > 0) &&
         this.tryClaimEmergencyIndoorBurial(world, npcs, log)) {
       return;
@@ -3936,7 +3972,7 @@ Sim.NPC = class NPC {
     const protectsAlibi = this.dna.caution > 0.50 || this.hasTrait('silver_tongued') ||
                           this.hasTrait('cold_blooded') || this.calling === 'Gravetender' ||
                           this.calling === 'Hearth Priest' || this.calling === 'Healer' || this.calling === 'Watchman';
-    if (stage !== 'Child' && this.bloodiedTimer > 0 && protectsAlibi && this.warmth > 22 && this.hunger > 18) {
+    if (stage !== 'Child' && this.bloodiedTimer > 0 && protectsAlibi && !warmingUpHold && this.warmth > 22 && this.hunger > 18) {
       if (this.stepWashBlood(world)) return;
     }
 
@@ -3960,21 +3996,44 @@ Sim.NPC = class NPC {
     if (this.hunger <= 22 || this.hunger < prof.panicHunger) {
       if (this._actLockDomain) this.clearActivityLock();
       if (this._errandDomain && this._errandDomain !== 'family_care') this.clearWorkErrand();
+      this._matPickupKey = '';
+      this._matPickupUntil = 0;
+      if (this.hunger < 15) {
+        this._shelteringIndoors = false;
+        this._shelterCommitUntil = 0;
+        this._warmthRetreatLock = false;
+        this.warmingUpIndoors = false;
+        this._warmingUp = false;
+        this._eveningDestKind = '';
+        this._eveningDestUntil = 0;
+        this._emptyGranaryBackoffUntil = 0;
+        if (countEdibleFood(this.inventory) === 0 && this.freeCarrySpace() <= 0) {
+          if (this.inventory.wood > 0) this.inventory.wood--;
+          else if (this.inventory.stone > 0) this.inventory.stone--;
+          else if ((this.inventory.ore || 0) > 0) this.inventory.ore--;
+        }
+      }
       if (countEdibleFood(this.inventory) > 0) {
         this.journeyLock = null;
-    this.burialTaskLock = null;
+        this.burialTaskLock = null;
       } else if (this.withdrawFoodFromStorage(world)) {
         return;
       } else {
         this.journeyLock = null;
-    this.burialTaskLock = null;
+        this.burialTaskLock = null;
       }
     } else if (this.warmth < prof.panicWarmth) {
       this.journeyLock = null;
-    this.burialTaskLock = null;
+      if (!this.carryingCorpse) this.burialTaskLock = null;
+      this._matPickupKey = '';
+      this._matPickupUntil = 0;
+      this._eveningDestKind = '';
+      this._eveningDestUntil = 0;
+      this.warmingUpIndoors = true;
       this._warmingUp = true;
       this._warmCommitUntil = world.tickCount + 36;
       if (this.handleWarmthNeed(world, npcs, log)) return;
+      this.warmingUpIndoors = false;
     }
 
     // 0e. v1.1.2 Journey-Until-Arrival Commitment: hold active travel paths until arrival (only pre-empted by emergencies above!)
@@ -4087,17 +4146,23 @@ Sim.NPC = class NPC {
       !(world.estateHasBloodiedCorpse && !this.hasTrait('bloodthirsty') && world.estateHasBloodiedCorpse(world.tavernEstateId))
     );
     const warmthThreshold = lockedToWarmTavern ? Math.min(prof.warmthThreshold, 26) : prof.warmthThreshold;
-    if (this.warmth < warmthThreshold) {
+    const insideWarmTavernNow = Boolean(lockedToWarmTavern && world.isInsideTavern && world.isInsideTavern(this.x, this.y));
+    if (this.hunger >= 15 && this.warmth < warmthThreshold) {
       if (!this._warmingUp) {
         this._warmingUp = true;
         this._warmCommitUntil = world.tickCount + 34;
         this.exitTarget = null;
         if (this.warmth < 26) this.clearActivityLock('tavern');
       }
-    } else if (this.warmth >= 72 || (lockedToWarmTavern && this.warmth >= 30)) {
+      if (this.warmth <= 25) this.warmingUpIndoors = true;
+    } else if (this.warmth >= 72 || (insideWarmTavernNow && this.warmth >= 30 && !this.warmingUpIndoors) || this.hunger < 15) {
       this._warmingUp = false;
+      if (this.warmth >= 65 || this.hunger < 15) this.warmingUpIndoors = false;
       this._warmingTarget = null;
       if (this.clearStaleWarmingAction) this.clearStaleWarmingAction();
+    }
+    if (this.warmingUpIndoors && this.warmth < 65 && !hasWarmupEmergency) {
+      this._warmingUp = true;
     }
     const deliveringGaolRation = Boolean(
       world.gaol && world.gaolEstateId > 0 &&
@@ -4108,11 +4173,12 @@ Sim.NPC = class NPC {
       (this.patrolTarget && this.patrolTarget.dispatchKind === 'crime_scene') ||
       (this._activeIntentTag === 'investigate_crime' && world.activeCases && world.activeCases.length > 0)
     );
-    if (this._warmingUp && (!(deliveringGaolRation || securingCrimeSceneNow) || this.warmth < 30)) {
+    if (this._warmingUp && this.hunger >= 15 && (!(deliveringGaolRation || securingCrimeSceneNow) || this.warmth < 30 || (this.warmingUpIndoors && this.warmth < 65))) {
       if (this.handleWarmthNeed(world, npcs, log)) return;
+      if (this.warmingUpIndoors && this.warmth < 65) this.warmingUpIndoors = false;
     }
     if (this._warmthRetreatLock) {
-      if (this.warmth >= 55 || this.hunger < 22 || this.combatTargetId > 0 || (this.hasUncontrolledFireNear && this.hasUncontrolledFireNear(world, 2))) {
+      if (this.warmth >= 65 || this.hunger < 15 || this.combatTargetId > 0 || (this.hasUncontrolledFireNear && this.hasUncontrolledFireNear(world, 2))) {
         this._warmthRetreatLock = false;
       } else if (!sit.dangerNearby) {
         if (this.homeRoomId > 0 && this.stepIndoorHomeLife(world, npcs, log)) return;
@@ -4136,7 +4202,15 @@ Sim.NPC = class NPC {
     }
 
     // 2.0c v1.2.1 Sticky >= 120-Tick Action Commitments (hold ledger crafting, harvest hauling, lamp-relighting, partner-joining & Council lobbying until completed!)
-    if (stage !== 'Child' && this.hunger > 22 && (world.tickCount < this._errandUntil || world.tickCount < (this._harvestHaulLockedUntil || 0))) {
+    if (stage !== 'Child' && this.hunger > 22 && !(this.warmingUpIndoors && this.warmth < 65) && (this._matPickupKey || world.tickCount < this._errandUntil || world.tickCount < (this._harvestHaulLockedUntil || 0))) {
+      if (this._matPickupKey && this.warmth >= 28 && !sit.dangerNearby && this.stepCommittedMaterialPickup && this.stepCommittedMaterialPickup(world)) {
+        return;
+      }
+      if (this._errandDomain === 'camp_storage' && world.tickCount < this._errandUntil &&
+          this.hunger > 30 && this.warmth > 28 && !sit.dangerNearby &&
+          this.handleStorageAndPreservation && this.handleStorageAndPreservation(world, log, false)) {
+        return;
+      }
       const isDarkCorrupt = this.isBornCorruptGenius() || this.hasRedDarkTrait();
       const urgentDarkUrge = isDarkCorrupt && ((this.darkUrge || 0) >= 0.78 || (this.pyroUrge || 0) >= 0.78);
       const darkYieldLedger = isDarkCorrupt &&
@@ -4856,7 +4930,7 @@ Sim.NPC = class NPC {
     );
     const urgentCorpseOrBurial = Boolean(this.pendingMemorial || hasUrgentAutopsy);
     const shelterHungerFloor = this._shelteringIndoors ? 30 : 42;
-    if (!activeTavernLock && this.homeRoomId > 0 && this.hunger >= shelterHungerFloor && !this.bridgeTarget && !this.homeProject &&
+    if (this.hunger >= 15 && !activeTavernLock && this.homeRoomId > 0 && this.hunger >= shelterHungerFloor && !this.bridgeTarget && !this.homeProject &&
         !(this.calling === 'Watchman' && this.hasTrait('frostborn')) &&
         world.tickCount >= (this._outdoorCommitUntil || 0)) {
       const homeActiveHeat = this.roomHasActiveHeat ? this.roomHasActiveHeat(world, this.homeRoomId) : false;
@@ -4940,7 +5014,12 @@ Sim.NPC = class NPC {
         return;
       }
       // Sticky unified Dusk Hearth commitment (75t) so villagers don't flip between hearth return, dusk stroll & field chopping!
-      if ((this.calling !== 'Watchman' && !this.hasTrait('inquisitor') && !this.hasTrait('homewrecker')) &&
+      const meadHallHoldNow = Boolean(
+        this._eveningDestKind === 'mead_hall' && world.tickCount < (this._eveningDestUntil || 0) &&
+        world.tavern && world.tavernEstateId > 0 && this.warmth >= 26 && this.hunger >= 32 &&
+        !(world.estateHasBloodiedCorpse && !this.hasTrait('bloodthirsty') && world.estateHasBloodiedCorpse(world.tavernEstateId))
+      );
+      if (!meadHallHoldNow && (this.calling !== 'Watchman' && !this.hasTrait('inquisitor') && !this.hasTrait('homewrecker')) &&
           (world.tickCount < (this._duskHearthCommitUntil || 0) ||
            (this._actLockDomain === 'dusk_hearth' && world.tickCount < (this._actLockUntil || 0)) ||
            world.tickCount < (this._duskStrollUntil || 0) ||
@@ -5000,10 +5079,14 @@ Sim.NPC = class NPC {
             ? world.findOpenIndoorFloorTile(hTile.roomId, hearth.x, hearth.y, npcs, this.id)
             : null;
           if (standSpot && (standSpot.x !== this.x || standSpot.y !== this.y) && this.moveToward(world, standSpot.x, standSpot.y)) {
+            this._eveningDestKind = 'home_hearth';
+            this._eveningDestUntil = Math.max(this._eveningDestUntil || 0, world.tickCount + 80);
             this.action = 'Returning to hearth for evening';
             return;
           }
           if (!standSpot && this.moveAdjacentTo(world, hearth.x, hearth.y)) {
+            this._eveningDestKind = 'home_hearth';
+            this._eveningDestUntil = Math.max(this._eveningDestUntil || 0, world.tickCount + 80);
             this.action = 'Returning to hearth for evening';
             return;
           }
@@ -6505,6 +6588,11 @@ Sim.NPC = class NPC {
     this.isImprisoned = false;
     this.jailedSinceTick = 0;
     this.arrestWantedUntil = 0;
+    this.warmingUpIndoors = false;
+    this._eveningDestKind = '';
+    this._eveningDestUntil = 0;
+    this._matPickupKey = '';
+    this._matPickupUntil = 0;
     if (this.escortPrisonerId > 0 && this._npcs) {
       const pr = this._npcs[this.escortPrisonerId - 1];
       if (pr && pr.detainedById === this.id) {

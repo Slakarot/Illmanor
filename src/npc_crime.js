@@ -3619,7 +3619,7 @@
         if (!s || s.isOffMapOrOut(world) || s.isImprisoned || s === this || s.getStage() === 'Child') continue;
         if (Math.abs(s.x - targetCase.x) + Math.abs(s.y - targetCase.y) > 36) continue;
         const matches = isPoisonCase
-          ? ((s.nightshadeResidueTimer || 0) > 0 || ((s.inventory && s.inventory.poisonVial) || 0) > 0)
+          ? Boolean(world.matchesNightshadeResidueAnchor && world.matchesNightshadeResidueAnchor(s, targetCase.victimId || 0, targetCase.killerId || 0))
           : (weaponClass === 'stone_axe' ? (s.tool === 'stone_axe') : (s.tool === 'wood_club' || s.tool !== 'stone_axe'));
         if (matches) {
           this.addSuspicion(targetCase.id, s.id, isPoisonCase ? 0.42 : 0.25, isPoisonCase ? 'nightshade_residue' : 'autopsy_clue');
@@ -3773,7 +3773,7 @@
         const s = npcs[i];
         if (!s || s.isOffMapOrOut(world) || s.isImprisoned || s === this || s.getStage() === 'Child') continue;
         if (Math.abs(s.x - targetCase.x) + Math.abs(s.y - targetCase.y) > 36) continue;
-        if ((s.nightshadeResidueTimer || 0) > 0 || ((s.inventory && s.inventory.poisonVial) || 0) > 0) {
+        if (world.matchesNightshadeResidueAnchor && world.matchesNightshadeResidueAnchor(s, targetCase.victimId || 0, targetCase.killerId || 0)) {
           this.addSuspicion(targetCase.id, s.id, isInq ? 0.68 : 0.56, 'nightshade_residue');
         } else if (victim && victim.getTrust(s.id) <= -0.45) {
           this.addSuspicion(targetCase.id, s.id, 0.22, null);
@@ -5725,6 +5725,8 @@
     target._poisonDistressSaid = false;
 
     this.nightshadeResidueTimer = Math.max(this.nightshadeResidueTimer || 0, 560);
+    this.nightshadeDosedVictimId = target.id;
+    this.nightshadeDosedTick = world.tickCount;
     if (this.hasTrait('bloodthirsty')) this.darkUrge = Math.max(0, (this.darkUrge || 0) - 0.55);
     this.murderCooldown = 260;
     this.setCd(Sim.CD.POISON_DOSE, world.tickCount + 360);

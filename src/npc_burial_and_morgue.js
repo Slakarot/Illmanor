@@ -4,7 +4,17 @@ window.Sim = window.Sim || {};
   const { DIRS_4, DIRS_8 } = Sim.NPCHelpers;
 
   Object.assign(Sim.NPC.prototype, {
-  // --- v2.9.6b: Burial Target Commitment Lock & Cemetery Gate Helpers ---
+  // --- v2.9.6b / v2.9.6e: Burial Target Commitment Lock, Cooldowns & Cemetery Gate Helpers ---
+
+  isBurialTargetOnCooldown(world, key) {
+    return Boolean(this._unreachBurialUntil && world && key && world.tickCount < (this._unreachBurialUntil[key] || 0));
+  },
+
+  cooldownBurialTarget(world, key, duration = 240) {
+    if (!world || !key) return;
+    if (!this._unreachBurialUntil) this._unreachBurialUntil = Object.create(null);
+    this._unreachBurialUntil[key] = world.tickCount + (duration | 0);
+  },
 
   setBurialTaskLock(world, type, targetId, durationTicks = 260, tx = -1, ty = -1) {
     if (!world) return null;
@@ -99,7 +109,11 @@ window.Sim = window.Sim || {};
     if (!world) return false;
     if (this.carryingCorpse || this.pendingMemorial) return true;
     const slab = world.findMorgueSlabForNpc ? world.findMorgueSlabForNpc(this) : null;
-    if (slab && slab.tile && slab.tile.morgueBody) return true;
+    if (slab && slab.tile && slab.tile.morgueBody &&
+        (!world.isTileUnlocked || world.isTileUnlocked(slab.x, slab.y)) &&
+        !this.isBurialTargetOnCooldown(world, 'slab:' + (slab.y * world.w + slab.x))) {
+      return true;
+    }
     const scenes = world.crimeScenes;
     if (!scenes || scenes.length === 0) return false;
     for (let i = 0; i < scenes.length; i++) {
@@ -108,6 +122,8 @@ window.Sim = window.Sim || {};
       if (world.isCorpseClaimedByOtherGravetender && world.isCorpseClaimedByOtherGravetender(cs, this.id, npcs)) continue;
       if (world.honoredNames && world.honoredNames[cs.victimName]) continue;
       if (!world.inBounds(cs.x, cs.y)) continue;
+      if (world.isTileUnlocked && !world.isTileUnlocked(cs.x, cs.y)) continue;
+      if (this.isBurialTargetOnCooldown(world, 'corpse:' + (cs.id || cs.victimId || 1))) continue;
       const noWatchInspector = (cs.custodyStage === 'reported' || cs.custodyStage === 'scene_secured') &&
         world.hasReachableInspectorForScene && !world.hasReachableInspectorForScene(cs.x, cs.y, npcs);
       const ready = cs.custodyStage === 'awaiting_pickup' || noWatchInspector || (cs.isNaturalCorpse && cs.discovered);
@@ -551,12 +567,15 @@ window.Sim = window.Sim || {};
         return true;
       }
 
-      if (this.moveAdjacentTo(world, slot.x, slot.y) || this.moveToward(world, slot.x, slot.y)) {
+      if (this.moveAdjacentTo(world, slot.x, slot.y)) {
         this.commitWorkErrand(world, 'cemetery_reinter', 80, 'reinter_carry', slot.x, slot.y);
         this.setBurialTaskLock(world, 'reinter', bundle.oldY * world.w + bundle.oldX + 1, 260, slot.x, slot.y);
         this.action = `Re-interring ${bundle.name} in hallowed ground`;
         return true;
       }
+      this.cooldownBurialTarget(world, 'spot:' + (slot.y * world.w + slot.x), 240);
+      this.cooldownBurialTarget(world, 'cairn:' + (bundle.oldY * world.w + bundle.oldX + 1), 240);
+      this.clearBurialTaskLock('reinter');
       return false;
     }
 
@@ -578,7 +597,9 @@ window.Sim = window.Sim || {};
     let bestScore = -9999;
 
     // Prefer already-locked re-interment target so the worker stays committed instead of oscillating between cairns
-    if (activeLock && activeLock.type === 'reinter' && world.inBounds(activeLock.x, activeLock.y)) {
+    if (activeLock && activeLock.type === 'reinter' && world.inBounds(activeLock.x, activeLock.y) &&
+        (!world.isTileUnlocked || world.isTileUnlocked(activeLock.x, activeLock.y)) &&
+        !this.isBurialTargetOnCooldown(world, 'cairn:' + (activeLock.y * world.w + activeLock.x + 1))) {
       const lt = world.grid[activeLock.y][activeLock.x];
       if (lt && lt.type === T.MEMORIAL && !lt.onFire && !lt.isConsecrated &&
           !(world.isTileInCemeteryZone && world.isTileInCemeteryZone(activeLock.x, activeLock.y, false)) &&
@@ -592,6 +613,8 @@ window.Sim = window.Sim || {};
       for (let i = 0; i < world._activeCairns.length; i++) {
         const c = world._activeCairns[i];
         if (!world.inBounds(c.x, c.y)) continue;
+        if (world.isTileUnlocked && !world.isTileUnlocked(c.x, c.y)) continue;
+        if (this.isBurialTargetOnCooldown(world, 'cairn:' + (c.y * world.w + c.x + 1))) continue;
         const t = world.grid[c.y][c.x];
         if (!t || t.type !== T.MEMORIAL || t.onFire) continue;
         if (t.isConsecrated || (world.isTileInCemeteryZone && world.isTileInCemeteryZone(c.x, c.y, false))) continue;
@@ -651,7 +674,8 @@ window.Sim = window.Sim || {};
       this.action = `Re-interring ${honored} in hallowed ground`;
       return true;
     }
-    this.blacklistTarget(world, bestCairn.x, bestCairn.y, 140);
+    this.cooldownBurialTarget(world, 'cairn:' + (bestCairn.y * world.w + bestCairn.x + 1), 240);
+    this.blacklistTarget(world, bestCairn.x, bestCairn.y, 240);
     this.clearBurialTaskLock('reinter');
     return false;
   }
@@ -1102,19 +1126,19 @@ window.Sim = window.Sim || {};
             const s = npcs[i];
             if (!s || s === this || !s.alive || s.isOffMapOrOut(world) || s.isImprisoned || s.getStage() === 'Child') continue;
             if (isPoisonWound) {
-              const hasResidueOrVial = (s.nightshadeResidueTimer || 0) > 0 || ((s.inventory && s.inventory.poisonVial) || 0) > 0;
+              const hasDosingResidue = Boolean(world.matchesNightshadeResidueAnchor && world.matchesNightshadeResidueAnchor(s, body.victimId || 0, body.killerId || 0));
               const hasHerbOrBrewer = ((s.inventory && s.inventory.nightshade) || 0) > 0 || (body.poisonBrewedById > 0 && s.id === body.poisonBrewedById);
-              if (hasResidueOrVial || hasHerbOrBrewer) {
+              if (hasDosingResidue || hasHerbOrBrewer) {
                 matchingIds.push(s.id);
                 if (body.caseId > 0) {
-                  if (hasResidueOrVial) {
+                  if (hasDosingResidue) {
                     this.addSuspicion(body.caseId, s.id, isInq ? 0.56 : 0.44, 'nightshade_residue');
                     if (world.recordCaseAnchor) world.recordCaseAnchor(body.caseId, s.id, 'nightshade_residue');
                   } else {
                     this.addSuspicion(body.caseId, s.id, 0.24, null);
                   }
                 }
-                const sc = (body.caseId > 0 ? this.getSuspicion(body.caseId, s.id) : 0) + (hasResidueOrVial ? 0.45 : 0.15);
+                const sc = (body.caseId > 0 ? this.getSuspicion(body.caseId, s.id) : 0) + (hasDosingResidue ? 0.45 : 0.15);
                 if (sc > primeScore) {
                   primeScore = sc;
                   primeSuspect = s;
@@ -1313,7 +1337,10 @@ window.Sim = window.Sim || {};
         const cc = this.carryingCorpse;
         if (!this.carryingCorpseId) this.carryingCorpseId = cc.victimId || cc.caseId || 1;
         const slab = world.findMorgueSlabForNpc ? world.findMorgueSlabForNpc(this) : null;
-        if (slab && slab.tile && !slab.tile.morgueBody) {
+        const slabKey = slab ? ('slab:' + (slab.y * world.w + slab.x)) : '';
+        if (slab && slab.tile && !slab.tile.morgueBody &&
+            (!world.isTileUnlocked || world.isTileUnlocked(slab.x, slab.y)) &&
+            !this.isBurialTargetOnCooldown(world, slabKey)) {
           const sd = Math.abs(slab.x - this.x) + Math.abs(slab.y - this.y);
           if (sd <= 1) {
             slab.tile.morgueBody = {
@@ -1352,17 +1379,13 @@ window.Sim = window.Sim || {};
             this.moveCooldown = 4;
             return true;
           }
-          if (this.moveAdjacentTo(world, slab.x, slab.y) || this.moveToward(world, slab.x, slab.y)) {
+          if (this.moveAdjacentTo(world, slab.x, slab.y)) {
             cc._haulFailTicks = 0;
             this.action = `Hauling ${cc.victimName}'s remains to Morgue Slab`;
             return true;
           }
-          cc._haulFailTicks = (cc._haulFailTicks || 0) + 1;
-          if (cc._haulFailTicks < 18) {
-            this.action = `Hauling ${cc.victimName}'s remains to Morgue Slab`;
-            this.moveCooldown = 2;
-            return true;
-          }
+          this.cooldownBurialTarget(world, slabKey, 240);
+          this.clearBurialTaskLock('corpse');
         }
         // Fallback if no empty slab exists or unreachable after 18 retries: complete coroner report first so case never softlocks!
         this.completeMorgueAutopsy(world, npcs, null, cc, emitLog);
@@ -1382,7 +1405,10 @@ window.Sim = window.Sim || {};
         }
         if (spot && world.inBounds(spot.x, spot.y)) {
           const st = world.grid[spot.y][spot.x];
-          if (!st || st.isIndoors || st.onFire || (st.type !== T.GRASS && st.type !== T.DIRT && st.type !== T.ASH)) {
+          const spotKeyCheck = 'spot:' + (spot.y * world.w + spot.x);
+          if (!st || st.frontierLocked || (world.isTileUnlocked && !world.isTileUnlocked(spot.x, spot.y)) ||
+              this.isBurialTargetOnCooldown(world, spotKeyCheck) ||
+              st.isIndoors || st.onFire || (st.type !== T.GRASS && st.type !== T.DIRT && st.type !== T.ASH)) {
             spot = null;
           }
         } else {
@@ -1470,18 +1496,20 @@ window.Sim = window.Sim || {};
           this.moveCooldown = 5;
           return true;
         }
-        if (this.moveAdjacentTo(world, spot.x, spot.y) || this.moveToward(world, spot.x, spot.y)) {
+        if (this.moveAdjacentTo(world, spot.x, spot.y)) {
           cc._burialFailTicks = 0;
           this.action = this.getCorpseBurialActionLabel(cc.victimName, mode, false);
           return true;
         }
+        const badSpotKey = 'spot:' + (spot.y * world.w + spot.x);
+        this.cooldownBurialTarget(world, badSpotKey, 240);
+        if (this.blacklistTarget) this.blacklistTarget(world, spot.x, spot.y, 240);
+        cc._spot = null;
+        cc._spotMode = '';
         cc._burialFailTicks = (cc._burialFailTicks || 0) + 1;
-        if (cc._burialFailTicks >= 6) {
-          if (this.blacklistTarget) this.blacklistTarget(world, spot.x, spot.y, 180);
-          cc._spot = null;
-          cc._spotMode = '';
+        if (cc._burialFailTicks >= 2) {
+          this.clearBurialTaskLock('corpse');
           cc._burialFailTicks = 0;
-          return true;
         }
         return false;
       }
@@ -1491,42 +1519,51 @@ window.Sim = window.Sim || {};
       // 3. Work occupied Morgue Slab (Stage 4 Autopsy -> Released for Burial)
       let slab = world.findMorgueSlabForNpc ? world.findMorgueSlabForNpc(this) : null;
       if (slab && slab.tile && slab.tile.morgueBody) {
-        const mb = slab.tile.morgueBody;
-        this.setBurialTaskLock(world, 'corpse', mb.caseId || mb.victimId || 1, 260, slab.x, slab.y);
-        const sd = Math.abs(slab.x - this.x) + Math.abs(slab.y - this.y);
-        if (sd > 1) {
-          if (this.moveAdjacentTo(world, slab.x, slab.y) || this.moveToward(world, slab.x, slab.y)) {
-            this.action = mb.stage === 'released_for_burial'
-              ? `Heading to retrieve ${mb.victimName} for burial`
-              : `Heading to morgue slab (${mb.victimName})`;
+        const s3Key = 'slab:' + (slab.y * world.w + slab.x);
+        const slabReachOk = (!world.isTileUnlocked || world.isTileUnlocked(slab.x, slab.y)) &&
+                            !this.isBurialTargetOnCooldown(world, s3Key);
+        if (slabReachOk) {
+          const mb = slab.tile.morgueBody;
+          const sd = Math.abs(slab.x - this.x) + Math.abs(slab.y - this.y);
+          if (sd > 1) {
+            if (this.moveAdjacentTo(world, slab.x, slab.y)) {
+              this.setBurialTaskLock(world, 'corpse', mb.caseId || mb.victimId || 1, 260, slab.x, slab.y);
+              this.action = mb.stage === 'released_for_burial'
+                ? `Heading to retrieve ${mb.victimName} for burial`
+                : `Heading to morgue slab (${mb.victimName})`;
+              return true;
+            }
+            this.cooldownBurialTarget(world, s3Key, 240);
+            if (this.blacklistTarget) this.blacklistTarget(world, slab.x, slab.y, 240);
+            this.clearBurialTaskLock('corpse');
+          } else if (mb.stage === 'autopsying') {
+            this.setBurialTaskLock(world, 'corpse', mb.caseId || mb.victimId || 1, 260, slab.x, slab.y);
+            this._lastGravetenderVocationTick = world.tickCount;
+            mb.progress = (mb.progress || 0) + 4;
+            const req = mb.isNaturalCorpse ? 52 : 100;
+            if (mb.progress >= req) {
+              this.completeMorgueAutopsy(world, npcs, slab.tile, mb, emitLog);
+            } else {
+              this.action = mb.isNaturalCorpse
+                ? `Preparing ${mb.victimName} for burial`
+                : `Performing autopsy on ${mb.victimName}`;
+            }
+            this._didStationaryWork = true;
+            this.moveCooldown = 3;
+            return true;
+          } else if (mb.stage === 'released_for_burial') {
+            slab.tile.morgueBody = null;
+            const hasCemNow = Boolean(world.hasConsecratedCemetery && world.hasConsecratedCemetery());
+            const initMode = mb.isPariah ? 'pariah' : (hasCemNow ? 'hallowed' : 'outskirts');
+            const carryNext = { ...mb, mode: 'to_burial', _spot: null, _spotMode: '' };
+            if (this.setCarryingCorpse) this.setCarryingCorpse(carryNext);
+            else { this.carryingCorpse = carryNext; this.carryingCorpseId = mb.victimId || mb.caseId || 1; }
+            this.setBurialTaskLock(world, 'corpse', mb.caseId || mb.victimId || 1, 260, this.x, this.y);
+            this.action = this.getCorpseBurialActionLabel(mb.victimName, initMode, false);
+            this._didStationaryWork = true;
+            this.moveCooldown = 3;
             return true;
           }
-        } else if (mb.stage === 'autopsying') {
-          this._lastGravetenderVocationTick = world.tickCount;
-          mb.progress = (mb.progress || 0) + 4;
-          const req = mb.isNaturalCorpse ? 52 : 100;
-          if (mb.progress >= req) {
-            this.completeMorgueAutopsy(world, npcs, slab.tile, mb, emitLog);
-          } else {
-            this.action = mb.isNaturalCorpse
-              ? `Preparing ${mb.victimName} for burial`
-              : `Performing autopsy on ${mb.victimName}`;
-          }
-          this._didStationaryWork = true;
-          this.moveCooldown = 3;
-          return true;
-        } else if (mb.stage === 'released_for_burial') {
-          slab.tile.morgueBody = null;
-          const hasCemNow = Boolean(world.hasConsecratedCemetery && world.hasConsecratedCemetery());
-          const initMode = mb.isPariah ? 'pariah' : (hasCemNow ? 'hallowed' : 'outskirts');
-          const carryNext = { ...mb, mode: 'to_burial', _spot: null, _spotMode: '' };
-          if (this.setCarryingCorpse) this.setCarryingCorpse(carryNext);
-          else { this.carryingCorpse = carryNext; this.carryingCorpseId = mb.victimId || mb.caseId || 1; }
-          this.setBurialTaskLock(world, 'corpse', mb.caseId || mb.victimId || 1, 260, this.x, this.y);
-          this.action = this.getCorpseBurialActionLabel(mb.victimName, initMode, false);
-          this._didStationaryWork = true;
-          this.moveCooldown = 3;
-          return true;
         }
       }
 
@@ -1549,6 +1586,8 @@ window.Sim = window.Sim || {};
           const ready = cs.custodyStage === 'awaiting_pickup' || noWatchInspector || (cs.isNaturalCorpse && cs.discovered);
           if (!ready) continue;
           if (!world.inBounds(cs.x, cs.y)) continue;
+          if (world.isTileUnlocked && !world.isTileUnlocked(cs.x, cs.y)) continue;
+          if (this.isBurialTargetOnCooldown(world, 'corpse:' + csLockKey)) continue;
           if (world.hasAnyRiverBridge && !world.hasAnyRiverBridge() &&
               world.isSameRiverBank && !world.isSameRiverBank(this.x, this.y, cs.x, cs.y)) {
             continue;
@@ -1577,12 +1616,13 @@ window.Sim = window.Sim || {};
 
           const stalledTooLong = (this._corpsePickupStallTicks || 0) >= 24;
           if (chebD > 1 && !(stalledTooLong && chebD <= 2)) {
-            if (!stalledTooLong && (this.moveAdjacentTo(world, cs.x, cs.y) || this.moveToward(world, cs.x, cs.y))) {
+            if (!stalledTooLong && this.moveAdjacentTo(world, cs.x, cs.y)) {
               this.setBurialTaskLock(world, 'corpse', csLockKey, 260, cs.x, cs.y);
               this.action = `Heading to collect ${cs.victimName}'s remains`;
               return true;
             }
-            if (this.blacklistTarget) this.blacklistTarget(world, cs.x, cs.y, 200);
+            this.cooldownBurialTarget(world, 'corpse:' + csLockKey, 240);
+            if (this.blacklistTarget) this.blacklistTarget(world, cs.x, cs.y, 240);
             cs._unreachableCount = (cs._unreachableCount || 0) + 1;
             this._corpsePickupTargetId = 0;
             this._corpsePickupStallTicks = 0;

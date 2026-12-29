@@ -237,6 +237,7 @@ function runSeed(seed, recorder) {
 
     let stoneAxeAchieved = false;
     let toolProgressionChecked = false;
+    let townHallStakeKey = '';
     function hasCraftedTool() {
       for (let i = 0; i < npcs.length; i++) {
         const n = npcs[i];
@@ -475,6 +476,59 @@ function runSeed(seed, recorder) {
           `tavern:keeper:${world.tavern.keeperId}`,
           seed, tick, 'Tavern.keeperId', `(${world.tavern.doorX || 0},${world.tavern.doorY || 0})`,
           `held by ${ownerStatus(world.tavern.keeperId)}`
+        );
+      }
+
+      // 1d. Singleton civic Town Hall check (completed + active + unenclosed shells)
+      let completedMoot = 0;
+      if (Array.isArray(world.estates)) {
+        for (let ei = 0; ei < world.estates.length; ei++) {
+          const est = world.estates[ei];
+          if (est && est.isMootHall) completedMoot++;
+        }
+      }
+      const activeMootProj = (world.mootHallProject && world.mootEstateId <= 0) ? 1 : 0;
+      if (activeMootProj) {
+        const curKey = `${world.mootHallProject.x0},${world.mootHallProject.y0}`;
+        if (townHallStakeKey && townHallStakeKey !== curKey && !world.mootHall) {
+          recorder.record(
+            'SINGLETON_CIVIC',
+            `moot_restake:${curKey}`,
+            seed, tick, 'Town Hall', `(${curKey})`,
+            `duplicate Town Hall stake while prior stake (${townHallStakeKey}) never completed`
+          );
+        }
+        townHallStakeKey = curKey;
+      }
+      let looseMootShells = 0;
+      const mh = world.mootHall;
+      const mp = world.mootHallProject;
+      const inBox = (b, bx, by) => Boolean(b && bx >= b.x0 && bx < b.x0 + b.w && by >= b.y0 && by < b.y0 + b.h);
+      const looseSeen = [];
+      for (let y = 0; y < world.h; y++) {
+        const row = world.grid[y];
+        for (let x = 0; x < world.w; x++) {
+          const t = row[x];
+          if (!t || t.isIndoors || !t.type) continue;
+          if (t.type !== T.COUNCIL_DAIS && t.type !== T.BALLOT_URN) continue;
+          if (inBox(mh, x, y) || inBox(mp, x, y)) continue;
+          let nearExisting = false;
+          for (let li = 0; li < looseSeen.length; li++) {
+            if (Math.abs(looseSeen[li][0] - x) <= 12 && Math.abs(looseSeen[li][1] - y) <= 8) { nearExisting = true; break; }
+          }
+          if (!nearExisting) {
+            looseSeen.push([x, y]);
+            looseMootShells++;
+          }
+        }
+      }
+      const townHallCount = completedMoot + activeMootProj + looseMootShells;
+      if (townHallCount > 1) {
+        recorder.record(
+          'SINGLETON_CIVIC',
+          `moot_count:${townHallCount}`,
+          seed, tick, 'Town Hall', `(completed=${completedMoot},active=${activeMootProj},loose=${looseMootShells})`,
+          `expected townHallCount <= 1, got ${townHallCount}`
         );
       }
 
@@ -735,6 +789,7 @@ if (total === 0) {
 const orderedCats = [
   'STARTING_RESOURCES',
   'TOOL_PROGRESSION',
+  'SINGLETON_CIVIC',
   'ENGINE_ERROR',
   'UNIQUE_WORKSTATION',
   'CRATE_CAP',

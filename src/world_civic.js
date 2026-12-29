@@ -456,6 +456,105 @@ window.Sim = window.Sim || {};
     };
   },
 
+  // Returns true if any wall, door, floor, or civic fixture tile has already been built inside proj
+  hasCivicProjectConstructionProgress(proj) {
+    if (!proj || !this.grid || !(proj.w > 0) || !(proj.h > 0)) return false;
+    const T = Sim.CONFIG.TILES;
+    const x0 = Math.max(0, proj.x0 | 0);
+    const y0 = Math.max(0, proj.y0 | 0);
+    const x1 = Math.min(this.w - 1, x0 + (proj.w | 0) - 1);
+    const y1 = Math.min(this.h - 1, y0 + (proj.h | 0) - 1);
+    for (let y = y0; y <= y1; y++) {
+      const row = this.grid[y];
+      if (!row) continue;
+      for (let x = x0; x <= x1; x++) {
+        const t = row[x];
+        if (!t || !t.type) continue;
+        const tp = t.type;
+        if (tp === T.STONE_WALL || tp === T.ASHLAR_WALL || tp === T.WOOD_WALL || tp === T.HARDWOOD_WALL ||
+            tp === T.IRON_BAR_WALL || tp === T.WOOD_DOOR || tp === T.CELL_DOOR ||
+            tp === T.STONE_FLOOR || tp === T.WOOD_FLOOR ||
+            tp === T.COUNCIL_DAIS || tp === T.BALLOT_URN || tp === T.STONE_BRAZIER ||
+            tp === T.MOOT_BENCH || tp === T.HALL_CARPET ||
+            tp === T.BAR_COUNTER || tp === T.BREWING_VAT || tp === T.TAVERN_TABLE ||
+            tp === T.HEARTH || tp === T.BED) {
+          return true;
+        }
+      }
+    }
+    return false;
+  },
+
+  // Scans for an unenclosed unfinished Town Hall shell so builders resume it instead of staking a duplicate
+  findUnfinishedMootHallShell() {
+    if (!this.grid || (this.mootEstateId > 0 && this.mootHall)) return null;
+    const T = Sim.CONFIG.TILES;
+    let seedX = -1, seedY = -1;
+    for (let y = 1; y < this.h - 1 && seedX < 0; y++) {
+      const row = this.grid[y];
+      for (let x = 1; x < this.w - 1; x++) {
+        const t = row[x];
+        if (!t || t.isIndoors || !t.type) continue;
+        const tp = t.type;
+        if (tp === T.COUNCIL_DAIS || tp === T.BALLOT_URN || tp === T.MOOT_BENCH || tp === T.HALL_CARPET) {
+          seedX = x;
+          seedY = y;
+          break;
+        }
+      }
+    }
+    if (seedX < 0) return null;
+
+    let minX = seedX, maxX = seedX, minY = seedY, maxY = seedY;
+    const sx0 = Math.max(0, seedX - 10);
+    const sx1 = Math.min(this.w - 1, seedX + 10);
+    const sy0 = Math.max(0, seedY - 6);
+    const sy1 = Math.min(this.h - 1, seedY + 6);
+    for (let y = sy0; y <= sy1; y++) {
+      const row = this.grid[y];
+      for (let x = sx0; x <= sx1; x++) {
+        const t = row[x];
+        if (!t || t.isIndoors || !t.type) continue;
+        const tp = t.type;
+        if (tp === T.STONE_WALL || tp === T.ASHLAR_WALL || tp === T.WOOD_DOOR || tp === T.STONE_FLOOR ||
+            tp === T.COUNCIL_DAIS || tp === T.BALLOT_URN || tp === T.MOOT_BENCH || tp === T.HALL_CARPET) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    const w = Math.max(7, Math.min(13, maxX - minX + 1));
+    const h = Math.max(5, Math.min(9, maxY - minY + 1));
+    const x0 = Math.max(1, Math.min(this.w - w - 1, minX));
+    const y0 = Math.max(1, Math.min(this.h - h - 2, minY));
+    const centerX = x0 + Math.floor(w / 2);
+    const doorX = centerX;
+    const doorY = y0 + h - 1;
+    const fcMinX = Math.max(0, centerX - 2);
+    const fcMaxX = Math.min(this.w - 1, centerX + 2);
+    const fcMinY = Math.min(this.h - 1, y0 + h);
+    const fcMaxY = Math.min(this.h - 1, y0 + h + 1);
+    const benches = [];
+    if (w >= 11) {
+      for (let ry = y0 + 2; ry <= Math.min(y0 + h - 2, y0 + 4); ry++) benches.push([x0 + 2, ry], [x0 + 3, ry], [x0 + 7, ry], [x0 + 8, ry]);
+    } else {
+      for (let ry = y0 + 2; ry <= Math.min(y0 + h - 2, y0 + 4); ry++) benches.push([x0 + 2, ry], [x0 + w - 3, ry]);
+    }
+    return {
+      x0, y0, w, h, doorX, doorX2: doorX, doorY, doors: [[doorX, doorY]],
+      stoopX: centerX, stoopY: fcMinY,
+      forecourt: { minX: fcMinX, maxX: fcMaxX, minY: fcMinY, maxY: fcMaxY },
+      daisX: centerX, daisY: y0 + 1, urnX: centerX, urnY: Math.min(y0 + h - 2, y0 + 3),
+      braziers: [[x0 + 1, y0 + 1], [x0 + w - 2, y0 + 1]],
+      outerBraziers: [[fcMinX, fcMaxY], [fcMaxX, fcMaxY]],
+      benches, carpet: [[centerX, y0 + 2], [centerX, Math.min(y0 + h - 2, y0 + 4)], [centerX, Math.min(y0 + h - 2, y0 + 5)]],
+      isResume: true,
+      ticksSpent: 0
+    };
+  },
+
   planCivicMootHallSite(npcs = null) {
     const T = Sim.CONFIG.TILES;
     const W = this.w;

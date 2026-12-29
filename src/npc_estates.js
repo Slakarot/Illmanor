@@ -1785,6 +1785,8 @@
       }
       if (!siteHasTile) {
         sites.splice(si, 1);
+        if (bestSiteIdx > si) bestSiteIdx--;
+        else if (bestSiteIdx === si) bestSiteIdx = -1;
         if (world.pruneDeadEndRoadsNear) {
           world.pruneDeadEndRoadsNear(site.x0 + ((site.w || 1) >> 1), site.y0 + ((site.h || 1) >> 1), 14);
         }
@@ -1877,6 +1879,7 @@
     }
 
     const site = sites[bestSiteIdx];
+    if (!site) return false;
     const actLabel = site.isDemolition
       ? (site.reason === 'razing' ? `Razing ${site.ownerName || 'encroaching'}'s manor!` : 'Dismantling condemned estate [Salvager]')
       : 'Salvaging abandoned foundation [Salvager]';

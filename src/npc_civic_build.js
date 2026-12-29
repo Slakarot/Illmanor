@@ -698,11 +698,18 @@ window.Sim = window.Sim || {};
     const gpTPD = (Sim.CONFIG && Sim.CONFIG.TICKS_PER_DAY) || 840;
     const gpIdle = world.tickCount - (gp.lastProgressTick !== undefined ? gp.lastProgressTick : (gp.stakedTick !== undefined ? gp.stakedTick : world.tickCount));
     if (((gp.unreachFails || 0) >= 8 && gpIdle >= gpTPD * 2) || gpIdle >= gpTPD * 7) {
-      if (world.recordCivicSiteCooldown) world.recordCivicSiteCooldown('gaol', gp.x0, gp.y0, gp.w, gp.h, 10);
-      world.gaolProject = null;
-      this.setCd(Sim.CD.GAOL_SCAN, world.tickCount + 90);
-      this.clearWorkErrand('civic_gaol');
-      return false;
+      const gpHasBuilt = world.hasCivicProjectConstructionProgress ? world.hasCivicProjectConstructionProgress(gp) : false;
+      if (gpHasBuilt) {
+        // Never expire/nullify a partially built Town Jail — keep resuming the existing shell
+        gp.unreachFails = 0;
+        gp.lastProgressTick = world.tickCount;
+      } else {
+        if (world.recordCivicSiteCooldown) world.recordCivicSiteCooldown('gaol', gp.x0, gp.y0, gp.w, gp.h, 10);
+        world.gaolProject = null;
+        this.setCd(Sim.CD.GAOL_SCAN, world.tickCount + 90);
+        this.clearWorkErrand('civic_gaol');
+        return false;
+      }
     }
 
     // Phase 1: Clear any tree/bush inside the entire Gaol footprint (including perimeter & doorway!) + front stoop
@@ -740,8 +747,12 @@ window.Sim = window.Sim || {};
     for (let y = gp.y0; y < gp.y0 + gp.h; y++) {
       for (let x = gp.x0; x < gp.x0 + gp.w; x++) {
         const tile = world.grid[y][x];
-        if (tile.onFire || tile.type === T.WATER ||
+        if (tile.onFire) return false;
+        if (tile.type === T.WATER ||
             (world.isHardNaturalObstacle && world.isHardNaturalObstacle(tile.type))) {
+          if (world.hasCivicProjectConstructionProgress && world.hasCivicProjectConstructionProgress(gp) && world.registerAbandonedSite) {
+            world.registerAbandonedSite({ x0: gp.x0, y0: gp.y0, w: gp.w, h: gp.h, reason: 'civic_gaol_abort' });
+          }
           if (world.recordCivicSiteCooldown) world.recordCivicSiteCooldown('gaol', gp.x0, gp.y0, gp.w, gp.h, 10);
           world.gaolProject = null;
           this.clearWorkErrand('civic_gaol');
@@ -1042,22 +1053,24 @@ window.Sim = window.Sim || {};
 
   // --- v1.5.0: COOPERATIVE 6x5 CIVIC MEAD HALL / TAVERN PLANNING & CONSTRUCTION ---
 
-  acquireCivicTavernMaterial(world, npcs, mat, log) {
+  acquireCivicTavernMaterial(world, npcs, mat, log, domain = 'civic_tavern', labelName = 'Mead Hall') {
     const T = Sim.CONFIG.TILES;
     if (this.freeCarrySpace() < 1) {
       if (this.inventory.berries > 1) this.inventory.berries--;
       else if (mat === 'stone' && this.inventory.wood > 2) this.inventory.wood--;
       else if (mat === 'wood' && this.inventory.stone > 3) this.inventory.stone--;
+      else if (this.inventory.rations > 2) this.inventory.rations--;
+      else if (this.inventory.grain > 2) this.inventory.grain--;
       else if (this.inventory.berries > 0 && this.hunger > 60) this.inventory.berries--;
     }
-    if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, mat, 1, 28)) {
-      this.commitWorkErrand(world, 'civic_tavern', 120);
+    if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, mat, 1, 56)) {
+      this.commitWorkErrand(world, domain, 120);
       return true;
     }
     const nodeType = mat === 'stone' ? T.STONE_NODE : T.TREE;
-    const label = mat === 'stone' ? 'Quarrying stone for Mead Hall' : 'Felling timber for Mead Hall';
+    const label = mat === 'stone' ? `Quarrying stone for ${labelName}` : `Felling timber for ${labelName}`;
     if (this.seekAndHarvest(world, nodeType, label, log, false, 84)) {
-      this.commitWorkErrand(world, 'civic_tavern', 120);
+      this.commitWorkErrand(world, domain, 120);
       return true;
     }
     const store = this.findNearestReachableStorage(world, 76, (tile, sx, sy) => {
@@ -1071,20 +1084,20 @@ window.Sim = window.Sim || {};
         if (st && st[mat] > 0 && this.freeCarrySpace() > 0) {
           st[mat]--;
           this.inventory[mat]++;
-          this.commitWorkErrand(world, 'civic_tavern', 120);
-          this.action = `Fetching ${mat} for Mead Hall`;
+          this.commitWorkErrand(world, domain, 120);
+          this.action = `Fetching ${mat} for ${labelName}`;
           this._didStationaryWork = true;
           this.moveCooldown = 2;
           return true;
         }
       } else if (this.moveAdjacentTo(world, store.x, store.y)) {
-        this.commitWorkErrand(world, 'civic_tavern', 120);
-        this.action = `Fetching ${mat} for Mead Hall`;
+        this.commitWorkErrand(world, domain, 120);
+        this.action = `Fetching ${mat} for ${labelName}`;
         return true;
       }
     }
     if (mat === 'stone' && this.trySalvageRuin(world, npcs, 'stone', log)) {
-      this.commitWorkErrand(world, 'civic_tavern', 120);
+      this.commitWorkErrand(world, domain, 120);
       return true;
     }
     return false;
@@ -1515,11 +1528,18 @@ window.Sim = window.Sim || {};
     const tpTPD = (Sim.CONFIG && Sim.CONFIG.TICKS_PER_DAY) || 840;
     const tpIdle = world.tickCount - (tp.lastProgressTick !== undefined ? tp.lastProgressTick : (tp.stakedTick !== undefined ? tp.stakedTick : world.tickCount));
     if (((tp.unreachFails || 0) >= 8 && tpIdle >= tpTPD * 2) || tpIdle >= tpTPD * 7) {
-      if (world.recordCivicSiteCooldown) world.recordCivicSiteCooldown('tavern', tp.x0, tp.y0, tp.w, tp.h, 10);
-      world.tavernProject = null;
-      this.setCd(Sim.CD.TAVERN_SCAN, world.tickCount + 100);
-      this.clearWorkErrand('civic_tavern');
-      return false;
+      const tpHasBuilt = world.hasCivicProjectConstructionProgress ? world.hasCivicProjectConstructionProgress(tp) : false;
+      if (tpHasBuilt) {
+        // Never expire/nullify a partially built Mead Hall — keep resuming the existing shell
+        tp.unreachFails = 0;
+        tp.lastProgressTick = world.tickCount;
+      } else {
+        if (world.recordCivicSiteCooldown) world.recordCivicSiteCooldown('tavern', tp.x0, tp.y0, tp.w, tp.h, 10);
+        world.tavernProject = null;
+        this.setCd(Sim.CD.TAVERN_SCAN, world.tickCount + 100);
+        this.clearWorkErrand('civic_tavern');
+        return false;
+      }
     }
 
     // 1. Clear footprint trees/bushes & stoop
@@ -1540,8 +1560,12 @@ window.Sim = window.Sim || {};
     for (let y = tp.y0; y < tp.y0 + tp.h; y++) {
       for (let x = tp.x0; x < tp.x0 + tp.w; x++) {
         const gt = world.grid[y][x];
-        if (gt.onFire || gt.type === T.WATER ||
+        if (gt.onFire) return false;
+        if (gt.type === T.WATER ||
             (world.isHardNaturalObstacle && world.isHardNaturalObstacle(gt.type))) {
+          if (world.hasCivicProjectConstructionProgress && world.hasCivicProjectConstructionProgress(tp) && world.registerAbandonedSite) {
+            world.registerAbandonedSite({ x0: tp.x0, y0: tp.y0, w: tp.w, h: tp.h, reason: 'civic_tavern_abort' });
+          }
           if (world.recordCivicSiteCooldown) world.recordCivicSiteCooldown('tavern', tp.x0, tp.y0, tp.w, tp.h, 10);
           world.tavernProject = null;
           this.clearWorkErrand('civic_tavern');
@@ -1877,11 +1901,15 @@ window.Sim = window.Sim || {};
                          this.hasTrait('master_mason') || this.hasTrait('workaholic') || this.hasTrait('peacemaker');
     if (!eligibleRole) return false;
     if (!world.mootHallProject && this.onCd(Sim.CD.MOOT_SCAN, world.tickCount)) return false;
+    if (world.tickCount < (this._mootMatBackoffUntil || 0) &&
+        (this.inventory.stone || 0) < 1 && (this.inventory.wood || 0) < 1) {
+      return false;
+    }
 
     const T = Sim.CONFIG.TILES;
     if (!world.mootHallProject) {
-      if (!world.planCivicMootHallSite) return false;
-      const site = world.planCivicMootHallSite(npcs);
+      const resumed = world.findUnfinishedMootHallShell ? world.findUnfinishedMootHallShell() : null;
+      const site = resumed || (world.planCivicMootHallSite ? world.planCivicMootHallSite(npcs) : null);
       if (!site) {
         this.setCd(Sim.CD.MOOT_SCAN, world.tickCount + 85);
         return false;
@@ -1891,22 +1919,26 @@ window.Sim = window.Sim || {};
       site.unreachFails = 0;
       world.mootHallProject = site;
       this.commitWorkErrand(world, 'civic_moot', 120);
-      this.say(`Staking out the ${site.w}x${site.h} Town Hall!`, 'eureka', false, 'Started building the Town Hall!');
-      if (Sim.Logger) {
-        Sim.Logger.record('ESTATE_EXPAND', `${this.name} (${this.getRoleLabel()}) staked ${site.w}x${site.h} Town Hall at (${site.x0},${site.y0}) [door (${site.doorX},${site.doorY})]`, {
-          subtype: 'civic_moot_planned',
-          builder: this.name,
-          builderId: this.id,
-          x0: site.x0,
-          y0: site.y0,
-          w: site.w,
-          h: site.h,
-          doorPos: [site.doorX, site.doorY],
-          pos: [site.doorX, site.doorY]
-        }, world);
-      }
-      if (typeof log === 'function') {
-        log(`${this.name} staked out the ${site.w}x${site.h} Town Hall near (${site.doorX},${site.doorY})!`, 'build', { pos: [site.doorX, site.doorY], npcId: this.id });
+      if (site.isResume) {
+        this.say(`Resuming construction on the ${site.w}x${site.h} Town Hall!`, 'eureka', false, 'Resumed building the Town Hall!');
+      } else {
+        this.say(`Staking out the ${site.w}x${site.h} Town Hall!`, 'eureka', false, 'Started building the Town Hall!');
+        if (Sim.Logger) {
+          Sim.Logger.record('ESTATE_EXPAND', `${this.name} (${this.getRoleLabel()}) staked ${site.w}x${site.h} Town Hall at (${site.x0},${site.y0}) [door (${site.doorX},${site.doorY})]`, {
+            subtype: 'civic_moot_planned',
+            builder: this.name,
+            builderId: this.id,
+            x0: site.x0,
+            y0: site.y0,
+            w: site.w,
+            h: site.h,
+            doorPos: [site.doorX, site.doorY],
+            pos: [site.doorX, site.doorY]
+          }, world);
+        }
+        if (typeof log === 'function') {
+          log(`${this.name} staked out the ${site.w}x${site.h} Town Hall near (${site.doorX},${site.doorY})!`, 'build', { pos: [site.doorX, site.doorY], npcId: this.id });
+        }
       }
     }
 
@@ -1918,11 +1950,18 @@ window.Sim = window.Sim || {};
     const mpTPD = (Sim.CONFIG && Sim.CONFIG.TICKS_PER_DAY) || 840;
     const mpIdle = world.tickCount - (mp.lastProgressTick !== undefined ? mp.lastProgressTick : (mp.stakedTick !== undefined ? mp.stakedTick : world.tickCount));
     if (((mp.unreachFails || 0) >= 8 && mpIdle >= mpTPD * 2) || mpIdle >= mpTPD * 7) {
-      if (world.recordCivicSiteCooldown) world.recordCivicSiteCooldown('moot', mp.x0, mp.y0, mp.w, mp.h, 10);
-      world.mootHallProject = null;
-      this.setCd(Sim.CD.MOOT_SCAN, world.tickCount + 100);
-      this.clearWorkErrand('civic_moot');
-      return false;
+      const mpHasBuilt = world.hasCivicProjectConstructionProgress ? world.hasCivicProjectConstructionProgress(mp) : false;
+      if (mpHasBuilt) {
+        // Never expire/nullify a partially built Town Hall — keep resuming the existing shell!
+        mp.unreachFails = 0;
+        mp.lastProgressTick = world.tickCount;
+      } else {
+        if (world.recordCivicSiteCooldown) world.recordCivicSiteCooldown('moot', mp.x0, mp.y0, mp.w, mp.h, 10);
+        world.mootHallProject = null;
+        this.setCd(Sim.CD.MOOT_SCAN, world.tickCount + 100);
+        this.clearWorkErrand('civic_moot');
+        return false;
+      }
     }
 
     // 1. Clear footprint trees/bushes, stoop & south forecourt
@@ -1946,7 +1985,11 @@ window.Sim = window.Sim || {};
     for (let y = mp.y0; y < mp.y0 + mp.h; y++) {
       for (let x = mp.x0; x < mp.x0 + mp.w; x++) {
         const gt = world.grid[y][x];
-        if (gt.onFire || gt.type === T.WATER || (world.isHardNaturalObstacle && world.isHardNaturalObstacle(gt.type))) {
+        if (gt.onFire) return false;
+        if (gt.type === T.WATER || (world.isHardNaturalObstacle && world.isHardNaturalObstacle(gt.type))) {
+          if (world.hasCivicProjectConstructionProgress && world.hasCivicProjectConstructionProgress(mp) && world.registerAbandonedSite) {
+            world.registerAbandonedSite({ x0: mp.x0, y0: mp.y0, w: mp.w, h: mp.h, reason: 'civic_moot_abort' });
+          }
           if (world.recordCivicSiteCooldown) world.recordCivicSiteCooldown('moot', mp.x0, mp.y0, mp.w, mp.h, 10);
           world.mootHallProject = null;
           this.clearWorkErrand('civic_moot');
@@ -1997,7 +2040,10 @@ window.Sim = window.Sim || {};
     }
     if (nextWall) {
       if ((this.inventory[nextWall.mat] || 0) < 1) {
-        return this.acquireCivicTavernMaterial(world, npcs, nextWall.mat, log);
+        if (this.acquireCivicTavernMaterial(world, npcs, nextWall.mat, log, 'civic_moot', 'Town Hall')) return true;
+        this._mootMatBackoffUntil = world.tickCount + 35;
+        this.clearWorkErrand('civic_moot');
+        return false;
       }
       if (this.x === nextWall.x && this.y === nextWall.y) {
         this.stepOutsideGaolFootprint(world, mp, nextWall.x, nextWall.y);
@@ -2034,7 +2080,10 @@ window.Sim = window.Sim || {};
     let bestFurnD = 9999;
     const considerFurn = (fx, fy, wantType, mat, action, civicLamp = false) => {
       if (!world.inBounds(fx, fy)) return;
-      if (world.grid[fy][fx].type === wantType) return;
+      const curTile = world.grid[fy][fx];
+      if (!curTile || curTile.type === wantType) return;
+      if (world.isAnyDoorTile && world.isAnyDoorTile(curTile.type)) return;
+      if (world.isPlayerPlacedPropTile && world.isPlayerPlacedPropTile(curTile)) return;
       const d = Math.abs(fx - this.x) + Math.abs(fy - this.y);
       if (d < bestFurnD) { bestFurnD = d; nextFurn = { x: fx, y: fy, wantType, mat, action, civicLamp }; }
     };
@@ -2051,13 +2100,25 @@ window.Sim = window.Sim || {};
         } else if (hasCoord(mp.carpet, x, y)) {
           considerFurn(x, y, T.HALL_CARPET, 'wood', 'Laying Town Hall runner');
         } else {
+          const ft = world.grid[y][x];
+          const ftp = ft && ft.type;
+          if (!ftp || ftp === T.STONE_FLOOR || ftp === T.COUNCIL_DAIS || ftp === T.BALLOT_URN ||
+              ftp === T.STONE_BRAZIER || ftp === T.MOOT_BENCH || ftp === T.HALL_CARPET ||
+              (world.isAnyDoorTile && world.isAnyDoorTile(ftp)) ||
+              (world.isWallTile && world.isWallTile(ftp)) ||
+              (world.isPlayerPlacedPropTile && world.isPlayerPlacedPropTile(ft))) {
+            continue;
+          }
           considerFurn(x, y, T.STONE_FLOOR, 'stone', 'Flagging Town Hall stone floor');
         }
       }
     }
     if (nextFurn) {
       if ((this.inventory[nextFurn.mat] || 0) < 1) {
-        return this.acquireCivicTavernMaterial(world, npcs, nextFurn.mat, log);
+        if (this.acquireCivicTavernMaterial(world, npcs, nextFurn.mat, log, 'civic_moot', 'Town Hall')) return true;
+        this._mootMatBackoffUntil = world.tickCount + 35;
+        this.clearWorkErrand('civic_moot');
+        return false;
       }
       const inReach = Math.abs(nextFurn.x - this.x) <= 1 && Math.abs(nextFurn.y - this.y) <= 1;
       if (inReach) {
@@ -2075,7 +2136,8 @@ window.Sim = window.Sim || {};
         this.moveCooldown = 3;
         return true;
       }
-      if (this.moveAdjacentTo(world, nextFurn.x, nextFurn.y)) {
+      if (this.moveAdjacentTo(world, nextFurn.x, nextFurn.y) ||
+          (nextFurn.wantType && nextFurn.wantType.walkable && this.moveToward(world, nextFurn.x, nextFurn.y))) {
         this.commitWorkErrand(world, 'civic_moot', 120);
         this.action = nextFurn.action;
         return true;
@@ -2100,7 +2162,10 @@ window.Sim = window.Sim || {};
 
     const needDoors = doorX2 !== mp.doorX ? 2 : 1;
     if (this.inventory.wood < needDoors) {
-      return this.acquireCivicTavernMaterial(world, npcs, 'wood', log);
+      if (this.acquireCivicTavernMaterial(world, npcs, 'wood', log, 'civic_moot', 'Town Hall')) return true;
+      this._mootMatBackoffUntil = world.tickCount + 35;
+      this.clearWorkErrand('civic_moot');
+      return false;
     }
     const inDoorReach = Math.abs(mp.doorX - this.x) <= 2 && Math.abs(mp.doorY - this.y) <= 1 &&
                         !(this.x >= mp.x0 && this.x < mp.x0 + mp.w && this.y >= mp.y0 && this.y < mp.y0 + mp.h);
@@ -2172,7 +2237,14 @@ window.Sim = window.Sim || {};
             else if (hasCoord(mp.braziers, px, py)) { expectedTp = T.STONE_BRAZIER; setCivicLamp = true; }
             else if (hasCoord(mp.benches, px, py)) expectedTp = T.MOOT_BENCH;
             else if (hasCoord(mp.carpet, px, py)) expectedTp = T.HALL_CARPET;
-            if (curTp === T.GRASS || curTp === T.DIRT || curTp === T.ASH || world.isWallTile(curTp) || world.isAnyDoorTile(curTp)) {
+            const isExistingMootFixture = (
+              curTp === T.COUNCIL_DAIS || curTp === T.BALLOT_URN ||
+              curTp === T.STONE_BRAZIER || curTp === T.MOOT_BENCH ||
+              curTp === T.HALL_CARPET ||
+              (world.isPlayerPlacedPropTile && world.isPlayerPlacedPropTile(world.grid[py][px]))
+            );
+            if (!isExistingMootFixture &&
+                (curTp === T.GRASS || curTp === T.DIRT || curTp === T.ASH || world.isWallTile(curTp) || world.isAnyDoorTile(curTp))) {
               world.setTile(px, py, expectedTp, null, this);
               if (setCivicLamp) {
                 world.grid[py][px].isCivicLamp = true;

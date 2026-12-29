@@ -28,34 +28,95 @@ window.Sim = window.Sim || {};
     const BEDCHAMBER_RUG_WEAVE_LO = 'rgba(16, 10, 8, 0.14)';
     const BEDCHAMBER_RUG_FRINGE   = 'rgba(205, 190, 162, 0.36)';
 
-    // v2.8.7b: Pure zero-allocation bedchamber rug eligibility & cardinal auto-join helpers
+    let rugBakeSeq = 1;
+
+    // v2.9.6a: Clean centered rectangular rug templates (2x2, 3x2, 2x3) with >= 1-tile wall border, zero L/T blobs
+    function isRectClearForRug(world, rm, x0, y0, tw, th) {
+      const T = cfg.TILES;
+      for (let ry = y0; ry < y0 + th; ry++) {
+        const row = world.grid[ry];
+        if (!row) return false;
+        for (let rx = x0; rx < x0 + tw; rx++) {
+          const t = row[rx];
+          if (!t || !t.isIndoors || t.roomId !== rm.id || !t.type) return false;
+          const tp = t.type;
+          if (tp === T.BED || tp === T.HEARTH || tp.isStorage || Sim.isAnyDoorTile(tp) || Sim.isWallTile(tp)) return false;
+          if (world.isSpecialistPropTile && world.isSpecialistPropTile(tp)) return false;
+        }
+      }
+      return true;
+    }
+
+    function getRoomRugRect(world, rmObj) {
+      if (!world || !world.grid || !rmObj) return null;
+      const role = (world.getRoomRole && world.getRoomRole(rmObj.id)) || rmObj.role || '';
+      let eligible = role === 'bedchamber';
+      if (!eligible && role === 'hearth' && world.getEstateById) {
+        const eObj = rmObj.estateId > 0 ? world.getEstateById(rmObj.estateId) : null;
+        if (eObj && (eObj.renovationTier || 1) >= 3) eligible = true;
+      }
+      if (!eligible) return null;
+      if (rmObj._rugBakeSeq === rugBakeSeq && rmObj._rugCacheValid) {
+        return rmObj._rugW > 0 ? { x0: rmObj._rugX0, y0: rmObj._rugY0, x1: rmObj._rugX1, y1: rmObj._rugY1, w: rmObj._rugW, h: rmObj._rugH } : null;
+      }
+      const rw = rmObj.maxX - rmObj.minX + 1;
+      const rh = rmObj.maxY - rmObj.minY + 1;
+      const availW = rw - 2;
+      const availH = rh - 2;
+      let found = null;
+      if (availW >= 2 && availH >= 2) {
+        const templates = (availW >= 3 && rw >= rh)
+          ? [[3, 2], [2, 2]]
+          : ((availH >= 3 && rh > rw) ? [[2, 3], [2, 2]] : [[2, 2]]);
+        for (let ti = 0; ti < templates.length && !found; ti++) {
+          const tw = templates[ti][0];
+          const th = templates[ti][1];
+          if (tw > availW || th > availH) continue;
+          const minX = rmObj.minX + 1;
+          const maxX = rmObj.maxX - tw;
+          const minY = rmObj.minY + 1;
+          const maxY = rmObj.maxY - th;
+          const cx0 = Math.max(minX, Math.min(maxX, rmObj.minX + ((rw - tw) >> 1)));
+          const cy0 = Math.max(minY, Math.min(maxY, rmObj.minY + ((rh - th) >> 1)));
+          if (isRectClearForRug(world, rmObj, cx0, cy0, tw, th)) {
+            found = { x0: cx0, y0: cy0, x1: cx0 + tw - 1, y1: cy0 + th - 1, w: tw, h: th };
+            break;
+          }
+          let bestOff = 999;
+          for (let ry = minY; ry <= maxY; ry++) {
+            for (let rx = minX; rx <= maxX; rx++) {
+              if (!isRectClearForRug(world, rmObj, rx, ry, tw, th)) continue;
+              const offD = Math.abs(rx - cx0) + Math.abs(ry - cy0);
+              if (offD < bestOff) {
+                bestOff = offD;
+                found = { x0: rx, y0: ry, x1: rx + tw - 1, y1: ry + th - 1, w: tw, h: th };
+              }
+            }
+          }
+        }
+      }
+      rmObj._rugBakeSeq = rugBakeSeq;
+      rmObj._rugCacheValid = true;
+      if (found) {
+        rmObj._rugX0 = found.x0; rmObj._rugY0 = found.y0;
+        rmObj._rugX1 = found.x1; rmObj._rugY1 = found.y1;
+        rmObj._rugW = found.w; rmObj._rugH = found.h;
+      } else {
+        rmObj._rugW = 0; rmObj._rugH = 0;
+      }
+      return found;
+    }
+
+    // v2.8.7b / v2.9.6a: Pure zero-allocation rectangular bedchamber rug eligibility & cardinal auto-join helpers
     function isBedchamberRugTile(world, x, y, rmObj = null) {
       if (!world || !world.grid || !world.inBounds(x, y)) return false;
       const tile = world.grid[y][x];
       if (!tile || !tile.isIndoors || tile.roomId <= 0) return false;
       const rm = rmObj || (world.rooms && world.rooms[tile.roomId - 1]);
       if (!rm || tile.roomId !== rm.id) return false;
-      const role = (world.getRoomRole && world.getRoomRole(rm.id)) || rm.role || '';
-      if (role !== 'bedchamber') return false;
-      const T = cfg.TILES;
-      const tp = tile.type;
-      if (!tp || tp === T.BED || tp.isStorage || Sim.isAnyDoorTile(tp) || Sim.isWallTile(tp)) return false;
-      if (Math.abs(x - rm.cx) <= 1 && y === rm.cy) return true;
-      const H = world.h;
-      const W = world.w;
-      for (let dyB = -1; dyB <= 1; dyB++) {
-        const nyB = y + dyB;
-        if (nyB < 0 || nyB >= H) continue;
-        const rowB = world.grid[nyB];
-        for (let dxB = -1; dxB <= 1; dxB++) {
-          if (dxB === 0 && dyB === 0) continue;
-          const nxB = x + dxB;
-          if (nxB < 0 || nxB >= W) continue;
-          const ntB = rowB[nxB];
-          if (ntB && ntB.roomId === rm.id && ntB.type === T.BED) return true;
-        }
-      }
-      return false;
+      const rect = getRoomRugRect(world, rm);
+      if (!rect) return false;
+      return x >= rect.x0 && x <= rect.x1 && y >= rect.y0 && y <= rect.y1;
     }
 
     function getRugNeighborMask(world, x, y, rmObj = null) {
@@ -992,6 +1053,7 @@ window.Sim = window.Sim || {};
   let _lastTerrainBakeErrSig = '';
 
   function bakeTerrainCache() {
+    rugBakeSeq++;
     const S = cfg.TILE_SIZE;
     const T = cfg.TILES;
     ensurePropSprites(S);
@@ -1167,14 +1229,15 @@ window.Sim = window.Sim || {};
                   tctx.fillRect(px + 5, py + 2, S - 10, 3);
                 }
               } else if (estObj && (estObj.renovationTier || 1) >= 3 && tp === T.WOOD_FLOOR &&
-                         x > rmObj.minX && x < rmObj.maxX && y > rmObj.minY && y < rmObj.maxY) {
-                // v2.9.1: Tier 3 Gilded Manor woven hearth-room carpet w/ subtle gold corner threads
-                drawSeamlessBedchamberRug(tctx, px, py, S, (estObj.id || 0), 0);
+                         isBedchamberRugTile(App.world, x, y, rmObj)) {
+                // v2.9.1 / v2.9.6a: Tier 3 Gilded Manor seamless rectangular hearth-room carpet
+                const rugMaskH = getRugNeighborMask(App.world, x, y, rmObj);
+                drawSeamlessBedchamberRug(tctx, px, py, S, (estObj.id || 0), rugMaskH);
                 tctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
-                tctx.fillRect(px + 2, py + 2, 1, 1);
-                tctx.fillRect(px + S - 3, py + 2, 1, 1);
-                tctx.fillRect(px + 2, py + S - 3, 1, 1);
-                tctx.fillRect(px + S - 3, py + S - 3, 1, 1);
+                if (!(rugMaskH & 1) && !(rugMaskH & 8)) tctx.fillRect(px + 2, py + 2, 1, 1);
+                if (!(rugMaskH & 1) && !(rugMaskH & 2)) tctx.fillRect(px + S - 3, py + 2, 1, 1);
+                if (!(rugMaskH & 4) && !(rugMaskH & 8)) tctx.fillRect(px + 2, py + S - 3, 1, 1);
+                if (!(rugMaskH & 4) && !(rugMaskH & 2)) tctx.fillRect(px + S - 3, py + S - 3, 1, 1);
               } else if (y > 0 && !Sim.isAnyDoorTile(tp) && !Sim.isWallTile(tp)) {
                 const ntH = App.world.grid[y - 1][x];
                 if (ntH && ntH.roomId === rmObj.id && ntH.type === T.HEARTH) {
@@ -1934,11 +1997,24 @@ window.Sim = window.Sim || {};
             tctx.fillRect(px + 9.0, py + 7.5, 1.4, 1.8);
           }
         } else if (tp === T.BED) {
-          const wallN = y > 0 && Sim.isWallTile(App.world.grid[y - 1][x].type);
-          const wallW = x > 0 && Sim.isWallTile(row[x - 1].type);
-          const wallE = x + 1 < W && Sim.isWallTile(row[x + 1].type);
-          const bCol = (wallN && !wallW && !wallE) ? PROP_COL.BED_V : PROP_COL.BED_H;
-          tctx.drawImage(atlasCanvas, bCol * S, ATLAS_ROW.PROPS * S, S, S, px, py, S, S);
+          const bOrient = tile.bedOrient || (App.world.resolveBedOrientation ? App.world.resolveBedOrientation(x, y) : 'N');
+          if (bOrient === 'N') {
+            tctx.drawImage(atlasCanvas, PROP_COL.BED_V * S, ATLAS_ROW.PROPS * S, S, S, px, py, S, S);
+          } else if (bOrient === 'S') {
+            tctx.save();
+            tctx.translate(px, py + S);
+            tctx.scale(1, -1);
+            tctx.drawImage(atlasCanvas, PROP_COL.BED_V * S, ATLAS_ROW.PROPS * S, S, S, 0, 0, S, S);
+            tctx.restore();
+          } else if (bOrient === 'E') {
+            tctx.save();
+            tctx.translate(px + S, py);
+            tctx.scale(-1, 1);
+            tctx.drawImage(atlasCanvas, PROP_COL.BED_H * S, ATLAS_ROW.PROPS * S, S, S, 0, 0, S, S);
+            tctx.restore();
+          } else {
+            tctx.drawImage(atlasCanvas, PROP_COL.BED_H * S, ATLAS_ROW.PROPS * S, S, S, px, py, S, S);
+          }
         } else if (tp === T.HEARTH) {
           tctx.drawImage(atlasCanvas, PROP_COL.HEARTH * S, ATLAS_ROW.PROPS * S, S, S, px, py, S, S);
         } else if (tp === T.WOOD_CRATE) {
@@ -4754,6 +4830,7 @@ window.Sim = window.Sim || {};
       spawnParticle,
       clearParticles,
       spawnPlacementBurst,
+      getRoomRugRect,
       isBedchamberRugTile,
       getRugNeighborMask,
       drawSeamlessBedchamberRug,

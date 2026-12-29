@@ -1017,8 +1017,16 @@ Sim.CONFIG.CIVIC_MILESTONES = Object.freeze([
   Object.freeze({ id: 'syndicate_dismantled',  title: 'Broken Underworld (Syndicate)',      reward: 30 })
 ]);
 
-// v2.9.6: Structured "What's New" patch notes for Main Menu & HUD modal
+// v2.9.6a: Structured "What's New" patch notes for Main Menu & HUD modal
 Sim.PATCH_NOTES = Object.freeze([
+  Object.freeze({
+    version: 'v2.9.6a',
+    title: 'Housing Interior Layout Hotfix',
+    highlights: Object.freeze([
+      'Balanced Four-Wall Furniture & Hearth Clearance: Beds, hearths, crates, and desks now spread across all four walls with strict Chebyshev >= 2 clearance between hearths and beds (in both placement directions).',
+      'Wall-Locked Bed Orientation & Clean Rugs: Beds orient headboards flush against their anchor wall (N/S vertical, E/W horizontal, matching paired beds with a 1-tile gap when space allows), and bedroom/manor rugs use clean centered 2x2, 3x2, or 2x3 rectangles with a 1-tile wall border.'
+    ])
+  }),
   Object.freeze({
     version: 'v2.9.6',
     title: 'Stabilization Batch 2 — Zone Spread, Interiors & Cleanup',

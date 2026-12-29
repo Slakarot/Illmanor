@@ -4608,6 +4608,127 @@ window.Sim = window.Sim || {};
     return true;
   },
 
+  // v2.9.6a: Zero-alloc Chebyshev neighbor check for interior prop spacing (e.g., strict hearth-to-bed gap)
+  hasTileTypeWithinChebyshev(x, y, tileType, rad = 1) {
+    if (!tileType || !this.grid) return false;
+    const minY = Math.max(0, y - rad);
+    const maxY = Math.min(this.h - 1, y + rad);
+    const minX = Math.max(0, x - rad);
+    const maxX = Math.min(this.w - 1, x + rad);
+    for (let ny = minY; ny <= maxY; ny++) {
+      const row = this.grid[ny];
+      if (!row) continue;
+      for (let nx = minX; nx <= maxX; nx++) {
+        if (nx === x && ny === y) continue;
+        const nt = row[nx];
+        if (nt && nt.type === tileType) return true;
+      }
+    }
+    return false;
+  },
+
+  // v2.9.6a: Zero-alloc interior spread score across all 4 walls (eliminates North-wall / top-left clustering)
+  getRoomFurnitureSpreadScore(roomId, x, y) {
+    const rm = this.getRoomById ? this.getRoomById(roomId) : null;
+    if (!rm || !this.grid) return 0;
+    const T = Sim.CONFIG.TILES;
+    let furnCount = 0;
+    let minFurnDist = 99;
+    let occWalls = 0; // bitmask: 1=N, 2=S, 4=W, 8=E
+    const getWallMask = (tx, ty) => {
+      let m = 0;
+      if (ty > 0 && this.isWallTile(this.grid[ty - 1][tx].type)) m |= 1;
+      if (ty + 1 < this.h && this.isWallTile(this.grid[ty + 1][tx].type)) m |= 2;
+      if (tx > 0 && this.isWallTile(this.grid[ty][tx - 1].type)) m |= 4;
+      if (tx + 1 < this.w && this.isWallTile(this.grid[ty][tx + 1].type)) m |= 8;
+      return m;
+    };
+    for (let ry = rm.minY; ry <= rm.maxY; ry++) {
+      const row = this.grid[ry];
+      if (!row) continue;
+      for (let rx = rm.minX; rx <= rm.maxX; rx++) {
+        if (rx === x && ry === y) continue;
+        const t = row[rx];
+        if (!t || !t.isIndoors || t.roomId !== rm.id || !t.type) continue;
+        const isFurn = t.type === T.HEARTH || t.type === T.BED || t.type.isStorage ||
+          (this.isSpecialistPropTile && this.isSpecialistPropTile(t.type));
+        if (!isFurn) continue;
+        furnCount++;
+        const d = Math.abs(rx - x) + Math.abs(ry - y);
+        if (d < minFurnDist) minFurnDist = d;
+        occWalls |= getWallMask(rx, ry);
+      }
+    }
+    const candWalls = getWallMask(x, y);
+    let score = 0;
+    if (furnCount > 0) {
+      score += Math.min(6, minFurnDist) * 4.5;
+      if (candWalls !== 0 && (candWalls & occWalls) !== 0 && (candWalls & ~occWalls) === 0) {
+        score -= 8;
+      }
+    }
+    // Deterministic spatial tie-breaker (zero Math.random()) prevents North-wall / top-left scan bias
+    score += ((((rm.id * 374761393) ^ (x * 668265263) ^ (y * 2147483647)) >>> 0) % 16) * 0.25;
+    return score;
+  },
+
+  // v2.9.6a: Wall-locked bed orientation ('N'|'S' vertical, 'E'|'W' horizontal) matching adjacent bed axis
+  resolveBedOrientation(x, y) {
+    if (!this.inBounds(x, y)) return 'N';
+    const T = Sim.CONFIG.TILES;
+    const wN = y > 0 && this.isWallTile(this.grid[y - 1][x].type);
+    const wS = y + 1 < this.h && this.isWallTile(this.grid[y + 1][x].type);
+    const wW = x > 0 && this.isWallTile(this.grid[y][x - 1].type);
+    const wE = x + 1 < this.w && this.isWallTile(this.grid[y][x + 1].type);
+    const tMask = (wN ? 1 : 0) | (wS ? 2 : 0) | (wW ? 4 : 0) | (wE ? 8 : 0);
+
+    // Match an orthogonally adjacent bed's orientation if it aligns with a wall we touch
+    const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+    for (let k = 0; k < 4; k++) {
+      const nx = x + dirs[k][0];
+      const ny = y + dirs[k][1];
+      if (!this.inBounds(nx, ny)) continue;
+      const nt = this.grid[ny][nx];
+      if (nt && nt.type === T.BED && nt.bedOrient) {
+        const bo = nt.bedOrient;
+        if ((bo === 'N' && (tMask & 1)) || (bo === 'S' && (tMask & 2)) ||
+            (bo === 'W' && (tMask & 4)) || (bo === 'E' && (tMask & 8))) {
+          return bo;
+        }
+      }
+    }
+
+    if ((wN || wS) && !(wE || wW)) return wN ? 'N' : 'S';
+    if ((wE || wW) && !(wN || wS)) return wW ? 'W' : 'E';
+
+    const t = this.grid[y][x];
+    const rm = (t && t.roomId > 0 && this.getRoomById) ? this.getRoomById(t.roomId) : null;
+    if (rm) {
+      // Corner bed: match any existing bed in the room if its axis matches one of our walls
+      for (let ry = rm.minY; ry <= rm.maxY; ry++) {
+        for (let rx = rm.minX; rx <= rm.maxX; rx++) {
+          if (rx === x && ry === y) continue;
+          const ot = this.grid[ry] && this.grid[ry][rx];
+          if (ot && ot.type === T.BED && ot.bedOrient) {
+            const oVert = ot.bedOrient === 'N' || ot.bedOrient === 'S';
+            if (oVert && (wN || wS)) return wN ? 'N' : 'S';
+            if (!oVert && (wW || wE)) return wW ? 'W' : 'E';
+          }
+        }
+      }
+      if ((rm.maxX - rm.minX) >= (rm.maxY - rm.minY)) {
+        if (wN || wS) return wN ? 'N' : 'S';
+      } else {
+        if (wW || wE) return wW ? 'W' : 'E';
+      }
+    }
+    if (wN) return 'N';
+    if (wS) return 'S';
+    if (wW) return 'W';
+    if (wE) return 'E';
+    return 'N';
+  },
+
   stampResidentialBedsInRoom(roomId, desiredCount = 1, ownerNpc = null) {
     if (!roomId || roomId <= 0) return 0;
     const rm = this.getRoomById ? this.getRoomById(roomId) : null;
@@ -4626,7 +4747,7 @@ window.Sim = window.Sim || {};
       for (let x = rm.minX; x <= rm.maxX; x++) {
         const t = this.grid[y] && this.grid[y][x];
         if (!t || !t.isIndoors || t.roomId !== rm.id || t.onFire) continue;
-        if (t.type === T.BED) { existingBeds++; bedCoords.push([x, y]); }
+        if (t.type === T.BED) { existingBeds++; bedCoords.push([x, y, t.bedOrient || this.resolveBedOrientation(x, y)]); }
         else if (isPlainFloor(t.type)) plainFloors++;
       }
     }
@@ -4641,21 +4762,28 @@ window.Sim = window.Sim || {};
           if (t.type === T.BED || !isPlainFloor(t.type)) continue;
           if (Sim.isForbiddenSleepTile && Sim.isForbiddenSleepTile(t.type)) continue;
           if (this.isAdjacentToAnyDoor && this.isAdjacentToAnyDoor(x, y)) continue;
-          let sc = 0;
-          if (y > 0 && this.isWallTile(this.grid[y - 1][x].type)) sc += 14;
-          if ((x > 0 && this.isWallTile(this.grid[y][x - 1].type)) ||
-              (x + 1 < this.w && this.isWallTile(this.grid[y][x + 1].type))) sc += 10;
+          // v2.9.6a: Strict minimum 1-tile orthogonal/diagonal gap (Chebyshev >= 2) from any Hearth
+          if (this.hasTileTypeWithinChebyshev(x, y, T.HEARTH, 1)) continue;
+          const adjWalls = this.countAdjacentWalls ? this.countAdjacentWalls(x, y) : 0;
+          let sc = (adjWalls >= 1 ? 14 : -10) + (adjWalls >= 2 ? 4 : 0) + this.getRoomFurnitureSpreadScore(rm.id, x, y);
           if (rm.doorX >= 0 && rm.doorY >= 0) {
             sc += Math.min(8, Math.abs(x - rm.doorX) + Math.abs(y - rm.doorY));
           }
-          // Prefer side-by-side double bed in bedchamber / married homes
-          for (let bi = 0; bi < bedCoords.length; bi++) {
-            const bd = Math.abs(bedCoords[bi][0] - x) + Math.abs(bedCoords[bi][1] - y);
-            if (bd === 1) sc += 16;
+          // Match orientation & leave clean 1-tile gap when placing a 2nd bed in the same room
+          if (bedCoords.length > 0) {
+            const candOrient = this.resolveBedOrientation(x, y);
+            const candVert = (candOrient === 'N' || candOrient === 'S');
+            for (let bi = 0; bi < bedCoords.length; bi++) {
+              const ex = bedCoords[bi][0];
+              const ey = bedCoords[bi][1];
+              const eVert = (bedCoords[bi][2] === 'N' || bedCoords[bi][2] === 'S');
+              const bd = Math.abs(ex - x) + Math.abs(ey - y);
+              const sameAxis = candVert === eVert;
+              if (bd === 2 && sameAxis && (ex === x || ey === y)) sc += 14;
+              else if (bd === 1 && sameAxis) sc += 2;
+              else if (bd === 1 && !sameAxis) sc -= 24;
+            }
           }
-          // Quiet back-corner preference
-          if (y === rm.minY) sc += 6;
-          if (x === rm.minX) sc += 4;
           if (sc > bestScore) { bestScore = sc; bx = x; by = y; }
         }
       }
@@ -4664,12 +4792,13 @@ window.Sim = window.Sim || {};
       const nt = this.grid[by][bx];
       nt.isIndoors = true;
       nt.roomId = rm.id;
+      nt.bedOrient = this.resolveBedOrientation(bx, by);
       if (ownerNpc && (!this.inBounds(ownerNpc.bedX, ownerNpc.bedY) || this.grid[ownerNpc.bedY][ownerNpc.bedX].type !== T.BED)) {
         nt.bedOwnerId = ownerNpc.id;
         ownerNpc.bedX = bx;
         ownerNpc.bedY = by;
       }
-      bedCoords.push([bx, by]);
+      bedCoords.push([bx, by, nt.bedOrient]);
       existingBeds++;
       plainFloors--;
       placed++;

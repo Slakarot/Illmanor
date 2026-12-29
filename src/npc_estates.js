@@ -4031,8 +4031,24 @@
                       }
                     }
                   }
+                  const furnSpread = world.getRoomFurnitureSpreadScore ? world.getRoomFurnitureSpreadScore(rm.id, x, y) : 0;
                   if (rm.role === 'hearth' && this.isValidHearthBuildSpot(world, x, y)) {
-                    const hSc = (rm.role === 'hearth' ? 30 : 0) + (adjWalls === 1 ? 12 : (adjWalls === 2 ? 10 : 0)) - (nearDoor2 ? 10 : 0) - (nearHearthOrStation ? 8 : 0);
+                    let isExtWallSpot = false;
+                    if (adjWalls === 1) {
+                      const extChecks = [[0, -1, 0, -2], [0, 1, 0, 2], [-1, 0, -2, 0], [1, 0, 2, 0]];
+                      for (let ek = 0; ek < 4; ek++) {
+                        const wx = x + extChecks[ek][0], wy = y + extChecks[ek][1];
+                        const ox = x + extChecks[ek][2], oy = y + extChecks[ek][3];
+                        if (world.inBounds(wx, wy) && world.isWallTile(world.grid[wy][wx].type) &&
+                            (!world.inBounds(ox, oy) || !world.grid[oy][ox].isIndoors)) {
+                          isExtWallSpot = true;
+                          break;
+                        }
+                      }
+                    }
+                    const centerBias = Math.max(0, 6 - Math.min(Math.abs(x - rm.cx), Math.abs(y - rm.cy)) * 2);
+                    const hSc = 30 + (isExtWallSpot ? 16 : (adjWalls === 1 ? 10 : (adjWalls === 2 ? 6 : 0))) +
+                      centerBias - (nearDoor2 ? 12 : -6) - (nearHearthOrStation ? 8 : 0) + furnSpread;
                     if (hSc > hearthSpotScore) {
                       hearthSpotScore = hSc;
                       hearthSpot = { x, y };
@@ -4042,19 +4058,38 @@
                       this.canPlaceInteriorPropAt(world, x, y, false)) {
                     const sSc = (rm.role === 'larder' ? 35 : (roomIds.length > 1 && rmHasFrontDoor ? -8 : 5)) +
                       (adjWalls >= 2 ? 16 : (adjWalls === 1 ? 12 : -6)) +
-                      (nearHearthOrStation ? -14 : 10) - rmProps * 8;
+                      (nearHearthOrStation ? -14 : 10) - rmProps * 8 + furnSpread;
                     if (sSc > storeSpotScore) {
                       storeSpotScore = sSc;
                       storeSpot = { x, y };
                     }
                   }
                   const bedFloorReserve = (residents >= 2 && totalBeds < 2) ? 2 : 4;
-                  if (rmFreeFloors >= 1 && this.canPlaceInteriorPropAt(world, x, y, false, bedFloorReserve) &&
+                  const nearHearthCheb = Boolean(world.hasTileTypeWithinChebyshev && world.hasTileTypeWithinChebyshev(x, y, T.HEARTH, 1));
+                  if (!nearHearthCheb && rmFreeFloors >= 1 && this.canPlaceInteriorPropAt(world, x, y, false, bedFloorReserve) &&
                       (adjWalls >= 1 || (residents >= 2 && totalBeds < 2))) {
+                    let pairAdj = 0;
+                    if (totalBeds > 0 && world.resolveBedOrientation) {
+                      const cOrient = world.resolveBedOrientation(x, y);
+                      const cVert = (cOrient === 'N' || cOrient === 'S');
+                      for (let byP = rm.minY; byP <= rm.maxY; byP++) {
+                        for (let bxP = rm.minX; bxP <= rm.maxX; bxP++) {
+                          if (bxP === x && byP === y) continue;
+                          const btP = world.grid[byP][bxP];
+                          if (!btP || btP.type !== T.BED) continue;
+                          const eOrient = btP.bedOrient || world.resolveBedOrientation(bxP, byP);
+                          const eVert = (eOrient === 'N' || eOrient === 'S');
+                          const md = Math.abs(bxP - x) + Math.abs(byP - y);
+                          if (md === 2 && cVert === eVert && (bxP === x || byP === y)) pairAdj += 14;
+                          else if (md === 1 && cVert === eVert) pairAdj += 2;
+                          else if (md === 1 && cVert !== eVert) pairAdj -= 24;
+                        }
+                      }
+                    }
                     const bSc = (rm.role === 'bedchamber' ? 35 : (rm.role === 'hearth' ? 8 : -10)) +
                       (roomIds.length > 1 && rmHasFrontDoor ? -8 : 0) +
                       (adjWalls >= 1 ? 8 : 0) + adjWalls * 4 +
-                      (nearHearthOrStation ? -12 : 10) - rmProps * 6;
+                      (nearHearthOrStation ? -12 : 10) - rmProps * 6 + furnSpread + pairAdj;
                     if (bSc > bedSpotScore) {
                       bedSpotScore = bSc;
                       bedSpot = { x, y };
@@ -4258,20 +4293,23 @@
     const bedFloorReserve = (residents >= 2 && totalBeds < 2) ? 2 : 4;
     const bedCooldownActive = Boolean(est && world.tickCount < (est._noBedSpaceUntil || 0));
     if (totalBeds < desiredBeds && !bedSpot && !bedCooldownActive) {
-      // Final check with accurate post-scan bedFloorReserve across all unbloodied estate rooms
-      for (let ri = 0; ri < roomIds.length && !bedSpot; ri++) {
+      // Final check with accurate post-scan bedFloorReserve across all unbloodied estate rooms (strict hearth clearance!)
+      let fbScore = -9999;
+      for (let ri = 0; ri < roomIds.length; ri++) {
         const rm = world.getRoomById(roomIds[ri]);
         if (!rm) continue;
         const rmHasBlood = this.isRoomBloodiedForMe ? this.isRoomBloodiedForMe(world, rm.id) : (!this.hasTrait('bloodthirsty') && Boolean(world.roomHasBloodiedCorpse && world.roomHasBloodiedCorpse(rm.id)));
         if (rmHasBlood) continue;
-        for (let y = rm.minY; y <= rm.maxY && !bedSpot; y++) {
+        for (let y = rm.minY; y <= rm.maxY; y++) {
           for (let x = rm.minX; x <= rm.maxX; x++) {
             const t = world.grid[y][x];
             if (!t || !t.isIndoors || t.roomId !== rm.id || this.blocksAnyDoorway(world, x, y)) continue;
             if (this.isTargetBlacklisted(world, x, y)) continue;
+            if (world.hasTileTypeWithinChebyshev && world.hasTileTypeWithinChebyshev(x, y, T.HEARTH, 1)) continue;
             if (this.canPlaceInteriorPropAt(world, x, y, false, bedFloorReserve)) {
-              bedSpot = { x, y };
-              break;
+              const sc = (world.countAdjacentWalls ? world.countAdjacentWalls(x, y) : 0) * 6 +
+                (world.getRoomFurnitureSpreadScore ? world.getRoomFurnitureSpreadScore(rm.id, x, y) : 0);
+              if (sc > fbScore) { fbScore = sc; bedSpot = { x, y }; }
             }
           }
         }
@@ -4305,7 +4343,8 @@
       }
       const bd = Math.abs(bedSpot.x - this.x) + Math.abs(bedSpot.y - this.y);
       if (bd <= 1) {
-        if (!this.canPlaceInteriorPropAt(world, bedSpot.x, bedSpot.y, false, bedFloorReserve)) {
+        if (!this.canPlaceInteriorPropAt(world, bedSpot.x, bedSpot.y, false, bedFloorReserve) ||
+            (world.hasTileTypeWithinChebyshev && world.hasTileTypeWithinChebyshev(bedSpot.x, bedSpot.y, T.HEARTH, 1))) {
           this.blacklistTarget(world, bedSpot.x, bedSpot.y, 120);
           this.clearWorkErrand('home_furnish');
           return false;
@@ -4313,6 +4352,7 @@
         world.setTile(bedSpot.x, bedSpot.y, T.BED, null, this);
         const bt = world.grid[bedSpot.y][bedSpot.x];
         bt.bedOwnerId = unbeddedNpcId;
+        bt.bedOrient = world.resolveBedOrientation ? world.resolveBedOrientation(bedSpot.x, bedSpot.y) : 'N';
         if (unbeddedNpcId === this.id) {
           this.bedX = bedSpot.x;
           this.bedY = bedSpot.y;

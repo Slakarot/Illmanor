@@ -156,6 +156,7 @@ window.Sim = window.Sim || {};
     if (t.doorRoomId) put('doorRoomId', t.doorRoomId);
     if (t.doorRoomIdB) put('doorRoomIdB', t.doorRoomIdB);
     if (t.bedOwnerId) put('bedOwnerId', t.bedOwnerId);
+    if (t.bedOrient) put('bedOrient', t.bedOrient);
     if (t.builderId) put('builderId', t.builderId);
     if (t.builderName) put('builderName', t.builderName);
     if (t.lampLit) put('lampLit', true);

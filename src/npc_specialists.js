@@ -61,6 +61,7 @@ window.Sim = window.Sim || {};
     isValidHearthBuildSpot(world, hx, hy) {
       if (!world || !world.inBounds(hx, hy)) return false;
       if (!this.canPlaceInteriorPropAt(world, hx, hy, true)) return false;
+      if (world.hasTileTypeWithinChebyshev && world.hasTileTypeWithinChebyshev(hx, hy, Sim.CONFIG.TILES.BED, 1)) return false;
       if (this.isTargetBlacklisted(world, hx, hy)) return false;
       const npcs = this._npcs;
       if (npcs && this.isTileOccupiedByOther && this.isTileOccupiedByOther(npcs, hx, hy, false)) return false;
@@ -526,7 +527,8 @@ window.Sim = window.Sim || {};
                   const hy = y + DIRS_4[hk][1];
                   if (world.inBounds(hx, hy) && world.grid[hy][hx].type === T.HEARTH) { nearHearthL = true; break; }
                 }
-                const cSc = minBedD * 6 + (adjWallsL >= 1 ? 10 : -4) + (nearHearthL ? -10 : 8) + ((x === rm.minX && y === rm.minY) ? -2 : 0);
+                const spreadL = world.getRoomFurnitureSpreadScore ? world.getRoomFurnitureSpreadScore(rm.id, x, y) : 0;
+                const cSc = minBedD * 6 + (adjWallsL >= 1 ? 10 : -4) + (nearHearthL ? -10 : 8) + spreadL;
                 if (cSc > candScore) {
                   candScore = cSc;
                   candidate = { x, y };

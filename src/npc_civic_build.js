@@ -2596,27 +2596,67 @@ window.Sim = window.Sim || {};
       return true;
     },
 
-    // v2.9.0: Autonomous Tier 2 Industrial Quarter builder (emerges strictly from harvested Hardwood + Granite!)
-    tryBuildIndustrialWorkshop(world, npcs, log = null) {
+    // v2.9.0 / v2.9.6g / v2.9.6h: Autonomous Industrial Quarter builder (Tier 1 Craft-only Grain Silo + Tier 2 workshops + mature 1st Smokehouse fallback)
+    tryBuildIndustrialWorkshop(world, npcs, log = null, preferKind = '') {
       if (!world || !world.stats || !world.planIndustrialWorkshopSite || !world.completeIndustrialWorkshop) return false;
       const hwQuick = (world.stats.storedHardwood || 0) + ((this.inventory && this.inventory.hardwood) || 0);
       const grQuick = (world.stats.storedAshlar || 0) + ((this.inventory && this.inventory.ashlar) || 0);
-      if (hwQuick < 2 || grQuick < 2) return false; // O(1) zero-cost early-game fast-exit
+      const hasCraftZoneForSilo = Boolean(world._zonedTileCount > 0 && world._zoneCounts && (world._zoneCounts.craft || 0) >= 9);
+      const needsFirstSmokehouse = Boolean(
+        world.countIndustrialWorkshops && world.countIndustrialWorkshops('smokehouse') === 0 &&
+        world.isSmokehouseMature && world.isSmokehouseMature()
+      );
+      if ((hwQuick < 2 || grQuick < 2) && !hasCraftZoneForSilo && !needsFirstSmokehouse) return false; // O(1) zero-cost early-game fast-exit
 
       const defs = Sim.CONFIG && Sim.CONFIG.INDUSTRIAL_WORKSHOPS;
       if (!defs) return false;
-      const order = ['masons_yard', 'smokehouse', 'storehouse', 'foundry'];
-      const availHw = world.getVillageMaterialAvailable('hardwood', this);
-      const availGr = world.getVillageMaterialAvailable('ashlar', this);
+      const prioritizeSmoke = preferKind === 'smokehouse' || this.calling === 'Provisioner' || needsFirstSmokehouse;
+      const order = prioritizeSmoke
+        ? ['smokehouse', 'grain_silo', 'masons_yard', 'storehouse', 'foundry']
+        : ['grain_silo', 'masons_yard', 'smokehouse', 'storehouse', 'foundry'];
+      const hasYard = Boolean(world.hasMasonsYard && world.hasMasonsYard());
+      let availHw = -1;
+      let availGr = -1;
+      let availWood = -1;
+      let availStone = -1;
       let pickKind = '';
+      let useTier1Fallback = false;
+      let fbWoodCost = 0;
+      let fbStoneCost = 0;
       for (let i = 0; i < order.length; i++) {
         const k = order[i];
         const def = defs[k];
         if (!def) continue;
-        if (world.countIndustrialWorkshops(k) >= (def.maxCount || 1)) continue;
+        const existCount = world.countIndustrialWorkshops ? world.countIndustrialWorkshops(k) : 0;
+        if (world.canBuildNextFacility ? !world.canBuildNextFacility(k) : (existCount >= (def.maxCount || 1))) continue;
         if (k === 'foundry' && (!world._bloomeries || world._bloomeries.length === 0)) continue;
         const cost = world.getIndustrialWorkshopCost(k);
-        if (!cost || availHw < cost.hardwood || availGr < cost.ashlar) continue;
+        if (!cost) continue;
+        if (cost.tier === 1) {
+          if (availWood < 0) availWood = world.getVillageMaterialAvailable('wood', this);
+          if (availStone < 0) availStone = world.getVillageMaterialAvailable('stone', this);
+          if (availWood < cost.wood || availStone < cost.stone) continue;
+        } else {
+          if (availHw < 0) availHw = world.getVillageMaterialAvailable('hardwood', this);
+          if (availGr < 0) availGr = world.getVillageMaterialAvailable('ashlar', this);
+          if (availHw < cost.hardwood || availGr < cost.ashlar) {
+            // v2.9.6h: First mature Smokehouse may fall back to timber + stone so hunts/rot never stall waiting for Tier 2
+            if (k === 'smokehouse' && existCount === 0 && needsFirstSmokehouse) {
+              const fbW = hasYard ? 5 : 6;
+              const fbS = hasYard ? 5 : 6;
+              if (availWood < 0) availWood = world.getVillageMaterialAvailable('wood', this);
+              if (availStone < 0) availStone = world.getVillageMaterialAvailable('stone', this);
+              if (availWood >= fbW && availStone >= fbS) {
+                pickKind = k;
+                useTier1Fallback = true;
+                fbWoodCost = fbW;
+                fbStoneCost = fbS;
+                break;
+              }
+            }
+            continue;
+          }
+        }
         pickKind = k;
         break;
       }
@@ -2625,8 +2665,9 @@ window.Sim = window.Sim || {};
       const cost = world.getIndustrialWorkshopCost(pickKind);
       let site = null;
       const cachedWs = this._wsPlanCache;
+      const cAlley = (cachedWs && cachedWs.alleyPad !== undefined) ? cachedWs.alleyPad : 1;
       if (cachedWs && cachedWs.kind === pickKind && (world.tickCount - (cachedWs.tick || 0)) < 240 &&
-          (!world.isFootprintClear || world.isFootprintClear(cachedWs.x0, cachedWs.y0, cachedWs.w, cachedWs.h, { alleyPad: 1, allowTreesAndBushes: true, npcs }))) {
+          (!world.isFootprintClear || world.isFootprintClear(cachedWs.x0, cachedWs.y0, cachedWs.w, cachedWs.h, { alleyPad: cAlley, allowLotYard: cAlley === 0, allowTreesAndBushes: true, npcs }))) {
         site = cachedWs;
       } else {
         site = world.planIndustrialWorkshopSite(pickKind, npcs);
@@ -2636,14 +2677,25 @@ window.Sim = window.Sim || {};
           this._wsPlanCache = null;
           return false;
         }
-        this._wsPlanCache = { kind: pickKind, x0: site.x0, y0: site.y0, w: site.w, h: site.h, cx: site.cx, cy: site.cy, tick: world.tickCount };
+        const sAlley = site.alleyPad !== undefined ? site.alleyPad : 1;
+        this._wsPlanCache = { kind: pickKind, x0: site.x0, y0: site.y0, w: site.w, h: site.h, cx: site.cx, cy: site.cy, alleyPad: sAlley, tick: world.tickCount };
       }
 
       const dist = Math.abs(site.cx - this.x) + Math.abs(site.cy - this.y);
       if (dist <= 2) {
-        const takenHw = world.consumeVillageMaterial('hardwood', cost.hardwood, this);
-        const takenGr = world.consumeVillageMaterial('ashlar', cost.ashlar, this);
-        if (takenHw < cost.hardwood || takenGr < cost.ashlar) return false;
+        if (useTier1Fallback) {
+          const takenW = world.consumeVillageMaterial('wood', fbWoodCost, this);
+          const takenS = world.consumeVillageMaterial('stone', fbStoneCost, this);
+          if (takenW < fbWoodCost || takenS < fbStoneCost) return false;
+        } else if (cost.tier === 1) {
+          const takenW = cost.wood > 0 ? world.consumeVillageMaterial('wood', cost.wood, this) : 0;
+          const takenS = cost.stone > 0 ? world.consumeVillageMaterial('stone', cost.stone, this) : 0;
+          if (takenW < cost.wood || takenS < cost.stone) return false;
+        } else {
+          const takenHw = world.consumeVillageMaterial('hardwood', cost.hardwood, this);
+          const takenGr = world.consumeVillageMaterial('ashlar', cost.ashlar, this);
+          if (takenHw < cost.hardwood || takenGr < cost.ashlar) return false;
+        }
         const ws = world.completeIndustrialWorkshop(pickKind, site.x0, site.y0, this, log);
         if (!ws) {
           this._wsPlanCache = null;

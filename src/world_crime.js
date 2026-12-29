@@ -1,6 +1,21 @@
 window.Sim = window.Sim || {};
 // Sim.World prototype module: Cases, Forensics, Gaol, Outlands/Exiles, Tribunals & Secret Societies
 (() => {
+  // v2.9.6h: Shared autopsy weapon-class resolver & tool matcher used by both `autopsy_clue` and `coroner_report`
+  Sim.resolveAutopsyWeaponClass = function resolveAutopsyWeaponClass(woundType) {
+    if (woundType === 'poison') return 'poison';
+    if (woundType === 'iron_blade') return 'iron_blade';
+    if (woundType === 'iron_cleave') return 'iron_cleave';
+    if (woundType === 'slash') return 'slash';
+    return 'blunt';
+  };
+  Sim.doesToolMatchAutopsyWound = function doesToolMatchAutopsyWound(tool, woundType) {
+    if (woundType === 'iron_blade') return tool === 'iron_blade';
+    if (woundType === 'iron_cleave') return tool === 'iron_axe';
+    if (woundType === 'slash') return tool === 'stone_axe';
+    return tool === 'wood_club' || tool === 'none' || tool === 'fishing_rod';
+  };
+
   Object.assign(Sim.World.prototype, {
   openMurderCase(cs) {
     if (!cs) return null;
@@ -661,7 +676,43 @@ window.Sim = window.Sim || {};
   isPilloryWeatherAndHourSafe() {
     const h = this.hour !== undefined ? this.hour : 12;
     const temp = this.ambientTemp !== undefined ? this.ambientTemp : 10;
-    return Boolean(h >= 8.0 && h < 19.5 && temp > -10 && !(this.weather === 'Snow' && temp <= -8));
+    return Boolean(h >= 7.5 && h < 20.5 && temp > -10 && !(this.weather === 'Snow' && temp <= -8));
+  },
+
+  hasActivePillory() {
+    const T = Sim.CONFIG.TILES;
+    const list = this._pillories;
+    if (list && list.length > 0) {
+      for (let i = 0; i < list.length; i++) {
+        const ref = list[i];
+        if (!ref || !this.inBounds(ref.x, ref.y)) continue;
+        const t = this.grid[ref.y][ref.x];
+        if (t && t.type === T.PILLORY && !t.onFire) return true;
+      }
+    }
+    const props = this.playerProps;
+    if (props && props.length > 0) {
+      for (let i = 0; i < props.length; i++) {
+        const p = props[i];
+        if (!p || (p.kind !== 'pillory' && p.kind !== 'stocks')) continue;
+        const px = p.x0 !== undefined ? p.x0 : p.cx;
+        const py = p.y0 !== undefined ? p.y0 : p.cy;
+        if (!this.inBounds(px, py)) continue;
+        const t = this.grid[py][px];
+        if (!t || t.onFire) continue;
+        if (t.type === T.PILLORY || p.kind === 'pillory' || p.kind === 'stocks') {
+          if (this._pillories) {
+            let exists = false;
+            for (let j = 0; j < this._pillories.length; j++) {
+              if (this._pillories[j].x === px && this._pillories[j].y === py) { exists = true; break; }
+            }
+            if (!exists) this._pillories.push({ x: px, y: py });
+          }
+          return true;
+        }
+      }
+    }
+    return false;
   },
 
   initiateGaolArrest(culprit, sentenceDays, reason, preferredOfficer = null, npcs = null, log = null, opts = null) {
@@ -693,9 +744,11 @@ window.Sim = window.Sim || {};
       !(opts && opts.remandCaseId) &&
       ((opts && opts.shortDetention) || /drunk|pilfer|theft|poach|disorderly|extort|sabotage/i.test(String(reason || '')))
     );
+    const isIronLaw = Boolean(this.council && this.council.formed && this.council.regime === 'Iron Law');
+    const repeatMinorUnderIronLaw = Boolean(isIronLaw && (culprit.pilloryCount || 0) >= 2);
     const pilSafeNow = this.isPilloryWeatherAndHourSafe();
-    const hasAnyPillory = Boolean(this._pillories && this._pillories.length > 0);
-    if (isMinorOffense && hasAnyPillory && this.findOpenPillory && this.lockInPillory) {
+    const hasAnyPillory = this.hasActivePillory ? this.hasActivePillory() : Boolean(this._pillories && this._pillories.length > 0);
+    if (isMinorOffense && !repeatMinorUnderIronLaw && hasAnyPillory && this.findOpenPillory && this.lockInPillory) {
       if (opts && opts.dropStolenTile && opts.dropStolenTile.storage && culprit.inventory) {
         const st = opts.dropStolenTile.storage;
         const inv = culprit.inventory;
@@ -715,20 +768,23 @@ window.Sim = window.Sim || {};
       if (pilSafeNow && openPil) {
         return this.lockInPillory(culprit, reason, preferredOfficer, roster, log, openPil, pilTerm);
       }
-      // Defer Pillory stocks until daytime (08:00-19:30) and non-blizzard ambient temp (> -10C)
+      // v2.9.6h: Defer Pillory stocks until daytime (07:30-20:30) and non-blizzard ambient temp (> -10C).
+      // Do NOT fall through into Town Jail and wipe pendingPillory!
       culprit.pendingPillory = true;
       culprit.pendingPilloryReason = reason || 'minor offense';
       culprit.pendingPilloryTicks = pilTerm;
-      culprit.pendingPilloryUntilTick = this.tickCount + 1080;
-      if (!this.gaol || !this.hasOpenGaolCell(roster)) {
-        const emitLog = typeof log === 'function' ? log : this.log;
-        if (emitLog) {
-          emitLog(`${culprit.name} was cited for morning Stocks (${culprit.pendingPilloryReason}).`, 'crime', { pos: [culprit.x, culprit.y], npcId: culprit.id });
-        }
-        return true;
+      culprit.pendingPilloryUntilTick = this.tickCount + 1260;
+      culprit.arrestWantedUntil = 0;
+      culprit.detainedById = 0;
+      culprit._pendingJailDays = 0;
+      culprit._pendingJailReason = '';
+      culprit._pendingJailShort = false;
+      culprit._pendingRemandCaseId = 0;
+      const emitLog = typeof log === 'function' ? log : this.log;
+      if (emitLog) {
+        emitLog(`${culprit.name} was cited for morning Stocks (${culprit.pendingPilloryReason}).`, 'crime', { pos: [culprit.x, culprit.y], npcId: culprit.id });
       }
-      sentenceDays = 1;
-      opts = Object.assign({}, opts || {}, { shortDetention: true });
+      return true;
     }
     if (!this.gaol) return false;
     const gaol = this.gaol;
@@ -886,10 +942,12 @@ window.Sim = window.Sim || {};
     convict.pilloryY = -1;
     convict.pilloryUntilTick = 0;
     convict.pilloryReason = '';
-    convict.pendingPillory = false;
-    convict.pendingPilloryReason = '';
-    convict.pendingPilloryTicks = 0;
-    convict.pendingPilloryUntilTick = 0;
+    if (!(opts && opts.preservePendingPillory && !isTribunalOrOverride)) {
+      convict.pendingPillory = false;
+      convict.pendingPilloryReason = '';
+      convict.pendingPilloryTicks = 0;
+      convict.pendingPilloryUntilTick = 0;
+    }
 
     convict.isImprisoned = true;
     convict.jailedSinceTick = this.tickCount;
@@ -4019,6 +4077,20 @@ window.Sim = window.Sim || {};
       if (!t || t.type !== T.PILLORY || t.onFire) continue;
       if (!this.getPilloryOccupant(ref.x, ref.y, npcs)) return { x: ref.x, y: ref.y };
     }
+    // v2.9.6h: Fallback scan over playerProps (no distance cap from Town Square/Town Hall)
+    const props = this.playerProps;
+    if (props && props.length > 0) {
+      for (let i = 0; i < props.length; i++) {
+        const p = props[i];
+        if (!p || (p.kind !== 'pillory' && p.kind !== 'stocks')) continue;
+        const px = p.x0 !== undefined ? p.x0 : p.cx;
+        const py = p.y0 !== undefined ? p.y0 : p.cy;
+        if (!this.inBounds(px, py)) continue;
+        const t = this.grid[py][px];
+        if (!t || t.onFire) continue;
+        if (!this.getPilloryOccupant(px, py, npcs)) return { x: px, y: py };
+      }
+    }
     return null;
   },
 
@@ -4040,6 +4112,14 @@ window.Sim = window.Sim || {};
     culprit.pilloryUntilTick = this.tickCount + term;
     culprit.pilloryReason = reason || 'minor offense';
     culprit.pilloryTomatoesHit = 0;
+    culprit.pendingPillory = false;
+    culprit.pendingPilloryReason = '';
+    culprit.pendingPilloryTicks = 0;
+    culprit.pendingPilloryUntilTick = 0;
+    culprit._pendingJailDays = 0;
+    culprit._pendingJailReason = '';
+    culprit._pendingJailShort = false;
+    culprit._pendingRemandCaseId = 0;
     culprit.arrestWantedUntil = 0;
     culprit.detainedById = 0;
     culprit.combatTargetId = 0;

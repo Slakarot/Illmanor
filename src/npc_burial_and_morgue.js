@@ -1146,11 +1146,13 @@ window.Sim = window.Sim || {};
               }
               continue;
             }
-            const matches = isIronBlade
-              ? (s.tool === 'iron_blade')
-              : (isIronCleave
-                ? (s.tool === 'iron_axe')
-                : (isSlash ? (s.tool === 'stone_axe') : (s.tool === 'wood_club' || s.tool === 'none')));
+            const matches = Sim.doesToolMatchAutopsyWound
+              ? Sim.doesToolMatchAutopsyWound(s.tool, wType)
+              : (isIronBlade
+                ? (s.tool === 'iron_blade')
+                : (isIronCleave
+                  ? (s.tool === 'iron_axe')
+                  : (isSlash ? (s.tool === 'stone_axe') : (s.tool === 'wood_club' || s.tool === 'none'))));
             if (matches) {
               matchingIds.push(s.id);
               const boost = isInq ? 0.42 : 0.30;
@@ -1185,13 +1187,16 @@ window.Sim = window.Sim || {};
             }
           }
         }
+        const coronerWeaponClass = Sim.resolveAutopsyWeaponClass
+          ? Sim.resolveAutopsyWeaponClass(body.woundType)
+          : (isPoisonWound ? 'poison' : (body.woundType || 'blunt'));
         if (activeCase) {
           activeCase.coronerVerdict = {
             by: this.name,
             byId: this.id,
             corrupt: false,
             weapon: body.woundType,
-            weaponClass: isPoisonWound ? 'poison' : (body.woundType || 'blunt'),
+            weaponClass: coronerWeaponClass,
             toxicologyFinding: isPoisonWound ? 'nightshade toxin (bitter alkaloid discoloration)' : '',
             hoursAgo: ageHours,
             primeSuspectId: primeSuspect ? primeSuspect.id : 0,
@@ -1213,7 +1218,7 @@ window.Sim = window.Sim || {};
             gravetender: this.name,
             gravetenderId: this.id,
             victim: body.victimName,
-            weaponClass: body.woundType,
+            weaponClass: coronerWeaponClass,
             hoursAgo: ageHours,
             matchedSuspects: matchingIds.length,
             primeSuspect: primeSuspect ? primeSuspect.name : '',

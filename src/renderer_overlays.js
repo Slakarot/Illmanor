@@ -2195,6 +2195,47 @@ window.Sim = window.Sim || {};
         if (allowWsSmoke && frameMod === ((i * 11 + 5) & 31)) {
           spawnParticle(1, x + pw * 0.5, y + 1, 0.08, -0.5, 42, 2.8, 0);
         }
+      } else if (ws.kind === 'grain_silo') {
+        // Cylindrical timber-and-stone Grain Silo with conical roof, iron hoops & live fill gauge
+        const scx = x + pw * 0.5;
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(x + 2, y + ph * 0.56, pw - 4, ph * 0.40);
+        ctx.fillStyle = '#92400e';
+        ctx.fillRect(x + S * 0.35, y + S * 0.55, pw - S * 0.70, ph - S * 0.85);
+        ctx.fillStyle = '#b45309';
+        ctx.fillRect(x + S * 0.55, y + S * 0.55, pw - S * 1.30, ph - S * 0.85);
+        // Iron hoop bands
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(x + S * 0.35, y + S * 0.95, pw - S * 0.70, 2);
+        ctx.fillRect(x + S * 0.35, y + S * 1.50, pw - S * 0.70, 2);
+        ctx.fillRect(x + S * 0.35, y + S * 2.05, pw - S * 0.70, 2);
+        // Conical shingled roof cap
+        ctx.fillStyle = '#64748b';
+        ctx.beginPath();
+        ctx.moveTo(scx, y - 3);
+        ctx.lineTo(x + pw - 2, y + S * 0.72);
+        ctx.lineTo(x + 2, y + S * 0.72);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#94a3b8';
+        ctx.beginPath();
+        ctx.moveTo(scx, y - 2);
+        ctx.lineTo(scx + 2, y + S * 0.70);
+        ctx.lineTo(x + 4, y + S * 0.70);
+        ctx.closePath();
+        ctx.fill();
+        // South loading chute & live fill gauge bar
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(scx - S * 0.34, y + ph - S * 0.52, S * 0.68, S * 0.42);
+        const coreT = w.grid && w.grid[ws.cy] && w.grid[ws.cy][ws.cx];
+        const gCap = (coreT && coreT.type && coreT.type.cap) || 240;
+        const gUsed = (coreT && coreT.storage && w.getStorageUsed) ? w.getStorageUsed(coreT.storage) : 0;
+        const gPct = gCap > 0 ? Math.min(1, gUsed / gCap) : 0;
+        const gBarW = pw - S * 0.8;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.fillRect(x + S * 0.4, y + ph - 5, gBarW, 3);
+        ctx.fillStyle = gPct >= 0.80 ? '#22c55e' : '#eab308';
+        ctx.fillRect(x + S * 0.4, y + ph - 5, Math.round(gBarW * gPct), 3);
       } else if (ws.kind === 'masons_yard') {
         // Open timber-truss sawmill roof over hardwood beams & granite blocks
         ctx.fillStyle = '#57361f';

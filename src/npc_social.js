@@ -1043,7 +1043,15 @@
     let bestDist = 999;
     let bestScore = -9999;
 
-    // v1.1.6: Hold locked courtship target across the 32-tick walk so suitors don't zig-zag between two peers!
+    // v1.1.6 / v2.9.6h: Hold locked courtship target across the 32-tick walk, but never pull a rain-sheltered villager back outdoors!
+    const rainHoldCourt = Boolean((this.shouldStaySheltered && this.shouldStaySheltered(world)) || (world.weather === 'Rain' && world.tickCount < (this._rainShelterUntil || 0)));
+    const myCourtEst = (this.homeRoomId > 0 && world.getEstateIdForRoom) ? world.getEstateIdForRoom(this.homeRoomId) : 0;
+    const isSameRoomOrEstate = (other) => {
+      const ot = world.inBounds(other.x, other.y) ? world.grid[other.y][other.x] : null;
+      if (!ot || !ot.isIndoors) return false;
+      if (this.homeRoomId > 0 && ot.roomId === this.homeRoomId) return true;
+      return myCourtEst > 0 && world.getEstateIdForRoom && world.getEstateIdForRoom(ot.roomId) === myCourtEst;
+    };
     if (this._courtTargetId > 0 && world.tickCount < (this._courtingUntil || 0)) {
       const locked = npcs[this._courtTargetId - 1];
       const lockedPartnerMismatch = ((this.bondStage === 1 || this.bondStage === 2) && this.bondPartnerId > 0 && (!locked || locked.id !== this.bondPartnerId)) ||
@@ -1051,6 +1059,7 @@
       if (!lockedPartnerMismatch && locked && !locked.isOffMapOrOut(world) && !locked.isImprisoned && locked.isMarriageEligible() && locked !== myPartner &&
           !locked.isExiled && !locked.isSleeping && locked.combatTargetId <= 0 && !locked.fleeTarget &&
           world.tickCount >= (locked._romanceReboundUntil || 0) &&
+          (!rainHoldCourt || isSameRoomOrEstate(locked)) &&
           !this.isCloseKin(locked) && !this.isActionBlocked(world, `Courting / visiting ${locked.name}`) &&
           this.getTrust(locked.id) >= -0.10 && locked.getTrust(this.id) >= -0.10) {
         const lockedSpouse = locked.getLivingPartner(npcs);
@@ -1075,6 +1084,7 @@
         if ((this.bondStage === 1 || this.bondStage === 2) && this.bondPartnerId > 0 && other.id !== this.bondPartnerId) continue;
         if ((other.bondStage === 1 || other.bondStage === 2) && other.bondPartnerId > 0 && other.bondPartnerId !== this.id) continue;
         if (other.isExiled || other.isSleeping || other.combatTargetId > 0 || other.fleeTarget) continue;
+        if (rainHoldCourt && !isSameRoomOrEstate(other)) continue;
         if (world.tickCount < (other._romanceReboundUntil || 0)) continue;
         const otherSpouse = other.getLivingPartner(npcs);
         if (otherSpouse) {
@@ -2568,7 +2578,8 @@
       }
     }
 
-    // 6. Socializers (> 0.55 sociability) or Lonely villagers visit partner, children, or a trusted friend (reserved for Evening Hearth or idle non-work gaps!)
+    // 6. Socializers (> 0.55 sociability) or Lonely villagers visit partner, children, or a trusted friend (never pulling rain-sheltered villagers back outside!)
+    const rainHoldSocial = Boolean((this.shouldStaySheltered && this.shouldStaySheltered(world)) || (world.weather === 'Rain' && world.tickCount < (this._rainShelterUntil || 0)));
     const allowDaySocialVisit = socialPhase !== 'day' ||
       (!hasBusyDayWork && (
         this.hasTrait('slothful') || this.hasTrait('glutton') ||
@@ -2580,6 +2591,13 @@
       for (let i = 0; i < npcs.length; i++) {
         const o = npcs[i];
         if (!o || o === this || o.isOffMapOrOut(world) || o.isImprisoned || o.isSleeping) continue;
+        if (rainHoldSocial) {
+          const ot = world.inBounds(o.x, o.y) ? world.grid[o.y][o.x] : null;
+          if (!ot || !ot.isIndoors) continue;
+          const myT = world.inBounds(this.x, this.y) ? world.grid[this.y][this.x] : null;
+          const sameRm = Boolean(myT && myT.isIndoors && myT.roomId > 0 && myT.roomId === ot.roomId);
+          if (!sameRm) continue;
+        }
         const d = Math.abs(o.x - this.x) + Math.abs(o.y - this.y);
         if (d > 20) continue;
         const isPartner = this.partnerId === o.id;
@@ -2749,8 +2767,8 @@
         return true;
       }
 
-      // 3. Trusted friend/kin/partner estate hearth (Commonfolk skip private residential hearths)
-      if (!this.isCommonfolk && !isReclusive && Math.random() < 0.35 && npcs) {
+      // 3. Trusted friend/kin/partner estate hearth (Commonfolk skip private residential hearths; never walk outdoors during rain shelter)
+      if (!this.isCommonfolk && !isReclusive && !rainHoldSocial && Math.random() < 0.35 && npcs) {
         for (let fi = 0; fi < npcs.length; fi++) {
           const fr = npcs[fi];
           if (!fr || fr === this || fr.isOffMapOrOut(world) || fr.isSleeping || fr.homeRoomId <= 0) continue;

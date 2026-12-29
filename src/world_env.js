@@ -2080,6 +2080,7 @@ window.Sim = window.Sim || {};
     const masterMult = smokeTended ? 1.40 : 1.0;
     const isSmokehouse = tile.type === T.SMOKEHOUSE;
     const isStorehouse = tile.type === T.STOREHOUSE;
+    const isGrainSilo = tile.type === T.GRAIN_SILO;
     const rawSurplus = (this.stats.storedBerries || 0) + (this.stats.storedRawMeat || 0) + (this.stats.storedRawFish || 0);
     const surplusSpeedMult = rawSurplus > 220 ? 1.9 : (rawSurplus > 100 ? 1.45 : 1.0);
     const surplusBatchBonus = rawSurplus > 220 ? 2 : (rawSurplus > 100 ? 1 : 0);
@@ -2114,7 +2115,7 @@ window.Sim = window.Sim || {};
         const mHeat = Math.max(0.3, (tile.temp + 4) / 20);
         const mDamp = 0.6 + tile.moisture * 1.6;
         st.meatSmokeProgress = Math.max(0, (st.meatSmokeProgress || 0) - 0.002);
-        if (Math.random() < 0.0018 * mHeat * mDamp * (isStorehouse ? 0.18 : (tile.type === T.STONE_GRANARY ? 0.35 : 1.0)) * larderSpoilMult) {
+        if (Math.random() < 0.0018 * mHeat * mDamp * (isGrainSilo ? 0.12 : (isStorehouse ? 0.18 : (tile.type === T.STONE_GRANARY ? 0.35 : 1.0))) * larderSpoilMult) {
           st.rawMeat--;
           this.stats.lifetimeRotted++;
           this.recentEvents.push({ type: 'food_spoil', x, y });
@@ -2159,7 +2160,7 @@ window.Sim = window.Sim || {};
         const fHeat = Math.max(0.3, (tile.temp + 4) / 20);
         const fDamp = 0.6 + tile.moisture * 1.6;
         st.fishSmokeProgress = Math.max(0, (st.fishSmokeProgress || 0) - 0.002);
-        if (Math.random() < 0.0020 * fHeat * fDamp * (isStorehouse ? 0.18 : (tile.type === T.STONE_GRANARY ? 0.35 : 1.0)) * larderSpoilMult) {
+        if (Math.random() < 0.0020 * fHeat * fDamp * (isGrainSilo ? 0.12 : (isStorehouse ? 0.18 : (tile.type === T.STONE_GRANARY ? 0.35 : 1.0))) * larderSpoilMult) {
           st.rawFish--;
           this.stats.lifetimeRotted++;
           this.recentEvents.push({ type: 'food_spoil', x, y });
@@ -2192,7 +2193,7 @@ window.Sim = window.Sim || {};
     if (st.berries > 0) {
       const heatFactor = tile.temp <= 0 ? 0.06 : Math.max(0.25, (tile.temp + 5) / 22);
       const dampFactor = 0.5 + tile.moisture * 1.8;
-      const structFactor = isStorehouse ? 0.18 : ((tile.type === T.STONE_GRANARY || isSmokehouse) ? 0.22 : 1.0);
+      const structFactor = isGrainSilo ? 0.12 : (isStorehouse ? 0.18 : ((tile.type === T.STONE_GRANARY || isSmokehouse) ? 0.22 : 1.0));
 
       st.spoilProgress += 0.0023 * heatFactor * dampFactor * structFactor * larderSpoilMult;
       if (st.spoilProgress >= 1.0) {
@@ -2209,7 +2210,7 @@ window.Sim = window.Sim || {};
     }
 
     // 3. DRIED RATIONS: Last ~12x longer, only spoil if soaked in open rain!
-    if (st.rations > 0 && tile.type !== T.STONE_GRANARY && !isStorehouse && !isSmokehouse && tile.moisture > 0.72) {
+    if (st.rations > 0 && tile.type !== T.STONE_GRANARY && !isStorehouse && !isGrainSilo && !isSmokehouse && tile.moisture > 0.72) {
       if (Math.random() < 0.0008 * larderSpoilMult) {
         st.rations--;
         this.stats.lifetimeRotted++;

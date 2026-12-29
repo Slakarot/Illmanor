@@ -177,13 +177,15 @@ Sim.CONFIG = {
     SMOKEHOUSE:           { id: 77, name: 'Smokehouse',             color: '#7c2d12', ignition: Infinity, fuel: 220, cooling: 0.02,  maxIntegrity: 420, walkable: true,  isStorage: true, isStorageTile: true, isIndustrialCore: true, industrialKind: 'smokehouse', propKind: 'storage', cap: 96 },
     STOREHOUSE:           { id: 78, name: 'Storehouse',             color: '#57534e', ignition: Infinity, fuel: 0,   cooling: 0.12,  maxIntegrity: 480, walkable: true,  isStorage: true, isStorageTile: true, isIndustrialCore: true, industrialKind: 'storehouse', propKind: 'storage', cap: 220 },
     GRANITE_FOUNDRY:      { id: 79, name: 'Granite Foundry',        color: '#9a3412', ignition: Infinity, fuel: 320, cooling: 0.015, maxIntegrity: 520, walkable: false, isBloomery: true, isSpecialistProp: true, isIndustrialCore: true, industrialKind: 'foundry', propKind: 'forge' },
-    MASONS_YARD:          { id: 80, name: "Mason's Yard",           color: '#64748b', ignition: Infinity, fuel: 0,   cooling: 0.09,  maxIntegrity: 440, walkable: true,  isSpecialistProp: true, isIndustrialCore: true, industrialKind: 'masons_yard', propKind: 'masons_yard' }
+    MASONS_YARD:          { id: 80, name: "Mason's Yard",           color: '#64748b', ignition: Infinity, fuel: 0,   cooling: 0.09,  maxIntegrity: 440, walkable: true,  isSpecialistProp: true, isIndustrialCore: true, industrialKind: 'masons_yard', propKind: 'masons_yard' },
+    GRAIN_SILO:           { id: 81, name: 'Grain Silo',             color: '#a16207', ignition: Infinity, fuel: 0,   cooling: 0.14,  maxIntegrity: 440, walkable: true,  isStorage: true, isStorageTile: true, isIndustrialCore: true, industrialKind: 'grain_silo', propKind: 'storage', cap: 240 }
   },
 
   INDUSTRIAL_WORKSHOPS: {
     smithy:      { kind: 'smithy',      name: "Blacksmith's Smithy", tileKey: 'BLOOMERY',        w: 4, h: 3, stoneCost: 4, woodCost: 2, hardwoodCost: 0, ashlarCost: 0, tier: 1, maxCount: 1, desc: 'Basic stone-walled forge workshop built in the Craft Zone when a Blacksmith arises.' },
-    smokehouse:  { kind: 'smokehouse',  name: 'Smokehouse',      tileKey: 'SMOKEHOUSE',      w: 3, h: 3, hardwoodCost: 4, ashlarCost: 4, maxCount: 2, desc: 'Roofed stone-and-hardwood smokehouse (3x curing speed, 96 cap, retires drying rack spam).' },
-    storehouse:  { kind: 'storehouse',  name: 'Storehouse',      tileKey: 'STOREHOUSE',      w: 3, h: 3, hardwoodCost: 5, ashlarCost: 5, maxCount: 2, desc: 'Granite-and-timber warehouse (220 cap, 0.18x spoilage, suppresses small granaries).' },
+    grain_silo:  { kind: 'grain_silo',  name: 'Grain Silo',          tileKey: 'GRAIN_SILO',      w: 3, h: 3, woodCost: 5, stoneCost: 5, hardwoodCost: 0, ashlarCost: 0, tier: 1, maxCount: 4, craftOnly: true, fillThreshold: 0.80, desc: 'Craft-zone bulk Grain Silo (240 cap, 0.12x spoilage). Subsequent silos build only once existing silos reach 80% full.' },
+    smokehouse:  { kind: 'smokehouse',  name: 'Smokehouse',          tileKey: 'SMOKEHOUSE',      w: 3, h: 3, hardwoodCost: 4, ashlarCost: 4, maxCount: 2, fillThreshold: 0.80, desc: 'Roofed stone-and-hardwood smokehouse (3x curing speed, 96 cap, retires drying rack spam).' },
+    storehouse:  { kind: 'storehouse',  name: 'Storehouse',          tileKey: 'STOREHOUSE',      w: 3, h: 3, hardwoodCost: 5, ashlarCost: 5, maxCount: 2, fillThreshold: 0.80, desc: 'Granite-and-timber warehouse (220 cap, 0.18x spoilage, suppresses small granaries).' },
     foundry:     { kind: 'foundry',     name: 'Granite Foundry', tileKey: 'GRANITE_FOUNDRY', w: 3, h: 3, hardwoodCost: 4, ashlarCost: 5, maxCount: 1, desc: 'Upgraded walled granite furnace & timber awning forge.' },
     masons_yard: { kind: 'masons_yard', name: "Mason's Yard",    tileKey: 'MASONS_YARD',     w: 3, h: 3, hardwoodCost: 4, ashlarCost: 4, maxCount: 1, desc: 'Timber-and-granite production yard (-25% build cooldown, -1 mat discount on workshops).' }
   },
@@ -1017,8 +1019,27 @@ Sim.CONFIG.CIVIC_MILESTONES = Object.freeze([
   Object.freeze({ id: 'syndicate_dismantled',  title: 'Broken Underworld (Syndicate)',      reward: 30 })
 ]);
 
-// v2.9.6f: Structured "What's New" patch notes for Main Menu & HUD modal
+// v2.9.6g: Structured "What's New" patch notes for Main Menu & HUD modal
 Sim.PATCH_NOTES = Object.freeze([
+  Object.freeze({
+    version: 'v2.9.6h',
+    title: 'Stocks Routing, Smokehouse Trigger, Autopsy Weapon Fix & Rain Hysteresis',
+    highlights: Object.freeze([
+      'Stocks Routing Fix: Minor offenses (Drunk & Disorderly, etc.) now route cleanly to placed Stocks props instead of being swallowed by Town Jail overnight, add playerProps fallback lookup with no distance cap, widen safe hours to 07:30-20:30, and keep Stocks active for first-time offenses even under Iron Law.',
+      'Smokehouse Trigger & Priority: Decoupled the village\'s first Smokehouse from live rawMeat spikes (triggering on Day >= 5, hunts >= 3, cured >= 8, rotted >= 15, or fish catches >= 4), prioritized it inside Provisioner duties with a timber+stone fallback if Tier 2 stock is scarce, and added compact unzoned site fallback.',
+      'Autopsy Weapon Class Fix: Unified autopsy_clue and coroner_report via Sim.resolveAutopsyWeaponClass() and Sim.doesToolMatchAutopsyWound() so iron_axe (iron_cleave) and iron_blade murders never log as blunt_force.',
+      'Rain-Shelter Hysteresis & Grain Utilization: Added _rainShelterUntil lock so social visits cannot pull sheltered villagers back into rain, stopped Cultivator deposits from privatizing communal Grain Silos/Storehouses, enabled Commonfolk grain access during shortages, and let Provisioners bake surplus grain into travel rations.'
+    ])
+  }),
+  Object.freeze({
+    version: 'v2.9.6g',
+    title: 'Craft-Zone Grain Silo Facility, 80% Expansion Gate & Indoor Granary Cap',
+    highlights: Object.freeze([
+      'Craft-Only Bulk Grain Silo: Added a 3x3 timber-and-stone Grain Silo facility (240 cap, 0.12x spoilage, built with wood & stone) restricted strictly to painted Craft zones, with cylindrical silo rendering and a live fill gauge.',
+      '80% Fill Gate for Bulk Facilities: Added world.canBuildNextFacility() so subsequent Grain Silos, Storehouses, and Smokehouses only unlock once existing facilities reach >= 80% capacity.',
+      'Indoor Granary Spam Fix: Removed the indoor-home shortcut in tryBuildStorageStructure() so communal storage never spawns inside houses, and unified the per-estate indoor WOOD_CRATE + STONE_GRANARY cap at <= 2 (skipping if any empty indoor store exists).'
+    ])
+  }),
   Object.freeze({
     version: 'v2.9.6f',
     title: 'Warmth Hysteresis, Snow-Shelter Hunger Override, Trial Deduplication & Crate-Haul Lock',

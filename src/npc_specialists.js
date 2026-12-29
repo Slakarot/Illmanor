@@ -2124,25 +2124,40 @@ window.Sim = window.Sim || {};
       let larder = null;
       if (continuingHaul && world.inBounds(this._errandTx, this._errandTy)) {
         const lt = world.grid[this._errandTy][this._errandTx];
-        if (lt && lt.storage && (lt.type === T.STONE_GRANARY || lt.type === T.WOOD_CRATE) &&
+        if (lt && lt.storage && (lt.type === T.STONE_GRANARY || lt.type === T.WOOD_CRATE || lt.type === T.GRAIN_SILO || lt.type === T.STOREHOUSE) &&
             !lt.onFire && world.getStorageUsed(lt.storage) < lt.type.cap) {
           larder = { x: this._errandTx, y: this._errandTy };
         }
       }
+      if (!larder && invGrain >= 1 && T.GRAIN_SILO) {
+        larder = this.findHomeAnchoredStorage(world, (tile, sx, sy) => {
+          if (tile.type !== T.GRAIN_SILO) return false;
+          if (!this.isFriendlyStorage(world, tile, sx, sy)) return false;
+          return world.getStorageUsed(tile.storage) < tile.type.cap;
+        }, 96);
+      }
       if (!larder && myEstId > 0) {
-        larder = this._findEstateLarderSpotForDeposit(world, myEstId);
+        const candLarder = this._findEstateLarderSpotForDeposit(world, myEstId);
+        // v2.9.6h: Avoid piling endless grain inside one private larder — spill surplus (>= 16) to communal stores!
+        if (candLarder) {
+          const lt = world.grid[candLarder.y] && world.grid[candLarder.y][candLarder.x];
+          const lGrain = (lt && lt.storage && lt.storage.grain) || 0;
+          if (!(invGrain >= 1 && invMeat === 0 && invLeather === 0 && lGrain >= 16)) {
+            larder = candLarder;
+          }
+        }
       }
       if (!larder && this.isCommonfolk) {
         // Commonfolk hunters deposit smokedMeat & curedLeather into outdoor communal stores accessible to Main Cast & Blacksmiths!
         larder = this.findHomeAnchoredStorage(world, (tile, sx, sy) => {
-          if (tile.isIndoors || (tile.type !== T.STONE_GRANARY && tile.type !== T.WOOD_CRATE)) return false;
+          if (tile.isIndoors || (tile.type !== T.STONE_GRANARY && tile.type !== T.WOOD_CRATE && tile.type !== T.GRAIN_SILO && tile.type !== T.STOREHOUSE)) return false;
           if (!this.isFriendlyStorage(world, tile, sx, sy)) return false;
           return world.getStorageUsed(tile.storage) < tile.type.cap;
         }, 72);
       }
       if (!larder) {
         larder = this.findHomeAnchoredStorage(world, (tile, sx, sy) => {
-          if (tile.type !== T.STONE_GRANARY && tile.type !== T.WOOD_CRATE) return false;
+          if (tile.type !== T.STONE_GRANARY && tile.type !== T.WOOD_CRATE && tile.type !== T.GRAIN_SILO && tile.type !== T.STOREHOUSE) return false;
           if (!this.isFriendlyStorage(world, tile, sx, sy)) return false;
           return world.getStorageUsed(tile.storage) < tile.type.cap;
         }, 72);
@@ -2159,11 +2174,18 @@ window.Sim = window.Sim || {};
         const tile = world.grid[larder.y][larder.x];
         const st = tile.storage;
         if (!st) return false;
-        if (!st.ownerId) st.ownerId = this.id;
-        if (!st.estateId && tile.roomId > 0 && world.getEstateIdForRoom) {
-          st.estateId = world.getEstateIdForRoom(tile.roomId);
-        } else if (!st.estateId && myEstId > 0) {
-          st.estateId = myEstId;
+        // v2.9.6h: Never privatize communal outdoor stores (GRAIN_SILO, STOREHOUSE, SMOKEHOUSE, outdoor granaries/crates)
+        const isCommunalStore = tile.type === T.GRAIN_SILO || tile.type === T.STOREHOUSE || tile.type === T.SMOKEHOUSE || !tile.isIndoors;
+        if (isCommunalStore) {
+          st.ownerId = 0;
+          st.estateId = 0;
+        } else {
+          if (!st.ownerId) st.ownerId = this.id;
+          if (!st.estateId && tile.roomId > 0 && world.getEstateIdForRoom) {
+            st.estateId = world.getEstateIdForRoom(tile.roomId);
+          } else if (!st.estateId && myEstId > 0) {
+            st.estateId = myEstId;
+          }
         }
         let space = tile.type.cap - world.getStorageUsed(st);
         let stored = false;

@@ -2777,10 +2777,101 @@ window.Sim = window.Sim || {};
     const def = defs && defs[kind];
     if (!def) return null;
     const discount = (this.hasMasonsYard() && kind !== 'masons_yard') ? 1 : 0;
+    const tier = def.tier || 2;
+    if (tier === 1) {
+      return {
+        tier: 1,
+        wood: (def.woodCost || 0) > 0 ? Math.max(1, def.woodCost - discount) : 0,
+        stone: (def.stoneCost || 0) > 0 ? Math.max(1, def.stoneCost - discount) : 0,
+        hardwood: 0,
+        ashlar: 0
+      };
+    }
     return {
+      tier: 2,
+      wood: 0,
+      stone: 0,
       hardwood: Math.max(2, (def.hardwoodCost || 4) - discount),
       ashlar: Math.max(2, (def.ashlarCost || 4) - discount)
     };
+  },
+
+  getFacilityFillRatio(kind) {
+    const list = this.industrialWorkshops;
+    if (!Array.isArray(list) || list.length === 0) return 0;
+    let totalUsed = 0;
+    let totalCap = 0;
+    for (let i = 0; i < list.length; i++) {
+      const ws = list[i];
+      if (!ws || ws.kind !== kind) continue;
+      if (!this.inBounds(ws.cx, ws.cy)) continue;
+      const t = this.grid[ws.cy][ws.cx];
+      if (!t || t.onFire || !t.storage) continue;
+      const cap = this.getEffectiveStorageCap ? this.getEffectiveStorageCap(t) : (t.type.cap || 0);
+      if (cap <= 0) continue;
+      totalCap += cap;
+      totalUsed += this.getStorageUsed ? this.getStorageUsed(t.storage) : 0;
+    }
+    return totalCap > 0 ? (totalUsed / totalCap) : 0;
+  },
+
+  // v2.9.6h: Decouple first Smokehouse build trigger from live rawMeat backlog (hunts/cured/rotted/day maturity)
+  isSmokehouseMature() {
+    if ((this.day || 1) >= 5) return true;
+    const st = this.stats;
+    if (!st) return false;
+    return Boolean(
+      (st.hunts || 0) >= 3 ||
+      (st.lifetimeCured || 0) >= 8 ||
+      (st.lifetimeRotted || 0) >= 15 ||
+      (st.fishCatches || 0) >= 4
+    );
+  },
+
+  canBuildNextFacility(kind) {
+    const defs = Sim.CONFIG && Sim.CONFIG.INDUSTRIAL_WORKSHOPS;
+    const def = defs && defs[kind];
+    if (!def) return false;
+    const existingCount = this.countIndustrialWorkshops(kind);
+    if (existingCount >= (def.maxCount || 1)) return false;
+    if (def.craftOnly) {
+      const minTiles = (def.w || 3) * (def.h || 3);
+      if (!this._zonedTileCount || !this._zoneCounts || (this._zoneCounts.craft || 0) < minTiles) {
+        return false;
+      }
+    }
+    if (existingCount === 0) {
+      if (kind === 'grain_silo') {
+        const st = this.stats;
+        const hasGrainNeed = Boolean(st && ((st.storedGrain || 0) >= 6 ||
+          ((st.storedBerries || 0) + (st.storedRations || 0) + (st.storedGrain || 0)) >= 20));
+        const hasPlots = Boolean(this._cropPlots && this._cropPlots.length > 0);
+        return hasGrainNeed || hasPlots;
+      }
+      if (kind === 'smokehouse') {
+        const st = this.stats;
+        return Boolean(
+          (this.isSmokehouseMature && this.isSmokehouseMature()) ||
+          (st && (st.storedHardwood || 0) >= 4 && (st.storedAshlar || 0) >= 4)
+        );
+      }
+      return true;
+    }
+    const thresh = def.fillThreshold || 0;
+    if (thresh > 0) {
+      const list = this.industrialWorkshops;
+      for (let i = 0; i < list.length; i++) {
+        const ws = list[i];
+        if (!ws || ws.kind !== kind) continue;
+        if (!this.inBounds(ws.cx, ws.cy)) return false;
+        const t = this.grid[ws.cy][ws.cx];
+        if (!t || t.onFire || !t.storage) return false;
+        const cap = this.getEffectiveStorageCap ? this.getEffectiveStorageCap(t) : (t.type.cap || 0);
+        const used = this.getStorageUsed ? this.getStorageUsed(t.storage) : 0;
+        if (cap <= 0 || (used / cap) < thresh) return false;
+      }
+    }
+    return true;
   },
 
   isTileInIndustrialWorkshopZone(x, y, pad = 0) {
@@ -2917,10 +3008,11 @@ window.Sim = window.Sim || {};
       }
     }
     const hasCraftTiles = craftMaxX >= craftMinX && craftMaxY >= craftMinY;
-    const tiers = (hasZones && hasCraftTiles) ? ['craft', 'unzoned'] : ['unzoned'];
+    if (def.craftOnly && (!hasZones || !hasCraftTiles)) return null;
+    const tiers = def.craftOnly ? ['craft'] : ((hasZones && hasCraftTiles) ? ['craft', 'unzoned'] : ['unzoned']);
     const W = this.w;
 
-    const scanTier = (tier, sx0, sy0, sx1, sy1, step, wsPad = 2, alleyPad = 1, allowLotYard = false) => {
+    const scanTier = (tier, sx0, sy0, sx1, sy1, step, wsPad = 2, alleyPad = 1, allowLotYard = false, compactCraft = false) => {
       let best = null;
       let bestScore = -99999;
       let evalCount = 0;
@@ -2946,6 +3038,10 @@ window.Sim = window.Sim || {};
             zs = this.scoreFootprintForZone(x0, y0, w, h, 'craft');
             if (zs.restricted) continue;
             if (tier === 'craft' && zs.craft <= 0) continue;
+            if (def.craftOnly) {
+              if (!compactCraft && zs.craft < zs.total) continue;
+              if (compactCraft && zs.craft < Math.ceil(zs.total * 0.75)) continue;
+            }
           }
           const dist = Math.abs((x0 + 1) - vc.x) + Math.abs((y0 + 1) - vc.y);
           const spreadB = this.scoreZoneSpreadBonus ? this.scoreZoneSpreadBonus(x0, y0, w, h, npcs) : 0;
@@ -2970,7 +3066,7 @@ window.Sim = window.Sim || {};
           evalCount++;
           if (!this.isFootprintClear(x0, y0, w, h, { alleyPad, allowLotYard, allowTreesAndBushes: true, npcs })) continue;
           bestScore = sc;
-          best = { x0, y0, w, h, cx: x0 + 1, cy: y0 + 1, kind };
+          best = { x0, y0, w, h, cx: x0 + 1, cy: y0 + 1, kind, alleyPad };
         }
       }
       return best;
@@ -2986,12 +3082,12 @@ window.Sim = window.Sim || {};
       const area = (sx1 - sx0 + 1) * (sy1 - sy0 + 1);
       const step = area > 256 ? 2 : 1;
       let best = scanTier(tier, sx0, sy0, sx1, sy1, step, 2, 1, false);
-      if (!best && tier === 'craft' && step > 1) {
+      if (!best && step > 1) {
         best = scanTier(tier, sx0, sy0, sx1, sy1, 1, 2, 1, false);
       }
-      // Compact Craft-zone fallback: relax spacing buffers so tight 4x3/5x5 Craft strips still accept workshops
-      if (!best && tier === 'craft') {
-        best = scanTier(tier, sx0, sy0, sx1, sy1, 1, 1, 0, true);
+      // v2.9.6h: Compact fallback for both tight Craft strips and crowded unzoned valleys
+      if (!best) {
+        best = scanTier(tier, sx0, sy0, sx1, sy1, 1, 1, 0, true, tier === 'craft');
       }
       if (best) return best;
     }
@@ -3006,7 +3102,7 @@ window.Sim = window.Sim || {};
     const w = def.w || 3;
     const h = def.h || 3;
     if (!this.inBounds(x0, y0) || !this.inBounds(x0 + w - 1, y0 + h - 1)) return null;
-    if (this.hasPlayerPropInFootprint(x0 - 1, y0 - 1, w + 2, h + 2)) return null;
+    if (this.hasPlayerPropInFootprint(x0, y0, w, h)) return null;
 
     if (!Array.isArray(this.industrialWorkshops)) this.industrialWorkshops = [];
     const wsId = this._nextIndustrialWorkshopId++;
@@ -3046,6 +3142,11 @@ window.Sim = window.Sim || {};
           else if (dy === 1 && (dx === 0 || dx === w - 1)) td = T.STONE_WALL;
           else if (dy === 1 && dx === 1) td = T.BLOOMERY;
           else td = T.STONE_FLOOR;
+        } else if (kind === 'grain_silo') {
+          if (dy === 0) td = T.STONE_WALL;
+          else if (dy === 1 && dx === 1) td = coreTileDef;
+          else if (dy === 1) td = T.STONE_WALL;
+          else td = T.STONE_FLOOR;
         } else {
           if (dy === 0) td = T.ASHLAR_WALL;
           else if (dy === 1 && dx === 1) td = coreTileDef;
@@ -3073,6 +3174,8 @@ window.Sim = window.Sim || {};
             if (builderNpc && builderNpc.id) t.forgeOwnerId = builderNpc.id;
           } else if (kind === 'smokehouse') {
             t.fuel = 200; t.temp = 180;
+          } else if (kind === 'grain_silo') {
+            if (t.storage) t.storage.ownerId = 0;
           }
         }
       }
@@ -3115,7 +3218,7 @@ window.Sim = window.Sim || {};
     if (kind === 'foundry' && this.markInstitutionEstablished) {
       this.markInstitutionEstablished('blacksmith', ws.cx, ws.cy);
     }
-    if ((kind === 'smokehouse' || kind === 'storehouse') && this.evaluateCivicPetition) {
+    if ((kind === 'smokehouse' || kind === 'storehouse' || kind === 'grain_silo') && this.evaluateCivicPetition) {
       this.evaluateCivicPetition(this._npcsRef, emitLog);
     }
     return ws;

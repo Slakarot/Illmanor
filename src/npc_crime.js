@@ -3612,7 +3612,9 @@
       if (this.applyGravetenderSublimation) {
         this.applyGravetenderSublimation(world, 'autopsy');
       }
-      const weaponClass = isPoisonCase ? 'poison' : (targetCase.woundType === 'slash' ? 'stone_axe' : 'blunt_force');
+      const weaponClass = Sim.resolveAutopsyWeaponClass
+        ? Sim.resolveAutopsyWeaponClass(targetCase.woundType)
+        : (isPoisonCase ? 'poison' : (targetCase.woundType === 'iron_blade' ? 'iron_blade' : (targetCase.woundType === 'iron_cleave' ? 'iron_cleave' : (targetCase.woundType === 'slash' ? 'slash' : 'blunt'))));
       let matchedSuspects = 0;
       for (let i = 0; i < npcs.length; i++) {
         const s = npcs[i];
@@ -3620,7 +3622,11 @@
         if (Math.abs(s.x - targetCase.x) + Math.abs(s.y - targetCase.y) > 36) continue;
         const matches = isPoisonCase
           ? Boolean(world.matchesNightshadeResidueAnchor && world.matchesNightshadeResidueAnchor(s, targetCase.victimId || 0, targetCase.killerId || 0))
-          : (weaponClass === 'stone_axe' ? (s.tool === 'stone_axe') : (s.tool === 'wood_club' || s.tool !== 'stone_axe'));
+          : (Sim.doesToolMatchAutopsyWound
+            ? Sim.doesToolMatchAutopsyWound(s.tool, targetCase.woundType)
+            : (weaponClass === 'iron_blade' ? s.tool === 'iron_blade'
+              : (weaponClass === 'iron_cleave' ? s.tool === 'iron_axe'
+                : (weaponClass === 'slash' ? s.tool === 'stone_axe' : (s.tool === 'wood_club' || s.tool === 'none')))));
         if (matches) {
           this.addSuspicion(targetCase.id, s.id, isPoisonCase ? 0.42 : 0.25, isPoisonCase ? 'nightshade_residue' : 'autopsy_clue');
           matchedSuspects++;
@@ -3790,6 +3796,10 @@
         this.say(`Nearby lantern was pinched out right before ${targetCase.victimName} was attacked!`, 'eureka', true, 'Noticed a snuffed lantern at a crime scene!');
       } else if (bloodLvl < 0.18) {
         this.say('Weather washed the tracks... hard to read the scene.', 'thought', false, 'Examined washed-out crime scene.');
+      } else if (targetCase.woundType === 'iron_blade') {
+        this.say(`Precision iron-blade wounds on ${targetCase.victimName}... suspect carries an iron blade!`, 'eureka', true, 'Deduced killer used an iron blade!');
+      } else if (targetCase.woundType === 'iron_cleave') {
+        this.say(`Heavy iron-axe cleave wounds on ${targetCase.victimName}... suspect carries an iron axe!`, 'eureka', true, 'Deduced killer used an iron axe!');
       } else if (targetCase.woundType === 'slash') {
         this.say(`Deep axe cuts on ${targetCase.victimName}... suspect wields a stone axe!`, 'eureka', true, 'Deduced killer used a stone axe!');
       } else {
@@ -3803,16 +3813,26 @@
       if (!s || s.isOffMapOrOut(world) || s.isImprisoned || s === this || s.getStage() === 'Child') continue;
       if (Math.abs(s.x - targetCase.x) + Math.abs(s.y - targetCase.y) > 36) continue;
 
-      // 1. v1.0.2: Forensic weapon match is ONLY a minor +0.10 modifier (does NOT set hasHardAnchor = true!)
+      // 1. v1.0.2 / v2.9.6h: Forensic weapon match is ONLY a minor +0.10 modifier (does NOT set hasHardAnchor = true!)
+      const hasIronBlade = s.tool === 'iron_blade';
+      const hasIronAxe = s.tool === 'iron_axe';
       const hasAxe = s.tool === 'stone_axe';
       const hasClub = s.tool === 'wood_club';
-      const weaponMatched = (targetCase.woundType === 'slash') ? hasAxe : (hasClub || !hasAxe);
-      if (targetCase.woundType === 'slash') {
+      const weaponMatched = Sim.doesToolMatchAutopsyWound
+        ? Sim.doesToolMatchAutopsyWound(s.tool, targetCase.woundType)
+        : (targetCase.woundType === 'slash' ? hasAxe : (hasClub || !hasAxe));
+      if (targetCase.woundType === 'iron_blade') {
+        if (hasIronBlade) this.addSuspicion(targetCase.id, s.id, 0.10, 'weapon_match:iron_blade');
+        else this.addSuspicion(targetCase.id, s.id, isInq ? -0.26 : -0.16, null);
+      } else if (targetCase.woundType === 'iron_cleave') {
+        if (hasIronAxe) this.addSuspicion(targetCase.id, s.id, 0.10, 'weapon_match:iron_axe');
+        else this.addSuspicion(targetCase.id, s.id, isInq ? -0.26 : -0.16, null);
+      } else if (targetCase.woundType === 'slash') {
         if (hasAxe) this.addSuspicion(targetCase.id, s.id, 0.10, 'weapon_match:stone_axe');
         else this.addSuspicion(targetCase.id, s.id, isInq ? -0.26 : -0.16, null);
       } else {
         if (hasClub) this.addSuspicion(targetCase.id, s.id, 0.10, 'weapon_match:wood_club');
-        else if (!hasAxe) this.addSuspicion(targetCase.id, s.id, 0.08 * clarity, null);
+        else if (!hasAxe && !hasIronAxe && !hasIronBlade) this.addSuspicion(targetCase.id, s.id, 0.08 * clarity, null);
         else this.addSuspicion(targetCase.id, s.id, isInq ? -0.18 : -0.10, null);
       }
 
@@ -6037,7 +6057,7 @@
         if (typeof log === 'function') {
           log(`SABOTAGE! Corrupt Cultivator ${this.name} was spotted slipping blighted grain to ${rival.name}!`, 'crime', { pos: [rival.x, rival.y], npcId: this.id, vignetteId: sabVigId });
         }
-        if (world._pillories && world._pillories.length > 0 && !this.isImprisoned && !this.inPillory && !this.pendingPillory && world.initiateGaolArrest) {
+        if ((world.hasActivePillory ? world.hasActivePillory() : (world._pillories && world._pillories.length > 0)) && !this.isImprisoned && !this.inPillory && !this.pendingPillory && world.initiateGaolArrest) {
           world.initiateGaolArrest(this, 1, 'food sabotage', null, npcs, log, { shortDetention: true, pilloryTicks: 380 });
         }
       }
@@ -6646,7 +6666,7 @@
     if (emitLog) {
       emitLog(`BAR BRAWL! Tipsy ${this.name} and ${opponent.name} traded fists inside the Mead Hall at (${this.x},${this.y})!`, 'drama', { pos: [this.x, this.y], npcId: this.id, vignetteId: brawlVigId });
     }
-    if (world._pillories && world._pillories.length > 0 && world.initiateGaolArrest && !this.isImprisoned && !this.inPillory && !this.pendingPillory) {
+    if ((world.hasActivePillory ? world.hasActivePillory() : (world._pillories && world._pillories.length > 0)) && world.initiateGaolArrest && !this.isImprisoned && !this.inPillory && !this.pendingPillory) {
       let watchNearby = null;
       for (let wi = 0; wi < npcs.length; wi++) {
         const wn = npcs[wi];
@@ -6666,7 +6686,7 @@
 
   tryArrestTavernBrawler(world, npcs, log = null) {
     if (this.calling !== 'Watchman' || this.isOffMapOrOut(world)) return false;
-    const hasPillory = Boolean(world._pillories && world._pillories.length > 0);
+    const hasPillory = Boolean(world.hasActivePillory ? world.hasActivePillory() : (world._pillories && world._pillories.length > 0));
     const canHold = Boolean((world.hasOpenGaolCell && world.hasOpenGaolCell(npcs)) || hasPillory);
     if (!world || !world.tavern || !canHold) return false;
 
@@ -6707,12 +6727,18 @@
     suspect.combatTargetId = 0;
     suspect.combatTimer = 0;
     world.initiateGaolArrest(suspect, 1, 'Drunk & Disorderly', this, npcs, log, { shortDetention: true });
-    this.action = suspect.detainedById === this.id
-      ? `Escorting ${suspect.name} to Town Jail`
-      : `Detained ${suspect.name} (Drunk & Disorderly)`;
-    const emitLog = typeof log === 'function' ? log : world.log;
-    if (emitLog) {
-      emitLog(`SLEEP IT OFF! Guard ${this.name} apprehended disorderly brawler ${suspect.name} for the Town Jail (1 day).`, 'crime', { pos: [suspect.x, suspect.y], npcId: suspect.id });
+    if (suspect.inPillory) {
+      this.action = `Locked ${suspect.name} in the Stocks`;
+    } else if (suspect.pendingPillory) {
+      this.action = `Cited ${suspect.name} for morning Stocks`;
+    } else {
+      this.action = suspect.detainedById === this.id
+        ? `Escorting ${suspect.name} to Town Jail`
+        : `Detained ${suspect.name} (Drunk & Disorderly)`;
+      const emitLog = typeof log === 'function' ? log : world.log;
+      if (emitLog) {
+        emitLog(`SLEEP IT OFF! Guard ${this.name} apprehended disorderly brawler ${suspect.name} for the Town Jail (1 day).`, 'crime', { pos: [suspect.x, suspect.y], npcId: suspect.id });
+      }
     }
     return true;
   }
@@ -7373,7 +7399,7 @@
         if (victim.adjustTrust) victim.adjustTrust(this.id, -0.22);
         this.setCd(Sim.CD.SOCIETY, world.tickCount + 260);
         const extortSpotter = checkExposedAt('caught_extorting');
-        if (extortSpotter && world._pillories && world._pillories.length > 0 &&
+        if (extortSpotter && (world.hasActivePillory ? world.hasActivePillory() : (world._pillories && world._pillories.length > 0)) &&
             !this.isImprisoned && !this.inPillory && !this.pendingPillory && world.initiateGaolArrest) {
           world.initiateGaolArrest(this, 1, 'petty extortion', extortSpotter, npcs, log, { shortDetention: true, pilloryTicks: 380 });
         }

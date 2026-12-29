@@ -1,5 +1,5 @@
 window.Sim = window.Sim || {};
-Sim.BUILD_VERSION = 'v2.9.6f';
+Sim.BUILD_VERSION = 'v2.9.6h';
 
 // v2.8.10: Module-level frozen bark pools (zero hot-loop allocations, zero Math.random())
 const NPC_BARKS_COLD = Object.freeze([
@@ -171,13 +171,16 @@ Sim.shouldStaySheltered = function shouldStaySheltered(npc, world) {
     if (world.tickCount < (npc._shelterCommitUntil || 0)) return true;
     if (isFreezing && npc.warmth < 85 && !isFrostborn) return true;
   }
+  if (world.weather === 'Rain' && (npc.hunger === undefined || npc.hunger >= 15) && world.tickCount < (npc._rainShelterUntil || 0)) {
+    return true;
+  }
   if (world.weather === 'Snow' && !isFrostborn && !(npc.calling === 'Watchman' && isFrostborn) && npc.warmth < 85) {
     return true;
   }
   if (world.ambientTemp < coldSnapCut && npc.warmth < (isColdBlooded ? 82 : 72)) {
     return true;
   }
-  if (world.weather === 'Rain' && (dailyPhase !== 'day' || npc.warmth < 62)) {
+  if (world.weather === 'Rain' && (npc.hunger === undefined || npc.hunger >= 15) && (dailyPhase !== 'day' || npc.warmth < 62)) {
     return true;
   }
   return false;
@@ -504,6 +507,7 @@ Sim.NPC = class NPC {
     this._warmCommitUntil = 0;
     this._outdoorCommitUntil = 0;
     this._indoorDwellUntil = 0;
+    this._rainShelterUntil = 0;
     this._duskStrollUntil = 0;
     this._duskHearthCommitUntil = 0;
     this._dayBreakUntil = 0;
@@ -1746,6 +1750,21 @@ Sim.NPC = class NPC {
     return this.hunger <= 24 && !this.hasAccessibleBerryStaple(world);
   }
 
+  // v2.9.6h: Let Commonfolk consume surplus stored grain (especially when dryStored rations are low or in Winter)
+  canCommonfolkEatGrainNow(world = null) {
+    if (this.hunger < 25 || !this.isCommonfolk) return true;
+    const w = world || this._world;
+    const st = (w && w.stats) ? w.stats : null;
+    if (st) {
+      const sg = st.storedGrain || 0;
+      const sr = st.storedRations || 0;
+      if (sg >= 20) return true;
+      if (sr < 15 && sg >= 6) return true;
+      if (w.season === 'Winter' && sg > 0) return true;
+    }
+    return !this.hasAccessibleBerryStaple(w);
+  }
+
   consumeCarriedMeal(world = null, sit = null, isReflex = false) {
     const w = world || this._world;
     const stage = this.getStage();
@@ -1792,15 +1811,15 @@ Sim.NPC = class NPC {
         if (!isReflex) { this._didStationaryWork = true; this.moveCooldown = 3; }
         return true;
       }
+      if ((this.inventory.grain || 0) > 0 && this.canCommonfolkEatGrainNow(w)) {
+        this.inventory.grain = Math.max(0, (this.inventory.grain || 0) - 1);
+        this.hunger = Math.min(100, this.hunger + 48);
+        this.adjustPsyche(7.0);
+        this.action = 'Eating grain meal';
+        if (!isReflex) { this._didStationaryWork = true; this.moveCooldown = 3; }
+        return true;
+      }
       if (this.canCommonfolkEatHighTierNow(w)) {
-        if ((this.inventory.grain || 0) > 0) {
-          this.inventory.grain = Math.max(0, (this.inventory.grain || 0) - 1);
-          this.hunger = Math.min(100, this.hunger + 48);
-          this.adjustPsyche(7.0);
-          this.action = 'Eating emergency grain';
-          if (!isReflex) { this._didStationaryWork = true; this.moveCooldown = 3; }
-          return true;
-        }
         if ((this.inventory.smokedMeat || 0) > 0) {
           this.inventory.smokedMeat = Math.max(0, (this.inventory.smokedMeat || 0) - 1);
           this.hunger = Math.min(100, this.hunger + 56);
@@ -4937,13 +4956,16 @@ Sim.NPC = class NPC {
       const unheatedHomeLock = this.onCd(Sim.CD.UNHEATED_HOME, world.tickCount) && !homeActiveHeat;
       const canHeatHome = !unheatedHomeLock && (homeActiveHeat || this.inventory.wood >= 1);
       const snowShelter = world.weather === 'Snow' && !this.hasTrait('frostborn') && canHeatHome && (sit.campFoodPerPerson >= 2.0 || personalFood >= 2);
-      const skipDayRain = dailyPhase === 'day' && world.weather === 'Rain' && this.warmth >= 55;
-      const rainLeisure = !urgentCorpseOrBurial && world.weather === 'Rain' && !skipDayRain && (isSecure || (this.warmth < 55 && canHeatHome));
+      if (world.weather !== 'Rain' || this.hunger < 15) this._rainShelterUntil = 0;
+      const rainHoldActive = Boolean(world.weather === 'Rain' && this.hunger >= 15 && world.tickCount < (this._rainShelterUntil || 0));
+      const skipDayRain = !rainHoldActive && dailyPhase === 'day' && world.weather === 'Rain' && this.warmth >= 55;
+      const rainLeisure = !urgentCorpseOrBurial && world.weather === 'Rain' && !skipDayRain && (rainHoldActive || isSecure || (this.warmth < 55 && canHeatHome));
       const coldSnapCut = this.hasTrait('cold_blooded') ? 6 : -2;
       const chillySnap = world.ambientTemp < coldSnapCut && this.warmth < (this.hasTrait('cold_blooded') ? 74 : 64) && canHeatHome && sit.campFoodPerPerson >= 2.5;
       const wantsShelterNow = snowShelter || rainLeisure || chillySnap;
       if (wantsShelterNow && !this._shelteringIndoors && !(busyWeatherProtected && this.warmth >= 40)) {
         this._shelteringIndoors = true;
+        if (world.weather === 'Rain') this._rainShelterUntil = Math.max(this._rainShelterUntil || 0, world.tickCount + 120);
         if (this.warmth < 55) this._warmthRetreatLock = true;
         if (this._actLockDomain === 'quarry_trek') this.clearActivityLock('quarry_trek');
         this._quarryWeatherCdUntil = Math.max(this._quarryWeatherCdUntil || 0, world.tickCount + 90);
@@ -4954,7 +4976,7 @@ Sim.NPC = class NPC {
         const warmedEnough = !isFreezingNow || this.hasTrait('frostborn') || this.warmth >= 85;
         if (!canHeatHome && (isFreezingNow || this.warmth < 55)) {
           this.clearActivityLock('shelter');
-        } else if (world.tickCount >= this._shelterCommitUntil && warmedEnough && (stormOver || (this.warmth >= 85 && !snowShelter && !(world.weather === 'Rain' && !skipDayRain && isSecure)))) {
+        } else if (!rainHoldActive && world.tickCount >= this._shelterCommitUntil && warmedEnough && (stormOver || (this.warmth >= 85 && !snowShelter && !(world.weather === 'Rain' && !skipDayRain && isSecure)))) {
           this.clearActivityLock('shelter');
         }
       }
@@ -5353,7 +5375,9 @@ Sim.NPC = class NPC {
       if (dailyPhase === 'day' &&
           this.tryBuildIndustrialWorkshop &&
           (this.calling === 'Mason' || this.geniusRole === 'Blacksmith' || this.calling === 'Provisioner' || (this.dna && this.dna.industriousness > 0.65)) &&
-          ((world.stats && ((world.stats.storedHardwood || 0) + (this.inventory.hardwood || 0)) >= 2 && ((world.stats.storedAshlar || 0) + (this.inventory.ashlar || 0)) >= 2)) &&
+          (((world.stats && ((world.stats.storedHardwood || 0) + (this.inventory.hardwood || 0)) >= 2 && ((world.stats.storedAshlar || 0) + (this.inventory.ashlar || 0)) >= 2)) ||
+           (world._zonedTileCount > 0 && world._zoneCounts && (world._zoneCounts.craft || 0) >= 9) ||
+           (world.countIndustrialWorkshops && world.countIndustrialWorkshops('smokehouse') === 0 && world.isSmokehouseMature && world.isSmokehouseMature())) &&
           this.tryBuildIndustrialWorkshop(world, npcs, log)) {
         return;
       }
@@ -6255,6 +6279,15 @@ Sim.NPC = class NPC {
       if (this.isHarvestHaulLocked && this.isHarvestHaulLocked(world)) {
         if (this.tryDepositCultivatorHarvest && this.tryDepositCultivatorHarvest(world)) return true;
         return false;
+      }
+      // v2.9.6h: Prioritize staking/completing the village's first Smokehouse above routine berry-drying
+      if (world.hour >= 5.5 && world.hour < 19.5 && this.hunger >= 35 && this.warmth >= 35 &&
+          !(this.shouldStaySheltered && this.shouldStaySheltered(world)) &&
+          world.countIndustrialWorkshops && world.countIndustrialWorkshops('smokehouse') === 0 &&
+          world.canBuildNextFacility && world.canBuildNextFacility('smokehouse') &&
+          this.tryBuildIndustrialWorkshop &&
+          this.tryBuildIndustrialWorkshop(world, npcs, log, 'smokehouse')) {
+        return true;
       }
       if (this.handleStorageAndPreservation(world, log, false)) return true;
       const stProv = world.stats || {};

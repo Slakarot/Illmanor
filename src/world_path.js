@@ -52,6 +52,7 @@ window.Sim = window.Sim || {};
     this._tileRegistryById[T.STONE_GRANARY.id] = this._storageTiles;
     if (T.SMOKEHOUSE) this._tileRegistryById[T.SMOKEHOUSE.id] = this._storageTiles;
     if (T.STOREHOUSE) this._tileRegistryById[T.STOREHOUSE.id] = this._storageTiles;
+    if (T.GRAIN_SILO) this._tileRegistryById[T.GRAIN_SILO.id] = this._storageTiles;
     if (T.MASONS_YARD) this._tileRegistryById[T.MASONS_YARD.id] = this._masonsYards;
     this._tileRegistryById[T.HERB_PATCH.id] = this._herbPatches;
     this._tileRegistryById[T.ALEMBIC.id] = this._alembics;

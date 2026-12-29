@@ -3929,6 +3929,8 @@
     let totalStores = 0;
     let estateWoodCrates = 0;
     let estateEmptyWoodCrates = 0;
+    let estateIndoorStores = 0;
+    let estateEmptyIndoorStores = 0;
     let totalBeds = 0;
     let hearthSpot = null;
     let hearthSpotScore = -9999;
@@ -3990,10 +3992,13 @@
             if (t.type === T.HEARTH) hasHearth = true;
             else if (t.type.isStorage) {
               totalStores++;
-              if (t.type === T.WOOD_CRATE) {
-                estateWoodCrates++;
-                if (t.storage && (world.getStorageUsed ? world.getStorageUsed(t.storage) : 0) <= 0) {
-                  estateEmptyWoodCrates++;
+              if (t.type === T.WOOD_CRATE || t.type === T.STONE_GRANARY) {
+                estateIndoorStores++;
+                const isEmpty = Boolean(t.storage && (world.getStorageUsed ? world.getStorageUsed(t.storage) : 0) <= 0);
+                if (isEmpty) estateEmptyIndoorStores++;
+                if (t.type === T.WOOD_CRATE) {
+                  estateWoodCrates++;
+                  if (isEmpty) estateEmptyWoodCrates++;
                 }
               }
             }
@@ -4503,9 +4508,9 @@
     if (totalStores < desiredStores && freeIndoorFloors >= 2 && storeSpot &&
         (this.dna.industriousness > 0.36 || this.memory.spoilAwareness >= 0.25 || world.season === 'Autumn' || (est && est.larderRoomId > 0))) {
       const buildGranary = useStone && (this.memory.spoilAwareness >= 0.45 || (est && est.roomCount >= 2));
-      // v2.9.5: Hard cap wood crates per estate (max 2, never build if an empty crate already exists inside)
-      if (!buildGranary && (estateWoodCrates >= 2 || estateEmptyWoodCrates > 0)) {
-        // skip duplicate/unneeded wood crate
+      // v2.9.5 / v2.9.6g: Unified hard cap on indoor storage per estate (WOOD_CRATE + STONE_GRANARY <= 2, skip if any empty store exists inside)
+      if (estateIndoorStores >= 2 || estateEmptyIndoorStores > 0) {
+        // skip duplicate/unneeded indoor crate or granary
       } else {
       const sType = buildGranary ? T.STONE_GRANARY : T.WOOD_CRATE;
       const sMat = buildGranary ? 'stone' : 'wood';

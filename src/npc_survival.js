@@ -73,6 +73,7 @@ Object.assign(Sim.NPC.prototype, {
     const T = Sim.CONFIG.TILES;
     const npcs = this._npcs || world.npcs;
     const isCriticalHunger = this.hunger < 25;
+    const cfAllowGrain = this.isCommonfolk && (this.canCommonfolkEatGrainNow ? this.canCommonfolkEatGrainNow(world) : isCriticalHunger);
     const cfAllowHighTier = this.isCommonfolk && (isCriticalHunger || (this.hunger <= 24 &&
       (!this.hasAccessibleBerryStaple || !this.hasAccessibleBerryStaple(world))));
     const wStats = (world && world.stats) ? world.stats : null;
@@ -80,6 +81,7 @@ Object.assign(Sim.NPC.prototype, {
       ? ((wStats.storedRations || 0) + (wStats.storedSmokedMeat || 0) + (wStats.storedSmokedFish || 0) + (wStats.storedGrain || 0))
       : 0;
     const winterNoDry = Boolean(world && world.season === 'Winter' && (!wStats || (wStats.storedRations || 0) <= 0));
+    const grainPreferredOverEmptyRations = Boolean(wStats && (wStats.storedRations || 0) < 15 && (wStats.storedGrain || 0) >= 12);
     const mcAllowRawBerries = !this.isCommonfolk && (
       isCriticalHunger ||
       (this.hunger <= 58 && (winterNoDry || dryAndHighTierTotal <= 4)) ||
@@ -102,6 +104,7 @@ Object.assign(Sim.NPC.prototype, {
       }
       if (this.isCommonfolk) {
         if ((st.berries || 0) > 0 || (st.rations || 0) > 0 || (st.smokedFish || 0) > 0) return true;
+        if (cfAllowGrain && (st.grain || 0) > 0) return true;
         return cfAllowHighTier && allowNonFriendlyGrainMeat && (((st.grain || 0) + (st.smokedMeat || 0)) > 0);
       }
       if (allowNonFriendlyGrainMeat && (((st.smokedMeat || 0) + (st.smokedFish || 0) + (st.grain || 0)) > 0)) return true;
@@ -115,20 +118,21 @@ Object.assign(Sim.NPC.prototype, {
       return hasEligibleFoodInStore(tile, true, sx, sy);
     });
 
-    // v1.0.2 + v1.2.1 + v1.3.0 + v1.7.2: Non-exiled clan villagers with low hunger may draw emergency food from non-monopolized clan granaries (up to 68 tiles when starving!)
+    // v1.0.2 + v1.2.1 + v1.3.0 + v1.7.2 + v2.9.6h: Non-exiled clan villagers may draw emergency food (or surplus communal grain when dryStored < 20!)
     const emergencyReliefCut = world && world.getEmergencyReliefCut
       ? world.getEmergencyReliefCut()
       : ((world && world.council && world.council.formed && world.council.regime === 'Merciful Order') ? 38 : 28);
-    if (!storePos && !this.isExiled && this.hunger < emergencyReliefCut) {
-      storePos = this.findNearestReachableStorage(world, isStarvingEmergency ? 68 : 36, (tile, sx, sy) => {
-        if (!hasEligibleFoodInStore(tile, isStarvingEmergency, sx, sy)) return false;
+    const grainSurplusRelief = Boolean(wStats && (wStats.storedRations || 0) < 20 && (wStats.storedGrain || 0) >= 12 && this.hunger < 50);
+    if (!storePos && !this.isExiled && (this.hunger < emergencyReliefCut || grainSurplusRelief)) {
+      storePos = this.findNearestReachableStorage(world, isStarvingEmergency ? 68 : 42, (tile, sx, sy) => {
+        if (!hasEligibleFoodInStore(tile, isStarvingEmergency || grainSurplusRelief, sx, sy)) return false;
         if (tile.type !== T.STONE_GRANARY && tile.type !== T.WOOD_CRATE && tile.type !== T.DRYING_RACK &&
-            tile.type !== T.SMOKEHOUSE && tile.type !== T.STOREHOUSE) return false;
+            tile.type !== T.SMOKEHOUSE && tile.type !== T.STOREHOUSE && tile.type !== T.GRAIN_SILO) return false;
         const oid = tile.storage.ownerId;
         const ownerNpc = (oid > 0 && npcs) ? npcs[oid - 1] : null;
         if (ownerNpc && ownerNpc.alive && ownerNpc.isExiled) return false;
         if (ownerNpc && ownerNpc.alive && ownerNpc.geniusRole === 'Cultivator' && this.hunger >= 20 && !this.isFriendlyStorage(world, tile, sx, sy)) {
-          return false;
+          if (!(grainSurplusRelief && (tile.storage.grain || 0) >= 12)) return false;
         }
         return true;
       });
@@ -146,9 +150,11 @@ Object.assign(Sim.NPC.prototype, {
       const st = storeTile.storage;
       const friendly = this.isFriendlyStorage(world, storeTile, storePos.x, storePos.y);
       const allowGrainMeat = (friendly || isStarvingEmergency) && (!this.isCommonfolk || cfAllowHighTier);
+      const allowGrainDraw = (friendly || isStarvingEmergency || grainSurplusRelief) && (!this.isCommonfolk || cfAllowGrain || cfAllowHighTier);
       const allowBerries = this.isCommonfolk || mcAllowRawBerries;
       const totalAvail =
-        (allowGrainMeat ? ((st.smokedMeat || 0) + (st.smokedFish || 0) + (st.grain || 0)) : 0) +
+        (allowGrainMeat ? ((st.smokedMeat || 0) + (st.smokedFish || 0)) : 0) +
+        (allowGrainDraw ? (st.grain || 0) : 0) +
         (allowBerries ? (st.berries || 0) : 0) +
         (st.rations || 0) +
         (this.isCommonfolk ? (st.smokedFish || 0) : 0);
@@ -163,7 +169,12 @@ Object.assign(Sim.NPC.prototype, {
       let primaryLabel = '';
       while (taken < want) {
         if (this.isCommonfolk) {
-          if ((st.berries || 0) > 0) {
+          if (grainPreferredOverEmptyRations && allowGrainDraw && (st.grain || 0) > 0) {
+            st.grain--;
+            this.inventory.grain = (this.inventory.grain || 0) + 1;
+            if (!primaryLabel) primaryLabel = 'Took grain from communal stores';
+            taken++;
+          } else if ((st.berries || 0) > 0) {
             st.berries--;
             this.inventory.berries++;
             if (!primaryLabel) primaryLabel = isEmergencyRelief ? 'Took emergency berries from clan stores' : 'Took berries from stores';
@@ -178,10 +189,10 @@ Object.assign(Sim.NPC.prototype, {
             this.inventory.smokedFish = (this.inventory.smokedFish || 0) + 1;
             if (!primaryLabel) primaryLabel = 'Took smoked fish from stores';
             taken++;
-          } else if (allowGrainMeat && (st.grain || 0) > 0) {
+          } else if (allowGrainDraw && (st.grain || 0) > 0) {
             st.grain--;
             this.inventory.grain = (this.inventory.grain || 0) + 1;
-            if (!primaryLabel) primaryLabel = 'Took emergency grain from pantry';
+            if (!primaryLabel) primaryLabel = 'Took grain from stores';
             taken++;
           } else if (allowGrainMeat && (st.smokedMeat || 0) > 0) {
             st.smokedMeat--;
@@ -527,7 +538,14 @@ Object.assign(Sim.NPC.prototype, {
     }
 
     // B0. v1.3.1 Shared Harvest Hauling Routine (grain, smokedMeat, curedLeather -> Estate Larder / Communal Store)
-    if (this.tryDepositCultivatorHarvest && this.tryDepositCultivatorHarvest(world)) {
+    const bakingGrainNow = Boolean(
+      (this.calling === 'Provisioner' || (this.geniusRole === 'Cultivator' && world.season === 'Winter')) &&
+      world.stats && (world.stats.storedRations || 0) < 20 &&
+      (this.inventory.grain || 0) >= 1 &&
+      (this.inventory.smokedMeat || 0) < 2 &&
+      (this.inventory.curedLeather || 0) === 0
+    );
+    if (!bakingGrainNow && this.tryDepositCultivatorHarvest && this.tryDepositCultivatorHarvest(world)) {
       return true;
     }
 
@@ -548,7 +566,7 @@ Object.assign(Sim.NPC.prototype, {
       }, 72) : null;
       if (!vault) {
         vault = this.findHomeAnchoredStorage(world, (tile, sx, sy) => {
-          if (tile.type !== T.STONE_GRANARY && tile.type !== T.WOOD_CRATE) return false;
+          if (tile.type !== T.STONE_GRANARY && tile.type !== T.WOOD_CRATE && tile.type !== T.STOREHOUSE && tile.type !== T.GRAIN_SILO) return false;
           if (!this.isFriendlyStorage(world, tile, sx, sy)) return false;
           const cap = world.getEffectiveStorageCap ? world.getEffectiveStorageCap(tile) : tile.type.cap;
           return world.getStorageUsed(tile.storage) < cap;
@@ -641,6 +659,58 @@ Object.assign(Sim.NPC.prototype, {
     if (this.isHarvestHaulLocked && this.isHarvestHaulLocked(world)) {
       if (this.tryDepositCultivatorHarvest && this.tryDepositCultivatorHarvest(world)) return true;
       return false;
+    }
+    // v2.9.6h: Provisioners (and Cultivators in shortage/Winter) bake piled-up grain into dried travel rations!
+    const stGrainBake = world.stats || {};
+    const wantBakeGrain = (this.calling === 'Provisioner' || (this.geniusRole === 'Cultivator' && world.season === 'Winter')) &&
+      (stGrainBake.storedRations || 0) < 20 &&
+      ((stGrainBake.storedGrain || 0) >= 16 || (this.inventory.grain || 0) >= 1);
+    if (wantBakeGrain) {
+      if ((this.inventory.grain || 0) >= 1) {
+        const fireSpot = this.findNearestReachableTile(world, T.HEARTH, 16, (t) => t.fuel > 0 || t.temp >= 28) ||
+          (T.SMOKEHOUSE ? this.findNearestReachableTile(world, T.SMOKEHOUSE, 20) : null) ||
+          this.findNearestReachableTile(world, T.CAMPFIRE, 16, (t) => t.fuel > 0 || t.temp >= 28);
+        if (fireSpot) {
+          const fd = Math.abs(fireSpot.x - this.x) + Math.abs(fireSpot.y - this.y);
+          if (fd <= 1) {
+            this.inventory.grain = Math.max(0, (this.inventory.grain || 0) - 1);
+            this.inventory.rations = (this.inventory.rations || 0) + 2;
+            if (world.stats) world.stats.lifetimeCured = (world.stats.lifetimeCured || 0) + 2;
+            this.action = 'Baking grain into travel rations';
+            this._didStationaryWork = true;
+            this.moveCooldown = 4;
+            return true;
+          }
+          if (this.moveAdjacentTo(world, fireSpot.x, fireSpot.y)) {
+            this.action = 'Heading to hearth to bake grain rations';
+            return true;
+          }
+        }
+      } else if (this.freeCarrySpace() >= 2 && (stGrainBake.storedGrain || 0) >= 16) {
+        const grainStore = this.findHomeAnchoredStorage(world, (tile, sx, sy) => {
+          if (!tile.storage || (tile.storage.grain || 0) < 6) return false;
+          if (tile.type !== T.GRAIN_SILO && tile.type !== T.STOREHOUSE && tile.type !== T.STONE_GRANARY && tile.type !== T.WOOD_CRATE) return false;
+          return tile.type === T.GRAIN_SILO || tile.type === T.STOREHOUSE || !tile.isIndoors || this.isFriendlyStorage(world, tile, sx, sy);
+        }, 72);
+        if (grainStore) {
+          const gd = Math.abs(grainStore.x - this.x) + Math.abs(grainStore.y - this.y);
+          if (gd <= 1) {
+            const gst = world.grid[grainStore.y][grainStore.x].storage;
+            const takeG = Math.min(2, gst.grain || 0, this.freeCarrySpace());
+            if (takeG > 0) {
+              gst.grain -= takeG;
+              this.inventory.grain = (this.inventory.grain || 0) + takeG;
+              this.action = 'Fetching grain to bake rations';
+              this._didStationaryWork = true;
+              this.moveCooldown = 3;
+              return true;
+            }
+          } else if (this.moveAdjacentTo(world, grainStore.x, grainStore.y)) {
+            this.action = 'Fetching grain to bake rations';
+            return true;
+          }
+        }
+      }
     }
     if (this.inventory.berries >= 2) {
       // 1. Load a friendly Drying Rack or Smokehouse with open capacity (surplus raw food > 100 unlocks all adults to pitch in!)
@@ -1300,8 +1370,26 @@ Object.assign(Sim.NPC.prototype, {
     const localUtil = localCap > 0 ? (localUsed / localCap) : 0;
     const totalVillageStores = villageOutdoorGranaries + villageOutdoorCrates;
 
-    // v2.9.0: Suppress small granary/crate clutter once a Tier 2 Storehouse exists unless critically full
+    // v2.9.0 / v2.9.6g: Suppress small granary/crate clutter once a Tier 2 Storehouse or Craft Grain Silo exists unless >= 85% / 80% full
     const hasStorehouse = Boolean(world.countIndustrialWorkshops && world.countIndustrialWorkshops('storehouse') > 0);
+    const hasGrainSilo = Boolean(structType === T.STONE_GRANARY && world.countIndustrialWorkshops && world.countIndustrialWorkshops('grain_silo') > 0);
+    if (hasGrainSilo && world.getFacilityFillRatio) {
+      const gsFill = world.getFacilityFillRatio('grain_silo');
+      if (gsFill < 0.80 && localUtil < 0.90) {
+        return {
+          allowed: false,
+          preferUpgradeCrate: false,
+          suppressedByGrainSilo: true,
+          villageOutdoorGranaries,
+          villageOutdoorCrates,
+          maxVillageGranaries,
+          maxVillageOutdoorStores,
+          localOutdoorGranaries,
+          localOutdoorCrates,
+          localUtil
+        };
+      }
+    }
     if (hasStorehouse && (structType === T.STONE_GRANARY || structType === T.WOOD_CRATE)) {
       let shUsed = 0;
       let shCap = 0;
@@ -1513,40 +1601,24 @@ Object.assign(Sim.NPC.prototype, {
         if (tx === this.x && ty === this.y && this.inventory[matName] >= cost) return false;
         if (this.isSpotClaimedByOtherBuilder(world, this._npcs, tx, ty)) return false;
         const tile = world.grid[ty][tx];
-    if (!tile || tile.frontierLocked) return false;
+        if (!tile || tile.frontierLocked) return false;
+        // v2.9.6g: Communal storage builds strictly go outdoors / into the Craft zone (private home pantries belong to maintainAndFurnishHome)
+        if (tile.isIndoors) return false;
         if (structType === T.DRYING_RACK) {
-          if (tile.isIndoors || (world.roomGrid && world.roomGrid[ty * world.w + tx] > 0)) return false;
+          if (world.roomGrid && world.roomGrid[ty * world.w + tx] > 0) return false;
           if (world.isTileInBoardingHallZone && world.isTileInBoardingHallZone(tx, ty, 3, 4)) return false;
         }
-        if (tile.isIndoors && (structType === T.STONE_GRANARY || structType === T.WOOD_CRATE) && tile.roomId !== this.homeRoomId) return false;
-        if (tile.isIndoors && !this.canPlaceInteriorPropAt(world, tx, ty, false)) return false;
-        if (!tile.isIndoors && world.isTileInCultivatorPlotZone && world.isTileInCultivatorPlotZone(tx, ty, 1)) return false;
+        if (world.isTileInCultivatorPlotZone && world.isTileInCultivatorPlotZone(tx, ty, 1)) return false;
         if (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(tx, ty)) return false;
-        if (!tile.isIndoors && !this.canPlaceOutdoorCommunalStorageAt(world, tx, ty, structType, skipBfs, this._npcs)) return false;
+        if (!this.canPlaceOutdoorCommunalStorageAt(world, tx, ty, structType, skipBfs, this._npcs)) return false;
         if (this.blocksAnyDoorway(world, tx, ty)) return false;
-        const validGround = tile.type === T.GRASS || tile.type === T.DIRT || tile.type === T.ASH ||
-          (tile.isIndoors && structType !== T.DRYING_RACK && (tile.type === T.WOOD_FLOOR || tile.type === T.STONE_FLOOR));
+        const validGround = tile.type === T.GRASS || tile.type === T.DIRT || tile.type === T.ASH;
         return Boolean(validGround && !tile.onFire);
       };
 
       if (hasZones) {
-        // v2.8.3c: Full-map zero-alloc 3-tier Craft zone scan:
+        // v2.8.3c / v2.9.6g: Full-map zero-alloc 3-tier Craft zone scan (never dumps communal storage inside a home!):
         // Tier 1 = Craft (3), Tier 2 = strictly Unzoned (0), Tier 3 = last-resort fallback.
-        // Hard-rejects Plaza (1), Estates (2), and Commons (4) whenever any Craft or Unzoned tile exists!
-        if (structType !== T.DRYING_RACK && campIsIndoorHearth && this.homeRoomId > 0) {
-          for (let dy = -2; dy <= 2 && !spot; dy++) {
-            for (let dx = -2; dx <= 2 && !spot; dx++) {
-              const tx = camp.x + dx;
-              const ty = camp.y + dy;
-              if (!world.inBounds(tx, ty)) continue;
-              const tile = world.grid[ty][tx];
-              if (!tile || tile.frontierLocked) continue;
-              if (tile && tile.isIndoors && tile.roomId === this.homeRoomId && isOkStorageTile(tx, ty, true)) {
-                spot = { x: tx, y: ty };
-              }
-            }
-          }
-        }
         if (!spot) {
           let bestCraftX = -1, bestCraftY = -1, bestCraftScore = Infinity;
           let bestUnzX = -1, bestUnzY = -1, bestUnzD = Infinity;
@@ -1668,15 +1740,15 @@ Object.assign(Sim.NPC.prototype, {
         this.clearWorkErrand('camp_storage');
         return false;
       }
-      // v2.9.5: Enforce per-estate WOOD_CRATE cap (max 3, never add if an empty crate exists in same building)
-      if (!oldStorage && structType === T.WOOD_CRATE) {
+      // v2.9.5 / v2.9.6g: Enforce unified per-estate indoor storage cap (WOOD_CRATE + STONE_GRANARY <= 2, reject if any empty indoor store exists)
+      if (!oldStorage && (structType === T.WOOD_CRATE || structType === T.STONE_GRANARY)) {
         const sIdx = spot.y * world.w + spot.x;
         let eid = (world.structureEstateGrid && world.structureEstateGrid[sIdx]) || 0;
         if (!eid && spotTile.roomId > 0 && world.getEstateIdForRoom) eid = world.getEstateIdForRoom(spotTile.roomId) || 0;
         if (eid > 0) {
           const estObj = world.getEstateById ? world.getEstateById(eid) : null;
-          let crateCnt = 0;
-          let emptyCrateCnt = 0;
+          let storeCnt = 0;
+          let emptyStoreCnt = 0;
           if (estObj && estObj.roomIds && world.getRoomById) {
             for (let ri = 0; ri < estObj.roomIds.length; ri++) {
               const rm = world.getRoomById(estObj.roomIds[ri]);
@@ -1686,15 +1758,15 @@ Object.assign(Sim.NPC.prototype, {
                 if (!row) continue;
                 for (let rx = rm.minX; rx <= rm.maxX; rx++) {
                   const rt = row[rx];
-                  if (rt && rt.type === T.WOOD_CRATE) {
-                    crateCnt++;
-                    if (rt.storage && (world.getStorageUsed ? world.getStorageUsed(rt.storage) : 0) <= 0) emptyCrateCnt++;
+                  if (rt && (rt.type === T.WOOD_CRATE || rt.type === T.STONE_GRANARY)) {
+                    storeCnt++;
+                    if (rt.storage && (world.getStorageUsed ? world.getStorageUsed(rt.storage) : 0) <= 0) emptyStoreCnt++;
                   }
                 }
               }
             }
           }
-          if (crateCnt >= 3 || emptyCrateCnt > 0) {
+          if (storeCnt >= 2 || emptyStoreCnt > 0) {
             this.blacklistTarget(world, spot.x, spot.y, 240);
             this.clearWorkErrand('camp_storage');
             return false;
@@ -3144,6 +3216,7 @@ Object.assign(Sim.NPC.prototype, {
       if ((this.x !== shelterDest.x || this.y !== shelterDest.y) && this.moveToward(world, shelterDest.x, shelterDest.y)) {
         const isStorm = world.weather === 'Rain' || world.weather === 'Snow';
         this._indoorDwellUntil = Math.max(this._indoorDwellUntil || 0, world.tickCount + (isStorm ? 180 : 40));
+        if (world.weather === 'Rain') this._rainShelterUntil = Math.max(this._rainShelterUntil || 0, world.tickCount + 120);
         if (this._actLockDomain === 'quarry_trek') this.clearActivityLock('quarry_trek');
         this._quarryWeatherCdUntil = Math.max(this._quarryWeatherCdUntil || 0, world.tickCount + 90);
         if (this.warmth < 55) this._warmthRetreatLock = true;
@@ -3161,6 +3234,7 @@ Object.assign(Sim.NPC.prototype, {
     if (world.weather === 'Rain' || world.weather === 'Snow' || this.warmth < 75) {
       const stormHold = (world.weather === 'Rain' || world.weather === 'Snow') ? 180 : 40;
       this._indoorDwellUntil = Math.max(this._indoorDwellUntil || 0, world.tickCount + stormHold);
+      if (world.weather === 'Rain') this._rainShelterUntil = Math.max(this._rainShelterUntil || 0, world.tickCount + 90);
     }
 
     this.action = world.weather === 'Snow'

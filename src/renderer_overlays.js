@@ -130,6 +130,8 @@ window.Sim = window.Sim || {};
       }
     }
 
+    const _frontierSignCache = Object.create(null);
+
     function drawFrontierOverlay(S) {
       const w = App.world;
       const fCfg = Sim.CONFIG && Sim.CONFIG.FRONTIER;
@@ -193,13 +195,18 @@ window.Sim = window.Sim || {};
           sx = Math.max(cam.x * S + padPx, Math.min((cam.x + cam.w) * S - padPx, sx));
           sy = Math.max(cam.y * S + 24, Math.min((cam.y + cam.h) * S - 24, sy));
         }
-        if (ch._signCost !== nextCost || !ch._signLabel) {
-          ch._signCost = nextCost;
-          ch._signLabel = `Buy ${ch.name} — ${nextCost} Marks`;
-          ch._signW = ctx.measureText(ch._signLabel).width + 20;
+        let sc = _frontierSignCache[ch.id];
+        if (!sc) {
+          sc = { cost: -1, label: '', w: 0 };
+          _frontierSignCache[ch.id] = sc;
         }
-        const label = ch._signLabel;
-        const bw = ch._signW;
+        if (sc.cost !== nextCost || !sc.label) {
+          sc.cost = nextCost;
+          sc.label = `Buy ${ch.name} — ${nextCost} Marks`;
+          sc.w = ctx.measureText(sc.label).width + 20;
+        }
+        const label = sc.label;
+        const bw = sc.w;
         const bh = 24;
         const bx = sx - bw * 0.5;
         const by = sy - bh * 0.5;

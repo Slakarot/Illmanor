@@ -4402,6 +4402,10 @@ window.Sim = window.Sim || {};
   },
 
   enactTavernRoundDecree(npcs = null, log = null) {
+    const hasTavern = Boolean(this.tavern && this.tavernEstateId > 0);
+    if (!hasTavern) {
+      return { ok: false, reason: 'no_tavern' };
+    }
     if (!this.playerDecrees) this.playerDecrees = { tavernRoundCooldownUntil: 0, tavernRoundUntil: 0, plazaBellCooldownUntil: 0, plazaBellUntil: 0, plazaBellX: -1, plazaBellY: -1, patrolSurgeCooldownUntil: 0, patrolSurgeUntil: 0, patrolSurgeX: -1, patrolSurgeY: -1, patrolSurgeRadius: 10 };
     const d = this.playerDecrees;
     const now = this.tickCount || 0;
@@ -4411,10 +4415,7 @@ window.Sim = window.Sim || {};
     const TICKS_PER_DAY = (Sim.CONFIG && Sim.CONFIG.TICKS_PER_DAY) || 840;
     d.tavernRoundUntil = now + 320;
     d.tavernRoundCooldownUntil = now + 4 * TICKS_PER_DAY;
-    const hasTavern = Boolean(this.tavern && this.tavernEstateId > 0);
-    if (hasTavern) {
-      this.tavernAle = Math.max(this.tavernAle || 0, 6);
-    }
+    this.tavernAle = Math.max(this.tavernAle || 0, 6);
     const emitLog = (typeof log === 'function') ? log : this.log;
     if (this.stats) this.stats.tavernRoundsBought = (this.stats.tavernRoundsBought || 0) + 1;
     if (emitLog) {

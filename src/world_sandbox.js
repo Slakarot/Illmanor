@@ -3458,6 +3458,7 @@ window.Sim = window.Sim || {};
   isPetitionEligible(cand, npcs = null) {
     if (!cand) return false;
     if (cand.requiresTier2 && !this.hasTier2PetitionPrereq(npcs)) return false;
+    if (cand.id === 'decree_tavern_round' && !(this.tavern && this.tavernEstateId > 0)) return false;
     if (cand.id === 'build_smokehouse' && this.countIndustrialWorkshops && this.countIndustrialWorkshops('smokehouse') > 0) return false;
     if (cand.id === 'build_storehouse' && this.countIndustrialWorkshops && this.countIndustrialWorkshops('storehouse') > 0) return false;
     if (cand.id === 'zone_craft' && this.getZoneCounts && (this.getZoneCounts().craft || 0) >= cand.target) return false;

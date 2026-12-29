@@ -5083,6 +5083,17 @@ window.Sim = window.Sim || {};
       if (cdEl) cdEl.textContent = formatDecreeCd(cdTicks);
     };
     upd(btnDecreeTavernEl, 'cd-decree-tavern', tavCd, '');
+    const hasTavern = Boolean(w && w.tavern && w.tavernEstateId > 0);
+    if (btnDecreeTavernEl) {
+      if (!hasTavern) {
+        btnDecreeTavernEl.disabled = true;
+        btnDecreeTavernEl.title = 'Build the Tavern first before buying a round for the village.';
+        const cdTavEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('cd-decree-tavern') : null;
+        if (cdTavEl) cdTavEl.textContent = '(No Tavern)';
+      } else {
+        btnDecreeTavernEl.title = 'Buy a free round at the Tavern (4d cooldown)';
+      }
+    }
     upd(btnDecreeBellEl, 'cd-decree-bell', bellCd, '');
     upd(btnDecreePatrolEl, 'cd-decree-patrol', patCd, 'patrol_surge');
     upd(btnActionCoinEl, 'cd-action-coin', coinCd, 'coin');

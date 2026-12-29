@@ -18,7 +18,7 @@ function test(name, fn) {
   console.log(`PASS: ${name}`);
 }
 
-test('1. All 32 src/*.js parse, BUILD_VERSION=v2.9.3, index.html ?v=319 & Dismiss UI, PATCH_NOTES[0]=v2.9.3', () => {
+test('1. All 32 src/*.js parse, BUILD_VERSION=v2.9.3, index.html ?v=320 & Dismiss UI, PATCH_NOTES[0]=v2.9.3', () => {
   const parsed = loadSim.verifyAllScriptsParse();
   assert.strictEqual(parsed.length, 32, `expected 32 src/*.js files, got ${parsed.length}`);
   const ctx = createSimContext(930);
@@ -26,9 +26,9 @@ test('1. All 32 src/*.js parse, BUILD_VERSION=v2.9.3, index.html ?v=319 & Dismis
   assert.strictEqual(ctx.Sim.PATCH_NOTES[0].version, 'v2.9.3');
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.ok(html.includes('<title>Illmanor — v2.9.3</title>'), 'index.html title must show v2.9.3');
-  const v319 = html.match(/\?v=319/g) || [];
-  assert.ok(v319.length >= 33, `expected >= 33 ?v=319 tags, got ${v319.length}`);
-  assert.strictEqual((html.match(/\?v=318/g) || []).length, 0, 'no stale ?v=318 tags should remain');
+  const v320 = html.match(/\?v=320/g) || [];
+  assert.ok(v320.length >= 33, `expected >= 33 ?v=320 tags, got ${v320.length}`);
+  assert.strictEqual((html.match(/\?v=319/g) || []).length, 0, 'no stale ?v=319 tags should remain');
   assert.ok(html.includes('id="btn-petition-dismiss"') && html.includes('>Dismiss</button>'), 'must have labeled Dismiss button');
   assert.ok(html.includes('id="petition-expiry"'), 'must have #petition-expiry countdown');
 });
@@ -162,6 +162,19 @@ test('4. Tier 2 petitions (Smokehouse/Storehouse) are gated before Blacksmith/Ha
   const stDef = Sim.CONFIG.CIVIC_PETITIONS.find((p) => p.id === 'build_storehouse');
   assert.strictEqual(world.isPetitionEligible(smDef, npcs), true);
   assert.strictEqual(world.isPetitionEligible(stDef, npcs), true);
+
+  // Tavern round decree & petition must wait until a Tavern is built
+  const tavDef = Sim.CONFIG.CIVIC_PETITIONS.find((p) => p.id === 'decree_tavern_round');
+  world.tavern = null;
+  world.tavernEstateId = 0;
+  assert.strictEqual(world.isPetitionEligible(tavDef, npcs), false, 'Tavern round petition must be gated before Tavern exists');
+  const rNoTav = world.enactTavernRoundDecree(npcs, null);
+  assert.strictEqual(rNoTav.ok, false);
+  assert.strictEqual(rNoTav.reason, 'no_tavern');
+  world.tavern = { doorX: 80, doorY: 56 };
+  world.tavernEstateId = 1;
+  assert.strictEqual(world.isPetitionEligible(tavDef, npcs), true, 'Tavern round petition unlocks once Tavern exists');
+  assert.strictEqual(world.enactTavernRoundDecree(npcs, null).ok, true);
 });
 
 test('5. Dismiss clears petition with zero penalty + 2-day cooldown; fresh petition rolls after cooldown', () => {

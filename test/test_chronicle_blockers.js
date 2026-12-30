@@ -27,8 +27,8 @@ test('1. index.html, style.css, main.js, and ui.js replace Build/Rot with Blocke
   assert.ok(css.includes('.log-entry.blockers'), 'style.css must style .log-entry.blockers');
   assert.ok(css.includes('.cat-blockers .cat-dot'), 'style.css must style .cat-blockers .cat-dot');
 
-  const v344 = html.match(/\?v=344/g) || [];
-  assert.ok(v344.length >= 33, `expected >= 33 ?v=344 tags, got ${v344.length}`);
+  const v345 = html.match(/\?v=345/g) || [];
+  assert.ok(v345.length >= 33, `expected >= 33 ?v=345 tags, got ${v345.length}`);
   assert.strictEqual((html.match(/\?v=341/g) || []).length, 0, 'no stale ?v=341 tags should remain');
 });
 

@@ -5222,7 +5222,13 @@ window.Sim = window.Sim || {};
       App.playerActionTool = '';
       syncDecreesToolbarUi();
       App.zoningBarOpen = true;
+      if (!App._surveyOverlayInitialized) {
+        App.showZoneOverlay = true;
+        App._surveyOverlayInitialized = true;
+      }
       syncZoningToolbarUi();
+    } else if (!isSurvey) {
+      App._surveyOverlayInitialized = false;
     }
   }
   App.syncSurveyBannerUi = syncSurveyBannerUi;
@@ -5240,6 +5246,7 @@ window.Sim = window.Sim || {};
         App.playerActionTool = '';
         syncDecreesToolbarUi();
         App.zoningBarOpen = true;
+        App.showZoneOverlay = true;
       } else {
         App.zoningBarOpen = false;
         App.zoningTool = '';

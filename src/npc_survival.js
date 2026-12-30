@@ -3696,12 +3696,14 @@ Object.assign(Sim.NPC.prototype, {
         }
         this.moveCooldown = 3;
       } else if (targetType === T.TREE && tile.type === T.TREE) {
-        this.inventory.wood += Math.min(2, space);
+        const woodGain = this.calling === 'Villager' ? 3 : 2;
+        this.inventory.wood += Math.min(woodGain, space);
         world.setTile(pos.x, pos.y, T.GRASS);
         this.moveCooldown = toolDef.chopCd;
       } else if (targetType === T.STONE_NODE && tile.type === T.STONE_NODE) {
-        this.inventory.stone += Math.min(1, space);
-        const qCd = (this.hasTrait('master_mason') || this.calling === 'Mason')
+        const stoneGain = (this.calling === 'Villager' || this.calling === 'Mason') ? 2 : 1;
+        this.inventory.stone += Math.min(stoneGain, space);
+        const qCd = (this.hasTrait('master_mason') || this.calling === 'Mason' || this.calling === 'Villager')
           ? Math.max(2, toolDef.quarryCd - 1)
           : toolDef.quarryCd;
         this.moveCooldown = qCd;
@@ -5801,9 +5803,9 @@ Object.assign(Sim.NPC.prototype, {
     return true;
   },
 
-  // v3.0.0: Commonfolk on-demand labor & logistics pool (strictly after survival needs)
+  // v3.0.0 / v3.1.2: Unspecialized Villager (Commonfolk & graduated Main Cast) labor & logistics pool
   stepCommonfolkLaborPool(world, npcs, log = null) {
-    if (!world || !this.isCommonfolk || this.calling !== 'Villager') return false;
+    if (!world || this.calling !== 'Villager' || this.geniusRole) return false;
     if (this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned || this.isCondemned || this.inPillory) return false;
     if (this.inArenaBoutId > 0 || this.entPropId > 0) return false;
     if (this.getStage && this.getStage() === 'Child') return false;
@@ -5843,14 +5845,14 @@ Object.assign(Sim.NPC.prototype, {
     // v3.0.1: Honor active Commonfolk gather commitment (55t) so villagers don't ping-pong between timber, stone, and berries
     if (this._cfHaulDomain && world.tickCount < (this._cfHaulUntil || 0)) {
       if ((this._cfHaulDomain === 'site_gather_stone' || this._cfHaulDomain === 'site_gather_wood') &&
-          this._cfHaulMat && this.freeCarrySpace() >= 1 && (this.inventory[this._cfHaulMat] || 0) < 3) {
+          this._cfHaulMat && this.freeCarrySpace() >= 1 && (this.inventory[this._cfHaulMat] || 0) < 5) {
         const gMat = this._cfHaulMat;
         if (gMat === 'stone' && this.tool !== 'none' &&
-            this.seekAndHarvest(world, T.STONE_NODE, 'Quarrying stone for construction site', log, false)) {
+            this.seekAndHarvest(world, T.STONE_NODE, 'Quarrying stone for construction site', log, false, 40)) {
           return true;
         }
         if (gMat === 'wood' &&
-            this.seekAndHarvest(world, T.TREE, 'Cutting timber for construction site', log, true)) {
+            this.seekAndHarvest(world, T.TREE, 'Cutting timber for construction site', log, true, 32)) {
           return true;
         }
       } else if (this._cfHaulDomain === 'site_delivery' && this._cfHaulMat &&
@@ -5912,13 +5914,13 @@ Object.assign(Sim.NPC.prototype, {
       for (let i = 0; i < world.constructionJobs.length; i++) {
         const j = world.constructionJobs[i];
         if (!j) continue;
-        considerSite(j, false, j.isRepair ? 95 : (j.isAnnex ? 48 : 72));
+        considerSite(j, false, j.isRepair ? 95 : (j.isAnnex ? 32 : 72));
       }
     }
-    if (world.boardingHallProject) considerSite(world.boardingHallProject, true, 82);
-    if (world.gaolProject) considerSite(world.gaolProject, true, 80);
-    if (world.tavernProject) considerSite(world.tavernProject, true, 76);
-    if (world.mootHallProject) considerSite(world.mootHallProject, true, 78);
+    if (world.boardingHallProject) considerSite(world.boardingHallProject, true, 92);
+    if (world.gaolProject) considerSite(world.gaolProject, true, 105);
+    if (world.tavernProject) considerSite(world.tavernProject, true, 102);
+    if (world.mootHallProject) considerSite(world.mootHallProject, true, 108);
 
     if (targetSite && targetMat) {
       const tx = targetSite.doorX >= 0 ? targetSite.doorX : (targetSite.x0 + (targetSite.w >> 1));
@@ -5957,7 +5959,7 @@ Object.assign(Sim.NPC.prototype, {
           this._cfHaulUntil = world.tickCount + 90;
           return true;
         }
-        if (targetMat === 'wood' && this.seekAndHarvest(world, T.TREE, 'Cutting timber for construction site', log, true)) {
+        if (targetMat === 'wood' && this.seekAndHarvest(world, T.TREE, 'Cutting timber for construction site', log, true, 32)) {
           this._cfHaulDomain = 'site_gather_wood';
           this._cfHaulMat = 'wood';
           this._cfHaulTargetX = tx;
@@ -5967,7 +5969,7 @@ Object.assign(Sim.NPC.prototype, {
         }
         if (targetMat === 'stone') {
           if (this.tool === 'none' && !this.hasTrait('pacifist') && this.tryCraftTool && this.tryCraftTool(world, log)) return true;
-          if (this.tool !== 'none' && this.seekAndHarvest(world, T.STONE_NODE, 'Quarrying stone for construction site', log, false)) {
+          if (this.tool !== 'none' && this.seekAndHarvest(world, T.STONE_NODE, 'Quarrying stone for construction site', log, false, 40)) {
             this._cfHaulDomain = 'site_gather_stone';
             this._cfHaulMat = 'stone';
             this._cfHaulTargetX = tx;
@@ -6167,20 +6169,23 @@ Object.assign(Sim.NPC.prototype, {
     if (isSlothful && storedFood >= alivePop && storedStoneEarly >= 8 && storedWoodNow >= 8) {
       return false;
     }
-    const foodTight = storedFood < Math.max(18, alivePop * 1.6);
+    const rawStoredBerries = (world.stats && world.stats.storedBerries) || 0;
+    const berrySurplusHigh = rawStoredBerries > 120;
+    const foodTight = !berrySurplusHigh && storedFood < Math.max(18, alivePop * 1.6);
     if (foodTight && world.season !== 'Winter' && this.freeCarrySpace() >= 2) {
       if (this.seekAndHarvest(world, T.BERRY_BUSH, 'Foraging berries for village depot', log, false, 18)) return true;
     }
-    const stoneTarget = hasStoneSite ? 28 : 20;
+    const stoneTarget = berrySurplusHigh ? (hasStoneSite ? 36 : 24) : (hasStoneSite ? 28 : 20);
     if (storedStoneEarly < stoneTarget && this.freeCarrySpace() >= 2) {
       if (this.tool === 'none' && storedStoneEarly < 16 && !this.hasTrait('pacifist') && this.tryCraftTool && this.tryCraftTool(world, log)) return true;
-      if (this.tool !== 'none' && this.seekAndHarvest(world, T.STONE_NODE, 'Quarrying stone for village depot', log, false)) return true;
+      if (this.tool !== 'none' && this.seekAndHarvest(world, T.STONE_NODE, 'Quarrying stone for village depot', log, false, 40)) return true;
     }
     const storedWood = world.getVillageStoredWood ? world.getVillageStoredWood() : ((world.stats && world.stats.storedWood) || 0);
-    if (storedWood < 18 && this.freeCarrySpace() >= 2) {
-      if (this.seekAndHarvest(world, T.TREE, 'Cutting timber for village depot', log, true)) return true;
+    const woodTarget = berrySurplusHigh ? 24 : 18;
+    if (storedWood < woodTarget && this.freeCarrySpace() >= 2) {
+      if (this.seekAndHarvest(world, T.TREE, 'Cutting timber for village depot', log, true, 32)) return true;
     }
-    if (storedFood < Math.max(24, alivePop * 2.5) && world.season !== 'Winter' && this.freeCarrySpace() >= 2) {
+    if (!berrySurplusHigh && storedFood < Math.max(24, alivePop * 2.5) && world.season !== 'Winter' && this.freeCarrySpace() >= 2) {
       if (this.seekAndHarvest(world, T.BERRY_BUSH, 'Foraging berries for village depot', log, false, 18)) return true;
     }
     return false;

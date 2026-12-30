@@ -565,6 +565,7 @@ window.Sim = window.Sim || {};
     afterTile.traffic = 0;
     if (this.roadGrid && this.roadGrid[idx] === 0) {
       this.roadGrid[idx] = 1;
+      this._roadRev = (this._roadRev || 0) + 1;
       this.stats.dirtPaths = (this.stats.dirtPaths || 0) + 1;
     }
     if (this.snowGrid && this.snowGrid[idx] > 0.20) this.snowGrid[idx] = 0.20;
@@ -579,7 +580,10 @@ window.Sim = window.Sim || {};
     this.setTile(x, y, T.COBBLE_ROAD, null, builderNpc);
     this.grid[y][x].isRoadDirt = false;
     this.grid[y][x].traffic = 0;
-    if (this.roadGrid) this.roadGrid[idx] = 2;
+    if (this.roadGrid) {
+      if (this.roadGrid[idx] !== 2) this._roadRev = (this._roadRev || 0) + 1;
+      this.roadGrid[idx] = 2;
+    }
     if (this.snowGrid && this.snowGrid[idx] > 0.14) this.snowGrid[idx] = 0.14;
     return true;
   },

@@ -1551,18 +1551,9 @@ window.Sim = window.Sim || {};
     const tpTPD = (Sim.CONFIG && Sim.CONFIG.TICKS_PER_DAY) || 840;
     const tpIdle = world.tickCount - (tp.lastProgressTick !== undefined ? tp.lastProgressTick : (tp.stakedTick !== undefined ? tp.stakedTick : world.tickCount));
     if (((tp.unreachFails || 0) >= 8 && tpIdle >= tpTPD * 2) || tpIdle >= tpTPD * 7) {
-      const tpHasBuilt = world.hasCivicProjectConstructionProgress ? world.hasCivicProjectConstructionProgress(tp) : false;
-      if (tpHasBuilt) {
-        // Never expire/nullify a partially built Mead Hall — keep resuming the existing shell
-        tp.unreachFails = 0;
-        tp.lastProgressTick = world.tickCount;
-      } else {
-        if (world.recordCivicSiteCooldown) world.recordCivicSiteCooldown('tavern', tp.x0, tp.y0, tp.w, tp.h, 10);
-        world.tavernProject = null;
-        this.setCd(Sim.CD.TAVERN_SCAN, world.tickCount + 100);
-        this.clearWorkErrand('civic_tavern');
-        return false;
-      }
+      // v3.1.2: Never expire or re-stake a validly staked Mead Hall — keep the original site active until completed
+      tp.unreachFails = 0;
+      tp.lastProgressTick = world.tickCount;
     }
 
     // 1. Clear footprint trees/bushes & stoop
@@ -1985,18 +1976,9 @@ window.Sim = window.Sim || {};
     const mpTPD = (Sim.CONFIG && Sim.CONFIG.TICKS_PER_DAY) || 840;
     const mpIdle = world.tickCount - (mp.lastProgressTick !== undefined ? mp.lastProgressTick : (mp.stakedTick !== undefined ? mp.stakedTick : world.tickCount));
     if (((mp.unreachFails || 0) >= 8 && mpIdle >= mpTPD * 2) || mpIdle >= mpTPD * 7) {
-      const mpHasBuilt = world.hasCivicProjectConstructionProgress ? world.hasCivicProjectConstructionProgress(mp) : false;
-      if (mpHasBuilt) {
-        // Never expire/nullify a partially built Town Hall — keep resuming the existing shell!
-        mp.unreachFails = 0;
-        mp.lastProgressTick = world.tickCount;
-      } else {
-        if (world.recordCivicSiteCooldown) world.recordCivicSiteCooldown('moot', mp.x0, mp.y0, mp.w, mp.h, 10);
-        world.mootHallProject = null;
-        this.setCd(Sim.CD.MOOT_SCAN, world.tickCount + 100);
-        this.clearWorkErrand('civic_moot');
-        return false;
-      }
+      // v3.1.2: Never expire or re-stake a validly staked Town Hall — keep the original site active until completed
+      mp.unreachFails = 0;
+      mp.lastProgressTick = world.tickCount;
     }
 
     // 1. Clear footprint trees/bushes, stoop & south forecourt

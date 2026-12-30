@@ -1,5 +1,5 @@
 window.Sim = window.Sim || {};
-Sim.BUILD_VERSION = 'v3.1.1';
+Sim.BUILD_VERSION = 'v3.1.2';
 
 // v2.8.10: Module-level frozen bark pools (zero hot-loop allocations, zero Math.random())
 const NPC_BARKS_COLD = Object.freeze([
@@ -2457,7 +2457,8 @@ Sim.NPC = class NPC {
 
   maxCarry() {
     if (this.getStage() === 'Child') return Sim.CONFIG.CHILD_CARRY;
-    return this.hasTrait('hoarder') ? 12 : Sim.CONFIG.MAX_CARRY;
+    if (this.hasTrait('hoarder')) return 12;
+    return this.calling === 'Villager' ? (Sim.CONFIG.MAX_CARRY + 2) : Sim.CONFIG.MAX_CARRY;
   }
 
   totalCarried() {
@@ -5003,12 +5004,12 @@ Sim.NPC = class NPC {
       }
     }
 
-    // 3i2. v3.0.0 Commonfolk On-Demand Labor & Hauling Pool (survival needs already handled above!)
-    if (this.isCommonfolk && this.calling === 'Villager' && stage !== 'Child' &&
+    // 3i2. v3.0.0 / v3.1.2: All unspecialized Villagers (Commonfolk & graduated Main Cast) participate in the town hauling/quarrying pool!
+    if (this.calling === 'Villager' && !this.geniusRole && stage !== 'Child' &&
         !this.isExiled && !this.isImprisoned && !sit.dangerNearby &&
-        world.hour >= 5.5 && world.hour < 18.5 && !this.warmingUpIndoors &&
+        !this.warmingUpIndoors &&
         !(this.shouldStaySheltered && this.shouldStaySheltered(world))) {
-      if (this.homeRoomId <= 0 && (!world.boardingHalls || world.boardingHalls.length === 0) &&
+      if (this.isCommonfolk && this.homeRoomId <= 0 && (!world.boardingHalls || world.boardingHalls.length === 0) &&
           !world.boardingHallProject && this.tryBuildOrJoinBoardingHall &&
           this.tryBuildOrJoinBoardingHall(world, npcs, log)) {
         return;
@@ -5341,9 +5342,13 @@ Sim.NPC = class NPC {
       if (this.workOnBridge(world, log)) return;
     }
     if (stage !== 'Child' && this.homeProject) {
+      const deferOwnAnnexForCivic = Boolean(
+        this.calling === 'Mason' && this.homeProject.isAnnex &&
+        (world.mootHallProject || world.tavernProject || world.gaolProject)
+      );
       if (this.isCommonfolk) {
         this.homeProject = null;
-      } else if (this.workOnHomeProject(world, npcs, log)) {
+      } else if (!deferOwnAnnexForCivic && this.workOnHomeProject(world, npcs, log)) {
         return;
       }
     }
@@ -5529,10 +5534,17 @@ Sim.NPC = class NPC {
       if (this.stepElderMentorship(world, npcs, log)) return;
     }
 
-    // 7. Gather surplus berries during Day Shift (gated off when Provisioners/Cultivators cover village food, or while Commonfolk are roaming / decorating!)
-    const skipSurplusForage = (this._actLockDomain === 'festive_decor' && world.tickCount < (this._actLockUntil || 0)) ||
+    // 7. Gather surplus berries during Day Shift (throttled when rawStored > 120 so Villagers pivot to stone/timber!)
+    const rawBerriesStored = (world.stats && world.stats.storedBerries) || 0;
+    const berrySurplusCap = rawBerriesStored > 120 && this.hunger >= 45;
+    const skipSurplusForage = berrySurplusCap ||
+      (this._actLockDomain === 'festive_decor' && world.tickCount < (this._actLockUntil || 0)) ||
       (this.isCommonfolk && this._actLockDomain === 'common_roam' && world.tickCount < (this._actLockUntil || 0)) ||
       (this.calling !== 'Provisioner' && this.calling !== 'Villager' && this.isFoodCoveredBySpecialists(world, npcs));
+    if (berrySurplusCap && this.calling === 'Villager' && !this.geniusRole &&
+        this.stepCommonfolkLaborPool && this.stepCommonfolkLaborPool(world, npcs, log)) {
+      return;
+    }
     if (!skipSurplusForage && !this.hasActiveWorkErrand(world) && !this.isEurekaChoreExempt(world) && !this.shouldStaySheltered(world) && (dailyPhase === 'day' || duskWorksLate) &&
         (!isSecure || arrivedTag === 'field_harvest') && world.season !== 'Winter' && personalFood < 5 && this.freeCarrySpace() >= 2 && this.campHasStorageRoom(world)) {
       const harvestChance = dailyPhase === 'day' ? 1.0 : (world.season === 'Autumn' ? 0.80 : 0.58);

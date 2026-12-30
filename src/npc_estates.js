@@ -3388,13 +3388,24 @@
 
   stepMasonConstructionDuty(world, npcs, log = null) {
     if (!world || this.calling !== 'Mason' || this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned) return false;
+    const hasCivicProject = Boolean(world.gaolProject || world.mootHallProject || world.tavernProject || world.boardingHallProject);
     const jobs = world.constructionJobs;
-    if (Array.isArray(jobs) && jobs.length > 0) {
+    const isUrgentResidential = (j) => {
+      if (!j || !world.inBounds(j.x0, j.y0)) return false;
+      if (j.isRepair) return true;
+      const ow = (j.ownerId > 0 && npcs && npcs[j.ownerId - 1]) ? npcs[j.ownerId - 1] : null;
+      return Boolean(!j.isAnnex && ow && ow.alive && !ow.isExiled && ow.homeRoomId <= 0);
+    };
+    const pickAndRunJob = (urgentOnly) => {
+      if (!Array.isArray(jobs) || jobs.length === 0) return false;
       let chosen = null;
       if (this._masonJobId > 0 && world.tickCount < (this._masonJobUntil || 0)) {
         for (let i = 0; i < jobs.length; i++) {
           const j = jobs[i];
-          if (j && j.jobId === this._masonJobId) { chosen = j; break; }
+          if (j && j.jobId === this._masonJobId) {
+            if (!urgentOnly || isUrgentResidential(j)) chosen = j;
+            break;
+          }
         }
       }
       if (!chosen) {
@@ -3402,6 +3413,7 @@
         for (let i = 0; i < jobs.length; i++) {
           const j = jobs[i];
           if (!j || !world.inBounds(j.x0, j.y0)) continue;
+          if (urgentOnly && !isUrgentResidential(j)) continue;
           const ow = (j.ownerId > 0 && npcs && npcs[j.ownerId - 1]) ? npcs[j.ownerId - 1] : null;
           let prio = 10;
           if (j.isRepair) prio = 100;
@@ -3420,11 +3432,22 @@
         this._masonJobId = 0;
         this._masonJobUntil = 0;
       }
+      return false;
+    };
+
+    // Pass A: Urgent repairs & homeless starter homes
+    if (pickAndRunJob(true)) return true;
+
+    // Pass B: Active civic projects strictly ahead of optional private wing annexes
+    if (hasCivicProject) {
+      if (world.gaolProject && this.tryBuildCivicGaol && this.tryBuildCivicGaol(world, npcs, log)) return true;
+      if (world.mootHallProject && this.tryBuildCivicMootHall && this.tryBuildCivicMootHall(world, npcs, log)) return true;
+      if (world.tavernProject && this.tryBuildCivicTavern && this.tryBuildCivicTavern(world, npcs, log)) return true;
+      if (world.boardingHallProject && this.tryBuildOrJoinBoardingHall && this.tryBuildOrJoinBoardingHall(world, npcs, log)) return true;
     }
-    if (world.boardingHallProject && this.tryBuildOrJoinBoardingHall && this.tryBuildOrJoinBoardingHall(world, npcs, log)) return true;
-    if (world.gaolProject && this.tryBuildCivicGaol && this.tryBuildCivicGaol(world, npcs, log)) return true;
-    if (world.tavernProject && this.tryBuildCivicTavern && this.tryBuildCivicTavern(world, npcs, log)) return true;
-    if (world.mootHallProject && this.tryBuildCivicMootHall && this.tryBuildCivicMootHall(world, npcs, log)) return true;
+
+    // Pass C: Optional private annexes & workshops
+    if (pickAndRunJob(false)) return true;
     if (this.tryBuildIndustrialWorkshop && this.tryBuildIndustrialWorkshop(world, npcs, log)) return true;
     return false;
   },

@@ -337,9 +337,9 @@ window.Sim = window.Sim || {};
     return fx;
   }
 
-  function drawEstatePerimeterEdges(S, eid, minX, minY, maxX, maxY, mode, strokeColor, lineW, dashA, dashB, alpha) {
+  function drawEstatePerimeterEdgesOn(targetCtx, S, eid, minX, minY, maxX, maxY, mode, strokeColor, lineW, dashA, dashB, alpha) {
     const w = App.world;
-    if (!w || eid <= 0) return;
+    if (!w || !targetCtx || eid <= 0) return;
     const W = w.w;
     const H = w.h;
     const sGrid = w.structureEstateGrid;
@@ -357,7 +357,6 @@ window.Sim = window.Sim || {};
       if (gx < 0 || gy < 0 || gx >= W || gy >= H) return false;
       const idx = gy * W + gx;
       if (mode === 1) {
-        // Building structure footprint (active estate or breached ruin remnants)
         if (sGrid[idx] === eid) return true;
         if (ruinGrid && ruinGrid[idx] === eid && !w.getEstateById(eid)) {
           const tp = w.grid[gy][gx].type;
@@ -367,16 +366,15 @@ window.Sim = window.Sim || {};
         }
         return false;
       }
-      // Full Estate + 2-tile Homestead Yard territory
       return sGrid[idx] === eid || lotGrid[idx] === eid || (ruinGrid && ruinGrid[idx] === eid && !w.getEstateById(eid));
     };
 
-    ctx.save();
-    ctx.strokeStyle = strokeColor;
-    ctx.lineWidth = lineW;
-    ctx.globalAlpha = alpha;
-    if (dashA > 0) ctx.setLineDash([dashA, dashB]);
-    ctx.beginPath();
+    targetCtx.save();
+    targetCtx.strokeStyle = strokeColor;
+    targetCtx.lineWidth = lineW;
+    targetCtx.globalAlpha = alpha;
+    if (dashA > 0) targetCtx.setLineDash([dashA, dashB]);
+    targetCtx.beginPath();
 
     for (let gy = y0; gy <= y1; gy++) {
       const py = gy * S;
@@ -384,26 +382,30 @@ window.Sim = window.Sim || {};
         if (!inSet(gx, gy)) continue;
         const px = gx * S;
         if (!inSet(gx, gy - 1)) {
-          ctx.moveTo(px, py + 0.5);
-          ctx.lineTo(px + S, py + 0.5);
+          targetCtx.moveTo(px, py + 0.5);
+          targetCtx.lineTo(px + S, py + 0.5);
         }
         if (!inSet(gx, gy + 1)) {
-          ctx.moveTo(px, py + S - 0.5);
-          ctx.lineTo(px + S, py + S - 0.5);
+          targetCtx.moveTo(px, py + S - 0.5);
+          targetCtx.lineTo(px + S, py + S - 0.5);
         }
         if (!inSet(gx - 1, gy)) {
-          ctx.moveTo(px + 0.5, py);
-          ctx.lineTo(px + 0.5, py + S);
+          targetCtx.moveTo(px + 0.5, py);
+          targetCtx.lineTo(px + 0.5, py + S);
         }
         if (!inSet(gx + 1, gy)) {
-          ctx.moveTo(px + S - 0.5, py);
-          ctx.lineTo(px + S - 0.5, py + S);
+          targetCtx.moveTo(px + S - 0.5, py);
+          targetCtx.lineTo(px + S - 0.5, py + S);
         }
       }
     }
 
-    ctx.stroke();
-    ctx.restore();
+    targetCtx.stroke();
+    targetCtx.restore();
+  }
+
+  function drawEstatePerimeterEdges(S, eid, minX, minY, maxX, maxY, mode, strokeColor, lineW, dashA, dashB, alpha) {
+    return drawEstatePerimeterEdgesOn(ctx, S, eid, minX, minY, maxX, maxY, mode, strokeColor, lineW, dashA, dashB, alpha);
   }
 
   function drawEstateTurfHighlights(S, primaryEstateId) {
@@ -437,23 +439,36 @@ window.Sim = window.Sim || {};
       }
     }
 
-    // Highlight contested overlap yard tiles along this estate's 2-tile border in crimson
+    // Highlight contested overlap yard tiles along this estate's 2-tile border in crimson (viewport-culled & batched)
     if (w.lotContestedGrid && w.lotEstateGrid) {
-      ctx.save();
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.16)';
-      ctx.strokeStyle = 'rgba(248, 113, 113, 0.65)';
-      ctx.lineWidth = 1;
-      for (let gy = lotMinY; gy <= lotMaxY; gy++) {
-        const rOff = gy * w.w;
-        for (let gx = lotMinX; gx <= lotMaxX; gx++) {
-          const idx = rOff + gx;
-          if (w.lotContestedGrid[idx] === 1) {
-            ctx.fillRect(gx * S + 1, gy * S + 1, S - 2, S - 2);
-            ctx.strokeRect(gx * S + 0.5, gy * S + 0.5, S - 1, S - 1);
+      const cam = App.camera;
+      const cx0 = cam ? Math.max(lotMinX, Math.floor(cam.x) - 1) : lotMinX;
+      const cy0 = cam ? Math.max(lotMinY, Math.floor(cam.y) - 1) : lotMinY;
+      const cx1 = cam ? Math.min(lotMaxX, Math.ceil(cam.x + cam.w) + 1) : lotMaxX;
+      const cy1 = cam ? Math.min(lotMaxY, Math.ceil(cam.y + cam.h) + 1) : lotMaxY;
+      if (cx0 <= cx1 && cy0 <= cy1) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.16)';
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.65)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        let anyContested = false;
+        for (let gy = cy0; gy <= cy1; gy++) {
+          const rOff = gy * w.w;
+          const py = gy * S;
+          for (let gx = cx0; gx <= cx1; gx++) {
+            if (w.lotContestedGrid[rOff + gx] === 1) {
+              ctx.rect(gx * S + 0.5, py + 0.5, S - 1, S - 1);
+              anyContested = true;
+            }
           }
         }
+        if (anyContested) {
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
       }
-      ctx.restore();
     }
 
     // 2. Selected/Inspected Estate's 2-tile Homestead Yard (dashed gold/amber) + Building Footprint (crisp gold)
@@ -938,45 +953,102 @@ window.Sim = window.Sim || {};
     ctx.restore();
   }
 
-  function drawTurfStoryView(S) {
-    const w = App.world;
-    if (!w) return;
+  let _turfCacheCanvas = null;
+  let _turfCacheCtx = null;
+  let _turfCacheWorldRef = null;
+  let _turfCacheRoomsRev = -1;
+  let _turfCacheRoadRev = -1;
+  let _turfCacheTileSize = 0;
+
+  function bakeTurfStaticCache(w, S) {
+    if (typeof document === 'undefined' || !document.createElement) return false;
     const W = w.w;
     const H = w.h;
+    const cw = W * S;
+    const ch = H * S;
+    if (!_turfCacheCanvas || _turfCacheCanvas.width !== cw || _turfCacheCanvas.height !== ch) {
+      _turfCacheCanvas = document.createElement('canvas');
+      _turfCacheCanvas.width = cw;
+      _turfCacheCanvas.height = ch;
+      _turfCacheCtx = _turfCacheCanvas.getContext('2d');
+    }
+    const tctx = _turfCacheCtx;
+    if (!tctx) return false;
+    tctx.clearRect(0, 0, cw, ch);
+
     const sg = w.structureEstateGrid;
     const lotG = w.lotEstateGrid;
     const cg = w.lotContestedGrid;
     const rg = w.roadGrid;
-    const curNameRev = w._estateNameRev || 0;
-    if (App.frameCounter - _storyCacheFrame >= 30 || App.frameCounter < _storyCacheFrame || curNameRev !== _turfNameRev) {
-      _storyCacheFrame = App.frameCounter;
-      _turfNameRev = curNameRev;
-      refreshTurfStoryCache();
-    }
-    ctx.save();
 
-    // 1. Translucent color-coded estate lots (structures stronger, yards lighter, contested crimson)
-    for (let y = 0; y < H; y++) {
-      const rOff = y * W;
-      for (let x = 0; x < W; x++) {
-        const idx = rOff + x;
-        const sEid = sg ? sg[idx] : 0;
-        const lEid = lotG ? lotG[idx] : 0;
-        const eid = sEid || lEid;
-        if (eid <= 0 || eid === w.gaolEstateId || eid === w.tavernEstateId) continue;
-        if (cg && cg[idx] === 1) {
-          ctx.fillStyle = '#ef4444';
-          ctx.globalAlpha = 0.30;
-          ctx.stroke();
-        } else {
-          ctx.fillStyle = TURF_PALETTE[eid % TURF_PALETTE.length];
-          ctx.globalAlpha = sEid > 0 ? 0.30 : 0.17;
+    // 1. Batched translucent color-coded estate lots (single path per palette color + alpha tier)
+    for (let pi = 0; pi < TURF_PALETTE.length; pi++) {
+      // Yard fill (alpha 0.17)
+      tctx.fillStyle = TURF_PALETTE[pi];
+      tctx.globalAlpha = 0.17;
+      tctx.beginPath();
+      let hasYard = false;
+      for (let y = 0; y < H; y++) {
+        const rOff = y * W;
+        const py = y * S;
+        for (let x = 0; x < W; x++) {
+          const idx = rOff + x;
+          if (cg && cg[idx] === 1) continue;
+          const sEid = sg ? sg[idx] : 0;
+          if (sEid > 0) continue;
+          const lEid = lotG ? lotG[idx] : 0;
+          if (lEid <= 0 || lEid === w.gaolEstateId || lEid === w.tavernEstateId) continue;
+          if ((lEid % TURF_PALETTE.length) === pi) {
+            tctx.rect(x * S, py, S, S);
+            hasYard = true;
+          }
         }
-        ctx.fillRect(x * S, y * S, S, S);
       }
+      if (hasYard) tctx.fill();
+
+      // Structure fill (alpha 0.30)
+      tctx.globalAlpha = 0.30;
+      tctx.beginPath();
+      let hasStruct = false;
+      for (let y = 0; y < H; y++) {
+        const rOff = y * W;
+        const py = y * S;
+        for (let x = 0; x < W; x++) {
+          const idx = rOff + x;
+          if (cg && cg[idx] === 1) continue;
+          const sEid = sg ? sg[idx] : 0;
+          if (sEid <= 0 || sEid === w.gaolEstateId || sEid === w.tavernEstateId) continue;
+          if ((sEid % TURF_PALETTE.length) === pi) {
+            tctx.rect(x * S, py, S, S);
+            hasStruct = true;
+          }
+        }
+      }
+      if (hasStruct) tctx.fill();
     }
 
-    // 2. Lot borders per estate
+    // Contested tiles (single batched fill — no stray ctx.stroke()!)
+    if (cg) {
+      tctx.fillStyle = '#ef4444';
+      tctx.globalAlpha = 0.30;
+      tctx.beginPath();
+      let hasC = false;
+      for (let y = 0; y < H; y++) {
+        const rOff = y * W;
+        const py = y * S;
+        for (let x = 0; x < W; x++) {
+          const idx = rOff + x;
+          if (cg[idx] !== 1) continue;
+          const eid = (sg ? sg[idx] : 0) || (lotG ? lotG[idx] : 0);
+          if (eid <= 0 || eid === w.gaolEstateId || eid === w.tavernEstateId) continue;
+          tctx.rect(x * S, py, S, S);
+          hasC = true;
+        }
+      }
+      if (hasC) tctx.fill();
+    }
+
+    // 2. Lot borders per estate (baked once)
     for (let e = 0; e < w.estates.length; e++) {
       const est = w.estates[e];
       if (!est || est.isGaol || est.isMootHall || est.isTavern) continue;
@@ -984,40 +1056,86 @@ window.Sim = window.Sim || {};
       const ly0 = est.lotMinY !== undefined ? est.lotMinY : Math.max(0, est.minY - 2);
       const lx1 = est.lotMaxX !== undefined ? est.lotMaxX : Math.min(W - 1, est.maxX + 2);
       const ly1 = est.lotMaxY !== undefined ? est.lotMaxY : Math.min(H - 1, est.maxY + 2);
-      drawEstatePerimeterEdges(S, est.id, lx0, ly0, lx1, ly1, 0, TURF_PALETTE[est.id % TURF_PALETTE.length], 1.4, 0, 0, 0.9);
+      drawEstatePerimeterEdgesOn(tctx, S, est.id, lx0, ly0, lx1, ly1, 0, TURF_PALETTE[est.id % TURF_PALETTE.length], 1.4, 0, 0, 0.9);
     }
 
-    // 3. Public Right-of-Way framing (cobble = solid slate frame, public dirt = dotted tan)
+    // 3. Public Right-of-Way framing (baked once, zero per-frame setLineDash)
     if (rg) {
-      ctx.globalAlpha = 0.55;
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = '#cbd5e1';
-      ctx.beginPath();
+      tctx.save();
+      tctx.globalAlpha = 0.55;
+      tctx.lineWidth = 1;
+      tctx.strokeStyle = '#cbd5e1';
+      tctx.beginPath();
       for (let i = 0; i < rg.length; i++) {
         if (rg[i] !== 2) continue;
-        ctx.rect((i % W) * S + 1.5, ((i / W) | 0) * S + 1.5, S - 3, S - 3);
+        tctx.rect((i % W) * S + 1.5, ((i / W) | 0) * S + 1.5, S - 3, S - 3);
       }
-      ctx.stroke();
-      ctx.strokeStyle = '#d6b88d';
-      ctx.setLineDash(STORY_DASH_FINE);
-      ctx.beginPath();
+      tctx.stroke();
+      tctx.strokeStyle = '#d6b88d';
+      tctx.setLineDash(STORY_DASH_FINE);
+      tctx.beginPath();
       for (let i = 0; i < rg.length; i++) {
         if (rg[i] !== 1) continue;
         const rx = i % W;
         const ry = (i / W) | 0;
         if (w.isPublicRightOfWay && !w.isPublicRightOfWay(rx, ry)) continue;
-        ctx.rect(rx * S + 2.5, ry * S + 2.5, S - 5, S - 5);
+        tctx.rect(rx * S + 2.5, ry * S + 2.5, S - 5, S - 5);
       }
-      ctx.stroke();
-      ctx.setLineDash(STORY_NO_DASH);
+      tctx.stroke();
+      tctx.setLineDash(STORY_NO_DASH);
+      tctx.restore();
     }
 
-    // 4. Civic zones: Stone Gaol & Consecrated Cemetery
+    tctx.globalAlpha = 1.0;
+    _turfCacheWorldRef = w;
+    _turfCacheRoomsRev = w._roomsRevision || 0;
+    _turfCacheRoadRev = w._roadRev || 0;
+    _turfCacheTileSize = S;
+    return true;
+  }
+
+  function drawTurfStoryView(S) {
+    const w = App.world;
+    if (!w) return;
+    const W = w.w;
+    const H = w.h;
+    const curNameRev = w._estateNameRev || 0;
+    if (App.frameCounter - _storyCacheFrame >= 30 || App.frameCounter < _storyCacheFrame || curNameRev !== _turfNameRev) {
+      _storyCacheFrame = App.frameCounter;
+      _turfNameRev = curNameRev;
+      refreshTurfStoryCache();
+    }
+
+    const cam = App.camera;
+    const minTx = cam ? Math.max(0, Math.floor(cam.x) - 1) : 0;
+    const minTy = cam ? Math.max(0, Math.floor(cam.y) - 1) : 0;
+    const maxTx = cam ? Math.min(W - 1, Math.ceil(cam.x + cam.w) + 1) : (W - 1);
+    const maxTy = cam ? Math.min(H - 1, Math.ceil(cam.y + cam.h) + 1) : (H - 1);
+
+    const curRoomsRev = w._roomsRevision || 0;
+    const curRoadRev = w._roadRev || 0;
+    if (_turfCacheWorldRef !== w || _turfCacheRoomsRev !== curRoomsRev ||
+        _turfCacheRoadRev !== curRoadRev || _turfCacheTileSize !== S) {
+      bakeTurfStaticCache(w, S);
+    }
+
+    ctx.save();
+    if (_turfCacheCanvas) {
+      const sx = minTx * S;
+      const sy = minTy * S;
+      const sw = Math.max(1, (maxTx - minTx + 1) * S);
+      const sh = Math.max(1, (maxTy - minTy + 1) * S);
+      ctx.drawImage(_turfCacheCanvas, sx, sy, sw, sh, sx, sy, sw, sh);
+    }
+
+    const inViewBox = (x0, y0, bw, bh) => (x0 + bw >= minTx && x0 <= maxTx && y0 + bh >= minTy && y0 <= maxTy);
+
+    // 4. Civic zones (viewport-culled)
     ctx.globalAlpha = 0.95;
     ctx.font = 'bold 9px sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'bottom';
-    if (w.gaol) {
+    if (w.gaol && inViewBox(w.gaol.x0, w.gaol.y0, w.gaol.w, w.gaol.h)) {
       const g = w.gaol;
       ctx.fillStyle = 'rgba(96, 165, 250, 0.16)';
       ctx.fillRect(g.x0 * S, g.y0 * S, g.w * S, g.h * S);
@@ -1027,7 +1145,7 @@ window.Sim = window.Sim || {};
       ctx.fillStyle = '#bfdbfe';
       ctx.fillText('TOWN JAIL', g.x0 * S + 2, g.y0 * S - 1);
     }
-    if (w.cemetery) {
+    if (w.cemetery && inViewBox(w.cemetery.x0, w.cemetery.y0, w.cemetery.w, w.cemetery.h)) {
       const cm = w.cemetery;
       ctx.fillStyle = 'rgba(74, 222, 128, 0.14)';
       ctx.fillRect(cm.x0 * S, cm.y0 * S, cm.w * S, cm.h * S);
@@ -1037,7 +1155,7 @@ window.Sim = window.Sim || {};
       ctx.fillStyle = '#bbf7d0';
       ctx.fillText('HALLOWED GROUND', cm.x0 * S + 2, cm.y0 * S - 1);
     }
-    if (w.tavern) {
+    if (w.tavern && inViewBox(w.tavern.x0, w.tavern.y0, w.tavern.w, w.tavern.h)) {
       const tv = w.tavern;
       ctx.fillStyle = 'rgba(245, 158, 11, 0.16)';
       ctx.fillRect(tv.x0 * S, tv.y0 * S, tv.w * S, tv.h * S);
@@ -1048,26 +1166,29 @@ window.Sim = window.Sim || {};
       ctx.fillText(`MEAD HALL (${w.tavernAle || 0} ALE)`, tv.x0 * S + 2, tv.y0 * S - 1);
     }
 
-    // 5. Warning rings on unconsecrated cairns causing Morbid Unease (3-tile radius)
+    // 5. Warning rings on unconsecrated cairns causing Morbid Unease (viewport-culled)
     if (w._activeCairns && w.isCairnCausingFriction) {
       ctx.strokeStyle = '#fbbf24';
       ctx.lineWidth = 1.3;
       ctx.setLineDash(STORY_DASH);
       ctx.globalAlpha = 0.6 + Math.sin(App.frameCounter * 0.1) * 0.2;
       ctx.beginPath();
+      let anyRing = false;
       for (let i = 0; i < w._activeCairns.length; i++) {
         const c = w._activeCairns[i];
+        if (c.x + 4 < minTx || c.x - 4 > maxTx || c.y + 4 < minTy || c.y - 4 > maxTy) continue;
         if (!w.isCairnCausingFriction(c.x, c.y)) continue;
         const cx = c.x * S + S * 0.5;
         const cy = c.y * S + S * 0.5;
         ctx.moveTo(cx + S * 3.2, cy);
         ctx.arc(cx, cy, S * 3.2, 0, Math.PI * 2);
+        anyRing = true;
       }
-      ctx.stroke();
+      if (anyRing) ctx.stroke();
       ctx.setLineDash(STORY_NO_DASH);
     }
 
-    // 6. Red feud links between actively feuding estates
+    // 6. Red feud links between actively feuding estates (viewport-culled)
     ctx.globalAlpha = 0.85;
     ctx.strokeStyle = '#ef4444';
     ctx.fillStyle = '#ef4444';
@@ -1076,10 +1197,16 @@ window.Sim = window.Sim || {};
       const ea = w.getEstateById(_feudLinkA[i]);
       const eb = w.getEstateById(_feudLinkB[i]);
       if (!ea || !eb) continue;
-      const ax = ((ea.minX + ea.maxX) * 0.5 + 0.5) * S;
-      const ay = ((ea.minY + ea.maxY) * 0.5 + 0.5) * S;
-      const bx = ((eb.minX + eb.maxX) * 0.5 + 0.5) * S;
-      const by = ((eb.minY + eb.maxY) * 0.5 + 0.5) * S;
+      const axT = (ea.minX + ea.maxX) * 0.5 + 0.5;
+      const ayT = (ea.minY + ea.maxY) * 0.5 + 0.5;
+      const bxT = (eb.minX + eb.maxX) * 0.5 + 0.5;
+      const byT = (eb.minY + eb.maxY) * 0.5 + 0.5;
+      if (Math.max(axT, bxT) < minTx || Math.min(axT, bxT) > maxTx ||
+          Math.max(ayT, byT) < minTy || Math.min(ayT, byT) > maxTy) continue;
+      const ax = axT * S;
+      const ay = ayT * S;
+      const bx = bxT * S;
+      const by = byT * S;
       ctx.beginPath();
       ctx.moveTo(ax, ay);
       ctx.lineTo(bx, by);
@@ -1089,12 +1216,15 @@ window.Sim = window.Sim || {};
       ctx.fill();
     }
 
-    // 7. Cached owner labels
+    // 7. Cached owner labels (viewport-culled)
     ctx.font = 'bold 9px sans-serif';
     ctx.textBaseline = 'top';
     for (let k = 0; k < _turfLabelCount; k++) {
-      const lx = _turfLabelX[k] * S + 1;
-      const ly = _turfLabelY[k] * S + 1;
+      const tx = _turfLabelX[k];
+      const ty = _turfLabelY[k];
+      if (tx > maxTx + 2 || tx + 12 < minTx || ty > maxTy + 1 || ty < minTy - 1) continue;
+      const lx = tx * S + 1;
+      const ly = ty * S + 1;
       ctx.globalAlpha = 0.82;
       ctx.fillStyle = '#0b0f17';
       ctx.fillRect(lx, ly, _turfLabelW[k] + 6, 12);
@@ -2536,21 +2666,21 @@ window.Sim = window.Sim || {};
     if (!w || !w.zoneGrid || !w.clearGrid) return;
     const activeTool = App.zoningTool || '';
     const planningOpen = Boolean(App.zoningBarOpen || activeTool);
-    const peekOn = Boolean(App.showZoneOverlay);
-    const showOverlay = planningOpen || peekOn;
-    if (!showOverlay) return;
+    const overlayOn = Boolean(App.showZoneOverlay);
+    const hasDrag = Boolean(App.zoneDrag && App.zoneDrag.active);
+    if (!overlayOn && !hasDrag) return;
 
     const ZMETA = Sim.ZONE_META;
     if (!ZMETA) return;
     const W = w.w;
     const H = w.h;
 
-    if (w._zonedTileCount > 0 || w._clearTileCount > 0) {
+    if (overlayOn && (w._zonedTileCount > 0 || w._clearTileCount > 0)) {
       if (w._zoneOverlayDirty || _zoneOverlayWorldRef !== w) {
         bakeZoneOverlayCache(w, S);
       }
       if (_zoneOverlayCanvas) {
-        if (!planningOpen && peekOn) {
+        if (!planningOpen) {
           ctx.globalAlpha = 0.62;
           ctx.drawImage(_zoneOverlayCanvas, 0, 0);
           ctx.globalAlpha = 1.0;

@@ -127,7 +127,7 @@ test('2. Town Hall material fetch commits civic_moot (not civic_tavern) even wit
   assert.ok(/Town Hall/i.test(builder.action || ''), `expected Town Hall action, got '${builder.action}'`);
 });
 
-test('3. Partially built Town Hall NEVER expires on idle/unreachFails; unstarted stake DOES expire', () => {
+test('3. Validly staked Town Hall NEVER expires or re-stakes on idle/unreachFails', () => {
   const { Sim } = loadSim.createSimContext(1103, { headless: true });
   const T = Sim.CONFIG.TILES;
   const world = new Sim.World(null, { mapArchetype: 'classic_valley' });
@@ -153,10 +153,11 @@ test('3. Partially built Town Hall NEVER expires on idle/unreachFails; unstarted
   builder.inventory.stone = 1;
   npcs.push(builder);
 
-  // Unstarted stake (0 built tiles) -> SHOULD expire
+  // Unstarted stake (0 built tiles) -> MUST NOT expire in v3.1.2 (keep original site active)
   assert.strictEqual(world.hasCivicProjectConstructionProgress(mp), false);
   builder.tryBuildCivicMootHall(world, npcs, null);
-  assert.strictEqual(world.mootHallProject, null, 'completely unstarted Town Hall stake should expire after 10d idle');
+  assert.strictEqual(world.mootHallProject, mp, 'validly staked Town Hall MUST NOT expire or re-stake on idle');
+  assert.strictEqual(mp.unreachFails, 0, 'unreachFails resets when preserving original Town Hall stake');
 
   // Partially built stake (1 stone wall placed) -> MUST NOT expire!
   const mp2 = makeMootSite(x0, y0, 11, 7);

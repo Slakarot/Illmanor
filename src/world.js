@@ -213,6 +213,7 @@ Sim.World = class World {
     this.rooms = [];
     this._roomsRevision = 0;
     this._pathRev = 0;
+    this._roadRev = 0;
     this.estates = [];
     this.gaolEstateId = 0;
     this.gaol = null;
@@ -2949,6 +2950,7 @@ Sim.World = class World {
         if (tileDef === T.COBBLE_ROAD) {
           if (prevRoad === 1) this.stats.dirtPaths = Math.max(0, (this.stats.dirtPaths || 0) - 1);
           if (prevRoad !== 2) this.stats.cobbleRoads = (this.stats.cobbleRoads || 0) + 1;
+          if (prevRoad !== 2) this._roadRev = (this._roadRev || 0) + 1;
           this.roadGrid[cellIdx] = 2;
         } else if (tileDef === T.DIRT && prevRoad === 1) {
           tile.isRoadDirt = true;
@@ -2956,6 +2958,7 @@ Sim.World = class World {
           if (prevRoad === 1) this.stats.dirtPaths = Math.max(0, (this.stats.dirtPaths || 0) - 1);
           else if (prevRoad === 2) this.stats.cobbleRoads = Math.max(0, (this.stats.cobbleRoads || 0) - 1);
           this.roadGrid[cellIdx] = 0;
+          this._roadRev = (this._roadRev || 0) + 1;
           if (this.trafficGrid && tileDef !== T.GRASS && tileDef !== T.DIRT) {
             this.trafficGrid[cellIdx] = 0;
           }

@@ -1022,6 +1022,16 @@ Sim.CONFIG.CIVIC_MILESTONES = Object.freeze([
 // v2.9.6g: Structured "What's New" patch notes for Main Menu & HUD modal
 Sim.PATCH_NOTES = Object.freeze([
   Object.freeze({
+    version: 'v3.1.2',
+    title: 'Civic Priority, Stone Supply Buff, Zoning Overlay Toggle & Turf View Perf',
+    highlights: Object.freeze([
+      'Civic Priority & No Stale Re-Staking: Masons and Villager haulers now prioritize active civic builds (Town Hall, Town Jail, Mead Hall, Boarding Hall) strictly ahead of optional private wing annexes. Validly staked Town Halls and Mead Halls no longer expire or re-stake on idle/unreachable timeouts.',
+      'Stone/Timber Supply Buff & Berry Over-Foraging Cap: Expanded the hauling/quarrying labor pool to all unspecialized adults with calling === Villager (including graduated Main Cast), buffed Villager carry capacity (+2), wood chop yield (3), and stone quarry yield (2, faster cooldown for Villagers & Masons), and throttled routine berry foraging once rawStored berries exceed 120 so Villagers pivot directly to stone and timber.',
+      'Zoning Overlay Toggle Fix: Decoupled district zone overlay rendering from the Zoning bar open state so App.showZoneOverlay is the single source of truth; opening Zoning auto-enables it once, while clicking Overlay (or pressing Z) toggles it cleanly on/off even with the Zoning bar open.',
+      'Turf View Zoom-In FPS Fix: Baked static estate lot fills, perimeter borders, and public right-of-way road frames into a cached offscreen canvas (_turfCacheCanvas, invalidated only on estate/road revision changes), removed a stray per-tile ctx.stroke() on contested tiles, blitted only the visible camera sub-rect, and viewport-culled civic boxes, cairn rings, feud links, owner labels, and selection highlights.'
+    ])
+  }),
+  Object.freeze({
     version: 'v3.1.1',
     title: 'Playtester UI & Undertaker Bugfixes (Reset Windows, Docking, Roster Scroll, Speech & Slab Loop)',
     highlights: Object.freeze([

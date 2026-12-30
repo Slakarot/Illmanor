@@ -1492,6 +1492,7 @@ window.Sim = window.Sim || {};
   }
 
   function initSimulation(archetypeOrOpts = null, activePerksArg = null) {
+    if (Sim.Audio && Sim.Audio.resetAmbience) Sim.Audio.resetAmbience();
     if (App.scrubCanvasWrap) App.scrubCanvasWrap();
     logEl.innerHTML = '';
     if (App.hideEurekaToast) App.hideEurekaToast();
@@ -1745,6 +1746,7 @@ window.Sim = window.Sim || {};
 
   App.applyLoadedSave = function applyLoadedSave(saveObj) {
     if (!Sim.Save || !Sim.Save.deserialize) return false;
+    if (Sim.Audio && Sim.Audio.resetAmbience) Sim.Audio.resetAmbience();
     const loaded = Sim.Save.deserialize(saveObj);
     App.world = loaded.world;
     App.npcs = loaded.npcs;
@@ -2967,6 +2969,7 @@ window.Sim = window.Sim || {};
 
   function returnToMainMenu() {
     if (App.inMainMenu) return false;
+    if (Sim.Audio && Sim.Audio.resetAmbience) Sim.Audio.resetAmbience();
     if (App.world && !App.isAttractWorld && Sim.Save) {
       let alivePop = 0;
       const roster = App.npcs || [];

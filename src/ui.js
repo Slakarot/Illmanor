@@ -40,6 +40,9 @@ window.Sim = window.Sim || {};
   if (App.rosterClanFilter === undefined) App.rosterClanFilter = 0;
   if (!App.commonfolkRowCache) App.commonfolkRowCache = Object.create(null);
   if (App.commonfolkDrawerOpen === undefined) App.commonfolkDrawerOpen = false;
+  let npcInspectorTab = 'overview';
+  let expandedTraitNpcId = 0;
+  let expandedTraitId = '';
   const eurekaToastEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('eureka-toast') : null;
   let _eurekaToastNpcId = 0;
   let _eurekaToastUntilMs = 0;
@@ -151,6 +154,7 @@ window.Sim = window.Sim || {};
     hoverStyle.textContent =
       '#inspector-content button, #inspector-content [data-npc-id], #inspector-content [data-estate-id], ' +
       '#inspector-content [data-jump-npc], #inspector-content [data-jump-estate], #inspector-content [data-toggle-pin], #inspector-content [data-toggle-follow], ' +
+      '#inspector-content [data-npc-subtab], #inspector-content [data-trait-pill], ' +
       '#inspector-content [data-pos], #inspector-content [data-action], #inspector-content .npc-link, ' +
       '#inspector-content .hotspot-row, #inspector-content .deed-feud-btn, #inspector-content .pin-btn, ' +
       '#inspector-content .rename-inline-btn, #inspector-content .clickable, ' +
@@ -159,8 +163,8 @@ window.Sim = window.Sim || {};
     document.head.appendChild(hoverStyle);
   }
 
-  const HOVER_INTERACTIVE_SEL = '[data-npc-id]:hover, [data-estate-id]:hover, [data-jump-npc]:hover, [data-jump-estate]:hover, [data-toggle-pin]:hover, [data-toggle-follow]:hover, [data-pos]:hover, [data-action]:hover, button:hover, .clickable:hover';
-  const INTERACTIVE_TARGET_SEL = '[data-npc-id], [data-estate-id], [data-jump-npc], [data-jump-estate], [data-toggle-pin], [data-toggle-follow], [data-pos], [data-action], button, .clickable';
+  const HOVER_INTERACTIVE_SEL = '[data-npc-id]:hover, [data-estate-id]:hover, [data-jump-npc]:hover, [data-jump-estate]:hover, [data-toggle-pin]:hover, [data-toggle-follow]:hover, [data-npc-subtab]:hover, [data-trait-pill]:hover, [data-pos]:hover, [data-action]:hover, button:hover, .clickable:hover';
+  const INTERACTIVE_TARGET_SEL = '[data-npc-id], [data-estate-id], [data-jump-npc], [data-jump-estate], [data-toggle-pin], [data-toggle-follow], [data-npc-subtab], [data-trait-pill], [data-pos], [data-action], button, .clickable';
 
   function isPanelInteractionLocked(panel) {
     if (!panel) return false;
@@ -3901,8 +3905,39 @@ window.Sim = window.Sim || {};
 
   function handleDelegatedPanelClick(e) {
     if (!e.target || !e.target.closest) return;
-    const target = e.target.closest('[data-action], [data-toggle-pin], [data-toggle-follow], [data-open-prop], [data-npc-id], [data-jump-npc], [data-estate-id], [data-jump-estate], [data-pos], button');
+    const target = e.target.closest('[data-npc-subtab], [data-trait-pill], [data-action], [data-toggle-pin], [data-toggle-follow], [data-open-prop], [data-npc-id], [data-jump-npc], [data-estate-id], [data-jump-estate], [data-pos], button');
     if (!target) return;
+
+    if (target.dataset && target.dataset.npcSubtab) {
+      const nextTab = target.dataset.npcSubtab;
+      if (nextTab === 'overview' || nextTab === 'social' || nextTab === 'mind') {
+        npcInspectorTab = nextTab;
+        if (inspectorEl) {
+          inspectorEl._structKey = '';
+          inspectorEl._forceRebuild = true;
+        }
+        renderInspector();
+      }
+      return;
+    }
+    if (target.dataset && target.dataset.traitPill) {
+      const tid = String(target.dataset.traitPill);
+      const selId = App.selectedNpc ? App.selectedNpc.id : 0;
+      if (selId > 0) {
+        if (expandedTraitNpcId === selId && expandedTraitId === tid) {
+          expandedTraitId = '';
+        } else {
+          expandedTraitNpcId = selId;
+          expandedTraitId = tid;
+        }
+        if (inspectorEl) {
+          inspectorEl._structKey = '';
+          inspectorEl._forceRebuild = true;
+        }
+        renderInspector();
+      }
+      return;
+    }
 
     const act = target.dataset ? target.dataset.action : '';
     if (act === 'start-rename') {
@@ -4355,21 +4390,23 @@ window.Sim = window.Sim || {};
             : styleTag)));
 
     const exposedList = n.exposedDarkTraits || [];
-    const traitCardsHtml = (n.traits && n.traits.length > 0)
+    const activeExpTraitId = (expandedTraitNpcId === n.id && n.traits && n.traits.indexOf(expandedTraitId) !== -1) ? expandedTraitId : '';
+    const traitPillsHtml = (n.traits && n.traits.length > 0)
       ? n.traits.map((tid) => {
           const tDef = Sim.TRAITS && Sim.TRAITS[tid];
           if (!tDef) return '';
           const catDef = (Sim.TRAIT_CATEGORIES && Sim.TRAIT_CATEGORIES[tDef.category]) || { pillClass: 'trait-quirk' };
-          const expPill = exposedList.indexOf(tid) !== -1
-            ? ' <span class="r-badge r-badge-blood" title="Exposed by ✦ Sleuth behavioral profiling">Exposed</span>'
-            : '';
-          return `
-            <div class="trait-card">
-              <span class="trait-pill ${catDef.pillClass}">[${tDef.name}]</span>${expPill}
-              <span class="trait-desc">${tDef.desc}</span>
-            </div>`;
+          const isExp = activeExpTraitId === tid;
+          const isExposed = exposedList.indexOf(tid) !== -1;
+          const expMark = isExposed ? ' <span class="r-badge r-badge-blood" title="Exposed by ✦ Sleuth behavioral profiling">!</span>' : '';
+          const fullTip = `${tDef.name}${isExposed ? ' [Exposed]' : ''}: ${tDef.desc} (click to ${isExp ? 'collapse' : 'expand'})`;
+          return `<button type="button" class="trait-pill-btn ${catDef.pillClass}${isExp ? ' is-expanded' : ''}" data-trait-pill="${tid}" title="${escapeLogHtml(fullTip)}">${escapeLogHtml(tDef.name)}${expMark}</button>`;
         }).join('')
       : '<div class="journal-item">No specialized traits</div>';
+    const expandedTraitDef = activeExpTraitId && Sim.TRAITS ? Sim.TRAITS[activeExpTraitId] : null;
+    const traitDetailHtml = expandedTraitDef
+      ? `<div class="trait-pill-detail"><b>${escapeLogHtml(expandedTraitDef.name)}${exposedList.indexOf(activeExpTraitId) !== -1 ? ' <span class="r-badge r-badge-blood">Exposed</span>' : ''}:</b> ${escapeLogHtml(expandedTraitDef.desc)}</div>`
+      : '';
 
     // Forensic, Council Office, Tribunal & Exile Status Tags
     const tags = [];
@@ -4720,9 +4757,11 @@ window.Sim = window.Sim || {};
     live.classes['npc-mood'] = `mood-badge ${moodClass}`;
     live.texts['npc-situation'] = situationReadout;
     live.titles['npc-situation'] = situationReadout;
-    live.texts['npc-action'] = n.carryingCorpse
+    const liveActionText = n.carryingCorpse
       ? `Bearing Remains: ${n.carryingCorpse.victimName} → ${n.carryingCorpse.mode === 'to_burial' ? 'Cemetery' : 'Morgue'} (${n.action || ''})`
       : (n.action || '');
+    live.texts['npc-action'] = liveActionText;
+    live.titles['npc-action'] = liveActionText;
     const traceReady = Boolean(App.world && App.world._intentTrace && App.world._intentTraceNpcId === n.id && App.world._intentTraceCount > 0);
     const traceArr = traceReady ? App.world._intentTrace : null;
     const traceCnt = traceReady ? Math.min(4, App.world._intentTraceCount) : 0;
@@ -4790,10 +4829,33 @@ window.Sim = window.Sim || {};
       societyBannerHtml = `<div class="society-banner ${cls}"><span><b>${isSynd ? 'Syndicate' : 'Cult'}:</b> ${escapeLogHtml(npcSoc.name)} (${rankText} • ${visText})</span><button type="button" class="prop-quick-btn" data-open-prop="${npcSoc.hqX},${npcSoc.hqY}">Jump to HQ</button></div>`;
     }
 
+    let sectorLeadKey = '';
+    let sectorLeadTitle = '';
+    if (App.world && App.world.getSectorManagerNpc) {
+      const secList = ['security', 'food', 'industry'];
+      for (let si = 0; si < secList.length; si++) {
+        const sk = secList[si];
+        const mgr = App.world.getSectorManagerNpc(sk, App.npcs);
+        if (mgr && mgr.id === n.id) {
+          sectorLeadKey = sk;
+          sectorLeadTitle = sk === 'security' ? 'Watch Captain' : (sk === 'food' ? 'Quartermaster' : 'Foreman');
+          break;
+        }
+      }
+    }
+    const sectorLeadSig = sectorLeadKey ? `${sectorLeadKey}:${sectorLeadTitle}` : '';
+    const sectorLeadBadgeHtml = sectorLeadKey
+      ? `<span class="sector-lead-badge sector-${sectorLeadKey}" title="Active Sector Manager (${escapeLogHtml(sectorLeadTitle)})">\u2605 ${escapeLogHtml(sectorLeadTitle)}</span>`
+      : '';
+
+    const activeNpcTab = (npcInspectorTab === 'social' || npcInspectorTab === 'mind') ? npcInspectorTab : 'overview';
     const structKey = [
       entityKey,
       fcSec.structSig,
       visTab ? '1' : '0',
+      activeNpcTab,
+      activeExpTraitId,
+      sectorLeadSig,
       n.name,
       n.color,
       n.alive ? '1' : '0',
@@ -4822,6 +4884,77 @@ window.Sim = window.Sim || {};
       journalSig
     ].join('|');
 
+    const callingDispText = (() => {
+      const disp = (Sim.getCallingDisplayName && Sim.CALLINGS && Sim.CALLINGS[callingDef.id]) ? Sim.getCallingDisplayName(callingDef.id) : callingDef.id;
+      return (callingDef.isGeniusCalling || (n.geniusRole && callingDef.id === n.geniusRole)) ? `\u2726 ${disp}` : (stage === 'Elder' ? `Elder ${disp}` : disp);
+    })();
+    const funVal = Math.round(n.fun ?? 65);
+    const funColor = funVal >= 75 ? '#34d399' : (funVal < 25 ? '#f43f5e' : '#f472b6');
+
+    let npcTabBodyHtml = '';
+    if (activeNpcTab === 'social') {
+      npcTabBodyHtml = `
+        <div class="npc-tab-pane">
+          <div style="margin: 2px 0 4px; font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase;">Closest Bonds &amp; Social Ledger</div>
+          <div class="meta-grid" style="margin-top:2px;">
+            <div class="meta-box">Partner: ${partnerHtml}</div>
+            <div class="meta-box">Best Friend: ${bestFriendHtml}</div>
+            ${parentsHtml}
+            ${kidsHtml}
+            <div class="meta-box" style="grid-column: span 2;">Worst Grudge: ${worstGrudgeHtml}</div>
+            ${vendettaHtml}
+          </div>
+          <div style="margin: 8px 0 4px; font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase;">Personal Life Journal</div>
+          <div class="journal-list">${journalEntries}</div>
+        </div>`;
+    } else if (activeNpcTab === 'mind') {
+      npcTabBodyHtml = `
+        <div class="npc-tab-pane">
+          <div style="margin: 2px 0 3px; font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase;">Learned Trauma &amp; DNA</div>
+          <div class="vitals-grid-2col">
+            ${renderBarHtml(live, 'fire', 'Fire Fear', n.memory.fireFear * 100, '#f59e0b')}
+            ${renderBarHtml(live, 'cold', 'Cold Prep', n.memory.coldFear * 100, '#38bdf8')}
+            ${renderBarHtml(live, 'rot', 'Rot Know.', n.memory.rotAwareness * 100, '#a855f7')}
+            ${renderBarHtml(live, 'spoil', 'Spoil Know.', n.memory.spoilAwareness * 100, '#ec4899')}
+          </div>
+          <div class="meta-grid" style="margin-top:6px;">
+            <div class="meta-box">Empathy: <b data-stat="npc-empathy">${(n.dna.empathy * 100).toFixed(0)}%</b></div>
+            <div class="meta-box">Aggression: <b data-stat="npc-aggression">${(n.dna.aggression * 100).toFixed(0)}%</b></div>
+            <div class="meta-box">Social: <b data-stat="npc-social">${(n.dna.sociability * 100).toFixed(0)}%</b> • Caut: <b data-stat="npc-caution">${(n.dna.caution * 100).toFixed(0)}%</b></div>
+            <div class="meta-box">Ind: <b data-stat="npc-ind">${(n.dna.industriousness * 100).toFixed(0)}%</b> • Taught: <b data-stat="npc-taught">${n.memory.lessonsShared}x</b></div>
+            <div class="meta-box" style="grid-column: span 2;">Tool: <b data-stat="npc-tool" style="color:#fbbf24">${escapeLogHtml(live.texts['npc-tool'])}</b> • <span data-stat="npc-carry-hdr">${escapeLogHtml(live.texts['npc-carry-hdr'])}</span> <b data-stat="npc-carry-vals">${escapeLogHtml(live.texts['npc-carry-vals'])}</b></div>
+            ${showHunterRow ? `<div class="meta-box" style="grid-column: span 2; border-left: 2px solid ${isBloodlustSatedNow ? '#22c55e' : '#ea580c'};"><b data-stat="npc-hunt-stat" style="color:${isBloodlustSatedNow ? '#86efac' : '#fdba74'}">${escapeLogHtml(huntRowText)}</b></div>` : ''}
+          </div>
+        </div>`;
+    } else {
+      npcTabBodyHtml = `
+        <div class="npc-tab-pane">
+          <div class="vitals-grid-2col">
+            ${renderBarHtml(live, 'hp', `HP ${Math.max(0, Math.ceil(n.hp))}/${maxHpVal}`, (n.hp / maxHpVal) * 100, '#ef4444')}
+            ${renderBarHtml(live, 'warmth', 'Warmth', n.warmth, '#f97316')}
+            ${renderBarHtml(live, 'hunger', 'Hunger', n.hunger, '#22c55e')}
+            ${renderBarHtml(live, 'psyche', `Psyche ${psycheVal}`, psycheVal, psycheColor)}
+            <div class="vitals-span-2">${renderBarHtml(live, 'fun', `Fun (${funVal}/100)`, Math.max(0, Math.min(100, funVal)), funColor)}</div>
+          </div>
+          <div style="margin: 5px 0 2px; font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase;">Traits &amp; Secret Nature (${n.traits ? n.traits.length : 0})</div>
+          <div class="trait-pills-wrap">${traitPillsHtml}</div>
+          ${traitDetailHtml}
+          ${councilBannerHtml}
+          ${geniusBannerHtml}
+          ${societyBannerHtml}
+          ${statusTagsHtml}
+          <details class="intent-prov-box">
+            <summary>Intent Provenance</summary>
+            <div class="intent-prov-list">
+              <div class="intent-prov-row is-empty" data-stat="npc-prov-row-0"><span class="intent-prov-lbl" data-stat="npc-prov-lbl-0">Awaiting next decision tick…</span><span class="intent-prov-score" data-stat="npc-prov-score-0"></span><span class="intent-prov-meta" data-stat="npc-prov-meta-0"></span></div>
+              <div class="intent-prov-row hidden" data-stat="npc-prov-row-1"><span class="intent-prov-lbl" data-stat="npc-prov-lbl-1"></span><span class="intent-prov-score" data-stat="npc-prov-score-1"></span><span class="intent-prov-meta" data-stat="npc-prov-meta-1"></span></div>
+              <div class="intent-prov-row hidden" data-stat="npc-prov-row-2"><span class="intent-prov-lbl" data-stat="npc-prov-lbl-2"></span><span class="intent-prov-score" data-stat="npc-prov-score-2"></span><span class="intent-prov-meta" data-stat="npc-prov-meta-2"></span></div>
+              <div class="intent-prov-row hidden" data-stat="npc-prov-row-3"><span class="intent-prov-lbl" data-stat="npc-prov-lbl-3"></span><span class="intent-prov-score" data-stat="npc-prov-score-3"></span><span class="intent-prov-meta" data-stat="npc-prov-meta-3"></span></div>
+            </div>
+          </details>
+        </div>`;
+    }
+
     setPanelHtml(inspectorEl, `${forecastBanner}
       <div class="npc-header-with-portrait">
         <div class="npc-portrait-frame">
@@ -4829,11 +4962,11 @@ window.Sim = window.Sim || {};
         </div>
         <div class="npc-header-meta">
           <div class="npc-card-header">
-            <span data-rename-wrap="${n.id}" style="display:inline-flex; align-items:center; min-width:0;">
-              <span class="npc-name" data-action="rename-title" data-npc-id="${n.id}" style="color:${n.color}" title="Double-click or click ✎ to rename">${escapeLogHtml(n.name)} ${n.alive ? '' : '(Deceased)'}</span>
+            <span class="npc-header-name-wrap" data-rename-wrap="${n.id}">
+              <span class="npc-name" data-action="rename-title" data-npc-id="${n.id}" style="color:${n.color}" title="${escapeLogHtml(n.name)} — Double-click or click ✎ to rename">${escapeLogHtml(n.name)} ${n.alive ? '' : '(Deceased)'}</span>
               <button type="button" class="rename-inline-btn" data-action="start-rename" data-npc-id="${n.id}" title="Rename villager">&#9998;</button>
             </span>
-            <span style="display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap;">
+            <span class="npc-header-actions">
               ${(n.alive && !n.isOffMap) ? (() => {
                 const cdTicks = (App.world && App.world.getDivineSmiteCooldownTicks) ? App.world.getDivineSmiteCooldownTicks() : 0;
                 const cdDays = Math.ceil(cdTicks / ((cfg && cfg.TICKS_PER_DAY) || 840));
@@ -4843,12 +4976,12 @@ window.Sim = window.Sim || {};
               ${pinHeaderBtn}
             </span>
           </div>
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:4px; flex-wrap:wrap;">
+          <div class="npc-meta-line">
             <span class="stage-badge ${stageClass}" data-stat="npc-stage-age">Gen ${n.gen} • ${stage} (${n.ageDays.toFixed(1)}d)</span>
           </div>
-          <div style="display:flex; justify-content:space-between; font-size:10.5px; color:#94a3b8; gap:6px; flex-wrap:wrap;">
-            <span>Clan: <b data-stat="npc-faction" style="color:${faction.color}">${escapeLogHtml((faction && faction.name) || 'Unaligned')}</b></span>
-            <span>${npcHomeEid > 0
+          <div class="npc-meta-line">
+            <span title="${escapeLogHtml((faction && faction.name) || 'Unaligned')}">Clan: <b data-stat="npc-faction" style="color:${faction.color}">${escapeLogHtml((faction && faction.name) || 'Unaligned')}</b></span>
+            <span title="${escapeLogHtml(npcHomeDisp)}">${npcHomeEid > 0
               ? `<button type="button" class="npc-estate-jump-btn" data-jump-estate="${npcHomeEid}" title="Inspect ${escapeLogHtml(npcHomeDisp)}"><b data-stat="npc-housing" style="color:${housingColor}">${escapeLogHtml(npcHomeDisp)}</b></button>`
               : `<b data-stat="npc-housing" style="color:${housingColor}">${housing.label}</b>`}</span>
           </div>
@@ -4858,60 +4991,22 @@ window.Sim = window.Sim || {};
       ${propShortcutsHtml}
       <div class="calling-banner" style="border-left-color:${callingDef.color}">
         <div class="calling-top">
-          <span>Calling: <b style="color:${callingDef.color}">${(() => { const disp = (Sim.getCallingDisplayName && Sim.CALLINGS && Sim.CALLINGS[callingDef.id]) ? Sim.getCallingDisplayName(callingDef.id) : callingDef.id; return (callingDef.isGeniusCalling || (n.geniusRole && callingDef.id === n.geniusRole)) ? `\u2726 ${disp}` : (stage === 'Elder' ? `Elder ${disp}` : disp); })()}</b></span>
+          <span class="calling-title-group">Calling: <b style="color:${callingDef.color}">${callingDispText}</b>${sectorLeadBadgeHtml}</span>
           <span data-stat="npc-calling-cover" style="font-size:10px; color:#94a3b8;">${coverNote}</span>
         </div>
-        <div class="calling-desc" data-stat="npc-calling-desc">${callingDef.desc}</div>
+        <div class="calling-desc" data-stat="npc-calling-desc" title="${escapeLogHtml(callingDef.desc)}">${callingDef.desc}</div>
       </div>
-      ${councilBannerHtml}
-      ${geniusBannerHtml}
-      ${societyBannerHtml}
       <div class="mood-row">
         <span class="mood-badge ${moodClass}" data-stat="npc-mood">${mood}</span>
         <span class="situation-text" data-stat="npc-situation" title="${escapeLogHtml(situationReadout)}">${escapeLogHtml(situationReadout)}</span>
       </div>
-      ${statusTagsHtml}
-      <div class="npc-action" data-stat="npc-action">${escapeLogHtml(n.action)}</div>
-      <details class="intent-prov-box">
-        <summary>Intent Provenance</summary>
-        <div class="intent-prov-list">
-          <div class="intent-prov-row is-empty" data-stat="npc-prov-row-0"><span class="intent-prov-lbl" data-stat="npc-prov-lbl-0">Awaiting next decision tick…</span><span class="intent-prov-score" data-stat="npc-prov-score-0"></span><span class="intent-prov-meta" data-stat="npc-prov-meta-0"></span></div>
-          <div class="intent-prov-row hidden" data-stat="npc-prov-row-1"><span class="intent-prov-lbl" data-stat="npc-prov-lbl-1"></span><span class="intent-prov-score" data-stat="npc-prov-score-1"></span><span class="intent-prov-meta" data-stat="npc-prov-meta-1"></span></div>
-          <div class="intent-prov-row hidden" data-stat="npc-prov-row-2"><span class="intent-prov-lbl" data-stat="npc-prov-lbl-2"></span><span class="intent-prov-score" data-stat="npc-prov-score-2"></span><span class="intent-prov-meta" data-stat="npc-prov-meta-2"></span></div>
-          <div class="intent-prov-row hidden" data-stat="npc-prov-row-3"><span class="intent-prov-lbl" data-stat="npc-prov-lbl-3"></span><span class="intent-prov-score" data-stat="npc-prov-score-3"></span><span class="intent-prov-meta" data-stat="npc-prov-meta-3"></span></div>
-        </div>
-      </details>
-      <div style="margin: 6px 0 3px; font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase;">Traits &amp; Secret Nature (${n.traits ? n.traits.length : 0})</div>
-      <div class="trait-list">${traitCardsHtml}</div>
-      ${renderBarHtml(live, 'hp', `Health (${Math.max(0, Math.ceil(n.hp))}/${maxHpVal})`, (n.hp / maxHpVal) * 100, '#ef4444')}
-      ${renderBarHtml(live, 'warmth', 'Warmth', n.warmth, '#f97316')}
-      ${renderBarHtml(live, 'hunger', 'Hunger', n.hunger, '#22c55e')}
-      ${renderBarHtml(live, 'psyche', `Psyche (${psycheVal}/100)`, psycheVal, psycheColor)}
-      ${renderBarHtml(live, 'fun', `Fun (${Math.round(n.fun ?? 65)}/100)`, Math.max(0, Math.min(100, n.fun ?? 65)), (n.fun ?? 65) >= 75 ? '#34d399' : ((n.fun ?? 65) < 25 ? '#f43f5e' : '#f472b6'))}
-      <div style="margin: 8px 0 4px; font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase;">Closest Bonds &amp; Social Ledger</div>
-      <div class="meta-grid" style="margin-top:2px;">
-        <div class="meta-box">Partner: ${partnerHtml}</div>
-        <div class="meta-box">Best Friend: ${bestFriendHtml}</div>
-        ${parentsHtml}
-        ${kidsHtml}
-        <div class="meta-box" style="grid-column: span 2;">Worst Grudge: ${worstGrudgeHtml}</div>
-        ${vendettaHtml}
+      <div class="npc-action" data-stat="npc-action" title="${escapeLogHtml(liveActionText)}" style="margin-bottom:5px;">${escapeLogHtml(liveActionText)}</div>
+      <div class="npc-subtabs" role="tablist" aria-label="NPC Inspector sections">
+        <button type="button" role="tab" aria-selected="${activeNpcTab === 'overview'}" class="npc-subtab-btn${activeNpcTab === 'overview' ? ' active' : ''}" data-npc-subtab="overview">Overview</button>
+        <button type="button" role="tab" aria-selected="${activeNpcTab === 'social'}" class="npc-subtab-btn${activeNpcTab === 'social' ? ' active' : ''}" data-npc-subtab="social">Social &amp; Journal</button>
+        <button type="button" role="tab" aria-selected="${activeNpcTab === 'mind'}" class="npc-subtab-btn${activeNpcTab === 'mind' ? ' active' : ''}" data-npc-subtab="mind">Mind &amp; Gear</button>
       </div>
-      <div style="margin: 8px 0 4px; font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase;">Personal Life Journal</div>
-      <div class="journal-list">${journalEntries}</div>
-      <div style="margin: 8px 0 4px; font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase;">Learned Trauma &amp; DNA</div>
-      ${renderBarHtml(live, 'fire', 'Fire Fear', n.memory.fireFear * 100, '#f59e0b')}
-      ${renderBarHtml(live, 'cold', 'Cold Prep', n.memory.coldFear * 100, '#38bdf8')}
-      ${renderBarHtml(live, 'rot', 'Rot Know.', n.memory.rotAwareness * 100, '#a855f7')}
-      ${renderBarHtml(live, 'spoil', 'Spoil Know.', n.memory.spoilAwareness * 100, '#ec4899')}
-      <div class="meta-grid">
-        <div class="meta-box">Empathy: <b data-stat="npc-empathy">${(n.dna.empathy * 100).toFixed(0)}%</b></div>
-        <div class="meta-box">Aggression: <b data-stat="npc-aggression">${(n.dna.aggression * 100).toFixed(0)}%</b></div>
-        <div class="meta-box">Social: <b data-stat="npc-social">${(n.dna.sociability * 100).toFixed(0)}%</b> • Caut: <b data-stat="npc-caution">${(n.dna.caution * 100).toFixed(0)}%</b></div>
-        <div class="meta-box">Ind: <b data-stat="npc-ind">${(n.dna.industriousness * 100).toFixed(0)}%</b> • Taught: <b data-stat="npc-taught">${n.memory.lessonsShared}x</b></div>
-        <div class="meta-box" style="grid-column: span 2;">Tool: <b data-stat="npc-tool" style="color:#fbbf24">${toolDef.name} (${toolDef.dmg} dmg)</b> • <span data-stat="npc-carry-hdr">Carry (${n.totalCarried()}/${n.maxCarry()}):</span> <b data-stat="npc-carry-vals">${n.inventory.berries}B, ${n.inventory.rations}R, ${n.inventory.grain || 0}Gr, ${n.inventory.smokedMeat || 0}Mt, ${n.inventory.curedLeather || 0}Lth, ${n.inventory.wood}W, ${n.inventory.stone}S</b></div>
-        ${showHunterRow ? `<div class="meta-box" style="grid-column: span 2; border-left: 2px solid ${isBloodlustSatedNow ? '#22c55e' : '#ea580c'};"><b data-stat="npc-hunt-stat" style="color:${isBloodlustSatedNow ? '#86efac' : '#fdba74'}">${escapeLogHtml(huntRowText)}</b></div>` : ''}
-      </div>
+      ${npcTabBodyHtml}
     `, visCls, { entityKey, structKey, live });
     syncInspectorPortrait(inspectorEl, n, App.world, faction.color || '', npcCouncilTitle || '');
   }
@@ -6821,11 +6916,175 @@ window.Sim = window.Sim || {};
     return true;
   }
 
+  const SIDEBAR_SPLIT_KEY = 'illmanor_sidebar_split';
+  const SIDEBAR_SPLIT_DEFAULT = 0.55;
+  const SIDEBAR_PANE_MIN_PX = 120;
+  let _sidebarSplitRatio = SIDEBAR_SPLIT_DEFAULT;
+
+  function readSidebarSplitRatio() {
+    try {
+      if (typeof localStorage === 'undefined') return SIDEBAR_SPLIT_DEFAULT;
+      const raw = parseFloat(localStorage.getItem(SIDEBAR_SPLIT_KEY));
+      if (Number.isFinite(raw) && raw > 0.05 && raw < 0.95) return raw;
+    } catch (_) {}
+    return SIDEBAR_SPLIT_DEFAULT;
+  }
+
+  function writeSidebarSplitRatio(ratio) {
+    try {
+      if (typeof localStorage !== 'undefined' && Number.isFinite(ratio)) {
+        localStorage.setItem(SIDEBAR_SPLIT_KEY, ratio.toFixed(4));
+      }
+    } catch (_) {}
+  }
+
+  function clearSidebarSplitRatio() {
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.removeItem(SIDEBAR_SPLIT_KEY);
+    } catch (_) {}
+  }
+
+  function syncSidebarSplitter(resetDefault = false) {
+    if (typeof document === 'undefined' || !document.querySelector) return false;
+    const sidebarEl = document.querySelector('.sidebar');
+    const inspEl = document.querySelector('.inspector-panel');
+    const logPanelEl = document.querySelector('.log-panel');
+    const splitEl = document.getElementById ? document.getElementById('sidebar-splitter') : document.querySelector('#sidebar-splitter');
+    if (resetDefault) {
+      _sidebarSplitRatio = SIDEBAR_SPLIT_DEFAULT;
+      clearSidebarSplitRatio();
+    }
+    if (!inspEl || !logPanelEl || !splitEl) return false;
+    const inspFloated = Boolean(inspEl.classList && inspEl.classList.contains('is-floated'));
+    const logFloated = Boolean(logPanelEl.classList && logPanelEl.classList.contains('is-floated'));
+    if (inspFloated || logFloated) {
+      if (splitEl.classList) splitEl.classList.add('hidden');
+      if (!inspFloated && inspEl.style) {
+        inspEl.style.flex = '1 1 0';
+        inspEl.style.height = 'auto';
+        inspEl.style.maxHeight = 'none';
+      }
+      if (!logFloated && logPanelEl.style) {
+        logPanelEl.style.flex = '1 1 0';
+        logPanelEl.style.height = 'auto';
+        logPanelEl.style.maxHeight = 'none';
+      }
+      return true;
+    }
+    if (splitEl.classList) splitEl.classList.remove('hidden');
+    const sbH = (sidebarEl && typeof sidebarEl.getBoundingClientRect === 'function')
+      ? sidebarEl.getBoundingClientRect().height
+      : 0;
+    const spH = (typeof splitEl.getBoundingClientRect === 'function')
+      ? (splitEl.getBoundingClientRect().height || 8)
+      : 8;
+    const availH = sbH > 0 ? Math.max(0, sbH - spH) : 0;
+    if (availH <= 0) {
+      const pct = Math.max(20, Math.min(80, _sidebarSplitRatio * 100));
+      if (inspEl.style) {
+        inspEl.style.flex = `0 0 ${pct.toFixed(2)}%`;
+        inspEl.style.height = '';
+        inspEl.style.maxHeight = 'none';
+      }
+      if (logPanelEl.style) {
+        logPanelEl.style.flex = '1 1 0';
+        logPanelEl.style.height = '';
+        logPanelEl.style.maxHeight = 'none';
+      }
+      return true;
+    }
+    const minPane = Math.min(SIDEBAR_PANE_MIN_PX, Math.floor(availH * 0.45));
+    const maxTop = Math.max(minPane, availH - minPane);
+    const topPx = Math.round(Math.max(minPane, Math.min(maxTop, availH * _sidebarSplitRatio)));
+    if (inspEl.style) {
+      inspEl.style.flex = `0 0 ${topPx}px`;
+      inspEl.style.height = `${topPx}px`;
+      inspEl.style.maxHeight = 'none';
+    }
+    if (logPanelEl.style) {
+      logPanelEl.style.flex = '1 1 0';
+      logPanelEl.style.height = '';
+      logPanelEl.style.maxHeight = 'none';
+    }
+    return true;
+  }
+
+  function initSidebarSplitter() {
+    if (typeof document === 'undefined' || !document.getElementById) return false;
+    const splitEl = document.getElementById('sidebar-splitter');
+    if (!splitEl || splitEl._splitterBound) return false;
+    splitEl._splitterBound = true;
+    _sidebarSplitRatio = readSidebarSplitRatio();
+
+    let dragging = false;
+    let ptrId = null;
+
+    const applyPointerY = (clientY) => {
+      const sidebarEl = document.querySelector ? document.querySelector('.sidebar') : null;
+      const inspEl = document.querySelector ? document.querySelector('.inspector-panel') : null;
+      const logPanelEl = document.querySelector ? document.querySelector('.log-panel') : null;
+      if (!sidebarEl || !inspEl || !logPanelEl) return;
+      if ((inspEl.classList && inspEl.classList.contains('is-floated')) ||
+          (logPanelEl.classList && logPanelEl.classList.contains('is-floated'))) return;
+      const sbRect = sidebarEl.getBoundingClientRect ? sidebarEl.getBoundingClientRect() : { top: 0, height: 700 };
+      const spH = splitEl.getBoundingClientRect ? (splitEl.getBoundingClientRect().height || 8) : 8;
+      const availH = Math.max(1, sbRect.height - spH);
+      const minPane = Math.min(SIDEBAR_PANE_MIN_PX, Math.floor(availH * 0.45));
+      const maxTop = Math.max(minPane, availH - minPane);
+      const rawTop = (clientY || 0) - sbRect.top - (spH * 0.5);
+      const topPx = Math.round(Math.max(minPane, Math.min(maxTop, rawTop)));
+      _sidebarSplitRatio = topPx / availH;
+      if (inspEl.style) {
+        inspEl.style.flex = `0 0 ${topPx}px`;
+        inspEl.style.height = `${topPx}px`;
+      }
+      if (logPanelEl.style) {
+        logPanelEl.style.flex = '1 1 0';
+        logPanelEl.style.height = '';
+      }
+    };
+
+    splitEl.addEventListener('pointerdown', (e) => {
+      if (!e || (e.button !== undefined && e.button !== 0)) return;
+      dragging = true;
+      ptrId = e.pointerId;
+      if (splitEl.classList) splitEl.classList.add('is-dragging');
+      try { if (splitEl.setPointerCapture && ptrId !== undefined) splitEl.setPointerCapture(ptrId); } catch (_) {}
+      if (typeof e.preventDefault === 'function') e.preventDefault();
+    });
+
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('pointermove', (e) => {
+        if (!dragging || !e) return;
+        if (ptrId !== null && e.pointerId !== undefined && e.pointerId !== ptrId) return;
+        applyPointerY(e.clientY);
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+      });
+      const endSplitDrag = () => {
+        if (!dragging) return;
+        dragging = false;
+        if (splitEl.classList) splitEl.classList.remove('is-dragging');
+        try { if (splitEl.releasePointerCapture && ptrId !== null) splitEl.releasePointerCapture(ptrId); } catch (_) {}
+        ptrId = null;
+        writeSidebarSplitRatio(_sidebarSplitRatio);
+      };
+      window.addEventListener('pointerup', endSplitDrag);
+      window.addEventListener('pointercancel', endSplitDrag);
+    }
+
+    splitEl.addEventListener('dblclick', (e) => {
+      if (e && typeof e.preventDefault === 'function') e.preventDefault();
+      syncSidebarSplitter(true);
+    });
+    return true;
+  }
+
   function clampAllDraggablePanels() {
     for (let i = 0; i < _draggableRegistry.length; i++) {
       const rec = _draggableRegistry[i];
       if (rec && rec.moved) clampDraggableRecord(rec);
     }
+    syncSidebarSplitter(false);
   }
 
   function cancelAllDraggableInteractions() {
@@ -6864,6 +7123,7 @@ window.Sim = window.Sim || {};
       const wasMoved = rec.moved;
       rec.moved = false;
       if (!skipStorage) savePanelLayoutRecord(rec);
+      syncSidebarSplitter(false);
       return wasMoved;
     }
     return false;
@@ -6885,6 +7145,7 @@ window.Sim = window.Sim || {};
       if (rec && rec.panelEl) resetDraggablePanel(rec.panelEl, true);
     }
     _floatZCounter = 420;
+    syncSidebarSplitter(true);
     if (typeof closeHelpPopover === 'function') closeHelpPopover();
     if (Sim.UITips && typeof Sim.UITips.hide === 'function') Sim.UITips.hide();
     return true;
@@ -7051,6 +7312,7 @@ window.Sim = window.Sim || {};
           panelEl.classList.add('is-floated');
           panelEl.classList.add('is-dragging');
         }
+        syncSidebarSplitter(false);
         try {
           if (handleEl.setPointerCapture && pointerId !== undefined) handleEl.setPointerCapture(pointerId);
         } catch (_) {}
@@ -7172,7 +7434,9 @@ window.Sim = window.Sim || {};
       const hEl = document.querySelector(pairs[i][1]);
       if (pEl && hEl) makeDraggable(pEl, hEl, pairs[i][2]);
     }
+    initSidebarSplitter();
     clampAllDraggablePanels();
+    syncSidebarSplitter(false);
     const bindResetBtn = (id) => {
       const btn = document.getElementById ? document.getElementById(id) : null;
       if (!btn || btn._resetWinBound) return;
@@ -7464,7 +7728,20 @@ window.Sim = window.Sim || {};
       makeDraggable,
       resetDraggablePanel,
       resetDraggablePanels,
-      resetAllWindows
+      resetAllWindows,
+      syncSidebarSplitter,
+      getNpcInspectorTab: () => npcInspectorTab,
+      setNpcInspectorTab: (tab) => {
+        if (tab === 'overview' || tab === 'social' || tab === 'mind') {
+          npcInspectorTab = tab;
+          if (inspectorEl) {
+            inspectorEl._structKey = '';
+            inspectorEl._forceRebuild = true;
+          }
+          renderInspector();
+        }
+        return npcInspectorTab;
+      }
     };
     Object.assign(App, Sim.UI);
     if (typeof App.showZoneOverlay !== 'boolean') App.showZoneOverlay = false;

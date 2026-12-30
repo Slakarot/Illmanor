@@ -1083,6 +1083,16 @@ Sim.getBresenhamLineTiles = function getBresenhamLineTiles(x0, y0, x1, y1, out =
 // v2.9.6g: Structured "What's New" patch notes for Main Menu & HUD modal
 Sim.PATCH_NOTES = Object.freeze([
   Object.freeze({
+    version: 'v3.4.1',
+    title: 'Compact Tabbed NPC Inspector, Docked Chronicle Splitter, Sector Lead Badges & Clean Caucus Copy',
+    highlights: Object.freeze([
+      'Compact Tabbed NPC Inspector: Reorganized the character inspector into a pinned header (60×60 portrait, ellipsis-safe name/clan/housing, Calling + Sector Lead badge, mood & current activity) plus 3 persistent sub-tabs — Overview (2-column vitals, compact hover/click trait pills, banners, status tags, collapsible Intent Provenance), Social & Journal (bonds ledger & scrollable Personal Life Journal), and Mind & Gear (trauma/DNA bars, stats, tool/armor, carry & hunting stats).',
+      'Sector Lead Badges: Active sector managers now show a distinct colored pill badge (★ Foreman, ★ Quartermaster, or ★ Watch Captain) beside their base calling, clearing automatically if they lose the office.',
+      'Docked Inspector / Chronicle Vertical Splitter: Added a draggable horizontal divider between the docked Inspector and World Chronicle with 120px min-height clamps, double-click reset (55%/45%), localStorage persistence (illmanor_sidebar_split), resize clamping, and auto-hide/full-height expansion whenever either panel is undocked.',
+      'Clean Caucus Copy: Removed raw "(180t)" durations and internal reason codes (caucus_vote, remote_tally, sole_candidate, milestone_unlock) from Office Caucus Chronicle and Personal Life Journal entries.'
+    ])
+  }),
+  Object.freeze({
     version: 'v3.4.0',
     title: 'Sector Managers, Office Caucuses, Municipal Offices, Visual Stores & Drag Roads',
     highlights: Object.freeze([

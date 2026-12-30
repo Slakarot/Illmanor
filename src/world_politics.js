@@ -3266,6 +3266,25 @@ window.Sim = window.Sim || {};
     return sc;
   },
 
+  formatSectorSeatReason(reason, title) {
+    if (reason === 'caucus_vote' || reason === 'caucus') return 'elected by caucus vote';
+    if (reason === 'remote_tally') return 'chosen by absentee tally';
+    if (reason === 'sole_candidate' || reason === 'solo_candidate') return 'appointed uncontested';
+    if (reason === 'milestone_unlock' || reason === 'initial_unlock') return `named the town's first ${title}`;
+    return 'appointed by council';
+  },
+
+  formatSectorVenueLabel(venueKind) {
+    if (venueKind === 'town_square') return 'Town Square';
+    if (venueKind === 'town_hall') return 'Town Hall';
+    if (venueKind === 'works_office') return 'Works Office';
+    if (venueKind === 'tally_house') return 'Tally House';
+    if (venueKind === 'watchhouse') return 'Watchhouse';
+    return String(venueKind || 'Town Square')
+      .replace(/_/g, ' ')
+      .replace(/\b\w/g, (ch) => ch.toUpperCase());
+  },
+
   seatSectorManager(sector, winner, npcs = null, log = null, reason = 'caucus') {
     this._ensureSectorState();
     if (!winner || !winner.alive) return false;
@@ -3283,11 +3302,18 @@ window.Sim = window.Sim || {};
       if (Sim.Meta && Sim.Meta.discoverCalling) Sim.Meta.discoverCalling('Foreman', { world: this });
     }
     const title = this.getSectorTitleLabel(sector);
-    if (winner.addJournal) winner.addJournal(this, `Seated as ${title} (${reason})`);
+    const isFirstUnlock = (reason === 'milestone_unlock' || reason === 'initial_unlock');
+    const reasonPhrase = this.formatSectorSeatReason(reason, title);
+    if (winner.addJournal) {
+      winner.addJournal(this, isFirstUnlock ? `Named the town's first ${title}` : `Seated as ${title} (${reasonPhrase})`);
+    }
     if (winner.say) winner.say(`I'll keep our ${sector} work in order.`, 'eureka', true);
     const emitLog = (typeof log === 'function') ? log : this.log;
     if (emitLog) {
-      emitLog(`SECTOR LEAD: ${winner.name} is now ${title} (${reason})!`, 'life', { pos: [winner.x, winner.y], npcId: winner.id });
+      const msg = isFirstUnlock
+        ? `SECTOR LEAD: ${winner.name} was named the town's first ${title}!`
+        : `SECTOR LEAD: ${winner.name} was ${reasonPhrase} as ${title}!`;
+      emitLog(msg, 'life', { pos: [winner.x, winner.y], npcId: winner.id });
     }
     if (Sim.Logger) {
       Sim.Logger.record('COUNCIL', `${winner.name} seated as ${title} [${sector}, reason=${reason}]`, {
@@ -3344,8 +3370,8 @@ window.Sim = window.Sim || {};
     };
     this.sectorCaucuses[sector] = caucus;
     if (emitLog) {
-      const vLabel = venue.venueKind === 'town_square' ? 'Town Square' : (venue.venueKind === 'town_hall' ? 'Town Hall' : venue.venueKind.replace('_', ' '));
-      emitLog(`OFFICE CAUCUS: Summoning ${cands.length} eligible voters to the ${vLabel} to choose a new ${title} (180t).`, 'drama', { pos: [venue.x, venue.y] });
+      const vLabel = this.formatSectorVenueLabel(venue.venueKind);
+      emitLog(`OFFICE CAUCUS: Summoning ${cands.length} eligible voters to the ${vLabel} to choose a new ${title}.`, 'drama', { pos: [venue.x, venue.y] });
     }
     return caucus;
   },

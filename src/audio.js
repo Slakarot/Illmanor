@@ -88,6 +88,27 @@
   let schedulerTimerId = null;
 
   const STEM_KEYS = ['wind', 'rain', 'river', 'fire', 'wildfire', 'tavern'];
+  const DECREE_KEYS = ['bar_decree', 'bell_decree', 'coin_decree', 'smite_decree', 'patrol_decree'];
+  const DECREE_SFX_FILES = {
+    bar_decree: './assets/bar_decree.ogg',
+    bell_decree: './assets/bell_decree.ogg',
+    coin_decree: './assets/coin_decree.ogg',
+    smite_decree: './assets/smite_decree.ogg',
+    patrol_decree: './assets/patrol_decree.ogg'
+  };
+  const DECREE_SFX_ALIASES = {
+    bar_decree: 'bar_decree',
+    tavern_cheer: 'bar_decree',
+    bell_decree: 'bell_decree',
+    plaza_bell: 'bell_decree',
+    coin_decree: 'coin_decree',
+    coin_toss: 'coin_decree',
+    smite_decree: 'smite_decree',
+    smite_thunder: 'smite_decree',
+    patrol_decree: 'patrol_decree',
+    patrol_horn: 'patrol_decree'
+  };
+  const DECREE_POOL_SIZE = 3;
 
   const assets = {
     bgm: null,
@@ -102,8 +123,17 @@
     stingers: {
       eureka: null,
       slash: null
+    },
+    decreeSfx: {
+      bar_decree: null,
+      bell_decree: null,
+      coin_decree: null,
+      smite_decree: null,
+      patrol_decree: null
     }
   };
+
+  let lastPlayedDecree = { key: '', src: '', playCount: 0 };
 
   const stemCurrent = {
     wind: 0,
@@ -257,6 +287,68 @@
     if (!el) entry.broken = true;
     entry.el = el;
     return entry;
+  }
+
+  function makeDecreeSfxPool(key, src) {
+    const pool = {
+      key,
+      src,
+      els: [],
+      cursor: 0,
+      broken: false,
+      buffer: null,
+      bufferLoading: false,
+      bufferFailed: false
+    };
+    const onErr = () => {
+      if (!pool.buffer) pool.broken = true;
+    };
+    for (let i = 0; i < DECREE_POOL_SIZE; i++) {
+      const el = makeHtmlAudioEl(src, false, i === 0 ? onErr : null);
+      if (el) pool.els.push(el);
+    }
+    if (pool.els.length === 0 && !getAudioContextCtor()) {
+      pool.broken = true;
+    }
+    return pool;
+  }
+
+  function loadDecreeWebAudioBuffer(pool) {
+    if (!pool || pool.buffer || pool.bufferLoading || pool.bufferFailed) return;
+    if (!canFetchWebAudioBuffer()) {
+      pool.bufferFailed = true;
+      return;
+    }
+    const ctx = ensureAudioContext();
+    if (!ctx || typeof ctx.decodeAudioData !== 'function') {
+      pool.bufferFailed = true;
+      return;
+    }
+    pool.bufferLoading = true;
+    try {
+      fetch(pool.src)
+        .then((res) => {
+          if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 0));
+          return res.arrayBuffer();
+        })
+        .then((ab) => ctx.decodeAudioData(ab))
+        .then((decoded) => {
+          pool.bufferLoading = false;
+          if (!decoded) {
+            pool.bufferFailed = true;
+            return;
+          }
+          pool.buffer = decoded;
+          pool.broken = false;
+        })
+        .catch(() => {
+          pool.bufferLoading = false;
+          pool.bufferFailed = true;
+        });
+    } catch (_) {
+      pool.bufferLoading = false;
+      pool.bufferFailed = true;
+    }
   }
 
   function makeSeamlessStem(key, src) {
@@ -626,6 +718,10 @@
       assets.stems.wind, assets.stems.rain, assets.stems.river, assets.stems.fire, assets.stems.wildfire, assets.stems.tavern,
       assets.stingers.eureka, assets.stingers.slash
     ];
+    for (let di = 0; di < DECREE_KEYS.length; di++) {
+      const dp = assets.decreeSfx[DECREE_KEYS[di]];
+      if (dp) list.push(dp);
+    }
     let created = 0;
     let broken = 0;
     for (let i = 0; i < list.length; i++) {
@@ -739,6 +835,9 @@
     for (let i = 0; i < STEM_KEYS.length; i++) {
       loadStemWebAudioBuffer(assets.stems[STEM_KEYS[i]]);
     }
+    for (let i = 0; i < DECREE_KEYS.length; i++) {
+      loadDecreeWebAudioBuffer(assets.decreeSfx[DECREE_KEYS[i]]);
+    }
     if (_unlockHandler && typeof window !== 'undefined' && window && typeof window.removeEventListener === 'function') {
       window.removeEventListener('pointerdown', _unlockHandler);
       window.removeEventListener('keydown', _unlockHandler);
@@ -779,11 +878,18 @@
     assets.stems.tavern = makeSeamlessStem('tavern', './assets/amb_tavern.ogg');
     assets.stingers.eureka = makeTrack('./assets/eureka.ogg', false);
     assets.stingers.slash = makeTrack('./assets/slash.ogg', false);
+    for (let i = 0; i < DECREE_KEYS.length; i++) {
+      const dk = DECREE_KEYS[i];
+      assets.decreeSfx[dk] = makeDecreeSfxPool(dk, DECREE_SFX_FILES[dk]);
+    }
 
-    // Pre-fetch & decode .ogg buffers when served over HTTP/HTTPS so blaze loops start with zero latency
+    // Pre-fetch & decode .ogg buffers when served over HTTP/HTTPS so blaze loops & decree SFX start with zero latency
     if (canFetchWebAudioBuffer()) {
       for (let i = 0; i < STEM_KEYS.length; i++) {
         loadStemWebAudioBuffer(assets.stems[STEM_KEYS[i]]);
+      }
+      for (let i = 0; i < DECREE_KEYS.length; i++) {
+        loadDecreeWebAudioBuffer(assets.decreeSfx[DECREE_KEYS[i]]);
       }
     }
 
@@ -948,22 +1054,27 @@
       stemTarget.wildfire = 0.07 + distantNorm * 0.11;
     }
 
-    // 6. Optional Tavern chatter stem (swells smoothly when zoom >= 1.6x near Civic Tavern with >= 3 patrons inside)
+    // 6. Zoom- & proximity-gated Tavern ambience loop (only when completed Mead Hall exists, zoom >= 1.35, visible, unpaused & not in menu)
+    const isPaused = Boolean(appState && appState.simSpeed === 0);
+    const isInMenu = Boolean(appState && appState.inMainMenu);
     stemTarget.tavern = 0.0;
-    if (world.tavern && world.tavernEstateId > 0 && zoom >= 1.6 && world.countTavernPatrons) {
+    if (!isPaused && !isInMenu && world.tavern && world.tavernEstateId > 0 && world.tavern.exists !== false && zoom >= 1.35) {
       const tv = world.tavern;
-      const tvVisible = tv.x0 <= maxX && (tv.x0 + tv.w - 1) >= minX && tv.y0 <= maxY && (tv.y0 + tv.h - 1) >= minY;
+      const tvW = Number.isFinite(tv.w) ? tv.w : 1;
+      const tvH = Number.isFinite(tv.h) ? tv.h : 1;
+      const tvX0 = Number.isFinite(tv.x0) ? tv.x0 : (Number.isFinite(tv.cx) ? tv.cx : -999);
+      const tvY0 = Number.isFinite(tv.y0) ? tv.y0 : (Number.isFinite(tv.cy) ? tv.cy : -999);
+      const tvCenterX = Number.isFinite(tv.cx) && !Number.isFinite(tv.x0) ? tv.cx : (tvX0 + tvW * 0.5);
+      const tvCenterY = Number.isFinite(tv.cy) && !Number.isFinite(tv.y0) ? tv.cy : (tvY0 + tvH * 0.5);
+      const tvVisible = tvX0 <= maxX && (tvX0 + tvW - 1) >= minX && tvY0 <= maxY && (tvY0 + tvH - 1) >= minY;
       if (tvVisible) {
-        const patrons = world.countTavernPatrons((appState && appState.npcs) || world._npcsRef);
-        if (patrons >= 3) {
-          const tvCenterX = tv.x0 + tv.w * 0.5;
-          const tvCenterY = tv.y0 + tv.h * 0.5;
-          const tvDist = Math.hypot(tvCenterX - centerX, tvCenterY - centerY);
-          const tvProx = Math.max(0, 1 - (tvDist / Math.max(4, halfDiag)));
-          const crowdBoost = Math.min(0.28, (patrons - 3) * 0.06);
-          const tavernZoomT = Math.max(0, Math.min(1, (zoom - 1.6) / 1.9));
-          stemTarget.tavern = Math.min(0.88, 0.25 + crowdBoost + tavernZoomT * 0.20 + tvProx * 0.18);
-        }
+        const tvDist = Math.hypot(tvCenterX - centerX, tvCenterY - centerY);
+        const proxRadius = Math.max(4, halfDiag * 0.95);
+        const proximityFactor = Math.max(0, 1 - (tvDist / proxRadius));
+        const zoomFactor = Math.max(0, Math.min(1, (zoom - 1.30) / 1.20));
+        const patrons = world.countTavernPatrons ? world.countTavernPatrons((appState && appState.npcs) || world._npcsRef) : 0;
+        const patronScale = world.countTavernPatrons ? (0.78 + Math.min(0.22, patrons * 0.04)) : 1.0;
+        stemTarget.tavern = Math.min(0.92, zoomFactor * proximityFactor * patronScale * 0.92);
       }
     }
 
@@ -972,13 +1083,14 @@
 
     for (let i = 0; i < STEM_KEYS.length; i++) {
       const k = STEM_KEYS[i];
-      const desired = stemTarget[k] * pauseMult;
+      const desired = k === 'tavern' ? stemTarget.tavern : (stemTarget[k] * pauseMult);
       const stem = assets.stems[k];
       if (stem && stem.buffer && audioCtx) {
         // Web Audio GainNode handles continuous sample-level smoothing via setTargetAtTime / 0.6s linearRampToValueAtTime!
         stemCurrent[k] = desired;
       } else {
-        stemCurrent[k] += (desired - stemCurrent[k]) * 0.22;
+        const lerpRate = k === 'tavern' ? 0.26 : 0.22;
+        stemCurrent[k] += (desired - stemCurrent[k]) * lerpRate;
         if (desired === 0 && stemCurrent[k] < 0.004) stemCurrent[k] = 0;
       }
       if (!stem || stem.broken) continue;
@@ -987,6 +1099,82 @@
     }
 
     return { ...stemTarget };
+  }
+
+  function resetAmbience() {
+    for (let i = 0; i < STEM_KEYS.length; i++) {
+      const k = STEM_KEYS[i];
+      stemTarget[k] = 0;
+      stemCurrent[k] = 0;
+      const stem = assets.stems[k];
+      if (!stem) continue;
+      stem.lastTargetGain = 0;
+      stem.lastFallbackGain = 0;
+      stem.xfadePartnerStarted = false;
+      stopAllStemBufferNodes(stem);
+      if (stem.masterGain && audioCtx) {
+        try {
+          const now = audioCtx.currentTime || 0;
+          stem.masterGain.gain.cancelScheduledValues(now);
+          stem.masterGain.gain.setValueAtTime(0.0001, now);
+        } catch (_) { /* ignore */ }
+      }
+      if (stem.el) {
+        stem.el.volume = 0;
+        safePauseEl(stem.el);
+        try { stem.el.currentTime = 0; } catch (_) { /* ignore */ }
+      }
+      if (stem.elB) {
+        stem.elB.volume = 0;
+        safePauseEl(stem.elB);
+        try { stem.elB.currentTime = 0; } catch (_) { /* ignore */ }
+      }
+    }
+    if (schedulerTimerId !== null && typeof clearInterval === 'function') {
+      clearInterval(schedulerTimerId);
+      schedulerTimerId = null;
+    }
+  }
+
+  function playDecreeSfx(name) {
+    const key = DECREE_SFX_ALIASES[name];
+    if (!key || muted || ambVol <= 0 || !unlocked) return false;
+    const pool = assets.decreeSfx[key];
+    if (!pool || pool.broken) return false;
+    const vol = Math.min(1, quadGain(ambVol) * 0.90);
+    if (vol <= 0) return false;
+
+    // Path A: Web Audio one-shot buffer source (overlap-safe for rapid back-to-back clicks)
+    if (pool.buffer && audioCtx && typeof audioCtx.createBufferSource === 'function') {
+      resumeAudioContextIfUnlocked();
+      try {
+        const srcNode = audioCtx.createBufferSource();
+        srcNode.buffer = pool.buffer;
+        srcNode.loop = false;
+        const g = audioCtx.createGain();
+        g.gain.value = vol;
+        srcNode.connect(g);
+        g.connect(audioCtx.destination);
+        srcNode.onended = () => {
+          try { srcNode.disconnect(); } catch (_) { /* ignore */ }
+          try { g.disconnect(); } catch (_) { /* ignore */ }
+        };
+        srcNode.start(0);
+        lastPlayedDecree = { key, src: pool.src, playCount: lastPlayedDecree.playCount + 1 };
+        return true;
+      } catch (_) { /* fall through to HTML5 pool */ }
+    }
+
+    // Path B: Pooled HTMLAudioElement fallback (file:// or pre-decode)
+    if (!pool.els || pool.els.length === 0) return false;
+    const el = pool.els[pool.cursor % pool.els.length];
+    pool.cursor = (pool.cursor + 1) % pool.els.length;
+    el.loop = false;
+    el.volume = vol;
+    try { el.currentTime = 0; } catch (_) { /* ignore */ }
+    safePlayEl(el);
+    lastPlayedDecree = { key, src: pool.src, playCount: lastPlayedDecree.playCount + 1 };
+    return true;
   }
 
   function playStinger(name) {
@@ -1013,6 +1201,12 @@
 
   function playUiSfx(kind) {
     if (!kind || muted || ambVol <= 0) return false;
+    if (DECREE_SFX_ALIASES[kind]) {
+      if (!unlocked) return false;
+      if (playDecreeSfx(kind)) return true;
+      const dPool = assets.decreeSfx[DECREE_SFX_ALIASES[kind]];
+      if (dPool && !dPool.broken) return false;
+    }
     const ctx = ensureAudioContext();
     if (ctx && ctx.state === 'suspended' && unlocked) {
       resumeAudioContextIfUnlocked();
@@ -1134,10 +1328,14 @@
     updateAmbience,
     playStinger,
     playUiSfx,
+    playDecreeSfx,
+    resetAmbience,
     syncUI,
     _analyzeBufferLoopBounds: analyzeBufferLoopBounds,
     _tickSchedulerForTest: tickBackgroundScheduler,
     _getStemForTest: (k) => assets.stems[k] || null,
+    _getDecreePoolForTest: (k) => assets.decreeSfx[DECREE_SFX_ALIASES[k] || k] || null,
+    _getLastDecreeForTest: () => ({ ...lastPlayedDecree }),
     _unlockForTest: () => {
       unlocked = true;
       ensureAudioContext();

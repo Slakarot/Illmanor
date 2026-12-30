@@ -2011,7 +2011,23 @@
     if (bestDist <= 1) {
       const tp = world.grid[bestY][bestX].type;
       const bIdx = bestY * W + bestX;
-      const wasCobble = tp === T.COBBLE_ROAD || (world.roadGrid && world.roadGrid[bIdx] === 2);
+      // v3.3.3: Never delete a Morgue Slab while a corpse rests on it
+      if (tp === T.MORGUE_SLAB && world.grid[bestY][bestX].morgueBody) {
+        if (world.clearSingleClearMark) world.clearSingleClearMark(bestX, bestY);
+        else if (world.clearGrid && world.clearGrid[bIdx] === 1) {
+          world.clearGrid[bIdx] = 0;
+          world._clearTileCount = Math.max(0, (world._clearTileCount || 0) - 1);
+          if (world._zoneCounts) world._zoneCounts.clear = Math.max(0, (world._zoneCounts.clear || 0) - 1);
+          world._zoneOverlayDirty = true;
+        }
+        return false;
+      }
+      const wasMorgueSlab = (tp === T.MORGUE_SLAB);
+      const slabWasIndoors = wasMorgueSlab && Boolean(world.grid[bestY][bestX].isIndoors);
+      const slabPrevRoomId = wasMorgueSlab ? (world.grid[bestY][bestX].roomId || 0) : 0;
+      const wasPlayerRoad = (tp === T.PACKED_ROAD || Boolean(tp && tp.isPlayerRoad));
+      const clearedPropId = wasPlayerRoad ? (world.grid[bestY][bestX].playerPropId || 0) : 0;
+      const wasCobble = tp === T.COBBLE_ROAD || wasPlayerRoad || (world.roadGrid && world.roadGrid[bIdx] === 2);
       const hadDecor = Boolean(world.seasonalDecorGrid && world.seasonalDecorGrid[bIdx] > 0);
       if (this.inventory) {
         if (tp === T.BERRY_BUSH) {
@@ -2019,9 +2035,9 @@
           if (remB > 0 && this.freeCarrySpace) {
             this.inventory.berries = (this.inventory.berries || 0) + Math.min(remB, this.freeCarrySpace());
           }
-        } else if (wasCobble || tp === T.STONE_WALL || tp === T.ASHLAR_WALL || tp === T.STONE_FLOOR ||
+        } else if (!wasPlayerRoad && (wasCobble || wasMorgueSlab || tp === T.STONE_WALL || tp === T.ASHLAR_WALL || tp === T.STONE_FLOOR ||
             tp === T.STONE_NODE || tp === T.IRON_ORE || tp === T.STONE_GRANARY ||
-            tp === T.STONE_BRAZIER || tp === T.HEARTH) {
+            tp === T.STONE_BRAZIER || tp === T.HEARTH)) {
           this.inventory.stone = Math.min(8, (this.inventory.stone || 0) + 1);
         } else if (tp === T.WOOD_WALL || tp === T.HARDWOOD_WALL || tp === T.WOOD_DOOR ||
                    tp === T.WOOD_FLOOR || tp === T.WOOD_CRATE || tp === T.TREE || tp === T.DRYING_RACK ||
@@ -2033,16 +2049,50 @@
       if (hadDecor && world.removeSeasonalDecorAt) {
         world.removeSeasonalDecorAt(bestX, bestY);
       }
+      if (wasPlayerRoad) {
+        if (clearedPropId > 0 && world.playerProps) {
+          for (let pi = world.playerProps.length - 1; pi >= 0; pi--) {
+            if (world.playerProps[pi] && world.playerProps[pi].id === clearedPropId) {
+              world.playerProps.splice(pi, 1);
+              break;
+            }
+          }
+        }
+        world.grid[bestY][bestX].playerPropId = 0;
+        world.grid[bestY][bestX].playerPropKind = '';
+        world._roadRev = (world._roadRev || 0) + 1;
+      }
+      if (wasMorgueSlab) {
+        const mt = world.grid[bestY][bestX];
+        mt.morgueOwnerId = 0;
+        mt.morgueOwnerName = '';
+        mt.morgueEstateId = 0;
+        mt.morgueAudit = null;
+        mt.orphanedSinceTick = 0;
+      }
       world.grid[bestY][bestX].isRoadDirt = false;
       world.grid[bestY][bestX].traffic = 0;
-      if (world.structureEstateGrid) world.structureEstateGrid[bIdx] = 0;
-      if (world.ruinEstateGrid) world.ruinEstateGrid[bIdx] = 0;
-      world.setTile(bestX, bestY, T.GRASS);
+      if (!(wasMorgueSlab && slabWasIndoors && slabPrevRoomId > 0)) {
+        if (world.structureEstateGrid) world.structureEstateGrid[bIdx] = 0;
+        if (world.ruinEstateGrid) world.ruinEstateGrid[bIdx] = 0;
+        world.setTile(bestX, bestY, T.GRASS);
+      } else {
+        world.setTile(bestX, bestY, T.WOOD_FLOOR, null, null, true);
+        const ft = world.grid[bestY][bestX];
+        ft.isIndoors = true;
+        ft.roomId = slabPrevRoomId;
+        ft.morgueOwnerId = 0;
+        ft.morgueOwnerName = '';
+        ft.morgueEstateId = 0;
+        ft.morgueAudit = null;
+        ft.orphanedSinceTick = 0;
+      }
       if (world.porchLanternGrid) world.porchLanternGrid[bIdx] = 0;
       if (world.roadGrid && world.roadGrid[bIdx] !== 0) {
         if (world.roadGrid[bIdx] === 1 && world.stats) world.stats.dirtPaths = Math.max(0, (world.stats.dirtPaths || 0) - 1);
         else if (world.roadGrid[bIdx] === 2 && world.stats) world.stats.cobbleRoads = Math.max(0, (world.stats.cobbleRoads || 0) - 1);
         world.roadGrid[bIdx] = 0;
+        world._roadRev = (world._roadRev || 0) + 1;
       }
       world.grid[bestY][bestX].isRoadDirt = false;
       world.grid[bestY][bestX].traffic = 0;

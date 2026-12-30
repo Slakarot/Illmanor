@@ -465,6 +465,19 @@ Sim.CALLINGS = {
     maxCap: 2,
     desc: 'Busks, juggles, and dances in the Town Plaza by day and the Mead Hall at night, boosting morale and easing brawls.'
   },
+  'Foreman': {
+    id: 'Foreman',
+    displayName: 'Foreman',
+    shortPlural: 'Foremen',
+    color: '#f59e0b',
+    rumorSuspMod: 1.0,
+    tribunalWeight: 1.15,
+    capRatio: 0.05,
+    minCap: 0,
+    maxCap: 1,
+    milestoneGated: true,
+    desc: 'Patrols depots, stone/wood yards, and active civic sites, issuing industry directives (2.5× worker priority) without hauling directly.'
+  },
   'Drifter': {
     id: 'Drifter',
     displayName: 'Drifter',

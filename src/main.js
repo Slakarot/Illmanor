@@ -1892,9 +1892,66 @@ window.Sim = window.Sim || {};
     }
   });
 
+  const paintDrag = { active: false, tool: '', lastTx: -1, lastTy: -1 };
+  const paintLineBuf = [];
+  const tryPaintPlaceableAt = (tx, ty) => {
+    if (!App.world || !App.world.placePlayerProp || !paintDrag.tool) return;
+    if (tx === paintDrag.lastTx && ty === paintDrag.lastTy) return;
+    const prevX = paintDrag.lastTx;
+    const prevY = paintDrag.lastTy;
+    paintDrag.lastTx = tx;
+    paintDrag.lastTy = ty;
+    if (prevX >= 0 && prevY >= 0 && Sim.getBresenhamLineTiles) {
+      const pts = Sim.getBresenhamLineTiles(prevX, prevY, tx, ty, paintLineBuf);
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        if (!App.world.inBounds(p.x, p.y)) continue;
+        const placed = App.world.placePlayerProp(paintDrag.tool, p.x, p.y, App.npcs, App.addLog);
+        if (placed && paintDrag.tool !== 'player_road' && App.triggerPropPlacementFeedback) {
+          App.triggerPropPlacementFeedback(placed, 0);
+        }
+        if (placed && !App.inMainMenu && Sim.Tutorial && Sim.Tutorial.onAction) {
+          Sim.Tutorial.onAction('place_prop', { kind: paintDrag.tool });
+        }
+      }
+    } else {
+      const placed = App.world.placePlayerProp(paintDrag.tool, tx, ty, App.npcs, App.addLog);
+      if (placed && paintDrag.tool !== 'player_road' && App.triggerPropPlacementFeedback) {
+        App.triggerPropPlacementFeedback(placed, 0);
+      }
+      if (placed && !App.inMainMenu && Sim.Tutorial && Sim.Tutorial.onAction) {
+        Sim.Tutorial.onAction('place_prop', { kind: paintDrag.tool });
+      }
+    }
+  };
+
   canvas.addEventListener('mousedown', (e) => {
     if (App.inMainMenu) return;
     dragState.suppressClick = false;
+    if (paintDrag.active && e.button === 2) {
+      e.preventDefault();
+      paintDrag.active = false;
+      paintDrag.tool = '';
+      paintDrag.lastTx = -1;
+      paintDrag.lastTy = -1;
+      dragState.suppressClick = true;
+      return;
+    }
+    if (e.button === 0 && !App.dvrMode && App.world &&
+        (App.placementTool === 'player_road' || App.placementTool === 'decor_fence')) {
+      const pt = screenToWorld(e.clientX, e.clientY);
+      if (pt) {
+        e.preventDefault();
+        dragState.suppressClick = true;
+        paintDrag.active = true;
+        paintDrag.tool = App.placementTool;
+        paintDrag.lastTx = -1;
+        paintDrag.lastTy = -1;
+        tryPaintPlaceableAt(pt.tx, pt.ty);
+        if (App.syncPlacementToolbarUi) App.syncPlacementToolbarUi();
+        return;
+      }
+    }
     if (App.zoneDrag && App.zoneDrag.active && App.zoneDrag.button === 0 && e.button === 2) {
       e.preventDefault();
       App.cancelZoneDrag();
@@ -1958,6 +2015,11 @@ window.Sim = window.Sim || {};
       }
     });
     window.addEventListener('mousemove', (e) => {
+      if (paintDrag.active && App.world && App.placementTool === paintDrag.tool) {
+        const pt = screenToWorld(e.clientX, e.clientY);
+        if (pt) tryPaintPlaceableAt(pt.tx, pt.ty);
+        return;
+      }
       if (App.zoneDrag && App.zoneDrag.active && App.world) {
         const pt = screenToWorld(e.clientX, e.clientY);
         if (pt) {
@@ -2027,6 +2089,13 @@ window.Sim = window.Sim || {};
       panKeys.right = false;
     };
     window.addEventListener('mouseup', (e) => {
+      if (paintDrag.active) {
+        paintDrag.active = false;
+        paintDrag.tool = '';
+        paintDrag.lastTx = -1;
+        paintDrag.lastTy = -1;
+        if (App.syncPlacementToolbarUi) App.syncPlacementToolbarUi();
+      }
       if (App.zoneDrag && App.zoneDrag.active && (!e || e.button === App.zoneDrag.button)) {
         const wasRightErase = Boolean(App.zoneDrag.eraseActive);
         const dragMode = App.zoneDrag.mode;
@@ -2038,6 +2107,10 @@ window.Sim = window.Sim || {};
       endCameraDrag(false);
     });
     window.addEventListener('blur', () => {
+      paintDrag.active = false;
+      paintDrag.tool = '';
+      paintDrag.lastTx = -1;
+      paintDrag.lastTy = -1;
       App.cancelZoneDrag();
       endCameraDrag(true);
     });

@@ -2740,6 +2740,7 @@ window.Sim = window.Sim || {};
         if (world.roomGrid && world.roomGrid[idx] > 0) return false;
         if (world.structureEstateGrid && world.structureEstateGrid[idx] > 0) return false;
         if (t.playerPropId > 0) return false;
+        if (world.isBridgeApproachTile && world.isBridgeApproachTile(x, y)) return false;
         if (world.isDoorwayThresholdTile && world.isDoorwayThresholdTile(x, y)) return false;
         if (!allowRoad && world.roadGrid && world.roadGrid[idx] > 0) return false;
         if (t.type !== T.GRASS && t.type !== T.DIRT && t.type !== T.ASH) return false;
@@ -2898,14 +2899,21 @@ window.Sim = window.Sim || {};
         world.countIndustrialWorkshops && world.countIndustrialWorkshops('smokehouse') === 0 &&
         world.isSmokehouseMature && world.isSmokehouseMature()
       );
-      if ((hwQuick < 2 || grQuick < 2) && !hasCraftZoneForSilo && !needsFirstSmokehouse) return false; // O(1) zero-cost early-game fast-exit
+      const needsMunicipalOffice = Boolean(
+        world.sectorManagers && (
+          (world.sectorManagers.industry > 0 && (!world.countIndustrialWorkshops || world.countIndustrialWorkshops('works_office') === 0)) ||
+          (world.sectorManagers.food > 0 && (!world.countIndustrialWorkshops || world.countIndustrialWorkshops('tally_house') === 0)) ||
+          (world.sectorManagers.security > 0 && (!world.countIndustrialWorkshops || world.countIndustrialWorkshops('watchhouse') === 0))
+        )
+      );
+      if ((hwQuick < 2 || grQuick < 2) && !hasCraftZoneForSilo && !needsFirstSmokehouse && !needsMunicipalOffice) return false; // O(1) zero-cost early-game fast-exit
 
       const defs = Sim.CONFIG && Sim.CONFIG.INDUSTRIAL_WORKSHOPS;
       if (!defs) return false;
       const prioritizeSmoke = preferKind === 'smokehouse' || this.calling === 'Provisioner' || needsFirstSmokehouse;
       const order = prioritizeSmoke
-        ? ['smokehouse', 'grain_silo', 'masons_yard', 'storehouse', 'foundry']
-        : ['grain_silo', 'masons_yard', 'smokehouse', 'storehouse', 'foundry'];
+        ? ['smokehouse', 'works_office', 'tally_house', 'watchhouse', 'grain_silo', 'masons_yard', 'storehouse', 'foundry']
+        : ['works_office', 'tally_house', 'watchhouse', 'grain_silo', 'masons_yard', 'smokehouse', 'storehouse', 'foundry'];
       const hasYard = Boolean(world.hasMasonsYard && world.hasMasonsYard());
       let availHw = -1;
       let availGr = -1;

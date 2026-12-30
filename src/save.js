@@ -123,7 +123,8 @@ window.Sim = window.Sim || {};
     'zoningOrdinanceActive', 'zoningOrdinanceCooldownUntilDay', 'surveyMode',
     'mootQuenchFlasks',
     'smiteCooldownUntil', 'coinTossCooldownUntil', '_nextDroppedCoinId', '_activeDroppedCoinCount',
-    '_nextIndustrialWorkshopId', 'frontierPurchasedCount', '_nextConstructionJobId', '_nextHunterComplaintId'
+    '_nextIndustrialWorkshopId', 'frontierPurchasedCount', '_nextConstructionJobId', '_nextHunterComplaintId',
+    'lowPopCaravanNextDay'
   ];
 
   const WORLD_STRUCTS = [
@@ -140,7 +141,8 @@ window.Sim = window.Sim || {};
     'lastZoningVote',
     'smiteStrikes', 'scorchMarks', 'droppedCoins', 'bushShakeCooldowns', 'playerDecrees',
     'industrialWorkshops', 'frontierChunks', 'civicMarksBreakdown', 'civicPetition', 'completedMilestones', 'establishedInstitutions',
-    'hunterComplaints'
+    'hunterComplaints',
+    'sectorManagers', 'sectorUnlocked', 'directives', 'sectorCaucuses'
   ];
 
   function extractTileExtras(t) {
@@ -424,6 +426,23 @@ window.Sim = window.Sim || {};
       ei.alchemistStationY = ei.alchemistStationY ?? -1;
     }
     if (world.rebuildUnlockedTileGrid) world.rebuildUnlockedTileGrid();
+    world.lowPopCaravanNextDay = wData.lowPopCaravanNextDay ?? 0;
+    if (!world.sectorManagers || typeof world.sectorManagers !== 'object') {
+      world.sectorManagers = { industry: 0, food: 0, security: 0 };
+    }
+    if (!world.sectorUnlocked || typeof world.sectorUnlocked !== 'object') {
+      world.sectorUnlocked = { industry: false, food: false, security: false };
+    }
+    if (!world.directives || typeof world.directives !== 'object') {
+      world.directives = {
+        industry: { task: '', expiresAt: 0, issuedBy: 0 },
+        food: { task: '', expiresAt: 0, issuedBy: 0 },
+        security: { task: '', expiresAt: 0, issuedBy: 0 }
+      };
+    }
+    if (!world.sectorCaucuses || typeof world.sectorCaucuses !== 'object') {
+      world.sectorCaucuses = { industry: null, food: null, security: null };
+    }
     world.frontierGroundsVoucher = wData.frontierGroundsVoucher ?? 0;
     world._dailyCraftMarks = wData._dailyCraftMarks ?? 0;
     world._dailyCraftMarksDay = wData._dailyCraftMarksDay ?? (world.day || 1);

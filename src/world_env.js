@@ -806,7 +806,8 @@ window.Sim = window.Sim || {};
       arsonCaseId: 0,
       causedDeath: false,
       extinguishedByWeather: false,
-      extinguishedByVillagers: false
+      extinguishedByVillagers: false,
+      villageNotified: Boolean(!this.isTileUnlocked || (this.inBounds(x, y) && !this.grid[y][x].frontierLocked && this.isTileUnlocked(x, y)))
     };
     this.activeBlazes.push(blaze);
     return blaze;
@@ -1078,8 +1079,9 @@ window.Sim = window.Sim || {};
     // v2.8.2: Hard Stone Firebreaks (Cobble Roads, Stone Walls, etc.) & damp quenched tiles cannot ignite!
     if (this.isHardFirebreakTile(tile.type)) return null;
     if (this.fireDampGrid && this.fireDampGrid[cellIdx] > 0) return null;
+    const isLockedFrontier = Boolean(tile.frontierLocked || (this.isTileUnlocked && !this.isTileUnlocked(x, y)));
     const smolderGrace = (Sim.CONFIG && Sim.CONFIG.FIRE_SMOLDER_TICKS) ? Sim.CONFIG.FIRE_SMOLDER_TICKS : 75;
-    if (this.boardingHalls && this.boardingHalls.length > 0) {
+    if (!isLockedFrontier && this.boardingHalls && this.boardingHalls.length > 0) {
       const fEid = this.structureEstateGrid ? (this.structureEstateGrid[y * this.w + x] || 0) : 0;
       for (let bi = 0; bi < this.boardingHalls.length; bi++) {
         const bh = this.boardingHalls[bi];
@@ -1104,12 +1106,36 @@ window.Sim = window.Sim || {};
         parentBlaze.burnedTiles++;
         parentBlaze.lastX = x;
         parentBlaze.lastY = y;
-        this.handleBlazeTileImpact(parentBlaze, x, y, false);
+        if (!isLockedFrontier) {
+          if (parentBlaze.villageNotified === false) {
+            parentBlaze.villageNotified = true;
+            if (Sim.Logger) {
+              Sim.Logger.record('FIRE_ORIGIN', `Fire spread across frontier border into village territory at (${x},${y})`, {
+                cause: parentBlaze.cause || 'spread',
+                blazeId: parentBlaze.id,
+                tileType: tile.type.name,
+                pos: [x, y]
+              }, this);
+            }
+            const emitLog = typeof log === 'function' ? log : this.log;
+            if (emitLog) {
+              emitLog(
+                `\uD83D\uDD25 WILDFIRE! Fire spread from the frontier into village territory at (${x},${y})!`,
+                'drama',
+                { pos: [x, y] }
+              );
+            }
+          }
+          this.handleBlazeTileImpact(parentBlaze, x, y, false);
+        }
         return parentBlaze;
       }
       // No active parent blaze found -> fall through to explicit 'ember' origin so Tile #1 ALWAYS logs!
       cause = 'ember';
     }
+
+    // v3.3.3: Never spawn stray-ember, drought-wildfire, or arson/pyre ignitions or notifications inside locked frontier chunks
+    if (isLockedFrontier) return null;
 
     // 2. Natural Drought Wildfire (STRICTLY forbidden outside active Drought weather!)
     if (cause === 'drought') {
@@ -1353,6 +1379,7 @@ window.Sim = window.Sim || {};
       const ty = 2 + Math.floor(Math.random() * (this.h - 4));
       const t = this.grid[ty][tx];
       if (t.isIndoors || t.onFire) continue;
+      if (t.frontierLocked || (this.isTileUnlocked && !this.isTileUnlocked(tx, ty))) continue;
       if (t.type !== T.GRASS && t.type !== T.TREE && t.type !== T.BERRY_BUSH) continue;
       if (t.moisture > 0.20) continue;
       this._droughtFireCooldown = 850;
@@ -1369,7 +1396,7 @@ window.Sim = window.Sim || {};
       if (b.activeBurningTiles > 0) continue;
       this.activeBlazes.splice(i, 1);
 
-      if (b.burnedTiles >= 8) {
+      if (b.burnedTiles >= 8 && b.villageNotified !== false) {
         const cat = b.cause === 'arson' ? 'crime' : 'drama';
         const kindTag = b.cause === 'arson' ? 'arson ' : '';
         if (b.extinguishedByWeather || this.weather === 'Rain' || this.weather === 'Snow') {
@@ -1858,7 +1885,8 @@ window.Sim = window.Sim || {};
                 }
               }
             }
-            if (!sawAnyFire && !tile.isIndoors) canIgnite = true;
+            const lockedF = Boolean(tile.frontierLocked || (this.isTileUnlocked && !this.isTileUnlocked(x, y)));
+            if (!sawAnyFire && !tile.isIndoors && !lockedF) canIgnite = true;
             if (canIgnite) {
               this.igniteTile(x, y, 'spread', null);
               if (isWoodenStruct) {

@@ -333,6 +333,16 @@ Sim.World = class World {
     // v2.9.0: Tier 2 Industrial Quarter multi-tile workshops
     this.industrialWorkshops = [];
     this._nextIndustrialWorkshopId = 1;
+    // v3.4.0: Milestone-gated Sector Managers, Directives, Office Caucuses & Low-Pop Caravan
+    this.sectorManagers = { industry: 0, food: 0, security: 0 };
+    this.sectorUnlocked = { industry: false, food: false, security: false };
+    this.directives = {
+      industry: { task: '', expiresAt: 0, issuedBy: 0 },
+      food: { task: '', expiresAt: 0, issuedBy: 0 },
+      security: { task: '', expiresAt: 0, issuedBy: 0 }
+    };
+    this.sectorCaucuses = { industry: null, food: null, security: null };
+    this.lowPopCaravanNextDay = 0;
     this.seasonalDecor = [];
     this._nextSeasonalDecorId = 1;
     this.seasonalDecorGrid = new Int16Array(maxCells);
@@ -1378,15 +1388,13 @@ Sim.World = class World {
 
     // Clean or transfer specialist prop & storage ownership fields via O(K) registries
     const replacementOwner = heirId > 0 ? heirId : 0;
-    if (this._morgueSlabs) {
-      for (let i = 0; i < this._morgueSlabs.length; i++) {
-        const p = this._morgueSlabs[i];
-        const t = this.inBounds(p.x, p.y) ? this.grid[p.y][p.x] : null;
-        if (t && t.morgueOwnerId === npcId) {
-          t.morgueOwnerId = replacementOwner;
-          if (!replacementOwner && !t.orphanedSinceTick) t.orphanedSinceTick = this.tickCount;
-        }
-      }
+    // v3.3.3: Never hand Morgue Slab ownership to a non-Gravetender heir; release claims for a successor Undertaker
+    if (this.releaseUndertakerClaims) {
+      this.releaseUndertakerClaims(npcId, list);
+    }
+    // v3.4.0: Trigger Office Caucus if a sector manager dies or is exiled
+    if (this.onSectorManagerLost) {
+      this.onSectorManagerLost(npcId, list, this.log);
     }
     if (this._armoryRacks) {
       for (let i = 0; i < this._armoryRacks.length; i++) {
@@ -3542,6 +3550,8 @@ Sim.World = class World {
       if (this.evaluateCivicPetition) this.evaluateCivicPetition(this._npcsRef, this.log);
       if (this.evaluateCivicMilestones) this.evaluateCivicMilestones(this._npcsRef, this.log);
       if (this.evaluateSpecialistSuccession) this.evaluateSpecialistSuccession(this._npcsRef, this.log);
+      if (this.evaluateSectorManagers) this.evaluateSectorManagers(this._npcsRef, this.log);
+      if (this.evaluateLowPopCaravan) this.evaluateLowPopCaravan(this._npcsRef, this.log);
       if (Sim.Logger && this._npcsRef) {
         Sim.Logger.recordDailySnapshot(this, this._npcsRef);
       }
@@ -3566,6 +3576,15 @@ Sim.World = class World {
     if ((this.tickCount % 70 === 0) && this._npcsRef) {
       this.evaluateEmergentClans(this._npcsRef, this.log);
       this.stepCouncilDecrees(this._npcsRef, this.log);
+    }
+    if ((this.tickCount % 100 === 0) && this._npcsRef && this.evaluateSectorDirectives) {
+      this.evaluateSectorDirectives(this._npcsRef, this.log);
+    }
+    if ((this.tickCount % 120 === 0) && this._npcsRef && this.evaluateSectorManagers) {
+      this.evaluateSectorManagers(this._npcsRef, this.log);
+    }
+    if (this.sectorCaucuses && this._npcsRef && this.stepSectorCaucuses) {
+      this.stepSectorCaucuses(this._npcsRef, this.log);
     }
     if ((this.tickCount % 90 === 0) && this._npcsRef) {
       this.stepSocieties(this._npcsRef, this.log);
@@ -4296,6 +4315,89 @@ Sim.World = class World {
     const dueEmergency = this.day >= 6 && pyr.alive <= 8 && this.day >= (this._lastMigrationDay || -99) + 5;
     if (!dueRegular && !dueEmergency) return false;
     return this.openCrossroadsEvent(roster, log);
+  }
+
+  // v3.4.0: Low-Pop Traveling Commonfolk Caravan (4-6 settlers, <= 18 pop or < 35% MAX_POP, 25-30d cooldown, ~9%/day)
+  canTriggerLowPopCaravan(npcs = null) {
+    if (this.surveyMode) return false;
+    if (this.crossroads && this.crossroads.active) return false;
+    const roster = npcs || this._npcsRef;
+    if (!roster) return false;
+    const pyr = this.getPopulationPyramid(roster);
+    const maxPop = Sim.CONFIG.MAX_POP || 60;
+    const threshold = Math.min(18, Math.floor(maxPop * 0.35));
+    if (pyr.alive > threshold) return false;
+    return (this.day || 1) >= (this.lowPopCaravanNextDay || 0);
+  }
+
+  evaluateLowPopCaravan(npcs = null, log = null, forceOpen = false) {
+    const roster = npcs || this._npcsRef;
+    if (!this.canTriggerLowPopCaravan(roster)) return false;
+    if (!forceOpen && Math.random() >= 0.09) return false;
+    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    const count = 4 + Math.floor(Math.random() * 3); // 4..6 Commonfolk
+    const mildPool = (Sim.CONFIG && Sim.CONFIG.COMMONFOLK_MILD_TRAITS) || ['stoic', 'caretaker', 'peacemaker', 'fleet_footed', 'gossip', 'glutton', 'ascetic', 'frostborn', 'smokemaster', 'festive'];
+    const takenNames = [];
+    const travelers = [];
+    for (let i = 0; i < count; i++) {
+      const traits = [];
+      if (Math.random() < 0.32) traits.push('festive');
+      else if (Math.random() < 0.75) traits.push(pick(mildPool));
+      travelers.push(this._buildCrossroadsTraveler(roster, takenNames, {
+        isCommonfolk: true,
+        preferredCalling: 'Villager',
+        aspiringGenius: '',
+        traits,
+        maskedTraitIndex: -1,
+        revealedBy: '',
+        scoutName: '',
+        isFounderOrMigrant: false
+      }));
+    }
+    const band = {
+      id: `low_pop_caravan_${count}`,
+      kind: 'clean',
+      title: 'Traveling Commonfolk Caravan',
+      subtitle: 'A large wagon train of honest hands arriving to revive a struggling valley.',
+      riskTag: 'Clean',
+      darkCount: 0,
+      marksPayout: 0,
+      supplies: { rations: 4, wood: 6, stone: 4 },
+      supplyLabel: '4 Rations, 6 Wood, 4 Stone',
+      travelers
+    };
+    if (!this.crossroads) this.crossroads = this.createDefaultCrossroads();
+    const cr = this.crossroads;
+    const entry = this.pickCrossroadsEntryTile();
+    cr.active = true;
+    cr.eventId = (cr.eventId || 0) + 1;
+    cr.openedDay = this.day;
+    cr.openedTick = this.tickCount;
+    cr.entryX = entry.x;
+    cr.entryY = entry.y;
+    cr.autoChoiceIndex = 0;
+    cr.totalSec = 20;
+    cr.remainingSec = 20;
+    cr.scoutedBy = '';
+    cr.scoutName = '';
+    cr.bands = [band];
+    this.lowPopCaravanNextDay = (this.day || 1) + 25 + Math.floor(Math.random() * 6);
+    const emitLog = (typeof log === 'function') ? log : this.log;
+    if (emitLog) {
+      emitLog(`CARAVAN ARRIVES: A Traveling Commonfolk Caravan of ${count} settlers reached the Valley Gate at (${entry.x},${entry.y})!`, 'life', { pos: [entry.x, entry.y] });
+    }
+    if (Sim.Logger) {
+      Sim.Logger.record('MIGRATION', `Low-pop Commonfolk caravan (${count} settlers) opened at (${entry.x},${entry.y})`, {
+        subtype: 'low_pop_caravan',
+        count,
+        cooldownUntilDay: this.lowPopCaravanNextDay,
+        entryPos: [entry.x, entry.y]
+      }, this);
+    }
+    if (this.isHeadlessCrossroadsEnv() && !forceOpen) {
+      this.resolveCrossroads(0, roster, log, true);
+    }
+    return true;
   }
 
   getPopulationPyramid(npcs = null) {

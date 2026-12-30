@@ -1626,6 +1626,42 @@ window.Sim = window.Sim || {};
             tctx.fillStyle = 'rgba(6, 4, 3, 0.10)';
             tctx.fillRect(px + S - 2, py, 1, S);
           }
+        } else if (tp === T.PACKED_ROAD) {
+          // v3.3.2: Player-placed stone-edged packed footpath (connects cleanly to cobble, dirt paths, bridges, doors & gates)
+          tctx.drawImage(atlasCanvas, variant * S, ATLAS_ROW.GRASS * S, S, S, px, py, S, S);
+          const isPathJoin = (tx, ty) => {
+            if (tx < 0 || ty < 0 || tx >= W || ty >= App.world.h) return false;
+            const nt = App.world.grid[ty][tx].type;
+            const nr = App.world.roadGrid ? App.world.roadGrid[ty * W + tx] : 0;
+            return nt === T.PACKED_ROAD || nt === T.COBBLE_ROAD || nt === T.WOOD_GATE || nr > 0 || Sim.isAnyDoorTile(nt) || nt === T.WOOD_BRIDGE || nt === T.STONE_BRIDGE;
+          };
+          const pN = isPathJoin(x, y - 1);
+          const pS = isPathJoin(x, y + 1);
+          const pW = isPathJoin(x - 1, y);
+          const pE = isPathJoin(x + 1, y);
+          const padL = pW ? 0 : 2;
+          const padR = pE ? 0 : 2;
+          const padT = pN ? 0 : 2;
+          const padB = pS ? 0 : 2;
+          const pw = S - padL - padR;
+          const ph = S - padT - padB;
+          const rx0 = px + padL;
+          const ry0 = py + padT;
+          // Recessed earth verge
+          tctx.fillStyle = 'rgba(42, 32, 22, 0.72)';
+          tctx.fillRect(rx0, ry0, pw, ph);
+          // Warm packed gravel/ochre path bed
+          tctx.fillStyle = '#9a805e';
+          tctx.fillRect(rx0 + (pW ? 0 : 1), ry0 + (pN ? 0 : 1), Math.max(2, pw - (pW ? 0 : 1) - (pE ? 0 : 1)), Math.max(2, ph - (pN ? 0 : 1) - (pS ? 0 : 1)));
+          // Subtle inner stone pebbles & curb dashes along exposed edges
+          tctx.fillStyle = '#b49d7c';
+          tctx.fillRect(rx0 + 2 + (h % Math.max(1, pw - 5)), ry0 + 2 + ((h >>> 3) % Math.max(1, ph - 4)), 2, 1);
+          tctx.fillRect(rx0 + 1 + ((h >>> 5) % Math.max(1, pw - 4)), ry0 + 1 + ((h >>> 8) % Math.max(1, ph - 3)), 2, 1);
+          tctx.fillStyle = '#736555';
+          if (!pN) { tctx.fillRect(rx0 + 1, ry0, 3, 1); tctx.fillRect(rx0 + pw - 4, ry0, 3, 1); }
+          if (!pS) { tctx.fillRect(rx0 + 2, ry0 + ph - 1, 3, 1); tctx.fillRect(rx0 + pw - 5, ry0 + ph - 1, 3, 1); }
+          if (!pW) { tctx.fillRect(rx0, ry0 + 2, 1, 3); tctx.fillRect(rx0, ry0 + ph - 4, 1, 3); }
+          if (!pE) { tctx.fillRect(rx0 + pw - 1, ry0 + 1, 1, 3); tctx.fillRect(rx0 + pw - 1, ry0 + ph - 5, 1, 3); }
         } else if (tp === T.COBBLE_ROAD || roadKind === 2) {
           // v1.2.0 / Vis Pass 1: Smooth beveled cobble road with weathered curb edges over grass/dirt verge
           tctx.drawImage(atlasCanvas, variant * S, ATLAS_ROW.GRASS * S, S, S, px, py, S, S);
@@ -1633,7 +1669,7 @@ window.Sim = window.Sim || {};
             if (tx < 0 || ty < 0 || tx >= W || ty >= App.world.h) return false;
             const nt = App.world.grid[ty][tx].type;
             const nr = App.world.roadGrid ? App.world.roadGrid[ty * W + tx] : 0;
-            return nt === T.COBBLE_ROAD || nr > 0 || Sim.isAnyDoorTile(nt) || nt === T.WOOD_BRIDGE || nt === T.STONE_BRIDGE;
+            return nt === T.COBBLE_ROAD || nt === T.PACKED_ROAD || nt === T.WOOD_GATE || nr > 0 || Sim.isAnyDoorTile(nt) || nt === T.WOOD_BRIDGE || nt === T.STONE_BRIDGE;
           };
           const cN = isRoadJoin(x, y - 1);
           const cS = isRoadJoin(x, y + 1);
@@ -1783,7 +1819,7 @@ window.Sim = window.Sim || {};
               if (tx < 0 || ty < 0 || tx >= W || ty >= App.world.h) return false;
               const nt = App.world.grid[ty][tx].type;
               const nr = App.world.roadGrid ? App.world.roadGrid[ty * W + tx] : 0;
-              return nt === T.COBBLE_ROAD || nr > 0 || Sim.isAnyDoorTile(nt) || nt === T.WOOD_BRIDGE || nt === T.STONE_BRIDGE;
+              return nt === T.COBBLE_ROAD || nt === T.PACKED_ROAD || nt === T.WOOD_GATE || nr > 0 || Sim.isAnyDoorTile(nt) || nt === T.WOOD_BRIDGE || nt === T.STONE_BRIDGE;
             };
             const lN = isLaneJoin(x, y - 1);
             const lS = isLaneJoin(x, y + 1);
@@ -3316,17 +3352,31 @@ window.Sim = window.Sim || {};
             }
           }
         } else if (tp === T.WOOD_CRATE && tile.storage) {
-          if (tile.storage.berries > 0) {
-            ctx.fillStyle = '#e11d48';
-            ctx.fillRect(px + 4, py + 4, 3, 2);
-          }
-          if (tile.storage.rations > 0) {
-            ctx.fillStyle = '#d97706';
-            ctx.fillRect(px + 9, py + 4, 3, 2);
-          }
-          if (tile.storage.wood + tile.storage.stone > 0) {
-            ctx.fillStyle = '#94a3b8';
-            ctx.fillRect(px + 6, py + 8, 4, 2);
+          // v3.4.0: 4-tier visual material store rendering (0=empty, 1=low 1-25%, 2=med 26-70%, 3=full 71%+)
+          const cUsed = App.world.getStorageUsed ? App.world.getStorageUsed(tile.storage) : ((tile.storage.berries || 0) + (tile.storage.rations || 0) + (tile.storage.wood || 0) + (tile.storage.stone || 0));
+          const cCap = T.WOOD_CRATE.cap || 24;
+          const cTier = Sim.getVisualStoreFillTier ? Sim.getVisualStoreFillTier(cUsed, cCap) : (cUsed > 0 ? 1 : 0);
+          if (cTier >= 1) {
+            if (tile.storage.wood > 0) {
+              ctx.fillStyle = '#78350f';
+              ctx.fillRect(px + 3, py + 9, cTier >= 3 ? 10 : (cTier === 2 ? 8 : 5), 2);
+              if (cTier >= 2) { ctx.fillStyle = '#92400e'; ctx.fillRect(px + 3, py + 6, cTier >= 3 ? 10 : 7, 2); }
+              if (cTier >= 3) { ctx.fillStyle = '#b45309'; ctx.fillRect(px + 4, py + 3, 8, 2); }
+            }
+            if (tile.storage.stone > 0) {
+              ctx.fillStyle = '#64748b';
+              ctx.fillRect(px + 4, py + 8, cTier >= 2 ? 8 : 4, 3);
+              if (cTier >= 2) { ctx.fillStyle = '#94a3b8'; ctx.fillRect(px + 5, py + 5, cTier >= 3 ? 7 : 5, 3); }
+              if (cTier >= 3) { ctx.fillStyle = '#cbd5e1'; ctx.fillRect(px + 6, py + 3, 5, 2); }
+            }
+            if (tile.storage.berries > 0) {
+              ctx.fillStyle = '#e11d48';
+              ctx.fillRect(px + 4, py + 4, cTier >= 2 ? 4 : 3, 2);
+            }
+            if (tile.storage.rations > 0) {
+              ctx.fillStyle = '#d97706';
+              ctx.fillRect(px + 9, py + 4, cTier >= 2 ? 4 : 3, 2);
+            }
           }
         } else if (tp === T.DRYING_RACK && tile.storage) {
           if (tile.storage.berries > 0) {
@@ -3344,10 +3394,16 @@ window.Sim = window.Sim || {};
           }
         } else if (tp === T.STONE_GRANARY && tile.storage) {
           const used = App.world.getStorageUsed ? App.world.getStorageUsed(tile.storage) : (tile.storage.berries + tile.storage.rations + tile.storage.wood + tile.storage.stone);
-          if (used > 0) {
+          const gTier = Sim.getVisualStoreFillTier ? Sim.getVisualStoreFillTier(used, T.STONE_GRANARY.cap) : (used > 0 ? 1 : 0);
+          if (gTier >= 1) {
             const fillW = Math.max(2, Math.min(S - 4, Math.round((used / T.STONE_GRANARY.cap) * (S - 4))));
             ctx.fillStyle = (tile.storage.smokedMeat || 0) > 0 ? '#f87171' : ((tile.storage.grain || 0) > 0 ? '#facc15' : (tile.storage.rations > 0 ? '#d97706' : '#16a34a'));
             ctx.fillRect(px + 2, py + S - 3, fillW, 1.5);
+            // Tiered top crate/sack mounds for instant visual readability
+            ctx.fillStyle = '#a16207';
+            ctx.fillRect(px + 3, py + 9, gTier >= 2 ? 10 : 5, 2);
+            if (gTier >= 2) { ctx.fillStyle = '#d97706'; ctx.fillRect(px + 4, py + 6, gTier >= 3 ? 8 : 6, 2); }
+            if (gTier >= 3) { ctx.fillStyle = '#facc15'; ctx.fillRect(px + 5, py + 3, 6, 2); }
           }
         } else if (tp === T.BERRY_BUSH && tile.berries > 0) {
           ctx.fillStyle = '#e11d48';

@@ -1220,7 +1220,7 @@ window.Sim = window.Sim || {};
         const tile = row[x];
         const rKind = this.roadGrid[idx];
 
-        if (tile.type === T.COBBLE_ROAD) {
+        if (tile.type === T.COBBLE_ROAD || tile.type === T.PACKED_ROAD) {
           if (rKind !== 2) this.roadGrid[idx] = 2;
           tile.isRoadDirt = false;
           cobbleCount++;
@@ -1613,6 +1613,94 @@ window.Sim = window.Sim || {};
     return firstIntact;
   },
 
+  // v3.3.3: Release an Undertaker's morgue slab ownership and corpse claims on death, exile, imprisonment, or loss of calling
+  releaseUndertakerClaims(npcId, roster = null) {
+    if (!npcId || npcId <= 0) return;
+    const T = Sim.CONFIG.TILES;
+    const list = roster || this._npcsRef || [];
+    if (this._morgueSlabs) {
+      for (let i = 0; i < this._morgueSlabs.length; i++) {
+        const sl = this._morgueSlabs[i];
+        if (!sl || !this.inBounds(sl.x, sl.y)) continue;
+        const t = this.grid[sl.y][sl.x];
+        if (!t || t.type !== T.MORGUE_SLAB) continue;
+        if (t.morgueOwnerId === npcId) {
+          t.morgueOwnerId = 0;
+          t.morgueOwnerName = '';
+          if (!t.orphanedSinceTick) t.orphanedSinceTick = this.tickCount;
+          if (t.morgueBody) {
+            t.morgueBody.claimedById = 0;
+            const linkedCs = (t.morgueBody.caseId > 0 && this.getCorpseRecordByCaseId)
+              ? this.getCorpseRecordByCaseId(t.morgueBody.caseId)
+              : (this.getCorpseRecordByName ? this.getCorpseRecordByName(t.morgueBody.victimName) : null);
+            if (linkedCs && linkedCs.custodyStage !== 'buried') {
+              if (linkedCs.carrierId === npcId) linkedCs.carrierId = 0;
+              if (linkedCs.claimedByGravetenderId === npcId) linkedCs.claimedByGravetenderId = 0;
+            }
+          }
+        } else if (t.morgueBody && t.morgueBody.claimedById === npcId) {
+          t.morgueBody.claimedById = 0;
+        }
+      }
+    }
+    if (this.crimeScenes) {
+      for (let i = 0; i < this.crimeScenes.length; i++) {
+        const cs = this.crimeScenes[i];
+        if (!cs) continue;
+        if (cs.claimedByGravetenderId === npcId) cs.claimedByGravetenderId = 0;
+        if (cs.carrierId === npcId && cs.custodyStage !== 'buried') {
+          cs.carrierId = 0;
+          if (cs.custodyStage === 'in_transit') {
+            cs.bodyRemoved = false;
+            cs.custodyStage = 'awaiting_pickup';
+          }
+        }
+      }
+    }
+    const npcRef = (npcId - 1 >= 0 && list[npcId - 1]) ? list[npcId - 1] : null;
+    if (npcRef) {
+      npcRef.burialTaskLock = null;
+      npcRef._corpsePickupTargetId = 0;
+    }
+  },
+
+  // v3.3.3: Locate any unlocked, non-burning Morgue Slab holding a corpse left behind by an inactive/missing Undertaker
+  findUnclaimedOccupiedMorgueSlab(npc, npcs = null) {
+    if (!this._morgueSlabs || this._morgueSlabs.length === 0) return null;
+    const T = Sim.CONFIG.TILES;
+    const npcId = npc ? (npc.id || 0) : 0;
+    const nx = npc ? (npc.x | 0) : 0;
+    const ny = npc ? (npc.y | 0) : 0;
+    const roster = npcs || this._npcsRef || [];
+    let best = null;
+    let bestDist = 999999;
+    for (let i = 0; i < this._morgueSlabs.length; i++) {
+      const sl = this._morgueSlabs[i];
+      if (!sl || !this.inBounds(sl.x, sl.y)) continue;
+      const t = this.grid[sl.y][sl.x];
+      if (!t || t.type !== T.MORGUE_SLAB || t.onFire || !t.morgueBody) continue;
+      if (t.frontierLocked || (this.isTileUnlocked && !this.isTileUnlocked(sl.x, sl.y))) continue;
+      const ownerActive = Boolean(t.morgueOwnerId > 0 && t.morgueOwnerId !== npcId && this.isSpecialistPropOwnerActive(T.MORGUE_SLAB, t.morgueOwnerId));
+      if (ownerActive) continue;
+      let lockedByOther = false;
+      for (let j = 0; j < roster.length; j++) {
+        const o = roster[j];
+        if (!o || o.id === npcId || !o.alive || o.isOffMap || o.isExiled || o.isImprisoned || o.calling !== 'Gravetender') continue;
+        if (o.burialTaskLock && o.burialTaskLock.type === 'corpse' && o.burialTaskLock.x === sl.x && o.burialTaskLock.y === sl.y) {
+          lockedByOther = true;
+          break;
+        }
+      }
+      if (lockedByOther) continue;
+      const d = Math.abs(sl.x - nx) + Math.abs(sl.y - ny);
+      if (d < bestDist) {
+        bestDist = d;
+        best = { x: sl.x, y: sl.y, tile: t };
+      }
+    }
+    return best;
+  },
+
   findMorgueSlabForNpc(npc) {
     if (!this._morgueSlabs || this._morgueSlabs.length === 0) return null;
     const T = Sim.CONFIG.TILES;
@@ -1620,6 +1708,7 @@ window.Sim = window.Sim || {};
     const myEstId = (npc && npc.homeRoomId > 0 && this.getEstateIdForRoom)
       ? this.getEstateIdForRoom(npc.homeRoomId)
       : 0;
+    let unclaimedOccupied = null;
     let occupiedOwned = null;
     let homeSlab = null;
     let ownedIntactSlab = null;
@@ -1632,6 +1721,14 @@ window.Sim = window.Sim || {};
       const t = this.grid[sl.y][sl.x];
       if (!t || t.type !== T.MORGUE_SLAB || t.onFire) continue;
       const cellIdx = sl.y * this.w + sl.x;
+      const ownerActive = Boolean(t.morgueOwnerId > 0 && this.isSpecialistPropOwnerActive(T.MORGUE_SLAB, t.morgueOwnerId));
+      // Do not auto-adopt an empty abandoned slab that the player marked for Clear
+      if (!t.morgueBody && !ownerActive && this.clearGrid && this.clearGrid[cellIdx] === 1) continue;
+      if (t.morgueBody && (!t.morgueOwnerId || !ownerActive || (npcId > 0 && t.morgueOwnerId === npcId))) {
+        if (!t.frontierLocked && (!this.isTileUnlocked || this.isTileUnlocked(sl.x, sl.y)) && !unclaimedOccupied) {
+          unclaimedOccupied = { x: sl.x, y: sl.y, tile: t };
+        }
+      }
       const enclosed = Boolean(t.isIndoors && t.roomId > 0 && (!this.roomGrid || this.roomGrid[cellIdx] > 0));
       if (!enclosed) {
         if (!t.orphanedSinceTick) t.orphanedSinceTick = this.tickCount;
@@ -1652,18 +1749,19 @@ window.Sim = window.Sim || {};
       if (myEstId > 0) {
         if (slEst === myEstId && !homeSlab) {
           homeSlab = { x: sl.x, y: sl.y, tile: t };
-        } else if (!unownedFallback && !this.isSpecialistPropOwnerActive(T.MORGUE_SLAB, t.morgueOwnerId)) {
+        } else if (!unownedFallback && !ownerActive) {
           unownedFallback = { x: sl.x, y: sl.y, tile: t };
         }
         continue;
       }
       if (!fallback) fallback = { x: sl.x, y: sl.y, tile: t };
     }
-    const pickedSlab = occupiedOwned || homeSlab || ownedIntactSlab || unownedFallback || fallback || anyIntactSlab;
+    const pickedSlab = unclaimedOccupied || occupiedOwned || homeSlab || ownedIntactSlab || unownedFallback || fallback || anyIntactSlab;
     if (pickedSlab && npcId > 0 && npc && npc.calling === 'Gravetender' && pickedSlab.tile &&
         (!pickedSlab.tile.morgueOwnerId || !this.isSpecialistPropOwnerActive(T.MORGUE_SLAB, pickedSlab.tile.morgueOwnerId))) {
       pickedSlab.tile.morgueOwnerId = npcId;
       pickedSlab.tile.morgueOwnerName = npc.name || '';
+      pickedSlab.tile.orphanedSinceTick = 0;
     }
     return pickedSlab;
   },
@@ -2218,7 +2316,7 @@ window.Sim = window.Sim || {};
       if (x < 0 || y < 0 || x >= W || y >= H) return false;
       const t = this.grid[y][x];
       if (!t) return false;
-      return Boolean((rg && rg[y * W + x] > 0) || t.type === T.COBBLE_ROAD || t.isRoadDirt);
+      return Boolean((rg && rg[y * W + x] > 0) || t.type === T.COBBLE_ROAD || t.type === T.PACKED_ROAD || t.isRoadDirt);
     };
 
     const isAnchorTile = (x, y) => {
@@ -2242,6 +2340,8 @@ window.Sim = window.Sim || {};
         const off = y * W;
         for (let x = xMin; x <= xMax; x++) {
           if (!isRoad(x, y)) continue;
+          // Never prune player-placed packed roads (they stay permanent until cleared/demolished)
+          if (this.grid[y][x].type === T.PACKED_ROAD) continue;
           // Keep road tiles belonging to thoroughfares / junctions (>= 2 orthogonal road neighbors)
           let roadDeg = 0;
           if (isRoad(x + 1, y)) roadDeg++;

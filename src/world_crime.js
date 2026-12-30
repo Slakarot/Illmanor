@@ -449,11 +449,17 @@ window.Sim = window.Sim || {};
   // v2.9.4: Centralized exile title cleanup so unreformed exiles never keep civic/craft callings
   applyExileStatusCleanup(npc) {
     if (!npc) return;
-    if (npc.calling && npc.calling !== 'Drifter') {
-      npc.formerCalling = npc.calling;
+    const prevCalling = npc.calling;
+    if (prevCalling && prevCalling !== 'Drifter') {
+      npc.formerCalling = prevCalling;
     }
     npc.calling = 'Drifter';
     npc.callingLocked = true;
+      if (prevCalling === 'Gravetender') {
+        if (npc.dropCarriedCorpse) npc.dropCarriedCorpse(this);
+        if (this.releaseUndertakerClaims) this.releaseUndertakerClaims(npc.id, this._npcsRef);
+      }
+      if (this.onSectorManagerLost) this.onSectorManagerLost(npc.id, this._npcsRef, this.log);
     if (npc.geniusRole) npc.geniusRole = '';
     npc.warmingUpIndoors = false;
     npc._eveningDestKind = '';
@@ -1026,6 +1032,11 @@ window.Sim = window.Sim || {};
       convict.calling = 'Drifter';
       convict.callingLocked = true;
       convict._callingRetentionUntil = 0;
+      if (strippedRole === 'Gravetender') {
+        if (convict.dropCarriedCorpse) convict.dropCarriedCorpse(this);
+        if (this.releaseUndertakerClaims) this.releaseUndertakerClaims(convict.id, this._npcsRef);
+      }
+      if (this.onSectorManagerLost) this.onSectorManagerLost(convict.id, this._npcsRef, this.log);
       if (convict.addJournal) convict.addJournal(this, `Stripped of ${strippedRole} office upon imprisonment`);
       if (Sim.Logger) {
         Sim.Logger.record('CALLING', `${convict.name} stripped of ${Sim.getCallingDisplayName ? Sim.getCallingDisplayName(strippedRole) : strippedRole} office upon Town Jail confinement (${convict.jailReason})`, {
@@ -2696,6 +2707,11 @@ window.Sim = window.Sim || {};
           bestSuspect.formerCalling = bestSuspect.calling || 'Villager';
           bestSuspect.calling = 'Drifter';
           bestSuspect.callingLocked = true;
+          if (bestSuspect.formerCalling === 'Gravetender') {
+            if (bestSuspect.dropCarriedCorpse) bestSuspect.dropCarriedCorpse(this);
+            if (this.releaseUndertakerClaims) this.releaseUndertakerClaims(bestSuspect.id, npcs || this._npcsRef);
+          }
+          if (this.onSectorManagerLost) this.onSectorManagerLost(bestSuspect.id, npcs || this._npcsRef, this.log);
           bestSuspect.condemnedTimer = 260;
           bestSuspect.condemnedCase = c;
           bestSuspect.homeRoomId = 0;
@@ -4243,6 +4259,11 @@ window.Sim = window.Sim || {};
       culprit.calling = 'Villager';
       culprit.callingLocked = false;
       culprit._callingRetentionUntil = 0;
+      if (heldCalling === 'Gravetender') {
+        if (culprit.dropCarriedCorpse) culprit.dropCarriedCorpse(this);
+        if (this.releaseUndertakerClaims) this.releaseUndertakerClaims(culprit.id, npcs || this._npcsRef);
+      }
+      if (this.onSectorManagerLost) this.onSectorManagerLost(culprit.id, npcs || this._npcsRef, emitLog);
     }
     culprit.civicDisqualifiedUntilDay = (this.day || 1) + 12;
     if (culprit.adjustPsyche) culprit.adjustPsyche(-12, 'personal');

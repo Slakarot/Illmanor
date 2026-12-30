@@ -3867,7 +3867,8 @@ Object.assign(Sim.NPC.prototype, {
           for (let dx = -5; dx <= 5; dx++) {
             const fx = ax + dx;
             if (fx < 0 || fx >= world.w) continue;
-            if (world.grid[fy][fx].onFire) {
+            const ft = world.grid[fy][fx];
+            if (ft.onFire && !ft.frontierLocked && (!world.isTileUnlocked || world.isTileUnlocked(fx, fy))) {
               const d = Math.abs(fx - this.x) + Math.abs(fy - this.y);
               if (d < bestD) { bestD = d; bestX = fx; bestY = fy; }
             }
@@ -5889,7 +5890,13 @@ Object.assign(Sim.NPC.prototype, {
     if (isSlothful && !this._cfHaulDomain && ((world.tickCount + this.id * 17) % 10) < 3) {
       return false;
     }
-    const haulCd = Math.max(1, (isWorkaholic ? 2 : (isSlothful ? 4 : 3)) - (isFleet ? 1 : 0));
+    const foremanNpc = (world.getSectorManagerNpc) ? world.getSectorManagerNpc('industry', npcs) : null;
+    const foremanWorkBoost = Boolean(foremanNpc && foremanNpc.hasTrait && (foremanNpc.hasTrait('workaholic') || foremanNpc.hasTrait('silver_tongued')));
+    const haulCd = Math.max(1, (isWorkaholic ? 2 : (isSlothful ? 4 : 3)) - (isFleet ? 1 : 0) - (foremanWorkBoost ? 1 : 0));
+    if (foremanNpc && foremanNpc.hasTrait && foremanNpc.hasTrait('workaholic') && !foremanNpc.hasTrait('silver_tongued') &&
+        (world.tickCount % 280) === (this.id % 280) && this.adjustPsyche) {
+      this.adjustPsyche(-1, 'personal');
+    }
 
     const T = Sim.CONFIG.TILES;
     const clearHaul = () => {
@@ -5962,7 +5969,13 @@ Object.assign(Sim.NPC.prototype, {
       const carryBonus = (this.inventory[mat] || 0) >= 1 ? 28 : 0;
       const stoneBoost = (mat === 'stone' && stoneUrgent) ? 16 : 0;
       const d = Math.abs(sx - this.x) + Math.abs(sy - this.y);
-      const sc = basePrio + carryBonus + stoneBoost - d * 0.45;
+      const dirMult = world.getDirectivePriorityMult
+        ? Math.max(
+            isCivic ? world.getDirectivePriorityMult('industry', 'FINISH_CIVIC') : 1.0,
+            mat === 'stone' ? world.getDirectivePriorityMult('industry', 'QUARRY_STONE') : world.getDirectivePriorityMult('industry', 'CHOP_TIMBER')
+          )
+        : 1.0;
+      const sc = (basePrio + carryBonus + stoneBoost) * dirMult - d * 0.45;
       if (sc > bestSiteScore) {
         bestSiteScore = sc;
         targetSite = site;
@@ -6232,6 +6245,16 @@ Object.assign(Sim.NPC.prototype, {
     }
     const rawStoredBerries = (world.stats && world.stats.storedBerries) || 0;
     const berrySurplusHigh = rawStoredBerries > 120;
+    const quarryDirMult = world.getDirectivePriorityMult ? world.getDirectivePriorityMult('industry', 'QUARRY_STONE') : 1.0;
+    const chopDirMult = world.getDirectivePriorityMult ? world.getDirectivePriorityMult('industry', 'CHOP_TIMBER') : 1.0;
+    // Active QUARRY_STONE directive (2.5x) prioritizes quarrying ahead of routine berry foraging!
+    if (quarryDirMult > 1.5 && this.freeCarrySpace() >= 2) {
+      if (this.tool === 'none' && storedStoneEarly < 20 && !this.hasTrait('pacifist') && this.tryCraftTool && this.tryCraftTool(world, log)) return true;
+      if (this.tool !== 'none' && this.seekAndHarvest(world, T.STONE_NODE, 'Quarrying stone [Foreman directive]', log, false, 44)) return true;
+    }
+    if (chopDirMult > 1.5 && this.freeCarrySpace() >= 2) {
+      if (this.seekAndHarvest(world, T.TREE, 'Cutting timber [Foreman directive]', log, true, 36)) return true;
+    }
     const foodTight = !berrySurplusHigh && storedFood < Math.max(18, alivePop * 1.6);
     if (foodTight && world.season !== 'Winter' && this.freeCarrySpace() >= 2) {
       if (this.seekAndHarvest(world, T.BERRY_BUSH, 'Foraging berries for village depot', log, false, 18)) return true;

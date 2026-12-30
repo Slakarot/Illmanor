@@ -3005,6 +3005,80 @@ window.Sim = window.Sim || {};
         }
       }
       return false;
+    },
+
+    // v3.4.0: Dedicated Foreman calling — patrols Works Office, depots, yards & active civic sites; never hauls or builds directly
+    stepForemanDuty(world, npcs, log = null) {
+      if (!world || this.calling !== 'Foreman' || this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned || this.isCondemned) return false;
+      const emitLog = typeof log === 'function' ? log : world.log;
+      if (world.directives && world.directives.industry &&
+          (!world.directives.industry.task || world.tickCount >= (world.directives.industry.expiresAt || 0)) &&
+          world.evaluateSectorDirectives) {
+        world.evaluateSectorDirectives(npcs, emitLog, 'industry');
+      }
+
+      // Covetous Foreman may skim 1 material/ration from a non-home depot (throttled ~600t)
+      if (this.hasTrait('covetous') && world.tickCount >= (this._foremanSkimCdUntil || 0) && this.freeCarrySpace && this.freeCarrySpace() >= 1) {
+        const stores = world._storageTiles || [];
+        const myEst = (this.homeRoomId > 0 && world.getEstateIdForRoom) ? world.getEstateIdForRoom(this.homeRoomId) : 0;
+        for (let si = 0; si < stores.length; si++) {
+          const ref = stores[si];
+          const t = ref && world.inBounds(ref.x, ref.y) ? world.grid[ref.y][ref.x] : null;
+          if (!t || !t.storage || t.onFire) continue;
+          const stEst = t.roomId > 0 && world.getEstateIdForRoom ? world.getEstateIdForRoom(t.roomId) : 0;
+          if (myEst > 0 && stEst === myEst) continue;
+          const d = Math.abs(ref.x - this.x) + Math.abs(ref.y - this.y);
+          if (d <= 2 && ((t.storage.stone || 0) >= 4 || (t.storage.wood || 0) >= 4)) {
+            if ((t.storage.stone || 0) >= 4) { t.storage.stone--; this.inventory.stone = (this.inventory.stone || 0) + 1; }
+            else { t.storage.wood--; this.inventory.wood = (this.inventory.wood || 0) + 1; }
+            this._foremanSkimCdUntil = world.tickCount + 600;
+            this.say('Just a little... handling fee.', 'thought', false);
+            break;
+          }
+        }
+      }
+
+      // Build patrol waypoint list: Works Office -> active civic site -> depot/storage
+      let tx = -1;
+      let ty = -1;
+      let label = 'Inspecting worksites';
+      const phase = ((world.tickCount / 90) | 0) % 3;
+      if (phase === 0 && Array.isArray(world.industrialWorkshops)) {
+        for (let i = 0; i < world.industrialWorkshops.length; i++) {
+          const ws = world.industrialWorkshops[i];
+          if (ws && ws.kind === 'works_office') {
+            tx = ws.cx; ty = ws.cy; label = 'Reviewing plans at Works Office'; break;
+          }
+        }
+      }
+      if (tx < 0 && phase <= 1) {
+        const civic = world.mootHallProject || world.tavernProject || world.gaolProject || world.boardingHallProject;
+        if (civic && world.inBounds(civic.x0, civic.y0)) {
+          tx = civic.doorX >= 0 ? civic.doorX : (civic.x0 + (civic.w >> 1));
+          ty = civic.doorY >= 0 ? civic.doorY : (civic.y0 + (civic.h >> 1));
+          label = 'Inspecting active civic site';
+        }
+      }
+      if (tx < 0 && world._storageTiles && world._storageTiles.length > 0) {
+        const idx = ((world.tickCount / 90) | 0) % world._storageTiles.length;
+        const ref = world._storageTiles[idx];
+        if (ref && world.inBounds(ref.x, ref.y)) {
+          tx = ref.x; ty = ref.y; label = 'Inspecting village material depot';
+        }
+      }
+      if (tx < 0) return false;
+      const d = Math.abs(tx - this.x) + Math.abs(ty - this.y);
+      if (d <= 2) {
+        this.action = label;
+        this._didStationaryWork = true;
+        this.moveCooldown = this.hasTrait('slothful') ? 6 : 4;
+        return true;
+      }
+      if (this.moveAdjacentTo(world, tx, ty) || this.moveToward(world, tx, ty)) {
+        this.action = label;
+        return true;
+      }
+      return false;
     }
   });
 })();

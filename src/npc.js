@@ -1,5 +1,5 @@
 window.Sim = window.Sim || {};
-Sim.BUILD_VERSION = 'v3.3.1';
+Sim.BUILD_VERSION = 'v3.4.0';
 
 // v2.8.10: Module-level frozen bark pools (zero hot-loop allocations, zero Math.random())
 const NPC_BARKS_COLD = Object.freeze([
@@ -994,8 +994,14 @@ Sim.NPC = class NPC {
     }
     if (this.isImprisoned || this.isCommonfolk) return;
     if (this.isCondemned || this.isExiled || this.wasCondemned) {
+      const prevCalling = this.calling;
       this.calling = 'Drifter';
       this.callingLocked = true;
+      if (prevCalling === 'Gravetender') {
+        this.dropCarriedCorpse(world);
+        if (world && world.releaseUndertakerClaims) world.releaseUndertakerClaims(this.id, npcs);
+      }
+      if (world && world.onSectorManagerLost) world.onSectorManagerLost(this.id, npcs, world.log);
       return;
     }
     if (world && world.tickCount < (this._callingRetentionUntil || 0)) {
@@ -1010,6 +1016,13 @@ Sim.NPC = class NPC {
     const next = Sim.evaluateCalling(this, world, npcs);
     this.calling = next;
     this.callingLocked = true;
+    if (prev === 'Gravetender' && next !== 'Gravetender') {
+      this.dropCarriedCorpse(world);
+      if (world && world.releaseUndertakerClaims) world.releaseUndertakerClaims(this.id, npcs);
+    }
+    if (prev !== next && world && world.onSectorManagerLost) {
+      world.onSectorManagerLost(this.id, npcs, world.log);
+    }
     if (announce && next !== prev && prev !== 'Youth') {
       this.addJournal(world, `Took up the calling of ${next}`);
       if (Sim.Meta && Sim.Meta.discoverCalling && next) Sim.Meta.discoverCalling(next, { world });
@@ -5001,6 +5014,11 @@ Sim.NPC = class NPC {
       }
     }
     if (stage === 'Adult' && !this.isExiled && !this.isImprisoned && !sit.dangerNearby &&
+        world.sectorCaucuses && this.stepSectorCaucusAttendance &&
+        this.stepSectorCaucusAttendance(world, npcs, log)) {
+      return;
+    }
+    if (stage === 'Adult' && !this.isExiled && !this.isImprisoned && !sit.dangerNearby &&
         this.hunger >= callingDutyFloor && this.warmth > 36 &&
         this.calling && this.calling !== 'Villager' && this.calling !== 'Youth') {
       if (this.calling === 'Tavernkeep' && world.tavern && world.tavernEstateId > 0 &&
@@ -5607,6 +5625,10 @@ Sim.NPC = class NPC {
     if (this.isOffMapOrOut(world) || this.geniusRole) return false;
     const T = Sim.CONFIG.TILES;
     const role = this.calling;
+
+    if (role === 'Foreman' && this.stepForemanDuty) {
+      return this.stepForemanDuty(world, npcs, log);
+    }
 
     // 1. HEARTH PRIEST: counsel gaol inmates, mediate neighbor feuds, comfort grieving/anxious souls, tend Memorial Cairns, and preach around hearths!
     if (role === 'Hearth Priest') {

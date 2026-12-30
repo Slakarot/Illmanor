@@ -735,7 +735,7 @@
       const tile = world.grid[ny][nx];
       const idx = ny * world.w + nx;
       const roadKind = world.roadGrid ? world.roadGrid[idx] : 0;
-      onCobbleRoad = roadKind === 2 || tile.type === T.COBBLE_ROAD || tile.type === T.STONE_BRIDGE;
+      onCobbleRoad = roadKind === 2 || tile.type === T.COBBLE_ROAD || tile.type === T.PACKED_ROAD || tile.type === T.STONE_BRIDGE;
       onFastRoad = onCobbleRoad || roadKind === 1 || tile.isRoadDirt || tile.type === T.WOOD_BRIDGE;
       if (world.snowGrid) {
         const s = world.snowGrid[idx];
@@ -1798,7 +1798,7 @@
       const tp = nt.type;
       const rKind = rg ? rg[nIdx] : 0;
       let mult = 1.0;
-      if (rKind === 2 || tp === T.COBBLE_ROAD || tp === T.STONE_BRIDGE) mult = 0.65;
+      if (rKind === 2 || tp === T.COBBLE_ROAD || tp === T.PACKED_ROAD || tp === T.STONE_BRIDGE) mult = 0.65;
       else if (rKind === 1 || tp === T.WOOD_BRIDGE || nt.isRoadDirt) mult = 0.85;
       else if (snowG && snowG[nIdx] > 0.70 && !isFleet) mult = 1.32;
       if (rawLg && rawLg[nIdx] > 0) mult *= 2.65;
@@ -1868,7 +1868,7 @@
         const tp = nt.type;
         const rKind = rg ? rg[idx] : 0;
         let mult = 1.0;
-        if (rKind === 2 || tp === T.COBBLE_ROAD || tp === T.STONE_BRIDGE) mult = 0.65;
+        if (rKind === 2 || tp === T.COBBLE_ROAD || tp === T.PACKED_ROAD || tp === T.STONE_BRIDGE) mult = 0.65;
         else if (rKind === 1 || tp === T.WOOD_BRIDGE || nt.isRoadDirt) mult = 0.85;
         else if (snowG && snowG[idx] > 0.70 && !isFleet) mult = 1.32;
         if (rawLg && rawLg[idx] > 0) mult *= 2.65;

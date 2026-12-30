@@ -1046,8 +1046,9 @@
     const isWrecker = this.hasTrait('homewrecker') && !this.hasTrait('loyal');
     const myPartner = this.getLivingPartner(npcs);
     if (myPartner && !isWrecker) return false;
-    const minCourtH = isWrecker ? 23 : 58;
-    const minCourtW = isWrecker ? 23 : 55;
+    const babyBoom = Boolean(world.isHearthAndKinDecreeActive && world.isHearthAndKinDecreeActive());
+    const minCourtH = isWrecker ? 23 : (babyBoom ? 44 : 58);
+    const minCourtW = isWrecker ? 23 : (babyBoom ? 42 : 55);
     if (this.hunger <= minCourtH || this.warmth <= minCourtW) return false;
 
     let bestMatch = null;
@@ -1111,15 +1112,16 @@
         if (tr < -0.10 || otr < -0.10) continue;
 
         const d = Math.abs(other.x - this.x) + Math.abs(other.y - this.y);
-        if (d > 28) continue;
+        if (d > (babyBoom ? 36 : 28)) continue;
 
         const wreckerBonus = (isWrecker && otherSpouse) ? 9 : 0;
+        const boomBonus = babyBoom ? 14 : 0;
         const sameOrUnalignedClan = (this.clanId || 0) === 0 || (other.clanId || 0) === 0 || this.clanId === other.clanId;
         const clanCourtMod = sameOrUnalignedClan ? 0.25 : -0.20;
         const chemMod = this.getPairChemistry ? (this.getPairChemistry(other) * 14) : 0;
         const continuityBonus = (this.bondPartnerId === other.id && (this.bondStage === 1 || this.bondStage === 2)) ? 25 : 0;
         const viabilityBonus = (!this.isCommonfolk && !other.isCommonfolk && this.isFemale !== other.isFemale && (this.homeRoomId > 0 || other.homeRoomId > 0)) ? 8 : 0;
-        const score = (tr + otr + clanCourtMod) * 18 + chemMod + continuityBonus + viabilityBonus + wreckerBonus - d * 0.5;
+        const score = (tr + otr + clanCourtMod) * 18 + chemMod + continuityBonus + viabilityBonus + wreckerBonus + boomBonus - d * 0.5;
         if (score > bestScore) {
           bestScore = score;
           bestMatch = other;
@@ -1627,7 +1629,11 @@
     if (this.isOffMapOrOut(world) || this.isImprisoned || !this.isMarriageEligible()) return false;
     // Strict Mutual Stage 3 Sworn Bond gate: NO unbonded best-friend, Courting, Betrothed, or affair conception!
     if (this.bondStage !== 3 || !this.partnerId || this.partnerId <= 0) return false;
-    if (this.reproCooldown > 0 || this.hp < 60 || this.hunger < 50 || this.warmth < 48) return false;
+    const babyBoom = Boolean(world.isHearthAndKinDecreeActive && world.isHearthAndKinDecreeActive());
+    const minReproHp = babyBoom ? 50 : 60;
+    const minReproH = babyBoom ? 40 : 50;
+    const minReproW = babyBoom ? 38 : 48;
+    if (this.reproCooldown > 0 || this.hp < minReproHp || this.hunger < minReproH || this.warmth < minReproW) return false;
 
     let aliveCount = 0;
     for (let i = 0; i < npcs.length; i++) {
@@ -1640,7 +1646,7 @@
         mySpouse.bondStage !== 3 || mySpouse.partnerId !== this.id || this.partnerId !== mySpouse.id ||
         mySpouse.isOffMapOrOut(world) || mySpouse.isImprisoned || (mySpouse.isExiled && !this.isExiled) ||
         !mySpouse.isMarriageEligible() || mySpouse.reproCooldown > 0 ||
-        mySpouse.hp < 60 || mySpouse.hunger < 50 || mySpouse.warmth < 48 ||
+        mySpouse.hp < minReproHp || mySpouse.hunger < minReproH || mySpouse.warmth < minReproW ||
         this.isCloseKin(mySpouse)) {
       return false;
     }
@@ -1678,8 +1684,8 @@
     const villageFood = (ws.storedBerries || 0) + (ws.storedRations || 0) + (ws.storedSmokedMeat || 0) + (ws.storedSmokedFish || 0) + (ws.storedGrain || 0);
     const effectiveReserves = Math.max(storedFood, villageFood);
     const effectivePerPerson = Math.max(this.situation ? (this.situation.campFoodPerPerson || 0) : 0, villageFood / Math.max(1, aliveCount));
-    const minReserves = (world.season === 'Autumn' || world.season === 'Winter') ? 8 : 6;
-    const minPerPerson = (world.season === 'Autumn' || world.season === 'Winter') ? 1.6 : 1.1;
+    const minReserves = Math.max(4, ((world.season === 'Autumn' || world.season === 'Winter') ? 8 : 6) - (babyBoom ? 2 : 0));
+    const minPerPerson = Math.max(0.6, ((world.season === 'Autumn' || world.season === 'Winter') ? 1.6 : 1.1) - (babyBoom ? 0.35 : 0));
     if (effectiveReserves < minReserves || effectivePerPerson < minPerPerson) return false;
 
     // Walk home or to partner if not yet together (2 -> 6 tile hysteresis on 'repro_home' eliminates "Joining partner" <-> "Heading indoors" chatter!)
@@ -1843,8 +1849,8 @@
 
     npcs.push(child);
 
-    // 5-day birth cooldown so Year 2+ couples can raise a next generation before reaching Elder age
-    const cooldownTicks = 5 * 24 * Sim.CONFIG.TICKS_PER_HOUR;
+    // 5-day birth cooldown (shortened to 3 days under "Hearth & Kin" Baby Boom Decree)
+    const cooldownTicks = (babyBoom ? 3 : 5) * 24 * Sim.CONFIG.TICKS_PER_HOUR;
     this.reproCooldown = cooldownTicks;
     partner.reproCooldown = cooldownTicks;
     this.childrenCount++;
@@ -6708,6 +6714,36 @@
     }
     this._cropComplaintUntil = 0;
     this._cropComplaintCdUntil = now + 360;
+    return false;
+  },
+
+  // v3.4.0: Walk to active Sector Office Caucus and cast ballot (skips if in critical danger!)
+  stepSectorCaucusAttendance(world, npcs, log = null) {
+    if (!world || !world.sectorCaucuses || !world.isNpcEligibleForSector || !world.castSectorCaucusBallot) return false;
+    if (this.hunger < 22 || this.warmth < 20 || this.hp < 30 || this.combatTargetId > 0 || this.fleeTarget) return false;
+    if (this.hasUncontrolledFireNear && this.hasUncontrolledFireNear(world, 2)) return false;
+    const sectors = ['industry', 'food', 'security'];
+    for (let i = 0; i < sectors.length; i++) {
+      const sec = sectors[i];
+      const cauc = world.sectorCaucuses[sec];
+      if (!cauc || cauc.tallied) continue;
+      if (cauc.attendeeIds && cauc.attendeeIds.indexOf(this.id) !== -1) continue;
+      if (!world.isNpcEligibleForSector(sec, this)) continue;
+      const d = Math.abs(cauc.venueX - this.x) + Math.abs(cauc.venueY - this.y);
+      if (d <= 3) {
+        if (world.castSectorCaucusBallot(sec, this, npcs)) {
+          this.action = `Voted in ${world.getSectorTitleLabel ? world.getSectorTitleLabel(sec) : sec} caucus`;
+          this._didStationaryWork = true;
+          this.moveCooldown = 3;
+          return true;
+        }
+        continue;
+      }
+      if (this.moveAdjacentTo(world, cauc.venueX, cauc.venueY) || this.moveToward(world, cauc.venueX, cauc.venueY)) {
+        this.action = `Heading to ${world.getSectorTitleLabel ? world.getSectorTitleLabel(sec) : sec} caucus`;
+        return true;
+      }
+    }
     return false;
   }
   });

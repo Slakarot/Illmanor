@@ -2405,13 +2405,29 @@ window.Sim = window.Sim || {};
         ctx.fillStyle = '#4a2b18';
         ctx.fillRect(x, y + ph * 0.31, pw, 2);
         ctx.fillRect(x + pw * 0.5 - 1, y, 2, ph * 0.66);
-        // Exterior stacked wooden crates along south eaves
-        ctx.fillStyle = '#92400e';
-        ctx.fillRect(x + 2, y + ph * 0.66, S * 0.55, S * 0.50);
-        ctx.fillRect(x + pw - S * 0.62, y + ph * 0.66, S * 0.55, S * 0.50);
-        ctx.fillStyle = '#b45309';
-        ctx.fillRect(x + 3, y + ph * 0.66 + 1, S * 0.55 - 2, 2);
-        ctx.fillRect(x + pw - S * 0.62 + 1, y + ph * 0.66 + 1, S * 0.55 - 2, 2);
+        // Tiered exterior stacked wooden crates along south eaves (0=empty, 1=low, 2=med, 3=full)
+        const sCore = w.grid && w.grid[ws.cy] && w.grid[ws.cy][ws.cx];
+        const sCap = (sCore && sCore.type && sCore.type.cap) || 220;
+        const sUsed = (sCore && sCore.storage && w.getStorageUsed) ? w.getStorageUsed(sCore.storage) : 0;
+        const sTier = Sim.getVisualStoreFillTier ? Sim.getVisualStoreFillTier(sUsed, sCap) : (sUsed > 0 ? 1 : 0);
+        if (sTier >= 1) {
+          ctx.fillStyle = '#92400e';
+          ctx.fillRect(x + 2, y + ph * 0.66, S * 0.55, S * 0.50);
+          ctx.fillStyle = '#b45309';
+          ctx.fillRect(x + 3, y + ph * 0.66 + 1, S * 0.55 - 2, 2);
+        }
+        if (sTier >= 2) {
+          ctx.fillStyle = '#92400e';
+          ctx.fillRect(x + pw - S * 0.62, y + ph * 0.66, S * 0.55, S * 0.50);
+          ctx.fillStyle = '#b45309';
+          ctx.fillRect(x + pw - S * 0.62 + 1, y + ph * 0.66 + 1, S * 0.55 - 2, 2);
+        }
+        if (sTier >= 3) {
+          ctx.fillStyle = '#d97706';
+          ctx.fillRect(x + pw * 0.5 - S * 0.28, y + ph * 0.64, S * 0.56, S * 0.44);
+          ctx.fillStyle = '#fbbf24';
+          ctx.fillRect(x + pw * 0.5 - S * 0.24, y + ph * 0.64 + 1, S * 0.48, 2);
+        }
       } else if (ws.kind === 'foundry') {
         // Granite furnace hood, pulsing fiery orange glow & timber awning
         ctx.fillStyle = '#334155';
@@ -2483,6 +2499,42 @@ window.Sim = window.Sim || {};
         ctx.fillRect(x + 2, y + ph * 0.58, S * 0.78, S * 0.48);
         ctx.fillStyle = '#92400e';
         ctx.fillRect(x + 3, y + ph * 0.58 + 1, S * 0.72, 2);
+      } else if (ws.kind === 'works_office') {
+        // Foreman's Works Office: slate roof, drafting table & tool rack
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(x, y, pw, ph * 0.56);
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(x + 1, y + 1, pw - 2, ph * 0.26);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(x + pw * 0.5 - 3, y + ph * 0.22, 6, 3);
+        ctx.fillStyle = '#92400e';
+        ctx.fillRect(x + 4, y + ph * 0.60, S * 0.9, S * 0.45);
+        ctx.fillStyle = '#fef3c7';
+        ctx.fillRect(x + 6, y + ph * 0.62, S * 0.6, S * 0.26);
+      } else if (ws.kind === 'tally_house') {
+        // Quartermaster's Tally House: warm timber roof, ledger desk & ration crates
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(x, y, pw, ph * 0.56);
+        ctx.fillStyle = '#b45309';
+        ctx.fillRect(x + 1, y + 1, pw - 2, ph * 0.26);
+        ctx.fillStyle = '#fde68a';
+        ctx.fillRect(x + pw * 0.5 - 3, y + ph * 0.22, 6, 3);
+        ctx.fillStyle = '#d97706';
+        ctx.fillRect(x + 4, y + ph * 0.62, S * 0.52, S * 0.40);
+        ctx.fillRect(x + pw - S * 0.62, y + ph * 0.62, S * 0.52, S * 0.40);
+      } else if (ws.kind === 'watchhouse') {
+        // Watch Captain's Watchhouse: slate-blue roof, weapon rack & patrol board
+        ctx.fillStyle = '#1e3a8a';
+        ctx.fillRect(x, y, pw, ph * 0.56);
+        ctx.fillStyle = '#3b82f6';
+        ctx.fillRect(x + 1, y + 1, pw - 2, ph * 0.26);
+        ctx.fillStyle = '#bfdbfe';
+        ctx.fillRect(x + pw * 0.5 - 3, y + ph * 0.22, 6, 3);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(x + 4, y + ph * 0.62, S * 0.72, S * 0.40);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(x + 6, y + ph * 0.64, 2, S * 0.34);
+        ctx.fillRect(x + 10, y + ph * 0.64, 2, S * 0.34);
       }
 
       // Crisp 1px slate roof outline
@@ -3123,6 +3175,14 @@ window.Sim = window.Sim || {};
       const isV = Boolean((gMask & 5) && !(gMask & 10));
       ctx.globalAlpha = ok ? 0.90 : 0.45;
       blitPropSprite(ctx, isV ? 'wood_gate_v' : 'wood_gate_h', tx * S, ty * S, S);
+      ctx.globalAlpha = 1.0;
+    } else if (tool === 'player_road') {
+      ctx.globalAlpha = ok ? 0.72 : 0.35;
+      ctx.fillStyle = '#9a805e';
+      ctx.fillRect(tx * S + 2, ty * S + 2, S - 4, S - 4);
+      ctx.fillStyle = '#b49d7c';
+      ctx.fillRect(tx * S + 4, ty * S + 5, 3, 2);
+      ctx.fillRect(tx * S + S - 7, ty * S + S - 6, 3, 2);
       ctx.globalAlpha = 1.0;
     }
     drawParticipantOverlay(tool, tx, ty, 0, S);

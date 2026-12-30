@@ -65,6 +65,8 @@ window.Sim = window.Sim || {};
     }
     if (lock.type === 'corpse') {
       if (this.carryingCorpse || this.pendingMemorial) return lock;
+      const unclaimedSlab = world.findUnclaimedOccupiedMorgueSlab ? world.findUnclaimedOccupiedMorgueSlab(this, npcs) : null;
+      if (unclaimedSlab && unclaimedSlab.tile && unclaimedSlab.tile.morgueBody) return lock;
       const slab = world.findMorgueSlabForNpc ? world.findMorgueSlabForNpc(this) : null;
       if (slab && slab.tile && slab.tile.morgueBody) return lock;
       const scenes = world.crimeScenes;
@@ -108,6 +110,11 @@ window.Sim = window.Sim || {};
   hasFreshCorpseWorkForGravetender(world, npcs = null) {
     if (!world) return false;
     if (this.carryingCorpse || this.pendingMemorial) return true;
+    const unclaimedSlab = world.findUnclaimedOccupiedMorgueSlab ? world.findUnclaimedOccupiedMorgueSlab(this, npcs) : null;
+    if (unclaimedSlab && unclaimedSlab.tile && unclaimedSlab.tile.morgueBody &&
+        !this.isBurialTargetOnCooldown(world, 'slab:' + (unclaimedSlab.y * world.w + unclaimedSlab.x))) {
+      return true;
+    }
     const slab = world.findMorgueSlabForNpc ? world.findMorgueSlabForNpc(this) : null;
     if (slab && slab.tile && slab.tile.morgueBody &&
         (!world.isTileUnlocked || world.isTileUnlocked(slab.x, slab.y)) &&
@@ -715,6 +722,9 @@ window.Sim = window.Sim || {};
 
       const res = _origDieV120.call(this, message, log, world, causeKey, extraMeta);
       this.burialTaskLock = null;
+      if (w && w.releaseUndertakerClaims) {
+        w.releaseUndertakerClaims(this.id, w._npcsRef);
+      }
       if (hadWasCondemned) this.wasCondemned = true;
 
       if (w && w._npcsRef) {
@@ -806,16 +816,31 @@ window.Sim = window.Sim || {};
       if (world.tickCount < (this._morgueSlabRetryUntil || 0)) {
         return false;
       }
-      // v2.1.2: Settlement-wide cap of 1 intact Autopsy Morgue Slab (reuse/reassign instead of duplicating)
-      const existingSlab = world.findAnyIntactMorgueSlab ? world.findAnyIntactMorgueSlab() : null;
-      if (existingSlab) {
-        if (existingSlab.tile && !world.isSpecialistPropOwnerActive(Sim.CONFIG.TILES.MORGUE_SLAB, existingSlab.tile.morgueOwnerId)) {
-          existingSlab.tile.morgueOwnerId = this.id;
-          existingSlab.tile.morgueOwnerName = this.name;
-        }
+      // v3.3.3: Finish any unclaimed corpse left on an existing/abandoned slab before crafting a new one
+      const leftoverSlab = world.findUnclaimedOccupiedMorgueSlab ? world.findUnclaimedOccupiedMorgueSlab(this, npcs) : null;
+      if (leftoverSlab && leftoverSlab.tile && leftoverSlab.tile.morgueBody) {
         this._morgueCraftPool = { stone: 0, wood: 0 };
         this.clearWorkErrand('morgue_slab');
         return false;
+      }
+      // v2.1.2: Settlement-wide cap of 1 intact Autopsy Morgue Slab (reuse/reassign instead of duplicating)
+      const existingSlab = world.findAnyIntactMorgueSlab ? world.findAnyIntactMorgueSlab() : null;
+      if (existingSlab) {
+        const esIdx = existingSlab.y * world.w + existingSlab.x;
+        const esOwnerActive = Boolean(existingSlab.tile && existingSlab.tile.morgueOwnerId > 0 &&
+          world.isSpecialistPropOwnerActive(Sim.CONFIG.TILES.MORGUE_SLAB, existingSlab.tile.morgueOwnerId));
+        const esMarkedClear = Boolean(existingSlab.tile && !existingSlab.tile.morgueBody && !esOwnerActive &&
+          world.clearGrid && world.clearGrid[esIdx] === 1);
+        if (!esMarkedClear) {
+          if (existingSlab.tile && !esOwnerActive) {
+            existingSlab.tile.morgueOwnerId = this.id;
+            existingSlab.tile.morgueOwnerName = this.name;
+            existingSlab.tile.orphanedSinceTick = 0;
+          }
+          this._morgueCraftPool = { stone: 0, wood: 0 };
+          this.clearWorkErrand('morgue_slab');
+          return false;
+        }
       }
       if (world.findMorgueSlabForNpc && world.findMorgueSlabForNpc(this)) {
         this._morgueCraftPool = { stone: 0, wood: 0 };
@@ -1577,13 +1602,20 @@ window.Sim = window.Sim || {};
 
       if (this.calling !== 'Gravetender') return false;
 
-      // 3. Work occupied Morgue Slab (Stage 4 Autopsy -> Released for Burial)
-      let slab = world.findMorgueSlabForNpc ? world.findMorgueSlabForNpc(this) : null;
+      // 3. Priority leftover-job pass: finish any unclaimed corpse on an abandoned slab or own occupied Morgue Slab (Stage 4 Autopsy -> Released for Burial)
+      let slab = (world.findUnclaimedOccupiedMorgueSlab ? world.findUnclaimedOccupiedMorgueSlab(this, npcs) : null) ||
+        (world.findMorgueSlabForNpc ? world.findMorgueSlabForNpc(this) : null);
       if (slab && slab.tile && slab.tile.morgueBody) {
         const s3Key = 'slab:' + (slab.y * world.w + slab.x);
         const slabReachOk = (!world.isTileUnlocked || world.isTileUnlocked(slab.x, slab.y)) &&
                             !this.isBurialTargetOnCooldown(world, s3Key);
         if (slabReachOk) {
+          if (!slab.tile.morgueOwnerId || !world.isSpecialistPropOwnerActive ||
+              !world.isSpecialistPropOwnerActive(T.MORGUE_SLAB, slab.tile.morgueOwnerId)) {
+            slab.tile.morgueOwnerId = this.id;
+            slab.tile.morgueOwnerName = this.name;
+            slab.tile.orphanedSinceTick = 0;
+          }
           const mb = slab.tile.morgueBody;
           const sd = Math.abs(slab.x - this.x) + Math.abs(slab.y - this.y);
           if (sd > 1) {

@@ -189,7 +189,13 @@ Sim.CONFIG = {
     QUOITS_PIT:           { id: 88, name: 'Quoits Pit',             color: '#9a7b4f', ignition: Infinity, fuel: 0,   cooling: 0.09,  maxIntegrity: 200, walkable: true,  isFunProp: true, isPlayerPlaceable: true, propKind: 'fun_prop', funAura: 8,  funRadius: 4, placeKey: 'quoits_pit', cost: 25 },
     MAYPOLE:              { id: 89, name: 'Maypole',                color: '#ec4899', ignition: 210,      fuel: 80,  cooling: 0.07,  maxIntegrity: 220, walkable: false, isFunProp: true, isPlayerPlaceable: true, propKind: 'fun_prop', funAura: 14, funRadius: 6, placeKey: 'maypole', cost: 45 },
     // v3.3.1: Wildlife-proof hinged Timber Gate (villagers pass freely, wildlife blocked)
-    WOOD_GATE:            { id: 90, name: 'Timber Gate',            color: '#92400e', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: true,  blocksMovement: false, isWoodGate: true, isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'wood_gate', cost: 0 }
+    WOOD_GATE:            { id: 90, name: 'Timber Gate',            color: '#92400e', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: true,  blocksMovement: false, isWoodGate: true, isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'wood_gate', cost: 0 },
+    // v3.3.2: Player-placed permanent footpath / packed road (connects to cobble, dirt paths, bridges & gates)
+    PACKED_ROAD:          { id: 91, name: 'Packed Road',            color: '#8f7758', ignition: Infinity, fuel: 0,   cooling: 0.12,  maxIntegrity: 420, walkable: true,  blocksMovement: false, isRoad: true, isPlayerRoad: true, isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'player_road', cost: 0 },
+    // v3.4.0: Compact Municipal Offices (staked inside Municipal zone once each sector lead is active)
+    WORKS_OFFICE:         { id: 92, name: 'Works Office',           color: '#64748b', ignition: Infinity, fuel: 0,   cooling: 0.12,  maxIntegrity: 420, walkable: true,  isMunicipalOffice: true, officeKind: 'works_office', isIndustrialCore: true, industrialKind: 'works_office', propKind: 'municipal_office' },
+    TALLY_HOUSE:          { id: 93, name: 'Tally House',            color: '#b45309', ignition: Infinity, fuel: 0,   cooling: 0.12,  maxIntegrity: 420, walkable: true,  isMunicipalOffice: true, officeKind: 'tally_house',  isIndustrialCore: true, industrialKind: 'tally_house',  propKind: 'municipal_office' },
+    WATCHHOUSE:           { id: 94, name: 'Watchhouse',             color: '#3b82f6', ignition: Infinity, fuel: 0,   cooling: 0.12,  maxIntegrity: 440, walkable: true,  isMunicipalOffice: true, officeKind: 'watchhouse',   isIndustrialCore: true, industrialKind: 'watchhouse',   propKind: 'municipal_office' }
   },
 
   INDUSTRIAL_WORKSHOPS: {
@@ -198,7 +204,10 @@ Sim.CONFIG = {
     smokehouse:  { kind: 'smokehouse',  name: 'Smokehouse',          tileKey: 'SMOKEHOUSE',      w: 3, h: 3, hardwoodCost: 4, ashlarCost: 4, maxCount: 2, fillThreshold: 0.80, desc: 'Roofed stone-and-hardwood smokehouse (3x curing speed, 96 cap, retires drying rack spam).' },
     storehouse:  { kind: 'storehouse',  name: 'Storehouse',          tileKey: 'STOREHOUSE',      w: 3, h: 3, hardwoodCost: 5, ashlarCost: 5, maxCount: 2, fillThreshold: 0.80, desc: 'Granite-and-timber warehouse (220 cap, 0.18x spoilage, suppresses small granaries).' },
     foundry:     { kind: 'foundry',     name: 'Granite Foundry', tileKey: 'GRANITE_FOUNDRY', w: 3, h: 3, hardwoodCost: 4, ashlarCost: 5, maxCount: 1, desc: 'Upgraded walled granite furnace & timber awning forge.' },
-    masons_yard: { kind: 'masons_yard', name: "Mason's Yard",    tileKey: 'MASONS_YARD',     w: 3, h: 3, hardwoodCost: 4, ashlarCost: 4, maxCount: 1, desc: 'Timber-and-granite production yard (-25% build cooldown, -1 mat discount on workshops).' }
+    masons_yard:  { kind: 'masons_yard',  name: "Mason's Yard",    tileKey: 'MASONS_YARD',     w: 3, h: 3, hardwoodCost: 4, ashlarCost: 4, maxCount: 1, desc: 'Timber-and-granite production yard (-25% build cooldown, -1 mat discount on workshops).' },
+    works_office: { kind: 'works_office', name: 'Works Office',    tileKey: 'WORKS_OFFICE',    w: 3, h: 3, woodCost: 4, stoneCost: 5, hardwoodCost: 0, ashlarCost: 0, tier: 1, maxCount: 1, zoneRole: 'municipal', municipalOffice: true, sector: 'industry', desc: "Foreman's Municipal office with drafting table & tool rack." },
+    tally_house:  { kind: 'tally_house',  name: 'Tally House',     tileKey: 'TALLY_HOUSE',     w: 3, h: 3, woodCost: 4, stoneCost: 5, hardwoodCost: 0, ashlarCost: 0, tier: 1, maxCount: 1, zoneRole: 'municipal', municipalOffice: true, sector: 'food',     desc: "Quartermaster's Municipal office with ledger desk & ration crates." },
+    watchhouse:   { kind: 'watchhouse',   name: 'Watchhouse',      tileKey: 'WATCHHOUSE',      w: 3, h: 3, woodCost: 4, stoneCost: 5, hardwoodCost: 0, ashlarCost: 0, tier: 1, maxCount: 1, zoneRole: 'municipal', municipalOffice: true, sector: 'security', desc: "Watch Captain's Municipal office with weapon rack & patrol board." }
   },
 
   ESTATE_RENOVATIONS: {
@@ -230,6 +239,7 @@ Sim.CONFIG = {
     { id: 'decor_bench',          category: 'decor', name: 'Wooden Bench',           shortName: 'Bench',       icon: '\uD83E\uDE91',       w: 1, h: 1, cost: 0, maxCount: 0, tileKey: 'DECOR_BENCH',          funAura: 0, funRadius: 0, walkable: true,  allowTavernIndoor: false, desc: 'Cozy walkable roadside or plaza wooden bench.' },
     { id: 'decor_fence',          category: 'decor', name: 'Timber Fence',           shortName: 'Fence',       icon: '\uD83E\uDEB5',       w: 1, h: 1, cost: 0, maxCount: 0, tileKey: 'DECOR_FENCE',          funAura: 0, funRadius: 0, walkable: false, blocksMovement: true, allowTavernIndoor: false, desc: 'Solid auto-snapping rustic fence for shaping walkways, courtyards & park entrances.' },
     { id: 'wood_gate',            category: 'decor', name: 'Timber Gate',            shortName: 'Gate',        icon: '\uD83D\uDEAA',       w: 1, h: 1, cost: 0, maxCount: 0, tileKey: 'WOOD_GATE',            funAura: 0, funRadius: 0, walkable: true,  blocksMovement: false, allowTavernIndoor: false, desc: 'Hinged timber gate that snaps to fences — villagers pass freely while blocking wildlife.' },
+    { id: 'player_road',          category: 'decor', name: 'Road / Path',            shortName: 'Road',        icon: '\uD83D\uDEE4\uFE0F', w: 1, h: 1, cost: 0, maxCount: 0, tileKey: 'PACKED_ROAD',          funAura: 0, funRadius: 0, walkable: true,  blocksMovement: false, allowTavernIndoor: false, desc: 'Click-and-drag stone-edged path. Never decays, speeds up walking, and links cleanly to roads, bridges & gates. Removable with Clear.' },
     { id: 'decor_signpost',       category: 'decor', name: 'Wooden Signpost',        shortName: 'Signpost',    icon: '\uD83E\uDEA7',       w: 1, h: 1, cost: 0, maxCount: 0, tileKey: 'DECOR_SIGNPOST',       funAura: 0, funRadius: 0, walkable: true,  allowTavernIndoor: false, desc: 'Classic walkable crossroads directional signpost.' },
     { id: 'decor_barrel_cluster', category: 'decor', name: 'Barrel & Crate Cluster', shortName: 'Barrels',     icon: '\uD83D\uDEE2\uFE0F', w: 1, h: 1, cost: 0, maxCount: 0, tileKey: 'DECOR_BARREL_CLUSTER', funAura: 0, funRadius: 0, walkable: true,  allowTavernIndoor: false, desc: 'Walkable lived-in barrels & crates for Craft yards, Granaries & alleys.' }
   ],
@@ -962,7 +972,7 @@ Sim.ZONE_META = Object.freeze({
   2: Object.freeze({ id: 2, key: 'estates',   name: 'Estates / Residential',  shortName: 'Estates',   color: '#38bdf8', fill: 'rgba(56, 189, 248, 0.22)',  border: '#7dd3fc', desc: 'Magnet for cottages, longhouses & manors; discourages noisy industry.' }),
   3: Object.freeze({ id: 3, key: 'craft',     name: 'Craft / Industry',       shortName: 'Craft',     color: '#ea580c', fill: 'rgba(234, 88, 12, 0.24)',   border: '#fb923c', desc: 'Magnet for drying racks, granaries, forges & outdoor storage.' }),
   4: Object.freeze({ id: 4, key: 'commons',   name: 'Commons / Preserve',     shortName: 'Commons',   color: '#22c55e', fill: 'rgba(34, 197, 94, 0.22)',   border: '#4ade80', desc: 'No-build greenbelt preserving berry groves, riverbanks, footpaths & preferred quiet site for the Civic Cemetery.' }),
-  5: Object.freeze({ id: 5, key: 'municipal', name: 'Municipal / Civic',      shortName: 'Municipal', color: '#607d9c', fill: 'rgba(96, 125, 156, 0.28)',  border: '#94b8d8', desc: 'Government & justice quarter for Town Hall, Town Jail & Stocks.' })
+  5: Object.freeze({ id: 5, key: 'municipal', name: 'Municipal / Civic',      shortName: 'Municipal', color: '#607d9c', fill: 'rgba(96, 125, 156, 0.28)',  border: '#94b8d8', desc: 'Government & justice quarter for Town Hall, Town Jail, Stocks, Works Office, Tally House & Watchhouse.' })
 });
 
 // v2.8.12: Living Town Maturity — 20-piece walkable cosmetic ambient prop registry (indexed 0..20)
@@ -1016,14 +1026,15 @@ Sim.CONFIG.FRONTIER = Object.freeze({
 // v2.9.2 / v2.9.3: Optional Civic Petitions (+15 to +30 Civic Marks) & Safety Valves
 Sim.CONFIG.PETITION_EXPIRY_DAYS = 10;
 Sim.CONFIG.CIVIC_PETITIONS = Object.freeze([
-  Object.freeze({ id: 'zone_craft',          title: 'Designate Craft District', desc: 'Paint at least 12 Craft Zone tiles to organize workshops.', reward: 15, target: 12, category: 'zoning' }),
-  Object.freeze({ id: 'clear_forest',        title: 'Clear Timberland',         desc: 'Have villagers clear 10 trees or ironwood from the valley.', reward: 20, target: 10, category: 'growth' }),
-  Object.freeze({ id: 'build_smokehouse',    title: 'Raise a Smokehouse',       desc: 'Build an Industrial Smokehouse to cure meat and fish.',      reward: 30, target: 1,  category: 'growth', requiresTier2: true }),
-  Object.freeze({ id: 'build_storehouse',    title: 'Build a Storehouse',       desc: 'Construct an Industrial Storehouse to preserve town supplies.', reward: 30, target: 1, category: 'growth', requiresTier2: true }),
-  Object.freeze({ id: 'decree_tavern_round', title: 'Host a Tavern Round',      desc: "Activate the 'Buy a Round at the Tavern' Town Decree.",      reward: 15, target: 1,  category: 'stewardship' }),
-  Object.freeze({ id: 'decree_plaza_bell',   title: 'Call a Plaza Gathering',   desc: "Activate the 'Ring the Plaza Bell' Town Decree.",            reward: 15, target: 1,  category: 'stewardship' }),
-  Object.freeze({ id: 'zero_starvation_5d',  title: 'Five Days of Plenty',      desc: 'Survive 5 consecutive days with zero starvation deaths.',    reward: 25, target: 5,  category: 'drama' }),
-  Object.freeze({ id: 'stocks_sentence',     title: 'Public Accountability',    desc: 'See a troublemaker sentenced to the Stocks.',                reward: 20, target: 1,  category: 'drama' })
+  Object.freeze({ id: 'zone_craft',          title: 'Designate Craft District', desc: 'Paint at least 12 Craft Zone tiles so Masons have room to stake workshops.', reward: 15, target: 12, category: 'zoning' }),
+  Object.freeze({ id: 'lay_player_roads',    title: 'Connect the Valley',       desc: 'Lay 8 Road / Path tiles to speed foot traffic between homes, fields, and civic halls.', reward: 15, target: 8, category: 'infrastructure' }),
+  Object.freeze({ id: 'clear_forest',        title: 'Clear Timberland',         desc: 'Mark trees for clearing (or wait for woodcutters) until 10 trees or ironwood are felled.', reward: 20, target: 10, category: 'growth' }),
+  Object.freeze({ id: 'build_smokehouse',    title: 'Back a Smokehouse',        desc: 'Keep a Craft Zone open and Hardwood + Granite stocked so Masons raise another Smokehouse.', reward: 30, target: 1, category: 'growth', requiresTier2: true }),
+  Object.freeze({ id: 'build_storehouse',    title: 'Back a Storehouse',        desc: 'Keep a Craft Zone open and Hardwood + Granite stocked so Masons raise another Storehouse.', reward: 30, target: 1, category: 'growth', requiresTier2: true }),
+  Object.freeze({ id: 'decree_tavern_round', title: 'Host a Tavern Round',      desc: "Issue the 'Buy a Round at the Tavern' Town Decree to lift town spirits.", reward: 15, target: 1, category: 'stewardship' }),
+  Object.freeze({ id: 'decree_plaza_bell',   title: 'Call a Plaza Gathering',   desc: "Issue the 'Ring the Plaza Bell' Town Decree to rally townsfolk to the square.", reward: 15, target: 1, category: 'stewardship' }),
+  Object.freeze({ id: 'zero_starvation_5d',  title: 'Five Days of Plenty',      desc: 'Keep food accessible and fields running through 5 days with zero starvation deaths.', reward: 25, target: 5, category: 'drama' }),
+  Object.freeze({ id: 'stocks_sentence',     title: 'Public Accountability',    desc: 'Keep your placed Stocks accessible so the Watch sentences a petty offender to them.', reward: 20, target: 1, category: 'drama' })
 ]);
 
 // v2.9.2: One-Time Civic Milestones
@@ -1036,8 +1047,71 @@ Sim.CONFIG.CIVIC_MILESTONES = Object.freeze([
   Object.freeze({ id: 'syndicate_dismantled',  title: 'Broken Underworld (Syndicate)',      reward: 30 })
 ]);
 
+// v3.4.0: Shared zero-alloc helpers for Tiered Visual Material Stores & Bresenham Drag Roads
+Sim.getVisualStoreFillTier = function getVisualStoreFillTier(used, cap) {
+  if (!used || used <= 0) return 0;
+  const c = (cap && cap > 0) ? cap : 1;
+  const pct = used / c;
+  if (pct <= 0.25) return 1;
+  if (pct <= 0.70) return 2;
+  return 3;
+};
+
+Sim.getBresenhamLineTiles = function getBresenhamLineTiles(x0, y0, x1, y1, out = null) {
+  const pts = Array.isArray(out) ? out : [];
+  pts.length = 0;
+  let cx = x0 | 0;
+  let cy = y0 | 0;
+  const tx = x1 | 0;
+  const ty = y1 | 0;
+  const dx = Math.abs(tx - cx);
+  const dy = -Math.abs(ty - cy);
+  const sx = cx < tx ? 1 : -1;
+  const sy = cy < ty ? 1 : -1;
+  let err = dx + dy;
+  let guard = 0;
+  while (guard++ < 512) {
+    pts.push({ x: cx, y: cy });
+    if (cx === tx && cy === ty) break;
+    const e2 = err * 2;
+    if (e2 >= dy) { err += dy; cx += sx; }
+    if (e2 <= dx) { err += dx; cy += sy; }
+  }
+  return pts;
+};
+
 // v2.9.6g: Structured "What's New" patch notes for Main Menu & HUD modal
 Sim.PATCH_NOTES = Object.freeze([
+  Object.freeze({
+    version: 'v3.4.0',
+    title: 'Sector Managers, Office Caucuses, Municipal Offices, Visual Stores & Drag Roads',
+    highlights: Object.freeze([
+      'Sector Directive Engine & 3 Milestone-Gated Managers: Added Foreman (dedicated calling, unlocks at Town Hall or pop ≥ 20), Quartermaster (senior food lead, unlocks at ≥ 3 food workers), and Captain of the Watch (Town Jail + ≥ 2 Watchmen). Active directives (QUARRY_STONE, CHOP_TIMBER, MINE_ORE, FINISH_CIVIC, CURE_SURPLUS, HUNT_GAME, WINTER_STOCK, NIGHT_PATROL, PROTECT_CROPS, MAN_STOCKS) apply a 2.5× worker priority multiplier.',
+      'Office Caucus Succession (Full Contingencies): Losing a sector manager opens a 180-tick Caucus with Municipal Office -> Town Hall -> Town Square venue fallback, hard timeout, zero-attendance remote tally, solo auto-promotion, zero-candidate clean cancellation, emergency danger skip, mid-caucus death runner-up handling, and deterministic tie-breakers.',
+      '3 Municipal Offices: Masons now stake and build Works Office, Tally House, and Watchhouse inside the Municipal zone once each sector lead is active.',
+      'Tiered Visual Material Stores: Depots, woodyards, stone yards, Storehouses, Grain Silos, and Mason\'s Yards now display 4 distinct fill tiers (Empty / Low 1–25% / Medium 26–70% / Full 71%+).',
+      'Low-Pop Commonfolk Caravan & "Hearth & Kin" Decree: Added a 4–6 Commonfolk Valley Gate caravan when alivePop ≤ 18 (25–30 day cooldown, ~9%/day), plus the "Hearth & Kin" Baby Boom Council decree boosting courtship and birth rates.',
+      'Bresenham Drag Roads: Click-and-drag Road / Path painting now interpolates smoothly between fast pointer moves without leaving gaps or spamming error toasts.'
+    ])
+  }),
+  Object.freeze({
+    version: 'v3.3.3',
+    title: 'Frontier Ember Suppression & Undertaker Slab Handoff',
+    highlights: Object.freeze([
+      'Locked-Frontier Fire & Ember Suppression: Stray embers, drought wildfires, and fire-dispatch/Chronicle/Black Box alerts are now suppressed inside locked/unpurchased frontier chunks. If an active fire ever spreads across a border into purchased village territory, a single Chronicle & FIRE_ORIGIN alert fires on entry, and Watchman firefighting skips locked frontier flames.',
+      'Successor Undertaker Handoff & Clearable Abandoned Slabs: When an Undertaker dies, is exiled, or loses the Gravetender calling, their Morgue Slab ownership and corpse claims are immediately released (never transferred to non-Gravetender heirs). Active or newly promoted Undertakers prioritize finishing unclaimed corpses left on abandoned slabs before taking new pickups or crafting a new slab.',
+      'Clear Tool Support for Abandoned Empty Morgue Slabs: Players can now Clear abandoned, empty Autopsy Morgue Slabs (indoor slabs cleanly restore wood flooring and room integrity while salvaging +1 stone). Occupied slabs and active Undertakers\' slabs remain strictly protected.'
+    ])
+  }),
+  Object.freeze({
+    version: 'v3.3.2',
+    title: 'Player-Placed Roads & Town Petition Overhaul',
+    highlights: Object.freeze([
+      'Player-Placed Roads (player_road / Packed Road): Added a free click-and-drag Road / Path paint tool in the Decor drawer (also makes Timber Fence click-and-drag paintable!). Player roads share the same A* cost discount (0.65), walking-speed bonus, and snow-drag immunity as Mason cobble roads, resist daily decay and dead-end pruning, connect cleanly to paths, bridges, doors, and gates, and are removable with Clear or Demolish.',
+      'Petition Eligibility Sync & Auto-Retirement: Synced Town Petition checks with exact villager/Mason builder preconditions (so a 2nd Storehouse or Smokehouse petition never spawns below the 80% capacity gate, Stocks petitions require placed Stocks + an awake Watchman, and Tavern Round requires a built Tavern). Active petitions that become mechanically impossible now cleanly retire instead of stalling.',
+      'Overseer Petition Voice & New Road Petition: Reworded Town Petitions to clearly distinguish indirect player guidance (zones, clear marks, decrees, roads, Stocks) from Mason-built workshops, and added the Connect the Valley (lay 8 Road / Path tiles) petition.'
+    ])
+  }),
   Object.freeze({
     version: 'v3.3.1',
     title: 'New Entertainment Prop Animations & Wildlife-Proof Timber Gate',

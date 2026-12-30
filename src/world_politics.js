@@ -599,10 +599,22 @@ window.Sim = window.Sim || {};
         decree: 'Merciful Order — Jail Rehab & Winter Relief'
       };
     }
+    // v3.4.0: "Hearth & Kin" Baby Boom Decree (boosts courtship, lowers birth thresholds & shortens cooldown)
+    const alivePop = (this.stats && typeof this.stats.alive === 'number') ? this.stats.alive : 99;
+    if (!highFear && (reeve.hasTrait('festive') || reeve.hasTrait('loyal') || (alivePop <= 22 && !reeve.hasTrait('recluse')))) {
+      return {
+        regime: 'Hearth & Kin',
+        decree: 'Hearth & Kin — Baby Boom, Courtship & Fertility Boost'
+      };
+    }
     return {
       regime: 'Civic Industry',
       decree: 'Civic Industry — Masonry, Roads & Granaries'
     };
+  },
+
+  isHearthAndKinDecreeActive() {
+    return Boolean(this.council && this.council.formed && this.council.regime === 'Hearth & Kin');
   },
 
   hasActiveCouncilIssueFor(npc, npcs = null) {
@@ -3108,6 +3120,489 @@ window.Sim = window.Sim || {};
       return true;
     }
     return false;
+  },
+
+  // --- v3.4.0: SECTOR MANAGERS, DIRECTIVE ENGINE & OFFICE CAUCUS SUCCESSION ---
+
+  _ensureSectorState() {
+    if (!this.sectorManagers || typeof this.sectorManagers !== 'object') {
+      this.sectorManagers = { industry: 0, food: 0, security: 0 };
+    }
+    if (!this.sectorUnlocked || typeof this.sectorUnlocked !== 'object') {
+      this.sectorUnlocked = { industry: false, food: false, security: false };
+    }
+    if (!this.directives || typeof this.directives !== 'object') {
+      this.directives = {
+        industry: { task: '', expiresAt: 0, issuedBy: 0 },
+        food: { task: '', expiresAt: 0, issuedBy: 0 },
+        security: { task: '', expiresAt: 0, issuedBy: 0 }
+      };
+    }
+    if (!this.sectorCaucuses || typeof this.sectorCaucuses !== 'object') {
+      this.sectorCaucuses = { industry: null, food: null, security: null };
+    }
+  },
+
+  getSectorTitleLabel(sector) {
+    if (sector === 'industry') return 'Foreman';
+    if (sector === 'food') return 'Quartermaster';
+    if (sector === 'security') return 'Captain of the Watch';
+    return 'Sector Lead';
+  },
+
+  getSectorOfficeKind(sector) {
+    if (sector === 'industry') return 'works_office';
+    if (sector === 'food') return 'tally_house';
+    if (sector === 'security') return 'watchhouse';
+    return '';
+  },
+
+  isNpcEligibleForSector(sector, n) {
+    if (!n || !n.alive || n.isOffMap || n.isExiled || n.isCondemned || n.isImprisoned) return false;
+    if (n.getStage && n.getStage() === 'Child') return false;
+    if ((this.day || 1) < (n.civicDisqualifiedUntilDay || 0)) return false;
+    if (sector === 'industry') {
+      if (n.geniusRole) return false;
+      return n.calling === 'Foreman' || n.calling === 'Mason' || n.calling === 'Villager' || n.calling === 'Grove Tender';
+    }
+    if (sector === 'food') {
+      return n.calling === 'Provisioner' || n.calling === 'Hunter' || n.calling === 'Grove Tender' || n.geniusRole === 'Cultivator';
+    }
+    if (sector === 'security') {
+      return n.calling === 'Watchman';
+    }
+    return false;
+  },
+
+  getSectorEligibleCandidates(sector, npcs = null) {
+    const roster = npcs || this._npcsRef || [];
+    const out = [];
+    for (let i = 0; i < roster.length; i++) {
+      const n = roster[i];
+      if (this.isNpcEligibleForSector(sector, n)) out.push(n);
+    }
+    return out;
+  },
+
+  getSectorManagerNpc(sector, npcs = null) {
+    this._ensureSectorState();
+    const id = this.sectorManagers[sector] || 0;
+    if (id <= 0) return null;
+    const roster = npcs || this._npcsRef || [];
+    const n = roster[id - 1];
+    if (!n || !n.alive || n.isOffMap || n.isExiled || n.isCondemned || n.isImprisoned) return null;
+    if (sector === 'industry' && n.calling !== 'Foreman') return null;
+    if (sector === 'food' && !(n.calling === 'Provisioner' || n.calling === 'Hunter' || n.calling === 'Grove Tender' || n.geniusRole === 'Cultivator')) return null;
+    if (sector === 'security' && n.calling !== 'Watchman') return null;
+    return n;
+  },
+
+  isSectorMilestoneMet(sector, npcs = null) {
+    const roster = npcs || this._npcsRef || [];
+    let alive = 0;
+    let foodWorkers = 0;
+    let watchmen = 0;
+    for (let i = 0; i < roster.length; i++) {
+      const n = roster[i];
+      if (!n || !n.alive || n.isOffMap || n.isExiled || n.isCondemned) continue;
+      alive++;
+      if (n.getStage && n.getStage() === 'Child') continue;
+      if (n.calling === 'Provisioner' || n.calling === 'Hunter' || n.calling === 'Grove Tender' || n.geniusRole === 'Cultivator') foodWorkers++;
+      if (n.calling === 'Watchman') watchmen++;
+    }
+    if (sector === 'industry') {
+      return Boolean((this.mootHall && this.mootEstateId > 0) || alive >= 20);
+    }
+    if (sector === 'food') {
+      return foodWorkers >= 3;
+    }
+    if (sector === 'security') {
+      return Boolean(this.gaol && this.gaolEstateId > 0 && watchmen >= 2);
+    }
+    return false;
+  },
+
+  resolveSectorCaucusVenue(sector) {
+    const officeKind = this.getSectorOfficeKind(sector);
+    if (officeKind && Array.isArray(this.industrialWorkshops)) {
+      for (let i = 0; i < this.industrialWorkshops.length; i++) {
+        const ws = this.industrialWorkshops[i];
+        if (!ws || ws.kind !== officeKind) continue;
+        if (this.inBounds(ws.cx, ws.cy) && !this.grid[ws.cy][ws.cx].onFire) {
+          return { venueKind: officeKind, x: ws.cx, y: ws.cy };
+        }
+      }
+    }
+    if (this.mootHall && this.mootEstateId > 0) {
+      const mx = (this.mootHall.doorX >= 0 ? this.mootHall.doorX : this.mootHall.daisX);
+      const my = (this.mootHall.doorY >= 0 ? this.mootHall.doorY : this.mootHall.daisY);
+      if (this.inBounds(mx, my) && !this.grid[my][mx].onFire) {
+        return { venueKind: 'town_hall', x: mx, y: my };
+      }
+    }
+    const mp = this.townMootPoint;
+    const fx = (mp && mp.x >= 0 && this.inBounds(mp.x, mp.y)) ? mp.x : (this.spawnAnchorX !== undefined ? this.spawnAnchorX : (this.w >> 1));
+    const fy = (mp && mp.y >= 0 && this.inBounds(mp.x, mp.y)) ? mp.y : (this.spawnAnchorY !== undefined ? this.spawnAnchorY : (this.h >> 1));
+    return { venueKind: 'town_square', x: fx, y: fy };
+  },
+
+  _scoreSectorFit(sector, n) {
+    if (!n) return -999;
+    let sc = ((n.dna && n.dna.industriousness) || 0.5) * 10;
+    if (n.hasTrait) {
+      if (n.hasTrait('silver_tongued')) sc += 14;
+      if (n.hasTrait('workaholic')) sc += 12;
+      if (n.hasTrait('festive')) sc += 6;
+      if (n.hasTrait('slothful')) sc -= 12;
+      if (n.hasTrait('scapegoat')) sc -= 8;
+      if (n.hasTrait('paranoid')) sc -= 6;
+    }
+    if (sector === 'industry' && n.calling === 'Foreman') sc += 25;
+    if (sector === 'industry' && n.calling === 'Mason') sc += 10;
+    if (sector === 'food' && n.geniusRole === 'Cultivator') sc += 15;
+    if (sector === 'food' && n.calling === 'Provisioner') sc += 10;
+    if (sector === 'security' && this.council && this.council.wardenId === n.id) sc += 25;
+    if (n.isCommonfolk) sc -= 8;
+    return sc;
+  },
+
+  seatSectorManager(sector, winner, npcs = null, log = null, reason = 'caucus') {
+    this._ensureSectorState();
+    if (!winner || !winner.alive) return false;
+    this.sectorManagers[sector] = winner.id;
+    this.sectorUnlocked[sector] = true;
+    this.sectorCaucuses[sector] = null;
+    if (sector === 'industry' && winner.calling !== 'Foreman') {
+      winner.formerCalling = winner.calling || 'Villager';
+      winner.calling = 'Foreman';
+      winner.callingLocked = true;
+      winner._callingRetentionUntil = this.tickCount + 3360;
+      if (winner.isCommonfolk && winner.promoteFromCommonfolk) {
+        winner.promoteFromCommonfolk(this, 'appointed Foreman', log, { keepCallingLock: true });
+      }
+      if (Sim.Meta && Sim.Meta.discoverCalling) Sim.Meta.discoverCalling('Foreman', { world: this });
+    }
+    const title = this.getSectorTitleLabel(sector);
+    if (winner.addJournal) winner.addJournal(this, `Seated as ${title} (${reason})`);
+    if (winner.say) winner.say(`I'll keep our ${sector} work in order.`, 'eureka', true);
+    const emitLog = (typeof log === 'function') ? log : this.log;
+    if (emitLog) {
+      emitLog(`SECTOR LEAD: ${winner.name} is now ${title} (${reason})!`, 'life', { pos: [winner.x, winner.y], npcId: winner.id });
+    }
+    if (Sim.Logger) {
+      Sim.Logger.record('COUNCIL', `${winner.name} seated as ${title} [${sector}, reason=${reason}]`, {
+        subtype: 'sector_manager_seated', sector, title, npcId: winner.id, reason, pos: [winner.x, winner.y]
+      }, this);
+    }
+    this.evaluateSectorDirectives(npcs || this._npcsRef, emitLog, sector);
+    return true;
+  },
+
+  _scoreSectorVote(voter, cand) {
+    let sc = (voter && voter.getTrust) ? voter.getTrust(cand.id) : 0;
+    const sameClan = Boolean(voter && voter.clanId > 0 && cand.clanId > 0 && voter.clanId === cand.clanId);
+    if (sameClan) sc += 0.35;
+    if (cand.hasTrait) {
+      if (cand.hasTrait('silver_tongued')) sc += 0.25;
+      if (cand.hasTrait('festive')) sc += 0.15;
+      if (cand.hasTrait('scapegoat')) sc -= 0.22;
+      if (cand.hasTrait('paranoid')) sc -= 0.12;
+    }
+    return { score: sc, sameClan };
+  },
+
+  openSectorCaucus(sector, npcs = null, log = null) {
+    this._ensureSectorState();
+    const roster = npcs || this._npcsRef || [];
+    const emitLog = (typeof log === 'function') ? log : this.log;
+    const cands = this.getSectorEligibleCandidates(sector, roster);
+    const title = this.getSectorTitleLabel(sector);
+    if (cands.length === 0) {
+      this.sectorCaucuses[sector] = null;
+      this.sectorManagers[sector] = 0;
+      if (emitLog) {
+        emitLog(`SECTOR CAUCUS CANCELLED: No eligible candidates for ${title}; seat remains vacant until the next daily check.`, 'build');
+      }
+      return null;
+    }
+    if (cands.length === 1) {
+      this.seatSectorManager(sector, cands[0], roster, emitLog, 'sole_candidate');
+      return { immediate: true, winnerId: cands[0].id };
+    }
+    const venue = this.resolveSectorCaucusVenue(sector);
+    const caucus = {
+      sector,
+      venueKind: venue.venueKind,
+      venueX: venue.x,
+      venueY: venue.y,
+      startedTick: this.tickCount,
+      deadlineTick: this.tickCount + 180,
+      candidateIds: cands.map((c) => c.id),
+      ballots: Object.create(null),
+      attendeeIds: [],
+      tallied: false
+    };
+    this.sectorCaucuses[sector] = caucus;
+    if (emitLog) {
+      const vLabel = venue.venueKind === 'town_square' ? 'Town Square' : (venue.venueKind === 'town_hall' ? 'Town Hall' : venue.venueKind.replace('_', ' '));
+      emitLog(`OFFICE CAUCUS: Summoning ${cands.length} eligible voters to the ${vLabel} to choose a new ${title} (180t).`, 'drama', { pos: [venue.x, venue.y] });
+    }
+    return caucus;
+  },
+
+  castSectorCaucusBallot(sector, voter, npcs = null) {
+    this._ensureSectorState();
+    const cauc = this.sectorCaucuses[sector];
+    if (!cauc || cauc.tallied || !voter || !voter.alive) return false;
+    if (cauc.attendeeIds.indexOf(voter.id) !== -1) return false;
+    const roster = npcs || this._npcsRef || [];
+    let bestCand = null;
+    let bestScore = -99999;
+    let bestSameClan = false;
+    for (let i = 0; i < cauc.candidateIds.length; i++) {
+      const cid = cauc.candidateIds[i];
+      const cand = roster[cid - 1];
+      if (!cand || !cand.alive || cand.isOffMap || cand.isExiled || cand.isImprisoned || cand.isCondemned) continue;
+      if (cand.id === voter.id && cauc.candidateIds.length > 1) continue;
+      const v = this._scoreSectorVote(voter, cand);
+      if (v.score > bestScore || (v.score === bestScore && bestCand && cand.id < bestCand.id)) {
+        bestScore = v.score;
+        bestCand = cand;
+        bestSameClan = v.sameClan;
+      }
+    }
+    if (!bestCand) return false;
+    cauc.attendeeIds.push(voter.id);
+    cauc.ballots[voter.id] = { candId: bestCand.id, sameClan: bestSameClan };
+    return true;
+  },
+
+  tallySectorCaucus(sector, npcs = null, log = null, forceRemote = false) {
+    this._ensureSectorState();
+    const cauc = this.sectorCaucuses[sector];
+    if (!cauc || cauc.tallied) return null;
+    const roster = npcs || this._npcsRef || [];
+    const emitLog = (typeof log === 'function') ? log : this.log;
+    cauc.tallied = true;
+
+    const livingCands = [];
+    for (let i = 0; i < cauc.candidateIds.length; i++) {
+      const cand = roster[cauc.candidateIds[i] - 1];
+      if (cand && cand.alive && !cand.isOffMap && !cand.isExiled && !cand.isImprisoned && !cand.isCondemned) {
+        livingCands.push(cand);
+      }
+    }
+    if (livingCands.length === 0) {
+      this.sectorCaucuses[sector] = null;
+      this.sectorManagers[sector] = 0;
+      if (emitLog) {
+        emitLog(`SECTOR CAUCUS CANCELLED: No living candidates remained for ${this.getSectorTitleLabel(sector)}.`, 'build');
+      }
+      return null;
+    }
+
+    const counts = Object.create(null);
+    const sameClanCounts = Object.create(null);
+    let usedRemote = false;
+
+    const tallyBallot = (candId, sameClan) => {
+      counts[candId] = (counts[candId] || 0) + 1;
+      if (sameClan) sameClanCounts[candId] = (sameClanCounts[candId] || 0) + 1;
+    };
+
+    if (!forceRemote && cauc.attendeeIds.length > 0) {
+      for (let i = 0; i < cauc.attendeeIds.length; i++) {
+        const b = cauc.ballots[cauc.attendeeIds[i]];
+        if (!b) continue;
+        const cand = roster[b.candId - 1];
+        if (!cand || !cand.alive || cand.isOffMap || cand.isExiled || cand.isImprisoned || cand.isCondemned) continue;
+        tallyBallot(b.candId, b.sameClan);
+      }
+    }
+
+    // Zero-attendance fallback (or if every attended voter's pick died mid-caucus): remote tally
+    let totalValid = 0;
+    for (const k in counts) totalValid += counts[k];
+    if (totalValid === 0) {
+      usedRemote = true;
+      const voters = this.getSectorEligibleCandidates(sector, roster);
+      for (let vi = 0; vi < voters.length; vi++) {
+        const voter = voters[vi];
+        let bCand = null;
+        let bScore = -99999;
+        let bClan = false;
+        for (let ci = 0; ci < livingCands.length; ci++) {
+          const cand = livingCands[ci];
+          if (cand.id === voter.id && livingCands.length > 1) continue;
+          const v = this._scoreSectorVote(voter, cand);
+          if (v.score > bScore || (v.score === bScore && bCand && cand.id < bCand.id)) {
+            bScore = v.score;
+            bCand = cand;
+            bClan = v.sameClan;
+          }
+        }
+        if (bCand) tallyBallot(bCand.id, bClan);
+      }
+    }
+
+    // Deterministic tie-breaker: votes -> same-clan majority -> silver_tongued/festive -> lowest npc.id
+    let winner = livingCands[0];
+    let bestV = -1;
+    let bestClanV = -1;
+    let bestTrait = -1;
+    for (let i = 0; i < livingCands.length; i++) {
+      const c = livingCands[i];
+      const v = counts[c.id] || 0;
+      const cv = sameClanCounts[c.id] || 0;
+      const tr = (c.hasTrait && (c.hasTrait('silver_tongued') || c.hasTrait('festive'))) ? 1 : 0;
+      const wins = v > bestV ||
+        (v === bestV && cv > bestClanV) ||
+        (v === bestV && cv === bestClanV && tr > bestTrait) ||
+        (v === bestV && cv === bestClanV && tr === bestTrait && c.id < winner.id);
+      if (wins) {
+        winner = c;
+        bestV = v;
+        bestClanV = cv;
+        bestTrait = tr;
+      }
+    }
+    const reason = usedRemote ? 'remote_tally' : 'caucus_vote';
+    this.seatSectorManager(sector, winner, roster, emitLog, reason);
+    return winner;
+  },
+
+  stepSectorCaucuses(npcs = null, log = null) {
+    if (!this.sectorCaucuses) return;
+    const sectors = ['industry', 'food', 'security'];
+    for (let i = 0; i < sectors.length; i++) {
+      const sec = sectors[i];
+      const cauc = this.sectorCaucuses[sec];
+      if (!cauc || cauc.tallied) continue;
+      if (this.tickCount >= cauc.deadlineTick) {
+        this.tallySectorCaucus(sec, npcs, log, false);
+      }
+    }
+  },
+
+  onSectorManagerLost(npcId, npcs = null, log = null) {
+    if (!npcId || !this.sectorManagers) return false;
+    let triggered = false;
+    const sectors = ['industry', 'food', 'security'];
+    for (let i = 0; i < sectors.length; i++) {
+      const sec = sectors[i];
+      if (this.sectorManagers[sec] === npcId) {
+        this.sectorManagers[sec] = 0;
+        if (this.directives && this.directives[sec]) {
+          this.directives[sec].task = '';
+          this.directives[sec].expiresAt = 0;
+          this.directives[sec].issuedBy = 0;
+        }
+        if (!this.sectorCaucuses || !this.sectorCaucuses[sec]) {
+          this.openSectorCaucus(sec, npcs || this._npcsRef, log || this.log);
+        }
+        triggered = true;
+      }
+    }
+    return triggered;
+  },
+
+  evaluateSectorManagers(npcs = null, log = null) {
+    this._ensureSectorState();
+    const roster = npcs || this._npcsRef || [];
+    if (roster.length === 0) return;
+    const sectors = ['industry', 'food', 'security'];
+    for (let i = 0; i < sectors.length; i++) {
+      const sec = sectors[i];
+      const curMgr = this.getSectorManagerNpc(sec, roster);
+      if (curMgr) continue;
+      if (this.sectorCaucuses[sec] && !this.sectorCaucuses[sec].tallied) continue;
+      if (!this.sectorUnlocked[sec]) {
+        if (!this.isSectorMilestoneMet(sec, roster)) continue;
+        const cands = this.getSectorEligibleCandidates(sec, roster);
+        if (cands.length === 0) continue;
+        let best = cands[0];
+        let bestSc = this._scoreSectorFit(sec, best);
+        for (let ci = 1; ci < cands.length; ci++) {
+          const sc = this._scoreSectorFit(sec, cands[ci]);
+          if (sc > bestSc || (sc === bestSc && cands[ci].id < best.id)) {
+            bestSc = sc;
+            best = cands[ci];
+          }
+        }
+        this.seatSectorManager(sec, best, roster, log || this.log, 'milestone_unlock');
+      } else {
+        this.openSectorCaucus(sec, roster, log || this.log);
+      }
+    }
+  },
+
+  evaluateSectorDirectives(npcs = null, log = null, onlySector = '') {
+    this._ensureSectorState();
+    const roster = npcs || this._npcsRef || [];
+    const st = this.stats || {};
+    const setDir = (sec, task, mgr) => {
+      const prev = this.directives[sec];
+      prev.task = task;
+      prev.expiresAt = this.tickCount + 220;
+      prev.issuedBy = mgr ? mgr.id : 0;
+    };
+
+    if (!onlySector || onlySector === 'industry') {
+      const mgr = this.getSectorManagerNpc('industry', roster);
+      if (mgr) {
+        const isSloth = Boolean(mgr.hasTrait && mgr.hasTrait('slothful'));
+        if (!isSloth || (this.tickCount % 200) === 0 || !this.directives.industry.task) {
+          const stone = this.getVillageStoredStone ? this.getVillageStoredStone() : (st.storedStone || 0);
+          const wood = this.getVillageStoredWood ? this.getVillageStoredWood() : (st.storedWood || 0);
+          const hasCivic = Boolean(this.mootHallProject || this.tavernProject || this.gaolProject || this.boardingHallProject);
+          let smithyDry = false;
+          if (this._bloomeries) {
+            for (let bi = 0; bi < this._bloomeries.length; bi++) {
+              const br = this._bloomeries[bi];
+              const bt = br && this.inBounds(br.x, br.y) ? this.grid[br.y][br.x] : null;
+              if (bt && bt.forgeStock && (bt.forgeStock.ore || 0) < 4) { smithyDry = true; break; }
+            }
+          }
+          let task = '';
+          if (stone < 12) task = 'QUARRY_STONE';
+          else if (hasCivic) task = 'FINISH_CIVIC';
+          else if (stone < 20) task = 'QUARRY_STONE';
+          else if (wood < 20) task = 'CHOP_TIMBER';
+          else if (smithyDry) task = 'MINE_ORE';
+          setDir('industry', task, mgr);
+        }
+      }
+    }
+
+    if (!onlySector || onlySector === 'food') {
+      const mgr = this.getSectorManagerNpc('food', roster);
+      if (mgr) {
+        let task = '';
+        if (this.season === 'Autumn') task = 'WINTER_STOCK';
+        else if ((st.storedBerries || 0) >= 25 && (st.storedRations || 0) < 20) task = 'CURE_SURPLUS';
+        else if ((st.storedMeat || 0) < 8 || (this.hunterComplaints && this.hunterComplaints.length > 0)) task = 'HUNT_GAME';
+        setDir('food', task, mgr);
+      }
+    }
+
+    if (!onlySector || onlySector === 'security') {
+      const mgr = this.getSectorManagerNpc('security', roster);
+      if (mgr) {
+        const hasStocksOcc = Boolean(this.playerProps && this.playerProps.some((p) => p && p.kind === 'pillory' && p.activeNpcId > 0));
+        const hasInmates = Boolean(this.getActiveInmates && this.getActiveInmates(roster).length > 0);
+        let task = '';
+        if (hasStocksOcc || hasInmates) task = 'MAN_STOCKS';
+        else if (this.hunterComplaints && this.hunterComplaints.length > 0) task = 'PROTECT_CROPS';
+        else if (this.hour >= 19.0 || this.hour < 5.0 || (this.activeCases && this.activeCases.length > 0)) task = 'NIGHT_PATROL';
+        setDir('security', task, mgr);
+      }
+    }
+  },
+
+  getDirectivePriorityMult(sector, task) {
+    const d = this.directives && this.directives[sector];
+    if (!d || d.task !== task || this.tickCount >= (d.expiresAt || 0)) return 1.0;
+    return 2.5;
   }
   });
 })();

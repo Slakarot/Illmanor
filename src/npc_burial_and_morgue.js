@@ -1390,6 +1390,11 @@ window.Sim = window.Sim || {};
             return true;
           }
           this.cooldownBurialTarget(world, slabKey, 240);
+          if (world.logTaskBlocked) {
+            const stL = world.inBounds(slab.x, slab.y) && world.grid[slab.y][slab.x];
+            const isLk = Boolean((stL && stL.frontierLocked) || (world.isTileUnlocked && !world.isTileUnlocked(slab.x, slab.y)));
+            world.logTaskBlocked(this, `haul ${cc.victimName} to morgue slab`, isLk ? 'frontier_locked' : 'unreachable', isLk ? 'morgue slab in locked frontier' : 'morgue slab unreachable', [slab.x, slab.y]);
+          }
           this.clearBurialTaskLock('corpse');
         }
         // Fallback if no empty slab exists or unreachable after 18 retries: complete coroner report first so case never softlocks!
@@ -1508,6 +1513,11 @@ window.Sim = window.Sim || {};
         }
         const badSpotKey = 'spot:' + (spot.y * world.w + spot.x);
         this.cooldownBurialTarget(world, badSpotKey, 240);
+        if (world.logTaskBlocked) {
+          const bTile = world.inBounds(spot.x, spot.y) && world.grid[spot.y][spot.x];
+          const isLk = Boolean((bTile && bTile.frontierLocked) || (world.isTileUnlocked && !world.isTileUnlocked(spot.x, spot.y)));
+          world.logTaskBlocked(this, `bury ${cc.victimName}`, isLk ? 'frontier_locked' : 'unreachable', isLk ? 'burial plot in locked frontier' : 'burial plot unreachable', [spot.x, spot.y]);
+        }
         if (this.blacklistTarget) this.blacklistTarget(world, spot.x, spot.y, 240);
         cc._spot = null;
         cc._spotMode = '';
@@ -1627,6 +1637,11 @@ window.Sim = window.Sim || {};
               return true;
             }
             this.cooldownBurialTarget(world, 'corpse:' + csLockKey, 240);
+            if (world.logTaskBlocked) {
+              const cTile = world.inBounds(cs.x, cs.y) && world.grid[cs.y][cs.x];
+              const isLk = Boolean((cTile && cTile.frontierLocked) || (world.isTileUnlocked && !world.isTileUnlocked(cs.x, cs.y)));
+              world.logTaskBlocked(this, `collect ${cs.victimName}'s remains`, isLk ? 'frontier_locked' : 'unreachable', isLk ? 'remains in locked frontier' : 'remains unreachable', [cs.x, cs.y]);
+            }
             if (this.blacklistTarget) this.blacklistTarget(world, cs.x, cs.y, 240);
             cs._unreachableCount = (cs._unreachableCount || 0) + 1;
             this._corpsePickupTargetId = 0;

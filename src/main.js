@@ -71,18 +71,19 @@ window.Sim = window.Sim || {};
   const CHRONICLE_FILTER_KEY = 'sim_chronicle_filters';
   const LEGEND_COLLAPSED_KEY = 'emergent_sim_legend_collapsed';
   const PING_COLORS = {
-    crime:  '#ef4444',
-    drama:  '#a855f7',
-    life:   '#10b981',
-    season: '#f59e0b',
-    build:  '#94a3b8'
+    crime:    '#ef4444',
+    drama:    '#a855f7',
+    life:     '#10b981',
+    season:   '#f59e0b',
+    build:    '#94a3b8',
+    blockers: '#f97316'
   };
   const chronicleFilters = {
-    crime:  true,
-    drama:  true,
-    life:   true,
-    season: true,
-    build:  false // OFF by default so wall-rot & rack-decay never flood the Chronicle unless checked!
+    crime:    true,
+    drama:    true,
+    life:     true,
+    season:   true,
+    blockers: false // OFF by default in story feed; toggle via Blockers chip or All!
   };
 
   // Pre-allocated 8-slot spatial Click-to-Ping pool (2.5s wall-clock animation — works even when Paused!)

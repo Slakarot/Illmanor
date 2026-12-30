@@ -1,15 +1,24 @@
 window.Sim = window.Sim || {};
 
-Sim.CHRONICLE_CATEGORIES = ['crime', 'drama', 'life', 'season', 'build'];
+Sim.CHRONICLE_CATEGORIES = ['crime', 'drama', 'life', 'season', 'blockers'];
+
+Sim.isRoutineRotSpam = function isRoutineRotSpam(text) {
+  if (!text) return false;
+  return /(berries rotted inside|rotted apart|collapsed into the river|rack decay)/i.test(String(text));
+};
 
 Sim.classifyChronicleCategory = function classifyChronicleCategory(text, rawCategory = '') {
   const s = String(text || '');
   if (/^(SENTENCE CARRIED OUT|JUSTICE DROPPED)\b/i.test(s)) {
     return 'crime';
   }
+  if (rawCategory === 'blockers') return 'blockers';
   if (rawCategory === 'crime' || rawCategory === 'drama' || rawCategory === 'life' ||
-      rawCategory === 'season' || rawCategory === 'build') {
+      rawCategory === 'season') {
     return rawCategory;
+  }
+  if (rawCategory === 'build') {
+    return 'life';
   }
   if (/\b(DISGRACED|SENTENCE CARRIED OUT|JUSTICE DROPPED|WRONGFUL EXECUTION|TYRANT OVERTHROWN|REEVE'S PARDON|MAYOR'S PARDON|CORRUPT COMMUTATION|CORRUPT PARDON|CORRUPT SENTENCING|MURDER|CRIME SCENE|EYEWITNESS|TRIBUNAL|TRIAL|JUSTICE|SALEM TRAGEDY|COLD CASE|ARSON|IMPRISONED|GAOL|TOWN JAIL|JAIL|PILLORY|STOCKS|ALERT|EXILE SPOTTED|Outcast|Outlands|raided|mugged|burgling|pilfer|drive off)\b/i.test(s)) {
     return 'crime';
@@ -23,7 +32,7 @@ Sim.classifyChronicleCategory = function classifyChronicleCategory(text, rawCate
   if (/\b(Spring thaw|Summer heat|Autumn winds|DEEP WINTER|BLIZZARD|steady rain|heavy snow|dry heatwave|skies clear|strangers awaken)\b/i.test(s)) {
     return 'season';
   }
-  return 'build';
+  return 'life';
 };
 
 Sim.getBuildDecayTemplate = function getBuildDecayTemplate(text, category) {
@@ -50,6 +59,12 @@ Sim.World = class World {
     this.maxChronicle = 200;
     this.chronicle = [];
     this._nextChronicleId = 0;
+    this._taskBlockedThrottle = Object.create(null);
+    this._taskBlockedThrottleCount = 0;
+    this._lastPathFail = {
+      tick: -1, npcId: 0, fromX: -1, fromY: -1, toX: -1, toY: -1,
+      adjacent: false, failReason: '', nodesExpanded: 0, nodeCap: 0, goalTile: ''
+    };
     this.log = (text, category = '', meta = null) => this.addLog(text, category, meta);
 
     this.tickCount = 0;
@@ -717,8 +732,161 @@ Sim.World = class World {
     this._pinColorSlot = Object.create(null);
   }
 
+  describeBlockingTile(x, y) {
+    if (!this.inBounds(x, y)) return 'out of bounds';
+    const tile = this.grid[y] && this.grid[y][x];
+    if (!tile) return 'blocked tile';
+    if (tile.frontierLocked || (this.isTileUnlocked && !this.isTileUnlocked(x, y))) return 'locked frontier';
+    if (tile.onFire) return 'fire';
+    if (this.isPlayerPlacedPropTile && this.isPlayerPlacedPropTile(tile)) return 'player prop';
+    const T = Sim.CONFIG && Sim.CONFIG.TILES;
+    const tp = tile.type;
+    if (!tp) return 'blocked tile';
+    if (T && tp === T.BERRY_BUSH) return 'berry bush';
+    if (T && tp === T.STONE_NODE) return 'stone outcrop';
+    if (T && tp === T.WATER) return 'water';
+    if (T && tp === T.CLIFF) return 'cliff';
+    return tp.name ? tp.name.toLowerCase() : 'blocked tile';
+  }
+
+  describePathGoalTile(tx, ty, npc = null) {
+    if (!this.inBounds(tx, ty)) return 'out_of_bounds';
+    const tile = this.grid[ty] && this.grid[ty][tx];
+    if (!tile) return 'unknown';
+    const base = (tile.type && tile.type.id !== undefined && tile.type.name)
+      ? tile.type.name.toLowerCase().replace(/\s+/g, '_')
+      : 'unknown';
+    const tags = [];
+    const idx = ty * this.w + tx;
+    if (tile.frontierLocked || (this.isTileUnlocked && !this.isTileUnlocked(tx, ty))) tags.push('frontier_locked');
+    if (tile.onFire) tags.push('on_fire');
+    if (this.isPlayerPlacedPropTile && this.isPlayerPlacedPropTile(tile)) tags.push('player_prop');
+    if (tile.isIndoors) tags.push(`indoors:rm${tile.roomId || 0}`);
+    if (npc && npc.isRivalTurfYardTile && npc.isRivalTurfYardTile(this, tx, ty)) tags.push('rival_yard');
+    if (npc && npc.isCommonfolk && this._commonfolkPrivateGrid && this._commonfolkPrivateGrid[idx]) tags.push('private_yard');
+    if (this.lotEstateGrid && this.lotEstateGrid[idx] > 0) tags.push(`yard:est${this.lotEstateGrid[idx]}`);
+    return tags.length > 0 ? `${base} (${tags.join(',')})` : base;
+  }
+
+  setLastPathFail(npc, tx, ty, adjacent, failReason, nodesExpanded, nodeCap, goalTile = '') {
+    let pf = this._lastPathFail;
+    if (!pf) {
+      pf = {
+        tick: -1, npcId: 0, fromX: -1, fromY: -1, toX: -1, toY: -1,
+        adjacent: false, failReason: '', nodesExpanded: 0, nodeCap: 0, goalTile: ''
+      };
+      this._lastPathFail = pf;
+    }
+    pf.tick = this.tickCount | 0;
+    pf.npcId = (npc && npc.id) ? (npc.id | 0) : 0;
+    pf.fromX = (npc && typeof npc.x === 'number') ? (npc.x | 0) : -1;
+    pf.fromY = (npc && typeof npc.y === 'number') ? (npc.y | 0) : -1;
+    pf.toX = tx | 0;
+    pf.toY = ty | 0;
+    pf.adjacent = Boolean(adjacent);
+    pf.failReason = failReason || 'exhausted';
+    pf.nodesExpanded = nodesExpanded | 0;
+    pf.nodeCap = nodeCap | 0;
+    pf.goalTile = goalTile || this.describePathGoalTile(tx, ty, npc);
+    return pf;
+  }
+
+  logTaskBlocked(npc, taskLabel, reasonKey, detail = '', pos = null, extraMeta = null) {
+    const task = String(taskLabel || 'complete task').trim();
+    const ALLOWED = {
+      blocked_tile: 1,
+      no_materials: 1,
+      no_site: 1,
+      unreachable: 1,
+      zone_mismatch: 1,
+      frontier_locked: 1
+    };
+    const rKey = ALLOWED[reasonKey] ? reasonKey : 'no_site';
+    const npcId = (npc && npc.id) ? (npc.id | 0) : 0;
+    const who = (npc && npc.name) ? npc.name : 'Villager';
+    const now = this.tickCount | 0;
+    const map = this._taskBlockedThrottle || (this._taskBlockedThrottle = Object.create(null));
+    const throttleKey = `${npcId}|${task}|${rKey}`;
+    const until = map[throttleKey];
+    if (until !== undefined && now < until) return false;
+    if (this._taskBlockedThrottleCount > 512) {
+      let kept = 0;
+      for (const k in map) {
+        if (map[k] <= now) delete map[k];
+        else kept++;
+      }
+      this._taskBlockedThrottleCount = kept;
+    }
+    if (until === undefined) this._taskBlockedThrottleCount++;
+    map[throttleKey] = now + 420;
+
+    let normPos = null;
+    if (Array.isArray(pos) && pos.length >= 2) {
+      normPos = [pos[0] | 0, pos[1] | 0];
+    } else if (npc && typeof npc.x === 'number' && typeof npc.y === 'number') {
+      normPos = [npc.x | 0, npc.y | 0];
+    }
+
+    let pf = extraMeta || null;
+    if (!pf && (rKey === 'unreachable' || rKey === 'frontier_locked') && normPos) {
+      const lpf = this._lastPathFail;
+      if (lpf && lpf.tick === now && lpf.npcId === npcId && lpf.toX === normPos[0] && lpf.toY === normPos[1]) {
+        pf = lpf;
+      } else if (npc && npc._lastFailToX === normPos[0] && npc._lastFailToY === normPos[1] && npc._lastFailReason) {
+        pf = {
+          fromX: (npc && typeof npc.x === 'number') ? (npc.x | 0) : -1,
+          fromY: (npc && typeof npc.y === 'number') ? (npc.y | 0) : -1,
+          failReason: npc._lastFailReason,
+          nodesExpanded: npc._lastFailNodes | 0,
+          nodeCap: npc._lastFailCap | 0,
+          goalTile: npc._lastFailGoal || ''
+        };
+      }
+    }
+
+    const hasDiag = Boolean(pf || rKey === 'frontier_locked' || rKey === 'unreachable');
+    const failReason = pf ? (pf.failReason || '') : (rKey === 'frontier_locked' ? 'frontier_locked' : '');
+    const nodesExpanded = pf ? (pf.nodesExpanded | 0) : 0;
+    const nodeCap = pf ? (pf.nodeCap | 0) : 0;
+    const goalTile = (pf && pf.goalTile) ? pf.goalTile : (hasDiag && normPos ? this.describePathGoalTile(normPos[0], normPos[1], npc) : '');
+    const fromPos = (pf && pf.fromX >= 0 && pf.fromY >= 0)
+      ? [pf.fromX | 0, pf.fromY | 0]
+      : ((npc && typeof npc.x === 'number' && typeof npc.y === 'number') ? [npc.x | 0, npc.y | 0] : null);
+    const toPos = normPos;
+
+    let reasonText = detail ? String(detail) : rKey.replace(/_/g, ' ');
+    if (failReason && reasonText.indexOf(`[${failReason}]`) === -1) {
+      reasonText = `${reasonText} [${failReason}]`;
+    }
+    const coordStr = normPos ? ` at (${normPos[0]},${normPos[1]})` : '';
+    const msg = `${who} couldn't ${task}${coordStr} \u2014 ${reasonText}`;
+    this.addLog(msg, 'blockers', { pos: normPos, npcId, reasonKey: rKey, task, failReason });
+    if (Sim.Logger && Sim.Logger.record) {
+      const payload = {
+        npc: who,
+        npcId,
+        calling: (npc && npc.calling) || '',
+        task,
+        reasonKey: rKey,
+        detail: reasonText,
+        pos: normPos
+      };
+      if (hasDiag) {
+        payload.from = fromPos;
+        payload.to = toPos;
+        payload.failReason = failReason;
+        payload.nodesExpanded = nodesExpanded;
+        payload.nodeCap = nodeCap;
+        payload.goalTile = goalTile;
+      }
+      Sim.Logger.record('TASK_BLOCKED', msg, payload, this);
+    }
+    return true;
+  }
+
   addLog(text, category = '', meta = null) {
     if (!text) return null;
+    if (category !== 'blockers' && Sim.isRoutineRotSpam && Sim.isRoutineRotSpam(text)) return null;
     const normCat = Sim.classifyChronicleCategory(text, category);
     let pos = null;
     if (meta && Array.isArray(meta.pos) && meta.pos.length >= 2) {

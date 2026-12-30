@@ -2966,7 +2966,13 @@ window.Sim = window.Sim || {};
     const yMin = Math.max(2, (ub.minY | 0) + 1);
     const xMax = Math.min(this.w - w - 3, (ub.maxX | 0) - w - 1);
     const yMax = Math.min(this.h - h - 3, (ub.maxY | 0) - h - 1);
-    if (xMin > xMax || yMin > yMax) return null;
+    this._lastWsPlanFailReason = '';
+    this._lastWsPlanFailDetail = '';
+    if (xMin > xMax || yMin > yMax) {
+      this._lastWsPlanFailReason = 'frontier_locked';
+      this._lastWsPlanFailDetail = 'unlocked frontier area too small';
+      return null;
+    }
 
     if (this.ensureZoneSpreadCache) this.ensureZoneSpreadCache(npcs);
 
@@ -3008,7 +3014,11 @@ window.Sim = window.Sim || {};
       }
     }
     const hasCraftTiles = craftMaxX >= craftMinX && craftMaxY >= craftMinY;
-    if (def.craftOnly && (!hasZones || !hasCraftTiles)) return null;
+    if (def.craftOnly && (!hasZones || !hasCraftTiles)) {
+      this._lastWsPlanFailReason = 'zone_mismatch';
+      this._lastWsPlanFailDetail = 'no Craft zone painted';
+      return null;
+    }
     const tiers = def.craftOnly ? ['craft'] : ((hasZones && hasCraftTiles) ? ['craft', 'unzoned'] : ['unzoned']);
     const W = this.w;
 
@@ -3091,6 +3101,8 @@ window.Sim = window.Sim || {};
       }
       if (best) return best;
     }
+    this._lastWsPlanFailReason = def.craftOnly ? 'zone_mismatch' : 'no_site';
+    this._lastWsPlanFailDetail = (hasZones && hasCraftTiles) ? 'no valid footprint in Craft zone' : 'no clear 3x3 workshop site available';
     return null;
   },
 

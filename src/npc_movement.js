@@ -617,6 +617,31 @@
     keys[slot] = key;
     untils[slot] = until;
     revs[slot] = rev;
+    const lpf = world._lastPathFail;
+    if (lpf && lpf.npcId === (this.id | 0) && lpf.toX === (tx | 0) && lpf.toY === (ty | 0)) {
+      this._lastFailToX = lpf.toX;
+      this._lastFailToY = lpf.toY;
+      this._lastFailAdj = lpf.adjacent;
+      this._lastFailReason = lpf.failReason;
+      this._lastFailNodes = lpf.nodesExpanded;
+      this._lastFailCap = lpf.nodeCap;
+      this._lastFailGoal = lpf.goalTile;
+    }
+    if (world.logTaskBlocked && world.inBounds(tx, ty)) {
+      const tt = world.grid[ty] && world.grid[ty][tx];
+      const isLocked = Boolean((tt && tt.frontierLocked) || (world.isTileUnlocked && !world.isTileUnlocked(tx, ty)));
+      const act = String(this.action || '').trim();
+      const isWander = !act || /^(idle|wander|roam|stroll|relax|chatting|dry indoors|warming|resting|sleeping|heading to village square)/i.test(act);
+      if (isLocked || !isWander) {
+        world.logTaskBlocked(
+          this,
+          isWander ? 'reach target' : `reach ${act.slice(0, 32)}`,
+          isLocked ? 'frontier_locked' : 'unreachable',
+          isLocked ? 'target is inside locked frontier' : 'no walkable path found',
+          [tx, ty]
+        );
+      }
+    }
   },
 
   commitFootstep(world, nx, ny, baseCooldown = 0) {
@@ -1665,6 +1690,10 @@
         }
       }
     }
+    if (world.setLastPathFail) {
+      const reason = (head < tail) ? 'budget_exceeded' : 'exhausted';
+      world.setLastPathFail(this, tx, ty, adjacentOnly, reason, head, nodeCap);
+    }
     return null;
   },
 
@@ -1677,20 +1706,32 @@
 
     // Fast O(1) rejection before allocating/expanding any BFS queue
     if (!stopAdjacent) {
-      if ((world.isTileUnlocked && !world.isTileUnlocked(tx, ty)) || !targetPassable) return null;
+      if (world.isTileUnlocked && !world.isTileUnlocked(tx, ty)) {
+        if (world.setLastPathFail) world.setLastPathFail(this, tx, ty, adjacentOnly, 'frontier_locked', 0, nodeCap);
+        return null;
+      }
+      if (!targetPassable) {
+        if (world.setLastPathFail) world.setLastPathFail(this, tx, ty, adjacentOnly, 'goal_solid', 0, nodeCap);
+        return null;
+      }
     } else {
       let hasPassableAdj = false;
+      let hasUnlockedAdj = false;
       for (let i = 0; i < 4; i++) {
         const ax = tx + DIRS_4[i][0];
         const ay = ty + DIRS_4[i][1];
         if (!world.inBounds(ax, ay)) continue;
         if (world.isTileUnlocked && !world.isTileUnlocked(ax, ay)) continue;
+        hasUnlockedAdj = true;
         if (this.isPassableForPath(world.grid[ay][ax])) {
           hasPassableAdj = true;
           break;
         }
       }
-      if (!hasPassableAdj) return null;
+      if (!hasPassableAdj) {
+        if (world.setLastPathFail) world.setLastPathFail(this, tx, ty, adjacentOnly, hasUnlockedAdj ? 'goal_solid' : 'frontier_locked', 0, nodeCap);
+        return null;
+      }
     }
 
     // Fast-path for short/medium radii when no worn roads, deep snow, or sneaking exile shadow-preference apply; for long valley-wide radii (>24), directional A* reaches targets in ~35 nodes!
@@ -1737,6 +1778,8 @@
     const st = Sim._st;
 
     const startIdx = this.y * W + this.x;
+    const startManh = Math.abs(tx - this.x) + Math.abs(ty - this.y);
+    const hWeight = startManh > 18 ? 1.2 : 0.85;
     sg[startIdx] = stamp;
     _closedStamp[startIdx] = stamp;
     _gCost[startIdx] = 0;
@@ -1771,7 +1814,7 @@
 
       const adx = nx >= tx ? (nx - tx) : (tx - nx);
       const ady = ny >= ty ? (ny - ty) : (ty - ny);
-      const h = (adx >= ady ? (adx + ady * 0.22) : (ady + adx * 0.22)) * 0.85;
+      const h = (adx >= ady ? (adx + ady * 0.22) : (ady + adx * 0.22)) * hWeight;
       const slot = slotCount++;
       sg[nIdx] = stamp;
       _gCost[nIdx] = g;
@@ -1784,7 +1827,7 @@
     }
 
     let expanded = 0;
-    const cap = Math.min(nodeCap, maxRadius > 96 ? 2400 : (maxRadius > 56 ? 1800 : (maxRadius > 36 ? 1400 : 950)));
+    const cap = Math.min(nodeCap, 4500);
     while (_heapSize > 0 && expanded < cap) {
       const slot = heapPop();
       const cx = qx[slot];
@@ -1855,10 +1898,14 @@
         if (!isGoal) {
           const adx = nx >= tx ? (nx - tx) : (tx - nx);
           const ady = ny >= ty ? (ny - ty) : (ty - ny);
-          h = (adx >= ady ? (adx + ady * 0.22) : (ady + adx * 0.22)) * 0.85;
+          h = (adx >= ady ? (adx + ady * 0.22) : (ady + adx * 0.22)) * hWeight;
         }
         heapPush(nSlot, nextG + h);
       }
+    }
+    if (world.setLastPathFail) {
+      const reason = (_heapSize > 0 || slotCount >= maxSlots) ? 'budget_exceeded' : 'exhausted';
+      world.setLastPathFail(this, tx, ty, adjacentOnly, reason, expanded, cap);
     }
     return null;
   },
@@ -1875,6 +1922,7 @@
     const targetPassable = this.isPassableForPath(targetTile);
     const stopAdjacent = adjacentOnly || !targetPassable;
     if (!stopAdjacent && world.isTileUnlocked && !world.isTileUnlocked(tx, ty)) {
+      if (world.setLastPathFail) world.setLastPathFail(this, tx, ty, adjacentOnly, 'frontier_locked', 0, 0);
       this.recordUnreachablePathTarget(world, tx, ty, adjacentOnly, 90);
       return null;
     }
@@ -1900,7 +1948,8 @@
       if (detour) return detour;
     }
 
-    const finalCap = maxRadius > 96 ? 2400 : (maxRadius > 56 ? 1800 : (maxRadius > 36 ? 1400 : 950));
+    const startManh = Math.abs(tx - this.x) + Math.abs(ty - this.y);
+    const finalCap = Math.min(4500, Math.max(2400, startManh * 110, maxRadius > 56 ? 4200 : (maxRadius > 36 ? 3600 : 2400)));
     const step = this._findNextStepBFSPass(world, tx, ty, maxRadius, false, finalCap, false, adjacentOnly);
     if (!step) {
       this.recordUnreachablePathTarget(world, tx, ty, adjacentOnly, 90);
@@ -2018,12 +2067,19 @@
     this._lastStepMode = 'adjacent';
     if (Math.abs(this.x - tx) + Math.abs(this.y - ty) === 1) return true;
     if (this.isPathTargetUnreachable(world, tx, ty, true)) {
+      if (world.setLastPathFail && this._lastFailToX === (tx | 0) && this._lastFailToY === (ty | 0) && this._lastFailReason) {
+        world.setLastPathFail(this, tx, ty, true, this._lastFailReason, this._lastFailNodes | 0, this._lastFailCap | 0, this._lastFailGoal || '');
+      }
       this._targetX = -1;
       this._targetY = -1;
       return false;
     }
     const crossesRiver = Boolean(world.isSameRiverBank && !world.isSameRiverBank(this.x, this.y, tx, ty));
     if (crossesRiver && world.hasAnyRiverBridge && !world.hasAnyRiverBridge()) {
+      if (world.setLastPathFail) {
+        const gt = world.describePathGoalTile ? `${world.describePathGoalTile(tx, ty, this)} [no_river_bridge]` : '[no_river_bridge]';
+        world.setLastPathFail(this, tx, ty, true, 'exhausted', 0, 0, gt);
+      }
       this.recordUnreachablePathTarget(world, tx, ty, true, 90);
       this._targetX = -1;
       this._targetY = -1;
@@ -2032,17 +2088,20 @@
 
     // O(1) check that at least one cardinal neighbor of (tx, ty) is unlocked & passable
     let hasAdjGoal = false;
+    let hasUnlockedAdj = false;
     for (let i = 0; i < 4; i++) {
       const nx = tx + DIRS_4[i][0];
       const ny = ty + DIRS_4[i][1];
       if (!world.inBounds(nx, ny)) continue;
       if (world.isTileUnlocked && !world.isTileUnlocked(nx, ny)) continue;
+      hasUnlockedAdj = true;
       if (this.isPassableForPath(world.grid[ny][nx])) {
         hasAdjGoal = true;
         break;
       }
     }
     if (!hasAdjGoal) {
+      if (world.setLastPathFail) world.setLastPathFail(this, tx, ty, true, hasUnlockedAdj ? 'goal_solid' : 'frontier_locked', 0, 0);
       this.recordUnreachablePathTarget(world, tx, ty, true, 90);
       this._targetX = -1;
       this._targetY = -1;
@@ -2080,6 +2139,9 @@
     }
     if (this.x === tx && this.y === ty) return true;
     if (this.isPathTargetUnreachable(world, tx, ty, false)) {
+      if (world.setLastPathFail && this._lastFailToX === (tx | 0) && this._lastFailToY === (ty | 0) && this._lastFailReason) {
+        world.setLastPathFail(this, tx, ty, false, this._lastFailReason, this._lastFailNodes | 0, this._lastFailCap | 0, this._lastFailGoal || '');
+      }
       if (!keepRawTarget) {
         this._targetX = -1;
         this._targetY = -1;
@@ -2090,6 +2152,7 @@
     const targetTile = world.grid[ty][tx];
     const targetPassable = this.isPassableForPath(targetTile);
     if (targetPassable && world.isTileUnlocked && !world.isTileUnlocked(tx, ty)) {
+      if (world.setLastPathFail) world.setLastPathFail(this, tx, ty, false, 'frontier_locked', 0, 0);
       this.recordUnreachablePathTarget(world, tx, ty, false, 90);
       if (!keepRawTarget) {
         this._targetX = -1;
@@ -2100,6 +2163,10 @@
     const curStart = world.grid[this.y] && world.grid[this.y][this.x];
     const crossesRiver = Boolean(world.isSameRiverBank && !world.isSameRiverBank(this.x, this.y, tx, ty));
     if (crossesRiver && world.hasAnyRiverBridge && !world.hasAnyRiverBridge()) {
+      if (world.setLastPathFail) {
+        const gt = world.describePathGoalTile ? `${world.describePathGoalTile(tx, ty, this)} [no_river_bridge]` : '[no_river_bridge]';
+        world.setLastPathFail(this, tx, ty, false, 'exhausted', 0, 0, gt);
+      }
       this.recordUnreachablePathTarget(world, tx, ty, false, 90);
       if (!keepRawTarget) {
         this._targetX = -1;

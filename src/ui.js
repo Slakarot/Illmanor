@@ -432,7 +432,7 @@ window.Sim = window.Sim || {};
   function syncChronicleAllBtn() {
     const allChecked = Boolean(
       chronicleFilters.crime && chronicleFilters.drama &&
-      chronicleFilters.life && chronicleFilters.season && chronicleFilters.build
+      chronicleFilters.life && chronicleFilters.season && chronicleFilters.blockers
     );
     if (chronicleAllBtn) {
       chronicleAllBtn.classList.toggle('is-active', Boolean(App.chronicleShowAll || allChecked));
@@ -446,7 +446,7 @@ window.Sim = window.Sim || {};
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed && typeof parsed === 'object') {
-            for (const k of ['crime', 'drama', 'life', 'season', 'build']) {
+            for (const k of ['crime', 'drama', 'life', 'season', 'blockers']) {
               if (typeof parsed[k] === 'boolean') chronicleFilters[k] = parsed[k];
             }
             if (typeof parsed._showAll === 'boolean') {
@@ -5443,7 +5443,7 @@ window.Sim = window.Sim || {};
     chronicleAllBtn.addEventListener('click', () => {
       if (!App.chronicleShowAll) {
         App.chronicleShowAll = true;
-        for (const k of ['crime', 'drama', 'life', 'season', 'build']) {
+        for (const k of ['crime', 'drama', 'life', 'season', 'blockers']) {
           chronicleFilters[k] = true;
         }
       } else {
@@ -5452,7 +5452,7 @@ window.Sim = window.Sim || {};
         chronicleFilters.drama = true;
         chronicleFilters.life = true;
         chronicleFilters.season = true;
-        chronicleFilters.build = false;
+        chronicleFilters.blockers = false;
       }
       syncAllCategoryCheckboxNodes();
       saveChronicleFilters();
@@ -5472,7 +5472,7 @@ window.Sim = window.Sim || {};
       if (!cb.checked) {
         App.chronicleShowAll = false;
       } else if (chronicleFilters.crime && chronicleFilters.drama &&
-                 chronicleFilters.life && chronicleFilters.season && chronicleFilters.build) {
+                 chronicleFilters.life && chronicleFilters.season && chronicleFilters.blockers) {
         App.chronicleShowAll = true;
       }
       if (cb.parentElement && cb.parentElement.classList) {

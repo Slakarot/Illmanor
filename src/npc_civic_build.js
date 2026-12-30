@@ -656,6 +656,7 @@ window.Sim = window.Sim || {};
     if (!world.gaolProject) {
       const site = this.planCivicGaolSite(world, npcs);
       if (!site) {
+        if (world.logTaskBlocked) world.logTaskBlocked(this, 'stake Town Jail', 'no_site', 'no clear site available for Town Jail', [this.x, this.y]);
         this.setCd(Sim.CD.GAOL_SCAN, world.tickCount + 75);
         return false;
       }
@@ -750,6 +751,10 @@ window.Sim = window.Sim || {};
         if (tile.onFire) return false;
         if (tile.type === T.WATER ||
             (world.isHardNaturalObstacle && world.isHardNaturalObstacle(tile.type))) {
+          if (world.logTaskBlocked) {
+            const blk = world.describeBlockingTile ? world.describeBlockingTile(x, y) : 'obstacle';
+            world.logTaskBlocked(this, 'build Town Jail', 'blocked_tile', `blocked by ${blk}`, [x, y]);
+          }
           if (world.hasCivicProjectConstructionProgress && world.hasCivicProjectConstructionProgress(gp) && world.registerAbandonedSite) {
             world.registerAbandonedSite({ x0: gp.x0, y0: gp.y0, w: gp.w, h: gp.h, reason: 'civic_gaol_abort' });
           }
@@ -1473,6 +1478,7 @@ window.Sim = window.Sim || {};
       const site = (this.findBreachedTavernRepairSite && this.findBreachedTavernRepairSite(world)) ||
                    this.planCivicTavernSite(world, npcs);
       if (!site) {
+        if (world.logTaskBlocked) world.logTaskBlocked(this, 'stake Mead Hall', 'no_site', 'no clear site available for Mead Hall', [this.x, this.y]);
         this.setCd(Sim.CD.TAVERN_SCAN, world.tickCount + 85);
         return false;
       }
@@ -1563,6 +1569,10 @@ window.Sim = window.Sim || {};
         if (gt.onFire) return false;
         if (gt.type === T.WATER ||
             (world.isHardNaturalObstacle && world.isHardNaturalObstacle(gt.type))) {
+          if (world.logTaskBlocked) {
+            const blk = world.describeBlockingTile ? world.describeBlockingTile(x, y) : 'obstacle';
+            world.logTaskBlocked(this, 'build Mead Hall', 'blocked_tile', `blocked by ${blk}`, [x, y]);
+          }
           if (world.hasCivicProjectConstructionProgress && world.hasCivicProjectConstructionProgress(tp) && world.registerAbandonedSite) {
             world.registerAbandonedSite({ x0: tp.x0, y0: tp.y0, w: tp.w, h: tp.h, reason: 'civic_tavern_abort' });
           }
@@ -1911,6 +1921,10 @@ window.Sim = window.Sim || {};
       const resumed = world.findUnfinishedMootHallShell ? world.findUnfinishedMootHallShell() : null;
       const site = resumed || (world.planCivicMootHallSite ? world.planCivicMootHallSite(npcs) : null);
       if (!site) {
+        if (world.logTaskBlocked) {
+          const hasZ = Boolean(world._zonedTileCount > 0);
+          world.logTaskBlocked(this, 'stake Town Hall', hasZ ? 'zone_mismatch' : 'no_site', hasZ ? 'no valid footprint in Municipal/open zone' : 'no clear 11x7 site available', [this.x, this.y]);
+        }
         this.setCd(Sim.CD.MOOT_SCAN, world.tickCount + 85);
         return false;
       }
@@ -1987,6 +2001,10 @@ window.Sim = window.Sim || {};
         const gt = world.grid[y][x];
         if (gt.onFire) return false;
         if (gt.type === T.WATER || (world.isHardNaturalObstacle && world.isHardNaturalObstacle(gt.type))) {
+          if (world.logTaskBlocked) {
+            const blk = world.describeBlockingTile ? world.describeBlockingTile(x, y) : 'obstacle';
+            world.logTaskBlocked(this, 'build Town Hall', 'blocked_tile', `blocked by ${blk}`, [x, y]);
+          }
           if (world.hasCivicProjectConstructionProgress && world.hasCivicProjectConstructionProgress(mp) && world.registerAbandonedSite) {
             world.registerAbandonedSite({ x0: mp.x0, y0: mp.y0, w: mp.w, h: mp.h, reason: 'civic_moot_abort' });
           }
@@ -2041,6 +2059,7 @@ window.Sim = window.Sim || {};
     if (nextWall) {
       if ((this.inventory[nextWall.mat] || 0) < 1) {
         if (this.acquireCivicTavernMaterial(world, npcs, nextWall.mat, log, 'civic_moot', 'Town Hall')) return true;
+        if (world.logTaskBlocked) world.logTaskBlocked(this, 'build Town Hall wall', 'no_materials', `missing ${nextWall.mat} in depot`, [nextWall.x, nextWall.y]);
         this._mootMatBackoffUntil = world.tickCount + 35;
         this.clearWorkErrand('civic_moot');
         return false;
@@ -2066,6 +2085,7 @@ window.Sim = window.Sim || {};
         this.action = 'Heading to build Town Hall walls';
         return true;
       }
+      if (world.logTaskBlocked) world.logTaskBlocked(this, 'build Town Hall wall', 'unreachable', 'no walkable path to wall tile', [nextWall.x, nextWall.y]);
       mp.unreachFails = (mp.unreachFails || 0) + 1;
       return false;
     }
@@ -2116,6 +2136,10 @@ window.Sim = window.Sim || {};
     if (nextFurn) {
       if ((this.inventory[nextFurn.mat] || 0) < 1) {
         if (this.acquireCivicTavernMaterial(world, npcs, nextFurn.mat, log, 'civic_moot', 'Town Hall')) return true;
+        if (world.logTaskBlocked) {
+          const tLabel = nextFurn.wantType === T.STONE_FLOOR ? 'flag Town Hall floor' : 'furnish Town Hall';
+          world.logTaskBlocked(this, tLabel, 'no_materials', `missing ${nextFurn.mat} in depot`, [nextFurn.x, nextFurn.y]);
+        }
         this._mootMatBackoffUntil = world.tickCount + 35;
         this.clearWorkErrand('civic_moot');
         return false;
@@ -2142,6 +2166,10 @@ window.Sim = window.Sim || {};
         this.action = nextFurn.action;
         return true;
       }
+      if (world.logTaskBlocked) {
+        const tLabel = nextFurn.wantType === T.STONE_FLOOR ? 'flag Town Hall floor' : 'furnish Town Hall';
+        world.logTaskBlocked(this, tLabel, 'unreachable', 'no walkable path to tile', [nextFurn.x, nextFurn.y]);
+      }
       mp.unreachFails = (mp.unreachFails || 0) + 1;
       return false;
     }
@@ -2163,6 +2191,7 @@ window.Sim = window.Sim || {};
     const needDoors = doorX2 !== mp.doorX ? 2 : 1;
     if (this.inventory.wood < needDoors) {
       if (this.acquireCivicTavernMaterial(world, npcs, 'wood', log, 'civic_moot', 'Town Hall')) return true;
+      if (world.logTaskBlocked) world.logTaskBlocked(this, 'hang Town Hall door', 'no_materials', 'missing wood in depot', [mp.doorX, mp.doorY]);
       this._mootMatBackoffUntil = world.tickCount + 35;
       this.clearWorkErrand('civic_moot');
       return false;
@@ -2744,6 +2773,15 @@ window.Sim = window.Sim || {};
       } else {
         site = world.planIndustrialWorkshopSite(pickKind, npcs);
         if (!site) {
+          if (world.logTaskBlocked) {
+            world.logTaskBlocked(
+              this,
+              `stake ${defs[pickKind].name}`,
+              world._lastWsPlanFailReason || 'no_site',
+              world._lastWsPlanFailDetail || 'no valid footprint in Craft zone',
+              [this.x, this.y]
+            );
+          }
           if (!world._wsPlanRetryUntil) world._wsPlanRetryUntil = Object.create(null);
           world._wsPlanRetryUntil[pickKind] = world.tickCount + 180;
           this._wsPlanCache = null;
@@ -2784,6 +2822,7 @@ window.Sim = window.Sim || {};
         this.action = `Heading to build ${defs[pickKind].name}`;
         return true;
       }
+      if (world.logTaskBlocked) world.logTaskBlocked(this, `build ${defs[pickKind].name}`, 'unreachable', 'cannot reach planned workshop site', [site.cx, site.cy]);
       if (!world._wsPlanRetryUntil) world._wsPlanRetryUntil = Object.create(null);
       world._wsPlanRetryUntil[pickKind] = world.tickCount + 180;
       this._wsPlanCache = null;

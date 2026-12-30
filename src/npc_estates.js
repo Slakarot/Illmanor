@@ -2840,6 +2840,15 @@
     }
 
     if (chosenX < 0) {
+      if (world.logTaskBlocked) {
+        world.logTaskBlocked(
+          this,
+          isUpsize ? 'plan manor upsize' : 'stake home plot',
+          hasZones ? 'zone_mismatch' : 'no_site',
+          hasZones ? 'no valid footprint in Residential/open zone' : 'no clear home site available',
+          [this.x, this.y]
+        );
+      }
       if (hasZones) this.homePlanCooldown = 75;
       return;
     }
@@ -3401,9 +3410,14 @@
           );
           if (inExistingOwn) continue;
           if (isTileProtectedFromProject(ix, iy)) {
+            if (world.logTaskBlocked) {
+              const blk = world.describeBlockingTile ? world.describeBlockingTile(ix, iy) : 'protected tile';
+              world.logTaskBlocked(this, `build ${p.styleName}`, 'blocked_tile', `blocked by ${blk}`, [ix, iy]);
+            }
             return cancelHomeProject();
           }
           if (world.isTileInCultivatorPlotZone && world.isTileInCultivatorPlotZone(ix, iy, 1)) {
+            if (world.logTaskBlocked) world.logTaskBlocked(this, `build ${p.styleName}`, 'blocked_tile', 'blocked by cultivator plot', [ix, iy]);
             return cancelHomeProject();
           }
         }
@@ -3457,6 +3471,10 @@
       const isSoftClear = tp === T.TREE || (tp === T.BERRY_BUSH && (isStoop || p.isAnnex || (ix > p.x0 && ix < p.x0 + p.w - 1 && iy > p.y0 && iy < p.y0 + p.h - 1) || (ix === p.doorX && iy === p.doorY)));
       if (!isHard && !isSoftClear) return 0;
       if (isHard && world.canNpcPhysicallyClearNode && !world.canNpcPhysicallyClearNode(this, tp)) {
+        if (world.logTaskBlocked) {
+          const blk = world.describeBlockingTile ? world.describeBlockingTile(ix, iy) : 'hard obstacle';
+          world.logTaskBlocked(this, `clear ${p.styleName} plot`, 'blocked_tile', `blocked by ${blk} (need better tool)`, [ix, iy]);
+        }
         this.homeProject = null;
         this.homePlanCooldown = 35;
         return -1;
@@ -3817,6 +3835,7 @@
           return this.seekAndHarvest(world, T.TREE, `Cutting timber for ${p.styleName}`, log, false);
         }
       } else {
+        if (world.logTaskBlocked) world.logTaskBlocked(this, `build ${p.styleName} wall`, 'no_materials', `missing ${matName} in depot`, [targetX, targetY]);
         return false;
       }
     }
@@ -3891,6 +3910,7 @@
     if (!this.moveAdjacentTo(world, targetX, targetY)) {
       p._unreachableHits = (p._unreachableHits || 0) + 1;
       if (p._unreachableHits >= 2) {
+        if (world.logTaskBlocked) world.logTaskBlocked(this, `build ${p.styleName} wall`, 'unreachable', 'cannot reach blueprint tile', [targetX, targetY]);
         this.homeProject = null;
         this.homePlanCooldown = 35;
       }

@@ -535,7 +535,8 @@ button.danger:hover {
 .log-entry.drama  { border-left-color: #a855f7; color: #e9d5ff; background: #1d1628; }
 .log-entry.life   { border-left-color: #10b981; color: #a7f3d0; background: #132220; }
 .log-entry.season { border-left-color: #f59e0b; color: #fde68a; background: #211c14; }
-.log-entry.build  { border-left-color: #64748b; color: #cbd5e1; background: #181e29; }
+.log-entry.build    { border-left-color: #64748b; color: #cbd5e1; background: #181e29; }
+.log-entry.blockers { border-left-color: #f97316; color: #ffedd5; background: #261810; }
 /* Legacy fallbacks */
 .log-entry.fire    { border-left-color: #f59e0b; color: #fde68a; }
 .log-entry.death   { border-left-color: #ef4444; color: #fecaca; }
@@ -714,7 +715,8 @@ button.danger:hover {
 .filter-chip.cat-drama input[type="checkbox"]  { accent-color: #a855f7; }
 .filter-chip.cat-life input[type="checkbox"]   { accent-color: #10b981; }
 .filter-chip.cat-season input[type="checkbox"] { accent-color: #f59e0b; }
-.filter-chip.cat-build input[type="checkbox"]  { accent-color: #64748b; }
+.filter-chip.cat-build input[type="checkbox"]     { accent-color: #64748b; }
+.filter-chip.cat-blockers input[type="checkbox"]  { accent-color: #f97316; }
 
 .cat-dot {
   width: 6px;
@@ -726,7 +728,8 @@ button.danger:hover {
 .cat-drama .cat-dot  { background: #a855f7; }
 .cat-life .cat-dot   { background: #10b981; }
 .cat-season .cat-dot { background: #f59e0b; }
-.cat-build .cat-dot  { background: #64748b; }
+.cat-build .cat-dot     { background: #64748b; }
+.cat-blockers .cat-dot  { background: #f97316; }
 
 .filter-chip.is-off {
   opacity: 0.46;

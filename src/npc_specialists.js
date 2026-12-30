@@ -1142,6 +1142,15 @@ window.Sim = window.Sim || {};
             smithySite.plannedTick = world.tickCount;
             this._smithySite = smithySite;
           } else {
+            if (world.logTaskBlocked) {
+              world.logTaskBlocked(
+                this,
+                "stake Blacksmith's Smithy",
+                world._lastWsPlanFailReason || 'no_site',
+                world._lastWsPlanFailDetail || 'no valid footprint in Craft zone',
+                [this.x, this.y]
+              );
+            }
             this._smithySite = null;
             this._smithyPlanRetryTick = world.tickCount + 180;
           }
@@ -1152,6 +1161,7 @@ window.Sim = window.Sim || {};
             if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'stone', 4 - (this.inventory.stone || 0), 24)) return true;
             freeSlotForForge({ stone: 1, wood: 1 });
             if (this.seekAndHarvest(world, T.STONE_NODE, 'Quarrying stone for Smithy workshop', emitLog, false, 36)) return true;
+            if (world.logTaskBlocked) world.logTaskBlocked(this, "build Blacksmith's Smithy", 'no_materials', 'missing stone for Smithy', [smithySite.cx, smithySite.cy]);
             return false;
           }
           if ((this.inventory.wood || 0) < 2) {
@@ -1159,6 +1169,7 @@ window.Sim = window.Sim || {};
             if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'wood', 2 - (this.inventory.wood || 0), 24)) return true;
             freeSlotForForge({ stone: 1, wood: 1 });
             if (this.seekAndHarvest(world, T.TREE, 'Cutting timber for Smithy roof', emitLog, false, 36)) return true;
+            if (world.logTaskBlocked) world.logTaskBlocked(this, "build Blacksmith's Smithy", 'no_materials', 'missing wood for Smithy', [smithySite.cx, smithySite.cy]);
             return false;
           }
           if (Math.abs(smithySite.cx - this.x) + Math.abs(smithySite.cy - this.y) <= 2) {

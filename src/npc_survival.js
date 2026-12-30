@@ -272,6 +272,7 @@ Object.assign(Sim.NPC.prototype, {
 
     const T = Sim.CONFIG.TILES;
     const matPred = (tile, sx, sy) => {
+      if (!tile || tile.frontierLocked || (world.isTileUnlocked && !world.isTileUnlocked(sx, sy))) return false;
       if (tile.type !== T.STONE_GRANARY && tile.type !== T.WOOD_CRATE) return false;
       return tile.storage && (tile.storage[matKey] || 0) >= 1 && this.isFriendlyStorage(world, tile, sx, sy);
     };
@@ -3610,7 +3611,8 @@ Object.assign(Sim.NPC.prototype, {
         const dist = dy + Math.abs(x - this.x);
         if (dist > maxRadius) continue;
         const t = world.grid[y][x];
-        if (!t || t.isIndoors || t.type !== T.BERRY_BUSH || t.berries <= 0 || t.onFire) continue;
+        if (!t || t.frontierLocked || (world.isTileUnlocked && !world.isTileUnlocked(x, y))) continue;
+        if (t.isIndoors || t.type !== T.BERRY_BUSH || t.berries <= 0 || t.onFire) continue;
         if (this.isTargetBlacklisted && this.isTargetBlacklisted(world, x, y)) continue;
         let crowd = 0;
         for (let i = 0; i < roster.length; i++) {
@@ -3653,8 +3655,9 @@ Object.assign(Sim.NPC.prototype, {
     const space = this.freeCarrySpace();
     if (space <= 0) return false;
 
-    // v1.0.5 / v1.9.0a (?v=192): Ignore walled-in indoor resources & spread Commonfolk across nearby wild bushes!
-    const predicate = (tile) => !tile.isIndoors &&
+    // v1.0.5 / v1.9.0a / v3.3.0: Ignore walled-in indoor & locked-frontier resources
+    const predicate = (tile, tx, ty) => !tile.isIndoors && !tile.frontierLocked &&
+      (!world.isTileUnlocked || tx === undefined || world.isTileUnlocked(tx, ty)) &&
       (targetType !== T.BERRY_BUSH || tile.berries > 0) &&
       (targetType !== T.HERB_PATCH || (tile.charges || 0) > 0);
     const pos = (this.isCommonfolk && targetType === T.BERRY_BUSH)
@@ -3907,18 +3910,27 @@ Object.assign(Sim.NPC.prototype, {
               this.tryPocketQuenchFlask && this.tryPocketQuenchFlask(world, npcs)) {
             return true;
           }
-          const water = this.findNearestReachableTile(world, T.WATER, 40);
+          const well = (world._townWells && world._townWells.length > 0)
+            ? this.findNearestReachableTile(world, T.TOWN_WELL, 40)
+            : null;
+          const river = this.findNearestReachableTile(world, T.WATER, 40);
+          let water = river;
+          let usingWell = false;
+          if (well && (!river || (Math.abs(well.x - this.x) + Math.abs(well.y - this.y)) <= (Math.abs(river.x - this.x) + Math.abs(river.y - this.y)))) {
+            water = well;
+            usingWell = true;
+          }
           if (water) {
             const wd = Math.abs(water.x - this.x) + Math.abs(water.y - this.y);
             if (wd <= 1) {
               this.hasWaterBucket = 1;
-              this.action = 'Filling fire bucket at river';
+              this.action = usingWell ? 'Filling fire bucket at Town Well' : 'Filling fire bucket at river';
               this._didStationaryWork = true;
               this.moveCooldown = 2;
               return true;
             }
             if (this.moveAdjacentTo(world, water.x, water.y)) {
-              this.action = 'Hauling bucket to river for fire';
+              this.action = usingWell ? 'Hauling bucket to Town Well for fire' : 'Hauling bucket to river for fire';
               return true;
             }
           }
@@ -4654,6 +4666,7 @@ Object.assign(Sim.NPC.prototype, {
         for (let x = rMinX; x <= rMaxX; x++) {
           const t = world.grid[y][x];
           if (!t || t.onFire || !t.type || !t.type.maxIntegrity || !isFinite(t.type.maxIntegrity)) continue;
+          if (world.isTileInActiveConstructionSite && world.isTileInActiveConstructionSite(x, y, 0)) continue;
           const belongs = (t.roomId === tv.roomId) ||
             (world.structureEstateGrid && world.structureEstateGrid[y * world.w + x] === tv.estateId) ||
             (x === tv.doorX && y === tv.doorY);
@@ -5177,7 +5190,8 @@ Object.assign(Sim.NPC.prototype, {
     let target = this._huntTargetId > 0 && world.getWildlifeById ? world.getWildlifeById(this._huntTargetId) : null;
     if (target) {
       const privEid = this.isPrivatePoachingTurf(world, target.x, target.y, npcs);
-      if ((privEid > 0 && !isPoacher) ||
+      const isBounty = isPrimaryHunter && (target.id === this._priorityHuntAnimalId || (target.bountyUntil || 0) > world.tickCount);
+      if ((privEid > 0 && !isPoacher && !isBounty) ||
           (!hasBridge && world.isSameRiverBank && !world.isSameRiverBank(this.x, this.y, target.x, target.y)) ||
           (Math.abs(target.x - this.x) + Math.abs(target.y - this.y)) > maxHuntDist + 10) {
         if (target.targetedById === this.id) target.targetedById = 0;
@@ -5196,10 +5210,12 @@ Object.assign(Sim.NPC.prototype, {
         const d = Math.abs(an.x - this.x) + Math.abs(an.y - this.y);
         if (d > maxHuntDist) continue;
         const privEid = this.isPrivatePoachingTurf(world, an.x, an.y, npcs);
-        if (privEid > 0 && !isPoacher) continue;
-        // [poacher] actively favors fat manor/estate-yard game when unwitnessed or bold!
+        const isBounty = isPrimaryHunter && (an.id === this._priorityHuntAnimalId || (an.bountyUntil || 0) > world.tickCount);
+        if (privEid > 0 && !isPoacher && !isBounty) continue;
+        // [poacher] actively favors fat manor/estate-yard game when unwitnessed or bold; Hunters prioritize crop-raid bounties!
         const poachBonus = (isPoacher && privEid > 0) ? -6 : 0;
-        const sc = d + poachBonus;
+        const bountyBonus = isBounty ? -50 : 0;
+        const sc = d + poachBonus + bountyBonus;
         if (sc < bestScore) {
           bestScore = sc;
           target = an;
@@ -5212,6 +5228,17 @@ Object.assign(Sim.NPC.prototype, {
       this.clearActivityLock('wild_hunt');
       this.setCd(Sim.CD.HUNT, world.tickCount + 45);
       return false;
+    }
+
+    // v3.2.0: Witness-aware deferral for illegal Poachers before initiating a stalk
+    if (isIllegalPoacher && !continuingHunt && this.checkPoacherWitnessRisk) {
+      const pRisk = this.checkPoacherWitnessRisk(world, npcs || this._npcs || world._npcsRef, target.x, target.y);
+      if (pRisk && pRisk.blocked) {
+        this._crimeDeferUntil = world.tickCount + 90 + ((this.id * 17) % 60);
+        if (target.targetedById === this.id) target.targetedById = 0;
+        this._huntTargetId = 0;
+        return false;
+      }
     }
 
     this._huntTargetId = target.id;
@@ -5239,13 +5266,19 @@ Object.assign(Sim.NPC.prototype, {
       const killX = target.x;
       const killY = target.y;
       const killedKind = target.kind;
+      const killedId = target.id;
       const poachedEstateId = this.isPrivatePoachingTurf(world, killX, killY, npcs);
       target.active = false;
       target.id = 0;
       target.targetedById = 0;
+      target.bountyUntil = 0;
+      target.bountyById = 0;
       this._huntTargetId = 0;
       this.clearActivityLock('wild_hunt');
       this.setCd(Sim.CD.HUNT, world.tickCount + (isPrimaryHunter ? 65 : (this.calling === 'Provisioner' ? 110 : 170)));
+      if (isPrimaryHunter && world.resolveHunterComplaintsForAnimal) {
+        world.resolveHunterComplaintsForAnimal(killedId, this, npcs || this._npcs || world._npcsRef);
+      }
 
       // Violent Urge Sublimation ("Bloodlust Catharsis") — vents dark urges & restores psyche without stamping human homicide blood anchors!
       this.huntsCompleted = (this.huntsCompleted || 0) + 1;
@@ -5278,14 +5311,18 @@ Object.assign(Sim.NPC.prototype, {
       }
       const emitLog = typeof log === 'function' ? log : world.log;
 
-      // [Poacher] Private-Turf Illegal Poaching Crime Hook (never flags unowned wilds estateId === 0!)
-      if (poachedEstateId > 0) {
+      // [Poacher] Unauthorized Hunting Crime Hook (private manor turf OR wilds hunted without Hunter leave!)
+      if (poachedEstateId > 0 || isIllegalPoacher) {
         if (world.stats) world.stats.poachings = (world.stats.poachings || 0) + 1;
         const roster = npcs || this._npcs || world._npcsRef || [];
-        const pEst = world._estateById ? world._estateById[poachedEstateId] : (world.getEstateById ? world.getEstateById(poachedEstateId) : null);
-        const estTitle = (pEst && pEst.isStoneManor)
-          ? `Stone Manor #${poachedEstateId}`
-          : (world.getEstateDisplayName ? world.getEstateDisplayName(poachedEstateId, npcs) : `Estate #${poachedEstateId}`);
+        const pEst = (poachedEstateId > 0 && world._estateById)
+          ? world._estateById[poachedEstateId]
+          : ((poachedEstateId > 0 && world.getEstateById) ? world.getEstateById(poachedEstateId) : null);
+        const estTitle = poachedEstateId > 0
+          ? ((pEst && pEst.isStoneManor)
+            ? `Stone Manor #${poachedEstateId}`
+            : (world.getEstateDisplayName ? world.getEstateDisplayName(poachedEstateId, npcs) : `Estate #${poachedEstateId}`))
+          : 'the valley wilds';
 
         let witness = null;
         let bestWDist = 999;
@@ -5294,18 +5331,20 @@ Object.assign(Sim.NPC.prototype, {
           if (!wNpc || wNpc === this || !wNpc.alive || wNpc.isOffMapOrOut(world) || wNpc.isSleeping || wNpc.isImprisoned) continue;
           if (wNpc.getStage() === 'Child') continue;
           const wEst = (wNpc.homeRoomId > 0 && world.getEstateIdForRoom) ? world.getEstateIdForRoom(wNpc.homeRoomId) : 0;
-          const isOwnerOrWatch = (wEst === poachedEstateId) || wNpc.calling === 'Watchman' || wNpc.geniusRole === 'Sleuth';
+          const isOwnerOrWatch = (poachedEstateId > 0 && wEst === poachedEstateId) ||
+            wNpc.calling === 'Watchman' || wNpc.calling === 'Hunter' || wNpc.geniusRole === 'Sleuth';
           if (!isOwnerOrWatch) continue;
           const sightRange = (this.getCrimeSightRanges ? (this.getCrimeSightRanges(world, killX, killY, wNpc).theftSight || 8) : 8) + 2;
           const wd = Math.abs(wNpc.x - killX) + Math.abs(wNpc.y - killY);
-          if (wd <= sightRange && wd < bestWDist) {
+          if (wd <= sightRange && wd < bestWDist &&
+              (wd <= 3 || !world.hasLineOfSight || world.hasLineOfSight(killX, killY, wNpc.x, wNpc.y))) {
             bestWDist = wd;
             witness = wNpc;
           }
         }
 
         if (Sim.Logger) {
-          Sim.Logger.record('CRIME', `${this.name} [Poacher] poached a ${killedKind} on ${estTitle} turf (${witness ? 'spotted by ' + witness.name : 'unseen'})`, {
+          Sim.Logger.record('CRIME', `${this.name} [Poacher] poached a ${killedKind} on ${estTitle}${poachedEstateId > 0 ? ' turf' : ''} (${witness ? 'spotted by ' + witness.name : 'unseen'})`, {
             subtype: 'poaching',
             poacher: this.name,
             poacherId: this.id,
@@ -5320,14 +5359,16 @@ Object.assign(Sim.NPC.prototype, {
         }
 
         let poachVigId = 0;
-        if (Sim.DVR && Sim.DVR.recordVignette) {
+        if (Sim.DVR && Sim.DVR.recordVignette && (poachedEstateId > 0 || witness)) {
           const pv = Sim.DVR.recordVignette(world, {
             category: 'poaching',
             subtype: 'poaching',
             subMode: witness ? 'spotted' : 'stealth',
             badgeText: 'POACHING',
             targetProp: 'wild_game',
-            headline: `Poaching: ${this.name} hunted ${killedKind} on ${estTitle} turf`,
+            headline: poachedEstateId > 0
+              ? `Poaching: ${this.name} hunted ${killedKind} on ${estTitle} turf`
+              : `Poaching: ${this.name} caught hunting ${killedKind} without leave`,
             x: killX,
             y: killY,
             actor: this,
@@ -5342,17 +5383,35 @@ Object.assign(Sim.NPC.prototype, {
           if (world.stats) world.stats.thefts = (world.stats.thefts || 0) + 1;
           this.witnessedThefts = (this.witnessedThefts || 0) + 1;
           this.caughtTheftTimer = 180;
-          witness.adjustTrust(this.id, -0.48);
+          witness.adjustTrust(this.id, poachedEstateId > 0 ? -0.48 : -0.45);
           for (let ri = 0; ri < roster.length; ri++) {
             const rNpc = roster[ri];
             if (!rNpc || !rNpc.alive || rNpc === this || rNpc === witness) continue;
-            const rEst = (rNpc.homeRoomId > 0 && world.getEstateIdForRoom) ? world.getEstateIdForRoom(rNpc.homeRoomId) : 0;
-            if (rEst === poachedEstateId) rNpc.adjustTrust(this.id, -0.42);
+            if (poachedEstateId > 0) {
+              const rEst = (rNpc.homeRoomId > 0 && world.getEstateIdForRoom) ? world.getEstateIdForRoom(rNpc.homeRoomId) : 0;
+              if (rEst === poachedEstateId) rNpc.adjustTrust(this.id, -0.42);
+            } else if (witness.calling === 'Hunter' && rNpc.calling === 'Hunter') {
+              rNpc.adjustTrust(this.id, -0.25);
+            }
           }
-          witness.say(`Poacher!! Get off ${estTitle}'s game, ${this.name}!`, 'danger', true, 'Caught a poacher on private estate turf!');
+          witness.say(
+            poachedEstateId > 0
+              ? `Poacher!! Get off ${estTitle}'s game, ${this.name}!`
+              : `Poacher! Hunting without leave, ${this.name}!`,
+            'danger', true,
+            poachedEstateId > 0 ? 'Caught a poacher on private estate turf!' : 'Caught an unauthorized poacher!'
+          );
           this.say('Easy—plenty of game in the woods!', 'danger', true);
           if (emitLog) {
-            emitLog(`POACHING SPOTTED! ${witness.name} caught ${this.name} [Poacher] slaughtering a wild ${killedKind} inside ${estTitle}'s yard at (${killX},${killY})!`, 'crime', { pos: [killX, killY], npcId: this.id, vignetteId: poachVigId });
+            emitLog(
+              poachedEstateId > 0
+                ? `POACHING SPOTTED! ${witness.name} caught ${this.name} [Poacher] slaughtering a wild ${killedKind} inside ${estTitle}'s yard at (${killX},${killY})!`
+                : `POACHING SPOTTED! ${witness.name} caught ${this.name} [Poacher] hunting a wild ${killedKind} without leave at (${killX},${killY})!`,
+              'crime', { pos: [killX, killY], npcId: this.id, vignetteId: poachVigId }
+            );
+          }
+          if (world.reportToWatch) {
+            world.reportToWatch(witness, this, 'thief', killX, killY, roster, emitLog);
           }
           if (world._pillories && world._pillories.length > 0 &&
               !this.isImprisoned && !this.inPillory && !this.pendingPillory && world.initiateGaolArrest) {
@@ -5885,6 +5944,7 @@ Object.assign(Sim.NPC.prototype, {
       if (!site || !world.inBounds(site.x0, site.y0)) return;
       const sx = site.doorX >= 0 ? site.doorX : (site.x0 + (site.w >> 1));
       const sy = site.doorY >= 0 ? site.doorY : (site.y0 + (site.h >> 1));
+      if (world.isTileUnlocked && !world.isTileUnlocked(sx, sy)) return;
       if (this.isTargetBlacklisted && this.isTargetBlacklisted(world, sx, sy)) return;
       const need = world.countSiteRemainingMaterials ? world.countSiteRemainingMaterials(site, isCivic) : null;
       if (!need) return;
@@ -5987,7 +6047,8 @@ Object.assign(Sim.NPC.prototype, {
         const br = world._bloomeries[bi];
         if (!br || !world.inBounds(br.x, br.y)) continue;
         const bt = world.grid[br.y][br.x];
-        if (!bt || bt.onFire || (bt.type !== T.BLOOMERY && bt.type !== T.GRANITE_FOUNDRY)) continue;
+        if (!bt || bt.frontierLocked || bt.onFire || (bt.type !== T.BLOOMERY && bt.type !== T.GRANITE_FOUNDRY)) continue;
+        if (world.isTileUnlocked && !world.isTileUnlocked(br.x, br.y)) continue;
         if (!bt.forgeStock) bt.forgeStock = { ore: 0, wood: 0, ingot: 0, curedLeather: 0 };
         const needOre = (bt.forgeStock.ore || 0) < 6;
         const needFuel = (bt.forgeStock.wood || 0) < 6;

@@ -379,6 +379,9 @@ Sim.World = class World {
     this.watchDispatchY = -1;
     this.watchDispatchUntil = 0;
     this.watchDispatchReporterId = 0;
+    this.hunterComplaints = [];
+    this._nextHunterComplaintId = 1;
+    this._wildStepOut = { x: 0, y: 0 };
     this._specCovTick = -1;
     this._specCov = {
       freeProvisioners: 0,
@@ -420,7 +423,16 @@ Sim.World = class World {
         fleeTicks: 0,
         facing: 1,
         targetedById: 0,
-        spawnDay: 1
+        spawnDay: 1,
+        grazeCd: 0,
+        raidTargetX: -1,
+        raidTargetY: -1,
+        raidTargetKind: '',
+        lastRaidedTick: -9999,
+        lastRaidedX: -1,
+        lastRaidedY: -1,
+        bountyUntil: 0,
+        bountyById: 0
       };
     }
     this._nextWildlifeId = 0;
@@ -538,6 +550,7 @@ Sim.World = class World {
       wildGame: 0,
       hunts: 0,
       poachings: 0,
+      cropRaids: 0,
       avgFun: 65,
       civicMarksEarned: 0,
       treesCleared: 0,
@@ -1560,6 +1573,9 @@ Sim.World = class World {
     this.watchDispatchY = -1;
     this.watchDispatchUntil = 0;
     this.watchDispatchReporterId = 0;
+    this.hunterComplaints = [];
+    this._nextHunterComplaintId = 1;
+    this._wildStepOut = { x: 0, y: 0 };
     this._specCovTick = -1;
 
     this.recentClosedCases = [];
@@ -2665,6 +2681,10 @@ Sim.World = class World {
       _blockedExpansion: false,
       cropStage: 0,
       cropEstateId: 0,
+      lastGrazedTick: -9999,
+      lastGrazedByAnimalId: 0,
+      lastGrazedKind: '',
+      lastGrazedComplainedTick: -9999,
       cultivatorId: 0,
       cultivatorName: '',
       plotId: 0,
@@ -4323,6 +4343,7 @@ Sim.World = class World {
       if (c === 'Watchman' && (counts['Watchman'] || 0) <= 1) return true;
       if (c === 'Hunter' && (counts['Hunter'] || 0) <= 1) return true;
       if (c === 'Gravetender' && (counts['Gravetender'] || 0) <= 1) return true;
+      if (c === 'Entertainer' && (counts['Entertainer'] || 0) <= 1) return true;
       if (c === 'Tavernkeep' && (counts['Tavernkeep'] || 0) <= 1) return true;
       if (c === 'Mason' && (counts['Mason'] || 0) <= 1) return true;
       if (c === 'Grove Tender' && (counts['Grove Tender'] || 0) <= 1) return true;
@@ -4474,7 +4495,6 @@ Sim.World = class World {
           let s = ((n.dna && n.dna.industriousness) || 0.5) * 6 + ((n.dna && n.dna.caution) || 0.5) * 2;
           if (n.hasTrait) {
             if (n.hasTrait('master_mason')) s += 22;
-            if (n.hasTrait('bridgewright')) s += 20;
             if (n.hasTrait('workaholic')) s += 16;
             if (n.hasTrait('pathfinder')) s += 10;
             if (n.hasTrait('iron_hide')) s += 8;
@@ -4545,6 +4565,28 @@ Sim.World = class World {
     }
 
     let filledHealer = null;
+    const entertainerTarget = adultCount >= 35 ? 2 : (adultCount >= 8 ? 1 : 0);
+    if (entertainerTarget > 0 && (counts['Entertainer'] || 0) < entertainerTarget) {
+      pickAndPromote(
+        'Entertainer',
+        (n) => {
+          if (n.hasTrait && (n.hasTrait('recluse') || n.hasTrait('bloodthirsty'))) return -999;
+          let s = ((n.dna && n.dna.sociability) || 0.5) * 10;
+          if (n.hasTrait) {
+            if (n.hasTrait('festive')) s += 30;
+            if (n.hasTrait('silver_tongued')) s += 22;
+            if (n.hasTrait('gossip')) s += 18;
+            if (n.hasTrait('peacemaker')) s += 8;
+            if (n.hasTrait('stoic')) s -= 15;
+            if (n.hasTrait('coward')) s -= 10;
+          }
+          return s;
+        },
+        'This valley needs song, stories, and a proper laugh!',
+        'Took up lute and ribbons as village Entertainer',
+        (b) => `ENTERTAINER APPOINTED: ${b.name} stepped forward as the valley's Entertainer!`
+      );
+    }
     if ((counts['Healer'] || 0) === 0 && adultCount >= 6) {
       filledHealer = pickAndPromote(
         'Healer',
@@ -4597,7 +4639,6 @@ Sim.World = class World {
       let sc = (isCF ? 30 : 25) + ((n.dna && n.dna.industriousness) || 0.5) * 8;
       if (n.hasTrait) {
         if (n.hasTrait('master_mason')) sc += 22;
-        if (n.hasTrait('bridgewright')) sc += 20;
         if (n.hasTrait('workaholic')) sc += 16;
         if (n.hasTrait('slothful')) sc -= 20;
       }

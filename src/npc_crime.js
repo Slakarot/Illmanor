@@ -8,6 +8,13 @@
     totalRisk: 0,
     closestWatchDist: 999
   };
+  const _poachRiskOut = {
+    blocked: false,
+    watchmen: 0,
+    hunters: 0,
+    witnesses: 0,
+    isNight: false
+  };
 
   const CRIME_BARKS_JAIL_HUNGRY = Object.freeze([
     'Guard! Any rations, or are we doing intermittent fasting?',
@@ -4323,9 +4330,41 @@
     return true;
   },
 
-  tryPoacherSkim(world, npcs) {
+  checkPoacherWitnessRisk(world, npcs, tx, ty) {
+    const out = _poachRiskOut;
+    out.blocked = false;
+    out.watchmen = 0;
+    out.hunters = 0;
+    out.witnesses = 0;
+    const wRef = world || this._world;
+    const hr = wRef ? (wRef.hour || 0) : 12;
+    out.isNight = hr >= 19.0 || hr < 6.0;
+    if (!npcs) return out;
+    const risk = this.scanCrimeWitnessRisk(wRef, npcs, tx, ty, 0, 6, 9, _crimeRiskBuf);
+    out.watchmen = risk.watchmen;
+    out.witnesses = risk.witnesses;
+    for (let i = 0; i < npcs.length; i++) {
+      const o = npcs[i];
+      if (!o || o === this || !o.alive || o.calling !== 'Hunter') continue;
+      if (o.isOffMapOrOut(wRef) || o.isImprisoned || o.isSleeping) continue;
+      const d1 = Math.abs(o.x - tx) + Math.abs(o.y - ty);
+      const d2 = Math.abs(o.x - this.x) + Math.abs(o.y - this.y);
+      const d = d1 < d2 ? d1 : d2;
+      if (d <= 9 && (d <= 3 || !wRef || !wRef.hasLineOfSight ||
+          wRef.hasLineOfSight(tx, ty, o.x, o.y) || wRef.hasLineOfSight(this.x, this.y, o.x, o.y))) {
+        out.hunters++;
+      }
+    }
+    out.blocked = out.watchmen > 0 || out.hunters > 0 || (!out.isNight && out.witnesses >= 2);
+    return out;
+  },
+
+  tryPoacherSkim(world, npcs, log = null) {
     if (this.isOffMapOrOut(world)) return false;
+    if (world.tickCount < (this._crimeDeferUntil || 0)) return false;
     const T = Sim.CONFIG.TILES;
+    const roster = npcs || this._npcs || world._npcsRef || [];
+    const emitLog = typeof log === 'function' ? log : world.log;
     // 1. Poach rawFish from another villager's stocked Wicker Fish Trap on the shoreline!
     const traps = world._fishTraps || [];
     for (let i = 0; i < traps.length; i++) {
@@ -4333,54 +4372,125 @@
       if (!world.inBounds(tp.x, tp.y)) continue;
       const tTile = world.grid[tp.y][tp.x];
       if (!tTile || tTile.type !== T.FISH_TRAP || !tTile.fishTrap || (tTile.fishTrap.rawFish || 0) <= 0) continue;
-      if (tTile.fishTrap.ownerId === this.id) continue;
+      const trapOwnerId = tTile.fishTrap.ownerId || 0;
+      if (trapOwnerId === this.id) continue;
       const d = Math.abs(tp.x - this.x) + Math.abs(tp.y - this.y);
-      if (d > 20 || this.countWitnessesNear(npcs, tp.x, tp.y, 0, 4) > 0) continue;
-      if (d <= 1) {
-        const take = Math.min(this.freeCarrySpace(), tTile.fishTrap.rawFish || 0);
-        if (take > 0) {
-          tTile.fishTrap.rawFish -= take;
-          this.inventory.rawFish = (this.inventory.rawFish || 0) + take;
-          if (world.stats) {
-            world.stats.fishTrapRaids = (world.stats.fishTrapRaids || 0) + 1;
-            world.stats.poachings = (world.stats.poachings || 0) + 1;
-          }
-          if (Sim.DVR && Sim.DVR.recordVignette) {
-            const trv = Sim.DVR.recordVignette(world, {
-              category: 'theft',
-              subtype: 'trap_raid',
-              subMode: 'trap_raid',
-              badgeText: 'THEFT',
-              stageBackdrop: 'riverbank',
-              targetProp: 'fish_trap',
-              headline: `Trap Raided: ${this.name} emptied fish trap`,
-              x: tp.x,
-              y: tp.y,
-              actor: this,
-              weaponUsed: 'silver_fish',
-              stolenItems: `${take} rawFish`
-            });
-            const emitTr = typeof log === 'function' ? log : world.log;
-            if (trv && trv.id > 0 && emitTr) {
-              emitTr(`TRAP RAIDED! ${this.name} raided a fish trap at (${tp.x},${tp.y})!`, 'crime', { pos: [tp.x, tp.y], npcId: this.id, vignetteId: trv.id });
-            }
-          }
-          this._specialCd = 260;
-          this.action = 'Poaching catch from fish trap';
-          this._didStationaryWork = true;
-          this.moveCooldown = 3;
+      if (d > 20) continue;
+      if (d > 1) {
+        const risk = this.checkPoacherWitnessRisk(world, roster, tp.x, tp.y);
+        if (risk.blocked) {
+          this._crimeDeferUntil = world.tickCount + 80 + ((this.id * 13) % 50);
+          continue;
+        }
+        if (this.moveAdjacentTo(world, tp.x, tp.y)) {
+          this._activeIntentTag = 'sneak_poach';
+          this.action = 'Sneaking toward wicker fish trap';
           return true;
         }
-      } else if (this.moveAdjacentTo(world, tp.x, tp.y)) {
-        this._activeIntentTag = 'sneak_poach';
-        this.action = 'Sneaking toward wicker fish trap';
+        continue;
+      }
+      const take = Math.min(this.freeCarrySpace(), tTile.fishTrap.rawFish || 0);
+      if (take > 0) {
+        tTile.fishTrap.rawFish -= take;
+        this.inventory.rawFish = (this.inventory.rawFish || 0) + take;
+        if (world.stats) {
+          world.stats.fishTrapRaids = (world.stats.fishTrapRaids || 0) + 1;
+          world.stats.poachings = (world.stats.poachings || 0) + 1;
+        }
+        // Check if a Hunter, Watchman, Sleuth, or trap owner catches the raid!
+        let witness = null;
+        let bestWDist = 999;
+        for (let wi = 0; wi < roster.length; wi++) {
+          const wNpc = roster[wi];
+          if (!wNpc || wNpc === this || !wNpc.alive || wNpc.isOffMapOrOut(world) || wNpc.isSleeping || wNpc.isImprisoned) continue;
+          if (wNpc.getStage() === 'Child') continue;
+          const isAuth = wNpc.calling === 'Watchman' || wNpc.calling === 'Hunter' ||
+            wNpc.geniusRole === 'Sleuth' || (trapOwnerId > 0 && wNpc.id === trapOwnerId);
+          if (!isAuth) continue;
+          const sightRange = (this.getCrimeSightRanges ? (this.getCrimeSightRanges(world, tp.x, tp.y, wNpc).theftSight || 8) : 8) + 2;
+          const wd = Math.abs(wNpc.x - tp.x) + Math.abs(wNpc.y - tp.y);
+          if (wd <= sightRange && wd < bestWDist &&
+              (wd <= 3 || !world.hasLineOfSight || world.hasLineOfSight(tp.x, tp.y, wNpc.x, wNpc.y))) {
+            bestWDist = wd;
+            witness = wNpc;
+          }
+        }
+        let trVigId = 0;
+        if (Sim.DVR && Sim.DVR.recordVignette) {
+          const trv = Sim.DVR.recordVignette(world, {
+            category: 'theft',
+            subtype: 'trap_raid',
+            subMode: witness ? 'spotted' : 'trap_raid',
+            badgeText: 'THEFT',
+            stageBackdrop: 'riverbank',
+            targetProp: 'fish_trap',
+            headline: `Trap Raided: ${this.name} emptied fish trap`,
+            x: tp.x,
+            y: tp.y,
+            actor: this,
+            target: witness || null,
+            weaponUsed: 'silver_fish',
+            stolenItems: `${take} rawFish`
+          });
+          if (trv && trv.id > 0) trVigId = trv.id;
+        }
+        if (Sim.Logger) {
+          Sim.Logger.record('CRIME', `${this.name} [Poacher] raided a wicker fish trap (${witness ? 'spotted by ' + witness.name : 'unseen'})`, {
+            subtype: 'trap_raid',
+            poacher: this.name,
+            poacherId: this.id,
+            spotted: Boolean(witness),
+            witness: witness ? witness.name : '',
+            witnessId: witness ? witness.id : 0,
+            pos: [tp.x, tp.y]
+          }, world);
+        }
+        if (witness) {
+          if (world.stats) world.stats.thefts = (world.stats.thefts || 0) + 1;
+          this.witnessedThefts = (this.witnessedThefts || 0) + 1;
+          this.caughtTheftTimer = 180;
+          witness.adjustTrust(this.id, -0.45);
+          if (trapOwnerId > 0 && trapOwnerId !== witness.id) {
+            for (let ri = 0; ri < roster.length; ri++) {
+              const rNpc = roster[ri];
+              if (rNpc && rNpc.alive && rNpc.id === trapOwnerId) {
+                rNpc.adjustTrust(this.id, -0.35);
+                break;
+              }
+            }
+          }
+          witness.say(`Poacher! Hands off that fish trap, ${this.name}!`, 'danger', true, 'Caught a poacher raiding a fish trap!');
+          this.say('Just borrowing a fish for supper!', 'danger', true);
+          if (emitLog) {
+            emitLog(`POACHING SPOTTED! ${witness.name} caught ${this.name} raiding a fish trap at (${tp.x},${tp.y})!`, 'crime', { pos: [tp.x, tp.y], npcId: this.id, vignetteId: trVigId });
+          }
+          if (world.reportToWatch) {
+            world.reportToWatch(witness, this, 'thief', tp.x, tp.y, roster, emitLog);
+          }
+          if (world._pillories && world._pillories.length > 0 &&
+              !this.isImprisoned && !this.inPillory && !this.pendingPillory && world.initiateGaolArrest) {
+            world.initiateGaolArrest(this, 1, 'poaching', witness, roster, emitLog, { shortDetention: true, pilloryTicks: 420, arrestSubtype: 'poaching_arrest' });
+          } else if (!witness.hasTrait('pacifist') && !witness.hasTrait('coward') && witness.geniusRole !== 'Sleuth' &&
+              witness.hp >= 45 && witness.combatTargetId <= 0) {
+            witness.combatTargetId = this.id;
+            witness.combatTimer = 24;
+            witness.isNonLethalBrawl = true;
+            if (world.stats) world.stats.skirmishes = (world.stats.skirmishes || 0) + 1;
+          }
+        } else if (trVigId > 0 && emitLog) {
+          emitLog(`TRAP RAIDED! ${this.name} raided a fish trap at (${tp.x},${tp.y})!`, 'crime', { pos: [tp.x, tp.y], npcId: this.id, vignetteId: trVigId });
+        }
+        this._specialCd = 260;
+        this.action = 'Poaching catch from fish trap';
+        this._didStationaryWork = true;
+        this.moveCooldown = 3;
         return true;
       }
     }
     const rack = this.findNearestReachableStorage(world, 20, (tile, sx, sy) => {
       if (tile.type !== T.DRYING_RACK || !tile.storage) return false;
       if (tile.storage.ownerId === this.id) return false;
-      return (tile.storage.rations + tile.storage.berries) > 0 && this.countWitnessesNear(npcs, sx, sy, 0, 4) === 0;
+      return (tile.storage.rations + tile.storage.berries) > 0 && this.countWitnessesNear(roster, sx, sy, 0, 4) === 0;
     });
     if (rack) {
       const d = Math.abs(rack.x - this.x) + Math.abs(rack.y - this.y);
@@ -6807,7 +6917,21 @@
     }
     if (!opponent) return false;
 
-    // Give present Tavernkeep a chance to defuse before punches fly (never mediate own fight)
+    // Give present Tavernkeep & active Entertainer a chance to defuse before punches fly
+    let entertainerHere = false;
+    for (let ei = 0; ei < npcs.length; ei++) {
+      const en = npcs[ei];
+      if (en && en.alive && en.calling === 'Entertainer' && (world.tickCount - (en._entPerfTick || -9999)) <= 12 &&
+          world.isInsideTavern(en.x, en.y)) {
+        entertainerHere = true;
+        break;
+      }
+    }
+    if (entertainerHere && Math.random() < 0.50) {
+      this.setCd(Sim.CD.TAVERN_BRAWL, world.tickCount + 140);
+      opponent.setCd(Sim.CD.TAVERN_BRAWL, world.tickCount + 140);
+      return false;
+    }
     if (tavernkeepHere && tavernkeepHere.id !== this.id && tavernkeepHere.id !== opponent.id) {
       const defuseChance = Math.min(
         0.75,

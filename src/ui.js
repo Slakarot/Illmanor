@@ -2234,8 +2234,8 @@ window.Sim = window.Sim || {};
       paddock:      { kind: 'paddock',      tileTypes: [T.LIVESTOCK_PADDOCK],                                   highlightColor: '#22c55e', render: renderPaddockInspector },
       brewing_vat:  { kind: 'brewing_vat',  tileTypes: [T.BREWING_VAT],                                         highlightColor: '#f59e0b', render: renderBrewingVatInspector },
       tavern_table: { kind: 'tavern_table', tileTypes: [T.TAVERN_TABLE, T.BAR_COUNTER],                         highlightColor: '#d97706', render: renderTavernTableInspector },
-      fun_prop:     { kind: 'fun_prop',     tileTypes: [T.FLOWER_TROUGH, T.CARVED_LANTERN, T.FOUNDERS_STATUE, T.DICE_TABLE, T.BARD_STAGE, T.ARCHERY_BUTT], highlightColor: '#f472b6', render: renderCivicFunPropInspector },
-      decor_prop:   { kind: 'decor_prop',   tileTypes: [T.DECOR_LANTERN, T.DECOR_BRAZIER, T.DECOR_BANNER_POST, T.DECOR_FLOWER_BED, T.DECOR_HEDGE, T.DECOR_FOUNTAIN, T.DECOR_BENCH, T.DECOR_FENCE, T.DECOR_SIGNPOST, T.DECOR_BARREL_CLUSTER], highlightColor: '#4ade80', render: renderCivicFunPropInspector },
+      fun_prop:     { kind: 'fun_prop',     tileTypes: [T.FLOWER_TROUGH, T.CARVED_LANTERN, T.FOUNDERS_STATUE, T.DICE_TABLE, T.BARD_STAGE, T.ARCHERY_BUTT, T.HNEFATAFL_TABLE, T.STORY_FIREPIT, T.SPARRING_DUMMY, T.QUOITS_PIT, T.MAYPOLE], highlightColor: '#f472b6', render: renderCivicFunPropInspector },
+      decor_prop:   { kind: 'decor_prop',   tileTypes: [T.DECOR_LANTERN, T.DECOR_BRAZIER, T.DECOR_BANNER_POST, T.DECOR_FLOWER_BED, T.DECOR_HEDGE, T.DECOR_FOUNTAIN, T.DECOR_BENCH, T.DECOR_FENCE, T.WOOD_GATE, T.DECOR_SIGNPOST, T.DECOR_BARREL_CLUSTER], highlightColor: '#4ade80', render: renderCivicFunPropInspector },
       pillory:      { kind: 'pillory',      tileTypes: [T.PILLORY],                                             highlightColor: '#ef4444', render: renderCivicFunPropInspector },
       arena:        { kind: 'arena',        tileTypes: [T.ARENA_POST, T.ARENA_SAND],                            highlightColor: '#f59e0b', render: renderCivicFunPropInspector },
       market_stall: { kind: 'market_stall', tileTypes: [],                                                     highlightColor: '#f59e0b', render: renderMarketStallInspector },
@@ -5846,6 +5846,9 @@ window.Sim = window.Sim || {};
   const saveImportInput = (typeof document !== 'undefined') ? document.getElementById('input-save-import-json') : null;
   const saveCloseBtn = (typeof document !== 'undefined') ? document.getElementById('btn-save-load-close') : null;
 
+  let lastListedSlots = {};
+  let pendingOverwriteSlotId = '';
+
   async function refreshSaveModal() {
     if (!saveSlotsEl) return;
     if (!Sim.Save || !Sim.Save.listSlots) {
@@ -5855,6 +5858,7 @@ window.Sim = window.Sim || {};
     let slots = {};
     try {
       slots = await Sim.Save.listSlots();
+      lastListedSlots = slots || {};
     } catch (err) {
       if (saveStatusEl) saveStatusEl.textContent = `IndexedDB unavailable: ${err.message}`;
       saveSlotsEl.innerHTML = '<div class="empty-state">IndexedDB unavailable in this browser context — use Export / Import .json.</div>';
@@ -5872,30 +5876,38 @@ window.Sim = window.Sim || {};
       const metaText = m
         ? `Y${m.year} ${escapeLogHtml(m.season)} D${m.day} • Pop ${m.pop} • Estates ${m.estates} • Murders ${m.murders} • ${new Date(rec.savedAt).toLocaleString()}`
         : 'Empty slot';
+      const confirming = Boolean(rec && pendingOverwriteSlotId === d.id);
+      const actionsHtml = confirming
+        ? `<span style="font-size:10px;color:#fbbf24;margin-right:4px;">Overwrite Y${m.year} ${escapeLogHtml(m.season)} D${m.day} (Pop ${m.pop})?</span>` +
+          `<button type="button" class="primary" data-confirm-save-slot="${d.id}">Confirm</button>` +
+          `<button type="button" data-cancel-save-slot="${d.id}">Cancel</button>`
+        : `${d.readonly ? '' : `<button type="button" data-save-slot="${d.id}">Save</button>`}` +
+          `${rec ? `<button type="button" class="primary" data-load-slot="${d.id}">Load</button>` : ''}` +
+          `${rec && !d.readonly ? `<button type="button" data-del-slot="${d.id}">Del</button>` : ''}`;
       return `
         <div class="save-slot-row">
           <div class="save-slot-info">
             <div class="save-slot-title">${d.title}</div>
             <div class="save-slot-meta">${metaText}</div>
           </div>
-          <div class="save-slot-actions">
-            ${d.readonly ? '' : `<button type="button" data-save-slot="${d.id}">Save</button>`}
-            ${rec ? `<button type="button" class="primary" data-load-slot="${d.id}">Load</button>` : ''}
-            ${rec && !d.readonly ? `<button type="button" data-del-slot="${d.id}">Del</button>` : ''}
-          </div>
+          <div class="save-slot-actions">${actionsHtml}</div>
         </div>`;
     }).join('');
   }
 
   if (saveModalBtn && saveModalEl) {
     saveModalBtn.addEventListener('click', () => {
+      pendingOverwriteSlotId = '';
       saveModalEl.classList.remove('hidden');
       if (saveStatusEl) saveStatusEl.textContent = 'Saves stored locally in IndexedDB.';
       refreshSaveModal();
     });
   }
   if (saveCloseBtn && saveModalEl) {
-    saveCloseBtn.addEventListener('click', () => saveModalEl.classList.add('hidden'));
+    saveCloseBtn.addEventListener('click', () => {
+      pendingOverwriteSlotId = '';
+      saveModalEl.classList.add('hidden');
+    });
   }
   if (saveSlotsEl) {
     saveSlotsEl.addEventListener('click', async (e) => {
@@ -5903,16 +5915,35 @@ window.Sim = window.Sim || {};
       if (!btn || !Sim.Save) return;
       try {
         if (btn.dataset.saveSlot) {
-          await Sim.Save.saveToSlot(btn.dataset.saveSlot, App.world, App.npcs, btn.dataset.saveSlot.toUpperCase());
-          if (saveStatusEl) saveStatusEl.textContent = `Saved to ${btn.dataset.saveSlot}.`;
+          const sid = btn.dataset.saveSlot;
+          if (lastListedSlots && lastListedSlots[sid]) {
+            pendingOverwriteSlotId = sid;
+            if (saveStatusEl) saveStatusEl.textContent = `Confirm overwriting ${sid}...`;
+            refreshSaveModal();
+            return;
+          }
+          await Sim.Save.saveToSlot(sid, App.world, App.npcs, sid.toUpperCase());
+          if (saveStatusEl) saveStatusEl.textContent = `Saved to ${sid}.`;
+          refreshSaveModal();
+        } else if (btn.dataset.confirmSaveSlot) {
+          const sid = btn.dataset.confirmSaveSlot;
+          pendingOverwriteSlotId = '';
+          await Sim.Save.saveToSlot(sid, App.world, App.npcs, sid.toUpperCase());
+          if (saveStatusEl) saveStatusEl.textContent = `Overwrote ${sid}.`;
+          refreshSaveModal();
+        } else if (btn.dataset.cancelSaveSlot) {
+          pendingOverwriteSlotId = '';
+          if (saveStatusEl) saveStatusEl.textContent = 'Overwrite cancelled.';
           refreshSaveModal();
         } else if (btn.dataset.loadSlot) {
+          pendingOverwriteSlotId = '';
           const payload = await Sim.Save.loadFromSlot(btn.dataset.loadSlot);
           if (payload && App.applyLoadedSave) {
             App.applyLoadedSave(payload);
             saveModalEl.classList.add('hidden');
           }
         } else if (btn.dataset.delSlot) {
+          pendingOverwriteSlotId = '';
           await Sim.Save.deleteSlot(btn.dataset.delSlot);
           if (saveStatusEl) saveStatusEl.textContent = `Deleted ${btn.dataset.delSlot}.`;
           refreshSaveModal();

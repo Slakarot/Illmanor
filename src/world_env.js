@@ -558,6 +558,8 @@ window.Sim = window.Sim || {};
           this._stampLightSource(x, y, 4, 240, 0);
         } else if (tp === T.HEARTH && tile.fuel > 0) {
           this._stampLightSource(x, y, 4, 225, tile.isIndoors ? tile.roomId : 0);
+        } else if (tp === T.STORY_FIREPIT && !tile.onFire) {
+          this._stampLightSource(x, y, 4, 225, 0);
         } else if (tp === T.STONE_BRAZIER || tp === T.TORCH_POST || tp === T.CARVED_LANTERN) {
           streetTotal++;
           const indoorCivicBrazier = (tp === T.STONE_BRAZIER && tile.isIndoors && tile.isCivicLamp && !tile.onFire && tile.lampOutReason !== 'snuffed');
@@ -1643,6 +1645,7 @@ window.Sim = window.Sim || {};
     const isSnowing = this.weather === 'Snow';
     const isClearWeather = this.weather === 'Clear';
     const isRaining = this.weather === 'Rain';
+    const hasActiveBuildSite = this.hasAnyActiveConstructionSite ? this.hasAnyActiveConstructionSite() : false;
     const maxTrees = Sim.CONFIG.MAX_TREES || 420;
 
     for (let y = 0; y < this.h; y++) {
@@ -1752,54 +1755,61 @@ window.Sim = window.Sim || {};
                                tile.type === T.WOOD_FLOOR || tile.type === T.TORCH_POST ||
                                (!tile.isIndoors && tile.type === T.LOFT_STAIRS);
         if (isWoodenStruct && !tile.onFire) {
-          let rotRate = (tile.moisture > 0.52 ? (tile.moisture - 0.50) * 0.085 : 0) +
-                        (this.windSpeed > 1.1 ? 0.01 : 0.002);
-          if (tile.type === T.WOOD_BRIDGE) {
-            rotRate *= 0.5;
-          } else if (tile.type === T.TORCH_POST) {
-            rotRate *= 0.28; // Tar/pitch-treated lamp post resists dampness far longer than raw planks
-          } else if (tile.isIndoors) {
-            rotRate *= (tile.type === T.BED || tile.type === T.WOOD_FLOOR) ? 0.06 : 0.15; // Roofed indoor beds/floors/crates barely rot!
-          } else if (tile.type === T.WOOD_DOOR && tile.doorRoomId > 0 && tile.doorRoomIdB > 0) {
-            rotRate *= 0.05; // Interior partition doorway between two roofed rooms barely rots!
-          } else if (tile.type === T.WOOD_DOOR && tile.doorRoomId > 0) {
-            const rotEstId = (this.structureEstateGrid && this.structureEstateGrid[cellIdx]) ||
-              (this.getEstateIdForRoom ? this.getEstateIdForRoom(tile.doorRoomId) : 0) ||
-              (((x * 7 + y * 13) & 31) + 1);
-            const rotEstObj = (rotEstId > 0 && this._estateById) ? this._estateById[rotEstId] : null;
-            const estHash = ((Math.imul(rotEstId, 2654435761) >>> 0) % 100) / 100;
-            const wallGrain = (((x * 17 + y * 31) & 7) - 3.5) * 0.018;
-            const wearMult = Math.max(0.55, Math.min(1.18, 0.58 + estHash * 0.56 + wallGrain));
-            rotRate *= 0.10 * wearMult; // Framed front doorway sheltered under roof eaves (staggered per estate)
-            if (Sim.isCivicEstate(rotEstObj)) {
-              rotRate *= 0.45; // Heavy-timber sheltered civic eaves
+          const isBuildStruct = tile.type === T.WOOD_WALL || tile.type === T.WOOD_DOOR ||
+                                tile.type === T.WOOD_FLOOR || tile.type === T.LOFT_STAIRS;
+          const inActiveBuild = hasActiveBuildSite && isBuildStruct &&
+                                this.isTileInActiveConstructionSite &&
+                                this.isTileInActiveConstructionSite(x, y, 0);
+          if (!inActiveBuild) {
+            let rotRate = (tile.moisture > 0.52 ? (tile.moisture - 0.50) * 0.085 : 0) +
+                          (this.windSpeed > 1.1 ? 0.01 : 0.002);
+            if (tile.type === T.WOOD_BRIDGE) {
+              rotRate *= 0.5;
+            } else if (tile.type === T.TORCH_POST) {
+              rotRate *= 0.28; // Tar/pitch-treated lamp post resists dampness far longer than raw planks
+            } else if (tile.isIndoors) {
+              rotRate *= (tile.type === T.BED || tile.type === T.WOOD_FLOOR) ? 0.06 : 0.15; // Roofed indoor beds/floors/crates barely rot!
+            } else if (tile.type === T.WOOD_DOOR && tile.doorRoomId > 0 && tile.doorRoomIdB > 0) {
+              rotRate *= 0.05; // Interior partition doorway between two roofed rooms barely rots!
+            } else if (tile.type === T.WOOD_DOOR && tile.doorRoomId > 0) {
+              const rotEstId = (this.structureEstateGrid && this.structureEstateGrid[cellIdx]) ||
+                (this.getEstateIdForRoom ? this.getEstateIdForRoom(tile.doorRoomId) : 0) ||
+                (((x * 7 + y * 13) & 31) + 1);
+              const rotEstObj = (rotEstId > 0 && this._estateById) ? this._estateById[rotEstId] : null;
+              const estHash = ((Math.imul(rotEstId, 2654435761) >>> 0) % 100) / 100;
+              const wallGrain = (((x * 17 + y * 31) & 7) - 3.5) * 0.018;
+              const wearMult = Math.max(0.55, Math.min(1.18, 0.58 + estHash * 0.56 + wallGrain));
+              rotRate *= 0.10 * wearMult; // Framed front doorway sheltered under roof eaves (staggered per estate)
+              if (Sim.isCivicEstate(rotEstObj)) {
+                rotRate *= 0.45; // Heavy-timber sheltered civic eaves
+              }
+            } else if (tile.type === T.WOOD_WALL && this.wallBordersIndoorRoom(x, y) > 0) {
+              const rotEstId = (this.structureEstateGrid && this.structureEstateGrid[cellIdx]) ||
+                (((x * 7 + y * 13) & 31) + 1);
+              const rotEstObj = (rotEstId > 0 && this._estateById) ? this._estateById[rotEstId] : null;
+              const estHash = ((Math.imul(rotEstId, 2654435761) >>> 0) % 100) / 100;
+              const wallGrain = (((x * 17 + y * 31) & 7) - 3.5) * 0.018;
+              const wearMult = Math.max(0.55, Math.min(1.18, 0.58 + estHash * 0.56 + wallGrain));
+              rotRate *= 0.11 * wearMult; // Roof eaves shield enclosed house walls (staggered per estate)
+              if (Sim.isCivicEstate(rotEstObj)) {
+                rotRate *= 0.45; // Heavy-timber sheltered civic eaves
+              }
             }
-          } else if (tile.type === T.WOOD_WALL && this.wallBordersIndoorRoom(x, y) > 0) {
-            const rotEstId = (this.structureEstateGrid && this.structureEstateGrid[cellIdx]) ||
-              (((x * 7 + y * 13) & 31) + 1);
-            const rotEstObj = (rotEstId > 0 && this._estateById) ? this._estateById[rotEstId] : null;
-            const estHash = ((Math.imul(rotEstId, 2654435761) >>> 0) % 100) / 100;
-            const wallGrain = (((x * 17 + y * 31) & 7) - 3.5) * 0.018;
-            const wearMult = Math.max(0.55, Math.min(1.18, 0.58 + estHash * 0.56 + wallGrain));
-            rotRate *= 0.11 * wearMult; // Roof eaves shield enclosed house walls (staggered per estate)
-            if (Sim.isCivicEstate(rotEstObj)) {
-              rotRate *= 0.45; // Heavy-timber sheltered civic eaves
+            tile.integrity -= rotRate;
+            if (tile.integrity <= 0) {
+              const wasBridge = tile.type === T.WOOD_BRIDGE;
+              const oldName = tile.type.name;
+              this.setTile(x, y, wasBridge ? T.WATER : T.DIRT);
+              this.log(
+                wasBridge
+                  ? `A rotted wooden bridge span at (${x},${y}) collapsed into the river!`
+                  : `A damp ${oldName.toLowerCase()} at (${x},${y}) rotted apart!`,
+                'build',
+                { pos: [x, y] }
+              );
+              this.recentEvents.push({ type: 'wall_rot', x, y });
+              continue;
             }
-          }
-          tile.integrity -= rotRate;
-          if (tile.integrity <= 0) {
-            const wasBridge = tile.type === T.WOOD_BRIDGE;
-            const oldName = tile.type.name;
-            this.setTile(x, y, wasBridge ? T.WATER : T.DIRT);
-            this.log(
-              wasBridge
-                ? `A rotted wooden bridge span at (${x},${y}) collapsed into the river!`
-                : `A damp ${oldName.toLowerCase()} at (${x},${y}) rotted apart!`,
-              'build',
-              { pos: [x, y] }
-            );
-            this.recentEvents.push({ type: 'wall_rot', x, y });
-            continue;
           }
         }
 
@@ -2493,14 +2503,24 @@ window.Sim = window.Sim || {};
     }
   },
 
+  isWildlifeFenceOrGate(tp) {
+    if (!tp) return true;
+    const T = Sim.CONFIG.TILES;
+    if (tp === T.DECOR_FENCE || tp === T.WOOD_GATE || tp.isWoodGate ||
+        tp === T.WOOD_DOOR || tp === T.IRON_DOOR || tp === T.CELL_DOOR ||
+        tp === T.ARENA_POST || tp === T.LIVESTOCK_PADDOCK) return true;
+    if (this.isWallTile(tp) || this.isAnyDoorTile(tp)) return true;
+    if (!tp.walkable || tp.blocksMovement) return true;
+    return false;
+  },
+
   isValidWildlifeTile(x, y, outerOnly = false) {
     if (!this.inBounds(x, y) || !this.grid[y]) return false;
     const T = Sim.CONFIG.TILES;
     const t = this.grid[y][x];
     if (!t || t.frontierLocked || t.isIndoors || t.onFire || t.temp >= 90) return false;
     const tp = t.type;
-    if (!tp || !tp.walkable || tp.blocksMovement || tp === T.WATER || tp === T.CLIFF || tp.isFloor || tp === T.BED ||
-        this.isWallTile(tp) || this.isAnyDoorTile(tp)) return false;
+    if (!tp || this.isWildlifeFenceOrGate(tp) || tp === T.WATER || tp === T.CLIFF || tp.isFloor || tp === T.BED) return false;
     if (tp === T.CAMPFIRE || tp === T.HEARTH || tp === T.BLOOMERY || tp.isStorage) return false;
     const idx = y * this.w + x;
     if (this.roomGrid && this.roomGrid[idx] > 0) return false;
@@ -2512,6 +2532,393 @@ window.Sim = window.Sim || {};
       if (this.lotEstateGrid && this.lotEstateGrid[idx] > 0) return false;
     }
     return true;
+  },
+
+  canWildlifeStep(fromX, fromY, toX, toY) {
+    if (!this.isValidWildlifeTile(toX, toY, false)) return false;
+    if (toX !== fromX && toY !== fromY) {
+      if (!this.isValidWildlifeTile(toX, fromY, false) || !this.isValidWildlifeTile(fromX, toY, false)) {
+        return false;
+      }
+    }
+    return true;
+  },
+
+  isTileEnclosedForWildlife(x, y, maxNodes = 160) {
+    if (!this.isValidWildlifeTile(x, y, false)) return true;
+    if (!Sim._stampGrid || !Sim._qx || !Sim._qy) return false;
+    const W = this.w;
+    const H = this.h;
+    const stamp = Sim._nextStamp();
+    const sg = Sim._stampGrid;
+    const qx = Sim._qx;
+    const qy = Sim._qy;
+    let head = 0;
+    let tail = 0;
+    sg[y * W + x] = stamp;
+    qx[tail] = x;
+    qy[tail] = y;
+    tail++;
+    while (head < tail && tail < maxNodes) {
+      const cx = qx[head];
+      const cy = qy[head];
+      head++;
+      if (cx > 0) {
+        const idx = cy * W + (cx - 1);
+        if (sg[idx] !== stamp && this.isValidWildlifeTile(cx - 1, cy, false)) {
+          sg[idx] = stamp; qx[tail] = cx - 1; qy[tail] = cy; tail++;
+          if (tail >= maxNodes) return false;
+        }
+      }
+      if (cx + 1 < W) {
+        const idx = cy * W + (cx + 1);
+        if (sg[idx] !== stamp && this.isValidWildlifeTile(cx + 1, cy, false)) {
+          sg[idx] = stamp; qx[tail] = cx + 1; qy[tail] = cy; tail++;
+          if (tail >= maxNodes) return false;
+        }
+      }
+      if (cy > 0) {
+        const idx = (cy - 1) * W + cx;
+        if (sg[idx] !== stamp && this.isValidWildlifeTile(cx, cy - 1, false)) {
+          sg[idx] = stamp; qx[tail] = cx; qy[tail] = cy - 1; tail++;
+          if (tail >= maxNodes) return false;
+        }
+      }
+      if (cy + 1 < H) {
+        const idx = (cy + 1) * W + cx;
+        if (sg[idx] !== stamp && this.isValidWildlifeTile(cx, cy + 1, false)) {
+          sg[idx] = stamp; qx[tail] = cx; qy[tail] = cy + 1; tail++;
+          if (tail >= maxNodes) return false;
+        }
+      }
+    }
+    return tail < maxNodes;
+  },
+
+  findWildlifeNextStep(fromX, fromY, toX, toY, maxNodes = 260, checkOnly = false) {
+    if (fromX === toX && fromY === toY) {
+      if (checkOnly) return true;
+      const out = this._wildStepOut || (this._wildStepOut = { x: 0, y: 0 });
+      out.x = fromX; out.y = fromY;
+      return out;
+    }
+    if (!this.isValidWildlifeTile(toX, toY, false)) return checkOnly ? false : null;
+    if (!Sim._stampGrid || !Sim._qx || !Sim._qy || !Sim._fx || !Sim._fy) return checkOnly ? false : null;
+    const W = this.w;
+    const H = this.h;
+    const stamp = Sim._nextStamp();
+    const sg = Sim._stampGrid;
+    const qx = Sim._qx;
+    const qy = Sim._qy;
+    const fx = Sim._fx;
+    const fy = Sim._fy;
+    let head = 0;
+    let tail = 0;
+    sg[fromY * W + fromX] = stamp;
+    qx[tail] = fromX;
+    qy[tail] = fromY;
+    fx[tail] = fromX;
+    fy[tail] = fromY;
+    tail++;
+    const limit = Math.min(maxNodes, qx.length);
+    while (head < tail && head < limit) {
+      const cx = qx[head];
+      const cy = qy[head];
+      const fStepX = fx[head];
+      const fStepY = fy[head];
+      const isRoot = head === 0;
+      head++;
+      for (let di = 0; di < 4; di++) {
+        const nx = di === 0 ? cx + 1 : (di === 1 ? cx - 1 : cx);
+        const ny = di === 2 ? cy + 1 : (di === 3 ? cy - 1 : cy);
+        if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
+        const nIdx = ny * W + nx;
+        if (sg[nIdx] === stamp) continue;
+        if (!this.isValidWildlifeTile(nx, ny, false)) continue;
+        if (nx === toX && ny === toY) {
+          if (checkOnly) return true;
+          const out = this._wildStepOut || (this._wildStepOut = { x: 0, y: 0 });
+          out.x = isRoot ? nx : fStepX;
+          out.y = isRoot ? ny : fStepY;
+          return out;
+        }
+        if (tail < limit) {
+          sg[nIdx] = stamp;
+          qx[tail] = nx;
+          qy[tail] = ny;
+          fx[tail] = isRoot ? nx : fStepX;
+          fy[tail] = isRoot ? ny : fStepY;
+          tail++;
+        }
+      }
+    }
+    return checkOnly ? false : null;
+  },
+
+  pickWildlifeForageTarget(an) {
+    if (!an || !an.active) return false;
+    const T = Sim.CONFIG.TILES;
+    const maxCropDist = an.kind === 'boar' ? 30 : 26;
+    const cropReg = this._cropPlots || [];
+    let bestCropX = -1;
+    let bestCropY = -1;
+    let bestCropScore = -9999;
+    let reachChecks = 0;
+    for (let ci = 0; ci < cropReg.length; ci++) {
+      const cp = cropReg[ci];
+      if (!cp || !this.inBounds(cp.x, cp.y)) continue;
+      const d = Math.abs(cp.x - an.x) + Math.abs(cp.y - an.y);
+      if (d > maxCropDist) continue;
+      const t = this.grid[cp.y][cp.x];
+      if (!t || t.type !== T.CROP_PLOT || t.frontierLocked || t.onFire) continue;
+      const stage = t.cropStage || 0;
+      if (stage < 0.25) continue;
+      const sc = 160 + Math.round(stage * 55) - d * 2;
+      if (sc <= bestCropScore) continue;
+      if (reachChecks >= 8) continue;
+      reachChecks++;
+      if (!this.findWildlifeNextStep(an.x, an.y, cp.x, cp.y, 260, true)) continue;
+      bestCropScore = sc;
+      bestCropX = cp.x;
+      bestCropY = cp.y;
+    }
+    if (bestCropX >= 0) {
+      an.raidTargetX = bestCropX;
+      an.raidTargetY = bestCropY;
+      an.raidTargetKind = 'crop';
+      an.tx = bestCropX;
+      an.ty = bestCropY;
+      return true;
+    }
+
+    // Low attraction: opportunistic berry-bush nibbling when no reachable Golden Grain plot exists
+    if (((this.tickCount + an.id * 13) % 5) === 0) {
+      let bestBX = -1;
+      let bestBY = -1;
+      let bestBScore = -9999;
+      const minY = Math.max(0, an.y - 8);
+      const maxY = Math.min(this.h - 1, an.y + 8);
+      const minX = Math.max(0, an.x - 8);
+      const maxX = Math.min(this.w - 1, an.x + 8);
+      for (let by = minY; by <= maxY; by++) {
+        const row = this.grid[by];
+        for (let bx = minX; bx <= maxX; bx++) {
+          const bt = row[bx];
+          if (!bt || bt.type !== T.BERRY_BUSH || bt.frontierLocked || bt.isIndoors || bt.onFire) continue;
+          if ((bt.berries || 0) < 1) continue;
+          const d = Math.abs(bx - an.x) + Math.abs(by - an.y);
+          const sc = 35 - d * 3;
+          if (sc <= bestBScore) continue;
+          if (!this.findWildlifeNextStep(an.x, an.y, bx, by, 140, true)) continue;
+          bestBScore = sc;
+          bestBX = bx;
+          bestBY = by;
+        }
+      }
+      if (bestBX >= 0) {
+        an.raidTargetX = bestBX;
+        an.raidTargetY = bestBY;
+        an.raidTargetKind = 'berry';
+        an.tx = bestBX;
+        an.ty = bestBY;
+        return true;
+      }
+    }
+    return false;
+  },
+
+  hasActiveHunterComplaint() {
+    const list = this.hunterComplaints;
+    if (!list || list.length === 0) return false;
+    const now = this.tickCount | 0;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if (c && !c.resolved && now < c.expiresTick) return true;
+    }
+    return false;
+  },
+
+  lodgeCropRaidComplaint(complainant, hunter, animal, plotX, plotY, kind, log = null) {
+    if (!complainant) return null;
+    if (!Array.isArray(this.hunterComplaints)) this.hunterComplaints = [];
+    const now = this.tickCount | 0;
+    const animalKind = kind || (animal && animal.kind) || 'deer';
+    const animalId = (animal && animal.active) ? (animal.id | 0) : 0;
+    let estateId = 0;
+    if (this.inBounds(plotX, plotY) && this.grid[plotY] && this.grid[plotY][plotX]) {
+      const pt = this.grid[plotY][plotX];
+      estateId = pt.cropEstateId || 0;
+      pt.lastGrazedComplainedTick = now;
+    }
+
+    let comp = null;
+    for (let i = 0; i < this.hunterComplaints.length; i++) {
+      const e = this.hunterComplaints[i];
+      if (!e || e.resolved || now >= e.expiresTick) continue;
+      if (Math.abs(e.plotX - plotX) + Math.abs(e.plotY - plotY) <= 4 && (now - e.createdTick) < 360) {
+        comp = e;
+        break;
+      }
+    }
+    if (!comp) {
+      if (this.hunterComplaints.length >= 12) this.hunterComplaints.shift();
+      comp = {
+        id: this._nextHunterComplaintId++,
+        complainantId: complainant.id | 0,
+        complainantName: complainant.name || 'Villager',
+        animalId,
+        animalKind,
+        plotX: plotX | 0,
+        plotY: plotY | 0,
+        estateId: estateId | 0,
+        createdTick: now,
+        expiresTick: now + 720,
+        assignedHunterId: hunter ? (hunter.id | 0) : 0,
+        acknowledged: Boolean(hunter),
+        resolved: false,
+        neglectPenalized: false
+      };
+      this.hunterComplaints.push(comp);
+    } else if (hunter && (!comp.assignedHunterId || comp.assignedHunterId === hunter.id)) {
+      comp.assignedHunterId = hunter.id | 0;
+      comp.acknowledged = true;
+      if (animalId > 0) comp.animalId = animalId;
+    }
+
+    if (animal && animal.active) {
+      animal.bountyUntil = Math.max(animal.bountyUntil || 0, now + 840);
+      if (hunter) animal.bountyById = hunter.id | 0;
+    }
+
+    const emitLog = typeof log === 'function' ? log : this.log;
+    if (hunter) {
+      hunter._priorityHuntAnimalId = animalId;
+      hunter._priorityHuntPlotX = plotX | 0;
+      hunter._priorityHuntPlotY = plotY | 0;
+      hunter._priorityHuntUntil = now + 840;
+      hunter._priorityComplaintId = comp.id | 0;
+      hunter._priorityPatrolTicks = 0;
+      if (hunter.setCd && Sim.CD) hunter.setCd(Sim.CD.HUNT, 0);
+      if (complainant.say) {
+        complainant.say(`Wild ${animalKind} raided the grain! Please hunt it down, ${hunter.name}!`, 'danger', true, 'Reported crop-raiding wildlife to Hunter.');
+      }
+      if (hunter.say) {
+        hunter.say(`On it—I'll track that ${animalKind} away from the fields!`, 'thought', true, 'Accepted priority crop-raid hunt.');
+      }
+      if (emitLog) {
+        emitLog(`CROP RAID REPORT: ${complainant.name} complained to Hunter ${hunter.name} about a wild ${animalKind} raiding grain at (${plotX},${plotY})!`, 'life', { pos: [plotX, plotY], npcId: hunter.id });
+      }
+      if (Sim.Logger) {
+        Sim.Logger.record('WILDLIFE', `${complainant.name} reported crop-raiding ${animalKind} at (${plotX},${plotY}) to Hunter ${hunter.name}`, {
+          subtype: 'crop_raid_complaint',
+          complainantId: complainant.id,
+          hunterId: hunter.id,
+          animalId,
+          animalKind,
+          pos: [plotX, plotY]
+        }, this);
+      }
+    } else {
+      if (complainant.say) {
+        complainant.say(`A wild ${animalKind} raided the grain—where are our Hunters?!`, 'danger', true, 'Spotted crop-raiding wildlife with no Hunter nearby.');
+      }
+      if (emitLog) {
+        emitLog(`CROP RAID: ${complainant.name} spotted a wild ${animalKind} raiding grain at (${plotX},${plotY}), seeking a Hunter!`, 'life', { pos: [plotX, plotY], npcId: complainant.id });
+      }
+    }
+    return comp;
+  },
+
+  resolveHunterComplaintsForAnimal(animalId, hunter, npcs = null) {
+    const list = this.hunterComplaints;
+    if (!list || list.length === 0) return 0;
+    const roster = npcs || this._npcsRef || [];
+    let resolved = 0;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if (!c || c.resolved) continue;
+      const matchesAnimal = animalId > 0 && c.animalId === animalId;
+      const matchesHunter = hunter && c.id === hunter._priorityComplaintId;
+      if (!matchesAnimal && !matchesHunter) continue;
+      c.resolved = true;
+      resolved++;
+      if (hunter && c.complainantId > 0) {
+        for (let ri = 0; ri < roster.length; ri++) {
+          const o = roster[ri];
+          if (o && o.id === c.complainantId && o.alive && o.adjustTrust) {
+            o.adjustTrust(hunter.id, 0.08);
+            break;
+          }
+        }
+      }
+    }
+    if (hunter && resolved > 0) {
+      hunter._priorityHuntAnimalId = 0;
+      hunter._priorityHuntPlotX = -1;
+      hunter._priorityHuntPlotY = -1;
+      hunter._priorityHuntUntil = 0;
+      hunter._priorityComplaintId = 0;
+      hunter._priorityPatrolTicks = 0;
+    }
+    return resolved;
+  },
+
+  stepHunterComplaints(npcs = null) {
+    const list = this.hunterComplaints;
+    if (!list || list.length === 0) return;
+    const roster = npcs || this._npcsRef || [];
+    const now = this.tickCount | 0;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const c = list[i];
+      if (!c) {
+        list.splice(i, 1);
+        continue;
+      }
+      if (!c.resolved && now >= c.expiresTick && !c.neglectPenalized) {
+        c.neglectPenalized = true;
+        c.resolved = true;
+        let complainant = null;
+        for (let ri = 0; ri < roster.length; ri++) {
+          const o = roster[ri];
+          if (o && o.id === c.complainantId && o.alive) {
+            complainant = o;
+            break;
+          }
+        }
+        if (complainant && complainant.adjustTrust) {
+          let dipped = false;
+          if (c.assignedHunterId > 0) {
+            complainant.adjustTrust(c.assignedHunterId, -0.14);
+            dipped = true;
+          } else {
+            for (let ri = 0; ri < roster.length; ri++) {
+              const h = roster[ri];
+              if (h && h.alive && h.calling === 'Hunter' && h.id !== complainant.id) {
+                complainant.adjustTrust(h.id, -0.14);
+                dipped = true;
+              }
+            }
+          }
+          if (dipped && complainant.say) {
+            complainant.say('Still no Hunter after beasts trampled the grain...', 'thought', false);
+          }
+        }
+        for (let ri = 0; ri < roster.length; ri++) {
+          const h = roster[ri];
+          if (h && h._priorityComplaintId === c.id) {
+            h._priorityHuntAnimalId = 0;
+            h._priorityHuntPlotX = -1;
+            h._priorityHuntPlotY = -1;
+            h._priorityHuntUntil = 0;
+            h._priorityComplaintId = 0;
+            h._priorityPatrolTicks = 0;
+          }
+        }
+      }
+      if (c.resolved && (now - c.expiresTick) > 840) {
+        list.splice(i, 1);
+      }
+    }
   },
 
   ejectWildlifeFromIndoors(an) {
@@ -2568,6 +2975,10 @@ window.Sim = window.Sim || {};
         const cx = ub.minX + 2 + Math.floor(Math.random() * uSpanW);
         const cy = ub.minY + 2 + Math.floor(Math.random() * uSpanH);
         if (!this.isValidWildlifeTile(cx, cy, outer)) continue;
+        const T_SP = Sim.CONFIG.TILES;
+        const sTile = this.grid[cy] && this.grid[cy][cx];
+        if (!sTile || sTile.type === T_SP.CROP_PLOT || sTile.type === T_SP.LIVESTOCK_PADDOCK) continue;
+        if (this.isTileEnclosedForWildlife && this.isTileEnclosedForWildlife(cx, cy, 160)) continue;
         let tooClose = false;
         if (roster) {
           for (let i = 0; i < roster.length; i++) {
@@ -2605,6 +3016,15 @@ window.Sim = window.Sim || {};
     slotObj.facing = Math.random() < 0.5 ? -1 : 1;
     slotObj.targetedById = 0;
     slotObj.spawnDay = this.day || 1;
+    slotObj.grazeCd = 40 + (slotObj.slot % 40);
+    slotObj.raidTargetX = -1;
+    slotObj.raidTargetY = -1;
+    slotObj.raidTargetKind = '';
+    slotObj.lastRaidedTick = -9999;
+    slotObj.lastRaidedX = -1;
+    slotObj.lastRaidedY = -1;
+    slotObj.bountyUntil = 0;
+    slotObj.bountyById = 0;
     return true;
   },
 
@@ -2697,6 +3117,7 @@ window.Sim = window.Sim || {};
 
       if (an.fleeTicks > 0) an.fleeTicks--;
       if (an.moveCd > 0) an.moveCd--;
+      if (an.grazeCd > 0) an.grazeCd--;
 
       // Check for nearby non-hunting villagers spooking the animal into darting away!
       let spookX = -1;
@@ -2728,12 +3149,16 @@ window.Sim = window.Sim || {};
       }
 
       if (an.moveCd <= 0) {
+        const T = Sim.CONFIG.TILES;
         const ubW = this.unlockedBounds || { minX: 0, minY: 0, maxX: this.w, maxY: this.h };
         const wMinX = (ubW.minX | 0);
         const wMaxX = (ubW.maxX | 0) - 1;
         const wMinY = (ubW.minY | 0);
         const wMaxY = (ubW.maxY | 0) - 1;
         if (an.fleeTicks > 0) {
+          an.raidTargetX = -1;
+          an.raidTargetY = -1;
+          an.raidTargetKind = '';
           const refX = spookX >= 0 ? spookX : ((wMinX + wMaxX) >> 1);
           const refY = spookY >= 0 ? spookY : ((wMinY + wMaxY) >> 1);
           let bestNx = -1;
@@ -2744,7 +3169,7 @@ window.Sim = window.Sim || {};
             const d = dirs8[(start + k) & 7];
             const nx = an.x + d[0];
             const ny = an.y + d[1];
-            if (!this.isValidWildlifeTile(nx, ny, false)) continue;
+            if (!this.canWildlifeStep(an.x, an.y, nx, ny)) continue;
             let sc = Math.abs(nx - refX) + Math.abs(ny - refY);
             // v2.9.5: Repel fleeing wildlife away from unlocked Frontier borders & corners so they never clump
             const edgeDist = Math.min(nx - wMinX, wMaxX - nx, ny - wMinY, wMaxY - ny);
@@ -2770,39 +3195,98 @@ window.Sim = window.Sim || {};
           }
           an.moveCd = an.kind === 'deer' ? 2 : 3;
         } else {
-          if ((an.x === an.tx && an.y === an.ty) || Math.random() < 0.24) {
-            let ox = Math.floor(Math.random() * 9) - 4;
-            let oy = Math.floor(Math.random() * 7) - 3;
-            // v2.9.5: Gently steer grazing wildlife inward from unlocked Frontier edges
-            if (an.x < wMinX + 8) ox += 3;
-            else if (an.x > wMaxX - 8) ox -= 3;
-            if (an.y < wMinY + 8) oy += 3;
-            else if (an.y > wMaxY - 8) oy -= 3;
-            const candX = Math.max(wMinX + 2, Math.min(wMaxX - 2, an.x + ox));
-            const candY = Math.max(wMinY + 2, Math.min(wMaxY - 2, an.y + oy));
-            if (this.isValidWildlifeTile(candX, candY, false)) {
-              an.tx = candX;
-              an.ty = candY;
-            }
+          // v3.2.0: Crop-raiding grazing bias (Golden Grain > Berry Bushes, fence-respecting BFS)
+          if (an.grazeCd <= 0 && an.raidTargetX < 0) {
+            this.pickWildlifeForageTarget(an);
           }
-          if (an.x !== an.tx || an.y !== an.ty) {
-            const stepX = an.x + Math.sign(an.tx - an.x);
-            const stepY = an.y + Math.sign(an.ty - an.y);
-            if (this.isValidWildlifeTile(stepX, stepY, false)) {
-              if (stepX !== an.x) an.facing = stepX > an.x ? 1 : -1;
-              an.x = stepX;
-              an.y = stepY;
-            } else if (stepX !== an.x && this.isValidWildlifeTile(stepX, an.y, false)) {
-              an.facing = stepX > an.x ? 1 : -1;
-              an.x = stepX;
-            } else if (stepY !== an.y && this.isValidWildlifeTile(an.x, stepY, false)) {
-              an.y = stepY;
+          let handledRaid = false;
+          if (an.raidTargetX >= 0 && this.inBounds(an.raidTargetX, an.raidTargetY)) {
+            const rt = this.grid[an.raidTargetY][an.raidTargetX];
+            const validCrop = an.raidTargetKind === 'crop' && rt && rt.type === T.CROP_PLOT && (rt.cropStage || 0) >= 0.25 && !rt.onFire;
+            const validBerry = an.raidTargetKind === 'berry' && rt && rt.type === T.BERRY_BUSH && (rt.berries || 0) >= 1 && !rt.onFire;
+            if (!validCrop && !validBerry) {
+              an.raidTargetX = -1;
+              an.raidTargetY = -1;
+              an.raidTargetKind = '';
+            } else if (an.x === an.raidTargetX && an.y === an.raidTargetY) {
+              if (validCrop) {
+                const dmg = an.kind === 'boar' ? 0.45 : 0.35;
+                rt.cropStage = Math.max(0.08, (rt.cropStage || 0.25) - dmg);
+                rt.lastGrazedTick = this.tickCount | 0;
+                rt.lastGrazedByAnimalId = an.id | 0;
+                rt.lastGrazedKind = an.kind;
+                an.lastRaidedTick = this.tickCount | 0;
+                an.lastRaidedX = an.x;
+                an.lastRaidedY = an.y;
+                an.grazeCd = 200;
+                if (this.stats) this.stats.cropRaids = (this.stats.cropRaids || 0) + 1;
+                this.terrainDirty = true;
+              } else {
+                rt.berries = Math.max(0, (rt.berries || 1) - 1);
+                if (rt.berries === 0) rt.regrowTimer = Sim.CONFIG.BERRY_REGROW_TICKS || 560;
+                an.grazeCd = 240;
+              }
+              an.raidTargetX = -1;
+              an.raidTargetY = -1;
+              an.raidTargetKind = '';
+              an.state = 'grazing';
+              an.moveCd = 12;
+              handledRaid = true;
             } else {
-              an.tx = an.x;
-              an.ty = an.y;
+              const step = this.findWildlifeNextStep(an.x, an.y, an.raidTargetX, an.raidTargetY, 260, false);
+              if (step) {
+                if (step.x !== an.x) an.facing = step.x > an.x ? 1 : -1;
+                an.x = step.x;
+                an.y = step.y;
+                an.tx = step.x;
+                an.ty = step.y;
+                an.state = an.raidTargetKind === 'crop' ? 'raiding' : 'foraging';
+                an.moveCd = an.kind === 'deer' ? 4 : 5;
+                handledRaid = true;
+              } else {
+                // Target enclosed / blocked by fence — cleanly fall back to wild wandering!
+                an.raidTargetX = -1;
+                an.raidTargetY = -1;
+                an.raidTargetKind = '';
+                an.grazeCd = Math.max(an.grazeCd || 0, 45);
+              }
             }
           }
-          an.moveCd = 10 + ((an.id + i) % 8);
+          if (!handledRaid) {
+            if ((an.x === an.tx && an.y === an.ty) || Math.random() < 0.24) {
+              let ox = Math.floor(Math.random() * 9) - 4;
+              let oy = Math.floor(Math.random() * 7) - 3;
+              // v2.9.5: Gently steer grazing wildlife inward from unlocked Frontier edges
+              if (an.x < wMinX + 8) ox += 3;
+              else if (an.x > wMaxX - 8) ox -= 3;
+              if (an.y < wMinY + 8) oy += 3;
+              else if (an.y > wMaxY - 8) oy -= 3;
+              const candX = Math.max(wMinX + 2, Math.min(wMaxX - 2, an.x + ox));
+              const candY = Math.max(wMinY + 2, Math.min(wMaxY - 2, an.y + oy));
+              if (this.isValidWildlifeTile(candX, candY, false)) {
+                an.tx = candX;
+                an.ty = candY;
+              }
+            }
+            if (an.x !== an.tx || an.y !== an.ty) {
+              const stepX = an.x + Math.sign(an.tx - an.x);
+              const stepY = an.y + Math.sign(an.ty - an.y);
+              if (this.canWildlifeStep(an.x, an.y, stepX, stepY)) {
+                if (stepX !== an.x) an.facing = stepX > an.x ? 1 : -1;
+                an.x = stepX;
+                an.y = stepY;
+              } else if (stepX !== an.x && this.canWildlifeStep(an.x, an.y, stepX, an.y)) {
+                an.facing = stepX > an.x ? 1 : -1;
+                an.x = stepX;
+              } else if (stepY !== an.y && this.canWildlifeStep(an.x, an.y, an.x, stepY)) {
+                an.y = stepY;
+              } else {
+                an.tx = an.x;
+                an.ty = an.y;
+              }
+            }
+            an.moveCd = 10 + ((an.id + i) % 8);
+          }
         }
       }
     }
@@ -2824,6 +3308,9 @@ window.Sim = window.Sim || {};
       this._wildlifeRespawnCd = this.season === 'Winter' ? 260 : 140;
     }
     if (this.stats) this.stats.wildGame = activeCount;
+    if (this.tickCount % 20 === 0 && this.stepHunterComplaints) {
+      this.stepHunterComplaints(roster);
+    }
   },
 
   // --- v2.0.3: DYNAMIC FISH SHOALS & WICKER FISH TRAPS ---

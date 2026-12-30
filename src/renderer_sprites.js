@@ -17,30 +17,28 @@ window.Sim = window.Sim || {};
     'decor_fence_12', 'decor_fence_13', 'decor_fence_14', 'decor_fence_15'
   ];
 
-  // O(1) 4-bit cardinal neighbor mask for Timber Fence (N=1, E=2, S=4, W=8)
+  // O(1) 4-bit cardinal neighbor mask for Timber Fence & Timber Gate snapping (N=1, E=2, S=4, W=8)
   function getTimberFenceMask(world, x, y, ignoreX = -1, ignoreY = -1) {
     if (!world || !world.grid) return 0;
     const T = cfg && cfg.TILES;
     const fenceType = T && T.DECOR_FENCE;
-    if (!fenceType) return 0;
+    const gateType = T && T.WOOD_GATE;
+    if (!fenceType && !gateType) return 0;
+    const matches = (nt) => Boolean(nt && (nt.type === fenceType || (gateType && nt.type === gateType)));
     const W = world.w;
     const H = world.h;
     let mask = 0;
     if (y > 0 && !(x === ignoreX && y - 1 === ignoreY)) {
-      const nt = world.grid[y - 1] && world.grid[y - 1][x];
-      if (nt && nt.type === fenceType) mask |= 1;
+      if (matches(world.grid[y - 1] && world.grid[y - 1][x])) mask |= 1;
     }
     if (x + 1 < W && !(x + 1 === ignoreX && y === ignoreY)) {
-      const nt = world.grid[y] && world.grid[y][x + 1];
-      if (nt && nt.type === fenceType) mask |= 2;
+      if (matches(world.grid[y] && world.grid[y][x + 1])) mask |= 2;
     }
     if (y + 1 < H && !(x === ignoreX && y + 1 === ignoreY)) {
-      const nt = world.grid[y + 1] && world.grid[y + 1][x];
-      if (nt && nt.type === fenceType) mask |= 4;
+      if (matches(world.grid[y + 1] && world.grid[y + 1][x])) mask |= 4;
     }
     if (x > 0 && !(x - 1 === ignoreX && y === ignoreY)) {
-      const nt = world.grid[y] && world.grid[y][x - 1];
-      if (nt && nt.type === fenceType) mask |= 8;
+      if (matches(world.grid[y] && world.grid[y][x - 1])) mask |= 8;
     }
     return mask;
   }
@@ -49,6 +47,10 @@ window.Sim = window.Sim || {};
     // Civic player placeables
     'flower_trough', 'carved_lantern', 'founders_statue', 'dice_table',
     'bard_stage_l', 'bard_stage_r', 'archery_butt', 'pillory', 'arena_post',
+    // v3.3.0: Civic Plaza Structures & Expanded Entertainment Props
+    'town_well', 'market_stall', 'notice_board',
+    'hnefatafl_table', 'story_firepit', 'sparring_dummy', 'quoits_pit', 'maypole',
+    'wood_gate_h', 'wood_gate_v', 'wood_gate_h_open', 'wood_gate_v_open',
     // v2.8.7 / v2.8.7a: Town Decor Pack (cosmetic, incl. 16 cardinal Timber Fence masks)
     'decor_lantern', 'decor_brazier', 'decor_banner_post',
     'decor_flower_bed_bloom', 'decor_flower_bed_autumn', 'decor_flower_bed_winter',
@@ -1004,6 +1006,113 @@ window.Sim = window.Sim || {};
       p(4, 3, 7, 2, '#fde68a');
       p(12, 6, 3, 6, '#5c2d0e'); p(12, 8, 3, 1, '#fbbf24');
       frame(2, 3, 11, 10, OUTLINE_COL);
+      return;
+    }
+    if (kind === 'town_well') {
+      sd(8, 14.2, 6.2, 2.0, 0.38);
+      p(3, 7, 10, 7, '#64748b'); p(4, 7, 8, 6, '#94a3b8');
+      p(4, 8, 8, 3, '#0ea5e9'); p(5, 8, 6, 2, '#38bdf8');
+      p(2, 2, 2, 10, '#5c2d0e'); p(12, 2, 2, 10, '#5c2d0e');
+      p(1, 1, 14, 3, '#78350f'); p(2, 1, 12, 1, '#b45309');
+      p(4, 5, 8, 1, '#451a03'); p(7, 5, 2, 4, '#d6d3d1');
+      frame(3, 7, 10, 7, OUTLINE_COL);
+      return;
+    }
+    if (kind === 'market_stall') {
+      sd(8, 14.4, 6.6, 1.9, 0.36);
+      p(2, 4, 1, 10, '#5c2d0e'); p(13, 4, 1, 10, '#5c2d0e');
+      p(2, 8, 12, 5, '#78350f'); p(3, 9, 10, 1, '#b45309');
+      p(3, 7, 3, 2, '#ef4444'); p(7, 7, 2, 2, '#eab308'); p(10, 7, 3, 2, '#22c55e');
+      p(1, 2, 14, 4, '#dc2626');
+      p(3, 2, 2, 4, '#fef3c7'); p(7, 2, 2, 4, '#fef3c7'); p(11, 2, 2, 4, '#fef3c7');
+      frame(1, 2, 14, 4, OUTLINE_COL);
+      return;
+    }
+    if (kind === 'notice_board') {
+      sd(8, 14.2, 5.4, 1.6, 0.34);
+      p(3, 5, 2, 9, '#5c2d0e'); p(11, 5, 2, 9, '#5c2d0e');
+      p(2, 2, 12, 8, '#78350f'); p(3, 3, 10, 6, '#92400e');
+      p(4, 4, 3, 3, '#fef3c7'); p(8, 4, 4, 2, '#fde68a'); p(8, 7, 3, 1, '#fca5a5');
+      p(5, 4, 1, 1, '#b91c1c'); p(9, 4, 1, 1, '#b91c1c');
+      frame(2, 2, 12, 8, OUTLINE_COL);
+      return;
+    }
+    if (kind === 'hnefatafl_table') {
+      sd(8, 13.8, 5.6, 1.8, 0.34);
+      p(3, 4, 10, 9, '#5c2d0e'); p(4, 5, 8, 7, '#d6b485');
+      p(5, 6, 2, 2, '#92400e'); p(9, 6, 2, 2, '#92400e'); p(7, 8, 2, 2, '#92400e');
+      p(7, 8, 1, 1, '#fef08a'); p(5, 6, 1, 1, '#1e293b'); p(10, 10, 1, 1, '#f8fafc');
+      frame(3, 4, 10, 9, OUTLINE_COL);
+      return;
+    }
+    if (kind === 'story_firepit') {
+      sd(8, 14.0, 6.2, 2.0, 0.36);
+      p(3, 6, 10, 7, '#475569'); p(4, 5, 8, 9, '#64748b');
+      p(5, 7, 6, 5, '#1e293b');
+      p(5, 8, 6, 3, '#ea580c'); p(6, 6, 4, 4, '#f97316'); p(7, 7, 2, 2, '#fde047');
+      return;
+    }
+    if (kind === 'sparring_dummy') {
+      sd(8, 14.2, 4.6, 1.6, 0.34);
+      p(7, 8, 2, 6, '#5c2d0e'); p(5, 13, 6, 1, '#78350f');
+      p(3, 5, 10, 2, '#78350f'); p(5, 4, 6, 6, '#b45309');
+      p(6, 2, 4, 3, '#d6b485'); p(6, 6, 4, 1, '#fef08a');
+      frame(5, 4, 6, 6, OUTLINE_COL);
+      return;
+    }
+    if (kind === 'quoits_pit') {
+      p(2, 4, 12, 9, '#92400e'); p(3, 5, 10, 7, '#d4b483');
+      p(7, 7, 2, 3, '#475569'); p(7, 6, 2, 1, '#cbd5e1');
+      p(5, 8, 2, 2, '#ef4444'); p(9, 8, 2, 2, '#3b82f6');
+      frame(2, 4, 12, 9, '#5c2d0e');
+      return;
+    }
+    if (kind === 'maypole') {
+      sd(8, 14.4, 5.2, 1.8, 0.34);
+      p(7, 2, 2, 12, '#d6b485'); p(6, 1, 4, 2, '#fbbf24');
+      p(4, 3, 3, 1, '#ec4899'); p(9, 3, 3, 1, '#38bdf8');
+      p(3, 5, 4, 1, '#facc15'); p(9, 5, 4, 1, '#4ade80');
+      p(2, 7, 5, 1, '#38bdf8'); p(9, 7, 5, 1, '#ec4899');
+      p(2, 9, 3, 2, '#facc15'); p(11, 9, 3, 2, '#4ade80');
+      return;
+    }
+    if (kind === 'wood_gate_h' || kind === 'wood_gate_h_open') {
+      // Hinge posts flanking E-W opening (connects seamlessly to E/W Timber Fences)
+      p(0, 6, 3, 2, '#1e120a'); p(0, 6, 2, 1, '#92400e');
+      p(13, 6, 3, 2, '#1e120a'); p(14, 6, 2, 1, '#92400e');
+      p(0, 10, 3, 2, '#1e120a'); p(13, 10, 3, 2, '#1e120a');
+      p(1, 4, 3, 10, '#1e120a'); p(2, 4, 1, 9, '#a16207');
+      p(12, 4, 3, 10, '#1e120a'); p(13, 4, 1, 9, '#a16207');
+      if (kind === 'wood_gate_h') {
+        p(3, 12, 10, 2, 'rgba(0,0,0,0.26)');
+        p(4, 5, 8, 2, '#1e120a'); p(4, 5, 8, 1, '#b45309');
+        p(4, 10, 8, 2, '#1e120a'); p(4, 10, 8, 1, '#92400e');
+        p(5, 6, 2, 4, '#78350f'); p(9, 6, 2, 4, '#78350f');
+        p(6, 8, 4, 1, '#b45309'); // cross-brace hint
+        p(3, 6, 1, 2, '#94a3b8'); p(3, 10, 1, 1, '#94a3b8'); // iron hinges
+        p(12, 8, 1, 2, '#cbd5e1'); // iron latch
+      } else {
+        // Swung-open leaf pivoting inward from West hinge post
+        p(3, 1, 3, 5, '#1e120a'); p(4, 2, 1, 4, '#b45309');
+        p(3, 6, 1, 1, '#94a3b8');
+      }
+      return;
+    }
+    if (kind === 'wood_gate_v' || kind === 'wood_gate_v_open') {
+      // Hinge posts flanking N-S opening (connects seamlessly to N/S Timber Fences)
+      p(6, 0, 4, 3, '#1e120a'); p(7, 0, 2, 2, '#92400e');
+      p(6, 13, 4, 3, '#1e120a'); p(7, 14, 2, 2, '#78350f');
+      p(5, 1, 6, 3, '#1e120a'); p(6, 2, 4, 1, '#a16207');
+      p(5, 12, 6, 3, '#1e120a'); p(6, 13, 4, 1, '#a16207');
+      if (kind === 'wood_gate_v') {
+        p(6, 4, 4, 8, '#1e120a'); p(7, 4, 2, 8, '#b45309');
+        p(6, 5, 1, 1, '#94a3b8'); p(6, 10, 1, 1, '#94a3b8'); // hinges
+        p(9, 7, 1, 2, '#cbd5e1'); // latch
+      } else {
+        // Swung-open leaf pivoting eastward from North hinge post
+        p(10, 2, 5, 3, '#1e120a'); p(11, 3, 3, 1, '#b45309');
+        p(10, 3, 1, 1, '#94a3b8');
+      }
       return;
     }
   }

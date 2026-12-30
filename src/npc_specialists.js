@@ -2084,21 +2084,25 @@ window.Sim = window.Sim || {};
           return true;
         }
       }
-      if (tendCrop && (world.tickCount % 5 === 0 || world.grid[tendCrop.y][tendCrop.x].untendedTicks > 20)) {
+      if (tendCrop && ((this.getActiveTaskCommit && this.getActiveTaskCommit(world) === 'tend_crop') ||
+          world.tickCount % 5 === 0 || world.grid[tendCrop.y][tendCrop.x].untendedTicks > 20)) {
         const d = Math.abs(tendCrop.x - this.x) + Math.abs(tendCrop.y - this.y);
         if (d <= 1) {
           const ct = world.grid[tendCrop.y][tendCrop.x];
           ct.cropStage = Math.min(1.0, (ct.cropStage || 0) + 0.14);
           ct.untendedTicks = 0;
+          if (this.clearTaskCommit) this.clearTaskCommit('tend_crop');
           this.action = 'Tending cultivated crop furrows';
           this._didStationaryWork = true;
           this.moveCooldown = 4;
           return true;
         }
         if (this.moveToward(world, tendCrop.x, tendCrop.y)) {
+          if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'tend_crop', 40);
           this.action = 'Tending cultivated crop furrows';
           return true;
         }
+        if (this.clearTaskCommit) this.clearTaskCommit('tend_crop');
       }
       if (allowLedgerFallback && seedLedgerPos && researchAtSeedLedger()) return true;
       return false;

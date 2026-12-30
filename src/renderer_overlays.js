@@ -1710,6 +1710,105 @@ window.Sim = window.Sim || {};
           if (ni !== 1) ctx.fillRect(nx + 1.6, ny - 3.8, 2.2, 1.0); // eighth flag
           ctx.restore();
         }
+      } else if (mode === 'hnefatafl') {
+        // Sliding strategy pieces + subtle thinking pips
+        const cyc = (fc + p.x0 * 3) % 24;
+        const slide = Math.sin((cyc / 24) * Math.PI * 2) * 2.2;
+        const cx = px + S * 0.5;
+        const cy = py + S * 0.48;
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(cx - 1.0 + slide * 0.6, cy - 1.0, 2.2, 2.2);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(cx - 3.6, cy - 1.0 - slide * 0.5, 1.8, 1.8);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(cx + 2.2, cy + 0.8 + slide * 0.5, 1.8, 1.8);
+        for (let pi = 0; pi < 3; pi++) {
+          const on = Math.floor(fc / 8) % 3 === pi;
+          ctx.fillStyle = on ? '#fde047' : 'rgba(226,232,240,0.45)';
+          ctx.fillRect(cx - 3.2 + pi * 2.6, py - 2.5 - (on ? 1.0 : 0), 1.6, 1.6);
+        }
+      } else if (mode === 'firepit') {
+        // Flickering firepit flame + 3 rising ember sparks + speaker gesture pulse
+        const cx = px + S * 0.5;
+        const cy = py + S * 0.48;
+        const fl = Math.sin(fc * 0.25 + p.x0) * 0.9;
+        ctx.fillStyle = '#ea580c';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 3.6 + fl * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(cx - 1.4, cy - 1.8 - fl * 0.3, 2.8, 2.4);
+        for (let ei = 0; ei < 3; ei++) {
+          const ph = ((fc * 0.05 + ei * 0.33 + p.y0 * 0.1) % 1.0);
+          const ex = cx + Math.sin(ph * Math.PI * 2 + ei) * 3.0;
+          const ey = cy - 2.0 - ph * 11.0;
+          ctx.fillStyle = ei === 0 ? '#fde047' : '#f97316';
+          ctx.fillRect(ex, ey, 1.5, 1.5);
+        }
+      } else if (mode === 'sparring') {
+        // Dummy rocks/sways on hit synced to 16-frame strike swing + spark cross & dust puffs
+        const cyc = (fc + p.x0 * 3) % 16;
+        const cx = px + S * 0.5;
+        const cy = py + S * 0.44;
+        const sway = (cyc >= 7 && cyc <= 11) ? Math.sin(((cyc - 7) / 4) * Math.PI) * 3.2 : 0;
+        ctx.fillStyle = '#b45309';
+        ctx.fillRect(cx - 3.0 + sway, cy - 3.0, 6.0, 6.0);
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(cx - 5.0 + sway, cy - 1.5, 10.0, 2.0);
+        if (cyc >= 7 && cyc <= 9) {
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(cx - 2.8, cy - 0.6, 5.6, 1.2);
+          ctx.fillRect(cx - 0.6, cy - 2.8, 1.2, 5.6);
+        }
+        if (cyc >= 8 && cyc <= 12) {
+          const u = (cyc - 8) / 4;
+          ctx.fillStyle = `rgba(214,211,209,${(0.65 * (1 - u)).toFixed(2)})`;
+          ctx.fillRect(cx - 4.0 - u * 2.5, cy + 2.0 - u * 3.0, 2.2, 2.2);
+          ctx.fillRect(cx + 2.5 + u * 2.0, cy + 1.5 - u * 3.5, 2.0, 2.0);
+        }
+      } else if (mode === 'quoits') {
+        // Parabolic arcing ring toss toward pit stake + landing clink spark
+        const cyc = (fc + p.x0 * 5) % 20;
+        const ax = (p.activeActorX >= 0 ? p.activeActorX + 0.5 : p.x0 + 0.5) * S;
+        const ay = (p.activeActorY >= 0 ? p.activeActorY + 0.45 : p.y0 + 1.5) * S;
+        const tx = px + S * 0.5;
+        const ty = py + S * 0.5;
+        if (cyc <= 11) {
+          const u = cyc / 11;
+          const qx = ax + (tx - ax) * u;
+          const qy = ay + (ty - ay) * u - Math.sin(u * Math.PI) * 6.5;
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(qx, qy, 2.2, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (cyc <= 16) {
+          const u = (cyc - 12) / 4;
+          ctx.fillStyle = '#fde047';
+          ctx.fillRect(tx - 2.0, ty - 0.6, 4.0, 1.2);
+          ctx.fillRect(tx - 0.6, ty - 2.0, 1.2, 4.0);
+          ctx.fillStyle = `rgba(214,211,209,${(0.6 * (1 - u)).toFixed(2)})`;
+          ctx.fillRect(tx - 2.5 - u * 2.0, ty + 1.0 - u * 2.0, 2.0, 2.0);
+        }
+      } else if (mode === 'maypole') {
+        // Orbiting multi-color ribbons radiating from pole top to 4 dance points
+        const topX = px + S * 0.5;
+        const topY = py + 2.0;
+        const cols = ['#ec4899', '#38bdf8', '#facc15', '#4ade80'];
+        ctx.lineWidth = 1.25;
+        for (let ri = 0; ri < 4; ri++) {
+          const ang = fc * 0.06 + ri * 1.5708;
+          const bob = Math.abs(Math.sin(fc * 0.18 + ri)) * 1.8;
+          const rx = topX + Math.cos(ang) * (S * 0.62);
+          const ry = py + S * 0.68 + Math.sin(ang) * (S * 0.28) - bob;
+          ctx.strokeStyle = cols[ri];
+          ctx.beginPath();
+          ctx.moveTo(topX, topY);
+          ctx.lineTo(rx, ry);
+          ctx.stroke();
+          ctx.fillStyle = cols[ri];
+          ctx.fillRect(rx - 1.2, ry - 1.2, 2.4, 2.4);
+        }
       }
     }
   }
@@ -2570,7 +2669,8 @@ window.Sim = window.Sim || {};
         ctx.strokeRect(fx * S + 2, (ty + 1) * S + 2, S - 4, S - 4);
       }
       ctx.setLineDash([]);
-    } else if (kind === 'dice_table') {
+    } else if (kind === 'dice_table' || kind === 'hnefatafl_table' || kind === 'quoits_pit' ||
+               kind === 'story_firepit' || kind === 'sparring_dummy' || kind === 'maypole') {
       const isTav = Boolean(w.isInsideTavern && w.isInsideTavern(tx, ty));
       const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
       for (let i = 0; i < 4; i++) {
@@ -2945,6 +3045,12 @@ window.Sim = window.Sim || {};
         ctx.globalAlpha = ok ? 0.90 : 0.45;
         blitPropSprite(ctx, FENCE_SPRITE_KEYS[fMask], tx * S, ty * S, S);
         ctx.globalAlpha = 1.0;
+      } else if (mProp.kind === 'wood_gate') {
+        const gMask = getTimberFenceMask(App.world, tx, ty, mProp.x0, mProp.y0);
+        const isV = Boolean((gMask & 5) && !(gMask & 10));
+        ctx.globalAlpha = ok ? 0.90 : 0.45;
+        blitPropSprite(ctx, isV ? 'wood_gate_v' : 'wood_gate_h', tx * S, ty * S, S);
+        ctx.globalAlpha = 1.0;
       }
       drawParticipantOverlay(mProp.kind, tx, ty, mProp.id, S);
       let label = ok ? 'Free Move' : blkReason;
@@ -3011,6 +3117,12 @@ window.Sim = window.Sim || {};
       const fMask = getTimberFenceMask(App.world, tx, ty);
       ctx.globalAlpha = ok ? 0.90 : 0.45;
       blitPropSprite(ctx, FENCE_SPRITE_KEYS[fMask], tx * S, ty * S, S);
+      ctx.globalAlpha = 1.0;
+    } else if (tool === 'wood_gate') {
+      const gMask = getTimberFenceMask(App.world, tx, ty);
+      const isV = Boolean((gMask & 5) && !(gMask & 10));
+      ctx.globalAlpha = ok ? 0.90 : 0.45;
+      blitPropSprite(ctx, isV ? 'wood_gate_v' : 'wood_gate_h', tx * S, ty * S, S);
       ctx.globalAlpha = 1.0;
     }
     drawParticipantOverlay(tool, tx, ty, 0, S);

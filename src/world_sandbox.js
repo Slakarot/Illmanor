@@ -365,13 +365,14 @@ window.Sim = window.Sim || {};
         if (this.hasProtectedCorpseOrCrimeScene && this.hasProtectedCorpseOrCrimeScene(tx, ty)) return 'Blocked (crime scene)';
       }
     }
-    if (kind === 'dice_table') {
+    if (kind === 'dice_table' || kind === 'hnefatafl_table' || kind === 'quoits_pit' ||
+        kind === 'story_firepit' || kind === 'sparring_dummy' || kind === 'maypole') {
       const hasOpenSide =
         this.isTileWalkableForParticipant(x0, y0 - 1, ignorePropId, false) ||
         this.isTileWalkableForParticipant(x0, y0 + 1, ignorePropId, false) ||
         this.isTileWalkableForParticipant(x0 - 1, y0, ignorePropId, false) ||
         this.isTileWalkableForParticipant(x0 + 1, y0, ignorePropId, false);
-      if (!hasOpenSide) return 'Blocked (no open side for players)';
+      if (!hasOpenSide) return 'Blocked (no open side for participants)';
     } else if (kind === 'archery_butt') {
       if (!this.isArcheryLaneTileClear(x0, y0 + 2, ignorePropId)) {
         return 'Blocked (archery lane obstructed)';
@@ -2716,11 +2717,11 @@ window.Sim = window.Sim || {};
     const tp = t.type;
     if (!tp) return false;
 
-    // Hard-reject terrain, water, bridges, food groves, grass/ash, and bare non-road dirt
+    // Hard-reject terrain, water, bridges, herb patches, grass/ash, and bare non-road dirt
     if (tp === T.WATER || tp === T.CLIFF ||
         tp === T.WOOD_BRIDGE || tp === T.STONE_BRIDGE ||
         tp === T.WOOD_BRIDGE_H || tp === T.STONE_BRIDGE_H ||
-        tp === T.BERRY_BUSH || tp === T.HERB_PATCH) {
+        tp === T.HERB_PATCH) {
       return false;
     }
     const hasSeasonalDecor = Boolean(this.seasonalDecorGrid && this.seasonalDecorGrid[idx] > 0);
@@ -2735,7 +2736,8 @@ window.Sim = window.Sim || {};
     if (this.isPlayerPlacedPropTile(t) || t.arenaId > 0 || (tp && tp.isArenaFloor)) return false;
     if (this.hasProtectedCorpseOrCrimeScene && this.hasProtectedCorpseOrCrimeScene(x, y)) return false;
     if (tp === T.MEMORIAL || tp === T.CROP_PLOT || tp === T.LIVESTOCK_PADDOCK ||
-        tp === T.FISHING_DOCK || tp === T.FISH_TRAP || Boolean(t.fishTrap)) {
+        tp === T.FISHING_DOCK || tp === T.FISH_TRAP || Boolean(t.fishTrap) ||
+        tp === T.TOWN_WELL || tp === T.MARKET_STALL || tp === T.NOTICE_BOARD) {
       return false;
     }
     if (this.cemeteryGrid && this.cemeteryGrid[idx] > 0) return false;
@@ -2761,8 +2763,8 @@ window.Sim = window.Sim || {};
     // Reject all claimed/occupied structures, active buildings, and active home/civic projects
     if (this.isTileOwnedOrOccupied(x, y, npcs)) return false;
 
-    // Only accept genuinely removable objects: trees, rocks/ore, stumps, unclaimed ruins/debris, unwanted roads
-    const isNaturalClearable = (tp === T.TREE || tp === T.IRONWOOD_TREE ||
+    // Only accept genuinely removable objects: trees, berry bushes, rocks/ore, stumps, unclaimed ruins/debris, unwanted roads
+    const isNaturalClearable = (tp === T.TREE || tp === T.IRONWOOD_TREE || tp === T.BERRY_BUSH ||
       tp === T.STONE_NODE || tp === T.IRON_ORE ||
       (T.STUMP && tp === T.STUMP) || Boolean(t.hadTreeStump && isRoadTile));
     const isRuin = (Sim.isWallTile(tp) || Sim.isAnyDoorTile(tp) ||

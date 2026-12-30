@@ -1,5 +1,5 @@
 window.Sim = window.Sim || {};
-Sim.BUILD_VERSION = 'v3.1.2';
+Sim.BUILD_VERSION = 'v3.3.1';
 
 // v2.8.10: Module-level frozen bark pools (zero hot-loop allocations, zero Math.random())
 const NPC_BARKS_COLD = Object.freeze([
@@ -518,6 +518,26 @@ Sim.NPC = class NPC {
     this._sabotagedById = 0;
     this._guardingVipId = 0;
     this._guardShiftUntil = 0;
+    this._cropComplaintAnimalId = 0;
+    this._cropComplaintPlotX = -1;
+    this._cropComplaintPlotY = -1;
+    this._cropComplaintKind = '';
+    this._cropComplaintHunterId = 0;
+    this._cropComplaintUntil = 0;
+    this._cropComplaintCdUntil = 0;
+    this._priorityHuntAnimalId = 0;
+    this._priorityHuntPlotX = -1;
+    this._priorityHuntPlotY = -1;
+    this._priorityHuntUntil = 0;
+    this._priorityComplaintId = 0;
+    this._priorityPatrolTicks = 0;
+    this._entPerfMode = '';
+    this._entPerfTick = -9999;
+    this._entPerfX = -1;
+    this._entPerfY = -1;
+    this._entWatchTargetId = 0;
+    this._entWatchUntil = 0;
+    this._entWatchCdUntil = 0;
     this._forgeCraftPool = null;
     this.ledgerStudyProgress = 0;
     this._ledgerCraftPool = { role: '', stone: 0, wood: 0 };
@@ -1561,7 +1581,7 @@ Sim.NPC = class NPC {
         if (daysSinceSmith >= 18 && genEligible) {
           let bChance = 0.026 + (this.childhoodNutritionScore || 0) * 0.024 + (this.mentorshipScore || 0) * 0.026;
           if (this.hasTrait('master_mason')) bChance += 0.030;
-          if (this.hasTrait('workaholic') || this.hasTrait('bridgewright') || this.hasTrait('iron_hide') || this.hasTrait('smokemaster')) bChance += 0.020;
+          if (this.hasTrait('workaholic') || this.hasTrait('iron_hide') || this.hasTrait('smokemaster')) bChance += 0.020;
           const forgeMult = smithSat.hasUnclaimedForge ? 0.25 : 1.0;
           if (Math.random() < bChance * forgeMult) {
             world._lastBlacksmithEurekaDay = world.day;
@@ -4467,7 +4487,7 @@ Sim.NPC = class NPC {
                               !this.bridgeTarget && !this.homeProject && !this.hasActiveWorkErrand(world) &&
                               !this.hasActiveEveningLeisureLock(world) &&
                               activeTaskCommit !== 'haul_raw_fish' && activeTaskCommit !== 'bridge_repair' &&
-                              !(this.hunger >= 62 && (this.hasTrait('bridgewright') || this.calling === 'Mason')) &&
+                              !(this.hunger >= 62 && (this.hasTrait('master_mason') || this.calling === 'Mason')) &&
                               personalFood === 0 && this.freeCarrySpace() > 0 && sit.campFoodPerPerson < 6;
     if ((this.hunger < forageFloor && !(activeTaskCommit === 'haul_raw_fish' || activeTaskCommit === 'bridge_repair')) ||
         this.hunger < 25 || wantsPocketBuffer) {
@@ -4868,12 +4888,15 @@ Sim.NPC = class NPC {
         if (this.hasTrait('covetous') && this.freeCarrySpace() >= 2 &&
             (arrivedTag === 'sneak_pilfer' || Math.random() < 0.45) &&
             this.tryCovetousPilfer(world, npcs, log)) return;
-        if (this.hasTrait('poacher') && this.freeCarrySpace() >= 2 &&
-            this.tryHuntWildGame && (this._actLockDomain === 'wild_hunt' || Math.random() < 0.55) &&
+        const poachReady = this.hasTrait('poacher') && this.calling !== 'Hunter' &&
+          world.tickCount >= (this._crimeDeferUntil || 0);
+        const poachNightWindow = world.hour >= 19.0 || world.hour < 6.0;
+        if (poachReady && this.freeCarrySpace() >= 1 &&
+            this.tryHuntWildGame && (this._actLockDomain === 'wild_hunt' || Math.random() < (poachNightWindow ? 0.70 : 0.28)) &&
             this.tryHuntWildGame(world, npcs, log)) return;
-        if (this.hasTrait('poacher') && personalFood < 3 && this.freeCarrySpace() >= 1 &&
-            (arrivedTag === 'sneak_poach' || Math.random() < 0.40) &&
-            this.tryPoacherSkim(world, npcs)) return;
+        if (poachReady && (poachNightWindow || personalFood < 3) && this.freeCarrySpace() >= 1 &&
+            (arrivedTag === 'sneak_poach' || Math.random() < (poachNightWindow ? 0.65 : 0.40)) &&
+            this.tryPoacherSkim(world, npcs, log)) return;
       }
     }
 
@@ -4952,6 +4975,14 @@ Sim.NPC = class NPC {
       if (this.workOnBridge(world, log)) return;
     }
 
+    // 3h3. v3.2.0: Villager-to-Hunter crop-raid complaints (Cultivators & Grove Tenders get wider awareness)
+    if (stage === 'Adult' && !this.isExiled && !this.isImprisoned && !sit.dangerNearby &&
+        this.hunger >= 30 && this.warmth >= 30 && this.calling !== 'Hunter' &&
+        world._cropPlots && world._cropPlots.length > 0 &&
+        this.stepCropRaidComplaint && this.stepCropRaidComplaint(world, npcs, log)) {
+      return;
+    }
+
     // 3i. v1.6.0 Promoted Calling Shift (100% — NO 62% skip roll! Runs ABOVE generic Step 4/5/7/8 grunt chores)
     const callingDutyFloor = this.getMealBreakFloor(world, npcs, 'calling_duty');
     const gtHasUrgentBody = this.calling === 'Gravetender' && Boolean(
@@ -4964,7 +4995,7 @@ Sim.NPC = class NPC {
         this.hunger >= callingDutyFloor && this.warmth > 36) {
       if (!this.geniusRole && !gtHasUrgentBody && world.hour >= 6.0 && world.hour < 17.5 && sit.hasHome && !this.homeProject &&
           !this.hasActiveWorkErrand(world) && !(this.shouldStaySheltered && this.shouldStaySheltered(world)) &&
-          (this.hasTrait('bridgewright') || (this.hasTrait('pathfinder') && world.hasAnyRiverBridge && !world.hasAnyRiverBridge())) &&
+          (this.hasTrait('master_mason') || (this.hasTrait('pathfinder') && world.hasAnyRiverBridge && !world.hasAnyRiverBridge())) &&
           this.stepBridgeMaintenanceAndConstruction && this.stepBridgeMaintenanceAndConstruction(world, npcs, log)) {
         return;
       }
@@ -4993,9 +5024,14 @@ Sim.NPC = class NPC {
           (this.inventory.rawMeat || 0) > 0 ||
           (this.inventory.rawHide || 0) > 0 ||
           (this._actLockDomain === 'wild_hunt' && world.tickCount < (this._actLockUntil || 0)) ||
-          (world.watchDispatchKind === 'exile' && world.watchDispatchUntil > world.tickCount)
+          (world.watchDispatchKind === 'exile' && world.watchDispatchUntil > world.tickCount) ||
+          (!this.isSleepHour(world) && (
+            this._priorityHuntUntil > world.tickCount ||
+            (world.hasActiveHunterComplaint && world.hasActiveHunterComplaint())
+          ))
         )) ||
         (this.calling === 'Hearth Priest' && !this.isSleepHour(world)) ||
+        (this.calling === 'Entertainer' && world.hour >= 17.5 && world.hour < 22.5 && world.tavern && world.tavern.exists) ||
         pendingGravetenderCustody ||
         (this.calling === 'Healer' && activeHealLock);
       if (this.calling !== 'Tavernkeep' && (inDayCallingShift || offHourSpecialistUrgent) &&
@@ -5514,14 +5550,14 @@ Sim.NPC = class NPC {
       }
       if (dailyPhase === 'day' && !this.geniusRole && !this.hasActiveWorkErrand(world) &&
           !(this.shouldStaySheltered && this.shouldStaySheltered(world)) &&
-          (this.hasTrait('bridgewright') || (world.day >= 3 && world.hasAnyRiverBridge && !world.hasAnyRiverBridge())) &&
+          ((this.calling === 'Mason' || this.hasTrait('master_mason')) || (world.day >= 3 && world.hasAnyRiverBridge && !world.hasAnyRiverBridge())) &&
           this.stepBridgeMaintenanceAndConstruction && this.stepBridgeMaintenanceAndConstruction(world, npcs, log)) {
         return;
       }
       if (dailyPhase === 'day' && !this.hasActiveWorkErrand(world) && !this.homeProject &&
           this.hunger >= 50 && this.warmth >= 46 &&
           (this.isCommonfolk || this.calling === 'Villager' || this.calling === 'Laborer' || this.calling === 'Builder' ||
-           this.calling === 'Mason' || this.hasTrait('pathfinder') || this.hasTrait('bridgewright') || this.hasTrait('master_mason')) &&
+           this.calling === 'Mason' || this.hasTrait('pathfinder') || this.hasTrait('master_mason')) &&
           this.tryPaveCobbleRoad && this.tryPaveCobbleRoad(world, npcs, log)) {
         return;
       }
@@ -6404,6 +6440,9 @@ Sim.NPC = class NPC {
             this.tryBuildFishingDock && this.tryBuildFishingDock(world, log)) {
           return true;
         }
+        if (this.stepPlazaGrowthDuty && this.stepPlazaGrowthDuty(world, npcs, log)) {
+          return true;
+        }
         const masonSpot = this.findHomeAnchoredStorage(world, (t, sx, sy) => t.type === T.STONE_GRANARY && this.isFriendlyStorage(world, t, sx, sy), 72) ||
                           this.findNearestReachableTile(world, T.COBBLE_ROAD, 36) ||
                           (this.homeRoomId > 0 && world.inBounds(this.houseX, this.houseY) ? { x: this.houseX, y: this.houseY } : null);
@@ -6521,6 +6560,75 @@ Sim.NPC = class NPC {
       if (((this.inventory.smokedMeat || 0) >= 2 || (this.inventory.smokedFish || 0) >= 2 || (this.inventory.curedLeather || 0) >= 1) &&
           this.tryDepositCultivatorHarvest && this.tryDepositCultivatorHarvest(world)) {
         return true;
+      }
+
+      // v3.2.0: Priority crop-raid complaints & raided-plot patrol (runs ahead of fishing/traps!)
+      if (!this.hasTrait('pacifist') && world.hunterComplaints && world.hunterComplaints.length > 0 &&
+          this._priorityHuntUntil <= world.tickCount) {
+        let bestComp = null;
+        let bestCD = 99999;
+        for (let ci = 0; ci < world.hunterComplaints.length; ci++) {
+          const c = world.hunterComplaints[ci];
+          if (!c || c.resolved || c.assignedHunterId > 0 || world.tickCount >= c.expiresTick) continue;
+          const cd = Math.abs(c.plotX - this.x) + Math.abs(c.plotY - this.y);
+          if (cd < bestCD) {
+            bestCD = cd;
+            bestComp = c;
+          }
+        }
+        if (bestComp) {
+          bestComp.assignedHunterId = this.id;
+          bestComp.acknowledged = true;
+          this._priorityHuntAnimalId = bestComp.animalId || 0;
+          this._priorityHuntPlotX = bestComp.plotX;
+          this._priorityHuntPlotY = bestComp.plotY;
+          this._priorityHuntUntil = bestComp.expiresTick;
+          this._priorityComplaintId = bestComp.id;
+          this._priorityPatrolTicks = 0;
+          this.setCd(Sim.CD.HUNT, 0);
+        }
+      }
+      if (!this.hasTrait('pacifist') && this._priorityHuntUntil > world.tickCount) {
+        const pAn = (this._priorityHuntAnimalId > 0 && world.getWildlifeById)
+          ? world.getWildlifeById(this._priorityHuntAnimalId) : null;
+        if (pAn && pAn.active) {
+          this._huntTargetId = pAn.id;
+          this.setCd(Sim.CD.HUNT, 0);
+          if (this.tryHuntWildGame && this.tryHuntWildGame(world, npcs, log)) return true;
+        } else if (this._priorityHuntPlotX >= 0 && world.inBounds(this._priorityHuntPlotX, this._priorityHuntPlotY)) {
+          // Check for any wildlife still lurking near the raided plot
+          if (world.wildlife) {
+            for (let wi = 0; wi < world.wildlife.length; wi++) {
+              const an = world.wildlife[wi];
+              if (!an || !an.active) continue;
+              if (Math.abs(an.x - this._priorityHuntPlotX) + Math.abs(an.y - this._priorityHuntPlotY) <= 10) {
+                this._priorityHuntAnimalId = an.id;
+                this._huntTargetId = an.id;
+                this.setCd(Sim.CD.HUNT, 0);
+                if (this.tryHuntWildGame && this.tryHuntWildGame(world, npcs, log)) return true;
+                break;
+              }
+            }
+          }
+          const pd = Math.abs(this._priorityHuntPlotX - this.x) + Math.abs(this._priorityHuntPlotY - this.y);
+          if (pd <= 3) {
+            this._priorityPatrolTicks = (this._priorityPatrolTicks || 0) + 1;
+            this.action = 'Patrolling raided grain field';
+            if (this._priorityPatrolTicks >= 20) {
+              if (world.resolveHunterComplaintsForAnimal) {
+                world.resolveHunterComplaintsForAnimal(this._priorityHuntAnimalId, this, npcs);
+              }
+              this._priorityHuntUntil = 0;
+              this._priorityHuntAnimalId = 0;
+              this._priorityComplaintId = 0;
+            }
+            return true;
+          }
+          if (this.moveToward(world, this._priorityHuntPlotX, this._priorityHuntPlotY)) {
+            this.action = 'Patrolling raided grain field';
+            return true;
+          }
+        }
       }
 
       const shelteredHunter = Boolean(this.shouldStaySheltered && this.shouldStaySheltered(world));
@@ -6671,10 +6779,18 @@ Sim.NPC = class NPC {
       return false;
     }
 
-    // 7. DRIFTER: avoid heavy labor, roam the wilds, loiter near outer fires!
+    // 7. ENTERTAINER: busk, juggle, and dance in the Plaza by day & Mead Hall by evening/rain/winter
+    if (role === 'Entertainer') {
+      if (this.stepEntertainerDuty && this.stepEntertainerDuty(world, npcs, log)) return true;
+      return false;
+    }
+
+    // 8. DRIFTER: avoid heavy labor, roam the wilds, loiter near outer fires!
     if (role === 'Drifter') {
-      if (this.hasTrait('poacher') && this.freeCarrySpace() >= 2 && this.tryHuntWildGame && this.tryHuntWildGame(world, npcs, log)) return true;
-      if (this.hasTrait('poacher') && this._specialCd <= 0 && this.freeCarrySpace() > 0 && this.tryPoacherSkim(world, npcs)) return true;
+      if (this.hasTrait('poacher') && world.tickCount >= (this._crimeDeferUntil || 0)) {
+        if (this.freeCarrySpace() >= 1 && this.tryHuntWildGame && this.tryHuntWildGame(world, npcs, log)) return true;
+        if (this._specialCd <= 0 && this.freeCarrySpace() > 0 && this.tryPoacherSkim(world, npcs, log)) return true;
+      }
       if (world.hour >= 18.0 || world.hour < 6.0 || world.weather === 'Rain' || world.weather === 'Snow' ||
           this.warmth < 55 || (this.shouldStaySheltered && this.shouldStaySheltered(world)) ||
           this.onCd(Sim.CD.DRIFT, world.tickCount)) {

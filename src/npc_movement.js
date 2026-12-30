@@ -1447,12 +1447,12 @@
       return false;
     }
 
-    const isBridgewright = this.hasTrait('bridgewright');
     const isMasterMason = this.hasTrait('master_mason');
+    const isMasonOrMaster = isMasterMason || this.calling === 'Mason';
     let useStone = !bt.forceWood && (
       isMasterMason ||
       (this.calling === 'Mason' && (this.inventory.stone >= 2 || ((world.stats && world.stats.storedStone) || 0) >= 4)) ||
-      (this.memory.rotAwareness >= (isBridgewright ? 0.25 : 0.45) && (this.dna.caution > 0.4 || isBridgewright))
+      (this.memory.rotAwareness >= (isMasonOrMaster ? 0.25 : 0.45) && (this.dna.caution > 0.4 || isMasonOrMaster))
     );
 
     const ensureBridgeSlots = (keepKey, needSlots) => {
@@ -1513,7 +1513,7 @@
     if (dist === 1) {
       if (useStone && this.inventory.stone >= 2) {
         world.setTile(bt.x, bt.y, T.STONE_BRIDGE, null, this);
-        if (isMasterMason || isBridgewright) {
+        if (isMasonOrMaster) {
           world.grid[bt.y][bt.x].integrity = Math.round(T.STONE_BRIDGE.maxIntegrity * 1.35);
         }
         this.inventory.stone -= 2;
@@ -1525,7 +1525,7 @@
         }
       } else if (this.inventory.wood >= 2) {
         world.setTile(bt.x, bt.y, T.WOOD_BRIDGE, null, this);
-        if (isBridgewright) {
+        if (isMasonOrMaster) {
           world.grid[bt.y][bt.x].integrity = Math.round(T.WOOD_BRIDGE.maxIntegrity * 1.25);
         }
         this.inventory.wood -= 2;

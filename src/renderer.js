@@ -2806,6 +2806,22 @@ window.Sim = window.Sim || {};
           blitPropSprite(tctx, 'pillory', px, py, S);
         } else if (tp === T.ARENA_POST) {
           blitPropSprite(tctx, 'arena_post', px, py, S);
+        } else if (tp === T.TOWN_WELL) {
+          blitPropSprite(tctx, 'town_well', px, py, S);
+        } else if (tp === T.MARKET_STALL) {
+          blitPropSprite(tctx, 'market_stall', px, py, S);
+        } else if (tp === T.NOTICE_BOARD) {
+          blitPropSprite(tctx, 'notice_board', px, py, S);
+        } else if (tp === T.HNEFATAFL_TABLE) {
+          blitPropSprite(tctx, 'hnefatafl_table', px, py, S);
+        } else if (tp === T.STORY_FIREPIT) {
+          blitPropSprite(tctx, 'story_firepit', px, py, S);
+        } else if (tp === T.SPARRING_DUMMY) {
+          blitPropSprite(tctx, 'sparring_dummy', px, py, S);
+        } else if (tp === T.QUOITS_PIT) {
+          blitPropSprite(tctx, 'quoits_pit', px, py, S);
+        } else if (tp === T.MAYPOLE) {
+          blitPropSprite(tctx, 'maypole', px, py, S);
         } else if (tp === T.DECOR_LANTERN) {
           blitPropSprite(tctx, 'decor_lantern', px, py, S);
         } else if (tp === T.DECOR_BRAZIER) {
@@ -2826,6 +2842,10 @@ window.Sim = window.Sim || {};
           blitPropSprite(tctx, 'decor_bench', px, py, S);
         } else if (tp === T.DECOR_FENCE) {
           blitPropSprite(tctx, FENCE_SPRITE_KEYS[getTimberFenceMask(App.world, x, y)], px, py, S);
+        } else if (tp === T.WOOD_GATE) {
+          const gMask = getTimberFenceMask(App.world, x, y);
+          const isVert = Boolean((gMask & 5) && !(gMask & 10));
+          blitPropSprite(tctx, isVert ? 'wood_gate_v' : 'wood_gate_h', px, py, S);
         } else if (tp === T.DECOR_SIGNPOST) {
           blitPropSprite(tctx, 'decor_signpost', px, py, S);
         } else if (tp === T.DECOR_BARREL_CLUSTER) {
@@ -3355,6 +3375,15 @@ window.Sim = window.Sim || {};
           if (runMicroAnims && App.simSpeed > 0 && detRand01(x * 17 + curFrame, y * 53 + 11) < 0.13) {
             spawnParticle(1, px + S * 0.5 + (detRand01(x + curFrame, y * 3) - 0.5) * 3, py + 3, wx * App.world.windSpeed * 0.45, wy * App.world.windSpeed * 0.3 - 0.36, 44, 2.3);
           }
+        } else if (tp === T.STORY_FIREPIT && !tile.onFire) {
+          const fFlick = Math.sin(App.frameCounter * 0.20 + x * 2.7 + y * 1.9);
+          ctx.fillStyle = '#f97316';
+          ctx.beginPath();
+          ctx.arc(px + S * 0.5, py + S * 0.48, 2.7 + fFlick * 0.35, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(px + 7.0, py + 6.4, 2.0, 2.0);
+          pushLight(px + S * 0.5, py + S * 0.48, S * (4.4 + fFlick * 0.18), 5);
         } else if (tp === T.TORCH_POST || tp === T.STONE_BRAZIER || tp === T.CARVED_LANTERN) {
           const isBrazier = tp === T.STONE_BRAZIER;
           const isCarved = tp === T.CARVED_LANTERN;
@@ -4448,6 +4477,13 @@ window.Sim = window.Sim || {};
         ? appLib.CALLING_TUNIC[roleKey]
         : npc.color;
       const tileHere = (App.world && App.world.inBounds && App.world.inBounds(npc.x, npc.y)) ? App.world.grid[npc.y][npc.x] : null;
+      if (tileHere && tileHere.type === Sim.CONFIG.TILES.WOOD_GATE) {
+        const gm = getTimberFenceMask(App.world, npc.x, npc.y);
+        const isV = Boolean((gm & 5) && !(gm & 10));
+        ctx.fillStyle = tileHere.isIndoors ? '#3b2b1e' : '#1e2d22';
+        ctx.fillRect(npc.x * S, npc.y * S, S, S);
+        blitPropSprite(ctx, isV ? 'wood_gate_v_open' : 'wood_gate_h_open', npc.x * S, npc.y * S, S);
+      }
       const isWeatherHood = Boolean(tileHere && !tileHere.isIndoors && (App.world.weather === 'Rain' || App.world.weather === 'Snow'));
       const isCultVigil = Boolean(npc.societyType === 'cult' && /vigil|shrine|ritual/i.test(npc.action || ''));
       const drawHood = Boolean(npc.isExiled || npc.calling === 'Gravetender' || isCultVigil || isWeatherHood);
@@ -4976,6 +5012,40 @@ window.Sim = window.Sim || {};
         const dBob = Math.sin((App.frameCounter || 0) * 0.26 + npc.id) * 1.1;
         ctx.fillStyle = '#fde68a';
         ctx.fillRect(cx + 3.0, torsoTop + 1.0 + dBob, 1.8, 1.8);
+      } else if (npc.entMode === 'hnefatafl') {
+        const lean = Math.sin((App.frameCounter || 0) * 0.14 + npc.id) * 0.9;
+        const pip = Math.abs(Math.sin((App.frameCounter || 0) * 0.20 + npc.id)) * 1.5;
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(cx + 2.2 + lean, torsoTop - 3.6 - pip, 1.6, 1.6);
+      } else if (npc.entMode === 'firepit') {
+        const pulse = 0.28 + Math.sin((App.frameCounter || 0) * 0.18 + npc.id) * 0.18;
+        ctx.strokeStyle = `rgba(251, 191, 36, ${pulse.toFixed(2)})`;
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.arc(cx, torsoTop + 1.0, 4.5 + pulse * 5.0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (npc.entMode === 'sparring') {
+        const cyc = ((App.frameCounter || 0) + (npc.entPropId || 0) * 3) % 16;
+        const swing = (cyc >= 5 && cyc <= 9) ? 1.0 : -0.4;
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(cx + 1.8, torsoTop + 2.0);
+        ctx.lineTo(cx + 4.8 + swing * 2.8, torsoTop - 1.5 - swing * 1.8);
+        ctx.stroke();
+      } else if (npc.entMode === 'quoits') {
+        const cyc = ((App.frameCounter || 0) + (npc.entPropId || 0) * 5) % 20;
+        if (cyc < 6) {
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(cx + 3.4, torsoTop + 0.5 - cyc * 0.3, 1.9, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      } else if (npc.entMode === 'maypole') {
+        const mBob = Math.abs(Math.sin((App.frameCounter || 0) * 0.22 + npc.id)) * 1.8;
+        ctx.fillStyle = 'rgba(236, 72, 153, 0.36)';
+        ctx.fillRect(cx - 2.6, cy + 4.2 - mBob * 0.4, 5.2, 1.2);
       } else if (npc.entMode === 'bard') {
         const sway = Math.sin((App.frameCounter || 0) * 0.16 + npc.id) * 1.3;
         const lx = cx + 1.2 + sway * 0.4;
@@ -5002,6 +5072,41 @@ window.Sim = window.Sim || {};
         const lBob = Math.abs(Math.sin((App.frameCounter || 0) * 0.18 + npc.id)) * 1.2;
         ctx.fillStyle = 'rgba(253, 224, 71, 0.30)';
         ctx.fillRect(cx - 2.0, cy + 4.2 - lBob * 0.5, 4.0, 1.0);
+      }
+      if (npc.calling === 'Entertainer' && App.world && (App.world.tickCount - (npc._entPerfTick || -9999)) <= 8) {
+        const fc = App.frameCounter || 0;
+        if (npc._entPerfMode === 'juggling') {
+          for (let ji = 0; ji < 4; ji++) {
+            const ang = fc * 0.20 + ji * 1.5708;
+            const jx = cx + Math.sin(ang) * 5.2;
+            const jy = torsoTop - 3.8 + Math.sin(ang * 2.0) * 2.8;
+            ctx.fillStyle = ji === 0 ? '#f472b6' : (ji === 1 ? '#fde047' : (ji === 2 ? '#38bdf8' : '#4ade80'));
+            ctx.fillRect(jx - 1.1, jy - 1.1, 2.2, 2.2);
+          }
+        } else if (npc._entPerfMode === 'dancing') {
+          const hop = Math.abs(Math.sin(fc * 0.26 + npc.id)) * 2.4;
+          const rAng = fc * 0.16 + npc.id;
+          ctx.fillStyle = 'rgba(244, 114, 182, 0.32)';
+          ctx.fillRect(cx - 3.2, cy + 4.4, 6.4, 1.2);
+          ctx.strokeStyle = '#f472b6';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(cx + 2.8, torsoTop - hop);
+          ctx.quadraticCurveTo(cx + 6.5 + Math.sin(rAng) * 2.6, torsoTop - 3.2 - hop, cx + 4.2 + Math.cos(rAng) * 3.2, torsoTop - 6.6 - hop);
+          ctx.stroke();
+          const nLift = (fc * 0.12 + npc.id) % 7;
+          ctx.fillStyle = '#fde047';
+          ctx.fillRect(cx - 4.2, torsoTop - 3.0 - nLift, 1.8, 1.8);
+        } else {
+          for (let ni = 0; ni < 2; ni++) {
+            const ph = ((fc * 0.05 + ni * 0.5 + npc.id * 0.1) % 1.0);
+            const nx = cx + 3.2 + ni * 2.2 + Math.sin(ph * Math.PI * 2 + ni) * 1.4;
+            const ny = torsoTop - 2.0 - ph * 8.5;
+            ctx.fillStyle = ni === 0 ? '#fde047' : '#f472b6';
+            ctx.fillRect(nx, ny, 1.8, 1.8);
+            ctx.fillRect(nx + 1.4, ny - 2.6, 0.8, 2.8);
+          }
+        }
       }
       if (npc._fishCastX >= 0 && npc._fishCastY >= 0 && npc.action && npc.action.indexOf('Angling') === 0) {
         const rodX = cx + torsoW * 0.48 + 4.8;

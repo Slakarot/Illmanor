@@ -190,6 +190,53 @@ window.Sim = window.Sim || {};
     return false;
   },
 
+  hasAnyActiveConstructionSite() {
+    if (this.gaolProject || this.tavernProject || this.mootHallProject ||
+        this.boardingHallProject || this.cemeteryProject) {
+      return true;
+    }
+    if (this.constructionJobs && this.constructionJobs.length > 0) return true;
+    const roster = this._npcsRef;
+    if (roster) {
+      for (let i = 0; i < roster.length; i++) {
+        const o = roster[i];
+        if (o && o.alive && !o.isExiled && o.homeProject) return true;
+      }
+    }
+    return false;
+  },
+
+  isTileInActiveConstructionSite(x, y, pad = 0) {
+    const p = pad > 0 ? (pad | 0) : 0;
+    let r = this.gaolProject;
+    if (r && x >= r.x0 - p && x < r.x0 + r.w + p && y >= r.y0 - p && y < r.y0 + r.h + p) return true;
+    r = this.tavernProject;
+    if (r && x >= r.x0 - p && x < r.x0 + r.w + p && y >= r.y0 - p && y < r.y0 + r.h + p) return true;
+    r = this.mootHallProject;
+    if (r && x >= r.x0 - p && x < r.x0 + r.w + p && y >= r.y0 - p && y < r.y0 + r.h + p) return true;
+    r = this.boardingHallProject;
+    if (r && x >= r.x0 - p && x < r.x0 + r.w + p && y >= r.y0 - p && y < r.y0 + r.h + p) return true;
+    r = this.cemeteryProject;
+    if (r && x >= r.x0 - p && x < r.x0 + r.w + p && y >= r.y0 - p && y < r.y0 + r.h + p) return true;
+    const jobs = this.constructionJobs;
+    if (jobs && jobs.length > 0) {
+      for (let i = 0; i < jobs.length; i++) {
+        r = jobs[i];
+        if (r && x >= r.x0 - p && x < r.x0 + r.w + p && y >= r.y0 - p && y < r.y0 + r.h + p) return true;
+      }
+    }
+    const roster = this._npcsRef;
+    if (roster) {
+      for (let i = 0; i < roster.length; i++) {
+        const o = roster[i];
+        if (!o || !o.alive || o.isExiled || !o.homeProject) continue;
+        r = o.homeProject;
+        if (x >= r.x0 - p && x < r.x0 + r.w + p && y >= r.y0 - p && y < r.y0 + r.h + p) return true;
+      }
+    }
+    return false;
+  },
+
   recordCivicSiteCooldown(kind, x0, y0, w = 1, h = 1, durationDays = 10) {
     if (!kind) return;
     if (!Array.isArray(this.civicSiteCooldowns)) this.civicSiteCooldowns = [];

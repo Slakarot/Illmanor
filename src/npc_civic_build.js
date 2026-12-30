@@ -13,7 +13,7 @@ window.Sim = window.Sim || {};
       return false;
     }
     const isStonePaver = (this.calling === 'Mason' || this.hasTrait('pathfinder') ||
-                          this.hasTrait('bridgewright') || this.hasTrait('master_mason'));
+                          this.hasTrait('master_mason'));
     const isEarthPaver = isStonePaver || Boolean(this.isCommonfolk) ||
                          this.calling === 'Villager' || this.calling === 'Laborer' || this.calling === 'Builder';
     if (!isEarthPaver) return false;
@@ -24,6 +24,10 @@ window.Sim = window.Sim || {};
     // Strict priority guard: never interrupt home projects, active Mason civic builds, survival urgency, or night shelter!
     if (this.homeProject) return false;
     if (this.calling === 'Mason' && (world.mootHallProject || world.tavernProject || world.gaolProject || world.boardingHallProject)) {
+      if (this._errandDomain === 'cobble_road') this.clearWorkErrand('cobble_road');
+      return false;
+    }
+    if (this.getActiveTaskCommit && this.getActiveTaskCommit(world) === 'tend_crop') {
       if (this._errandDomain === 'cobble_road') this.clearWorkErrand('cobble_road');
       return false;
     }
@@ -2711,6 +2715,180 @@ window.Sim = window.Sim || {};
     },
 
     // v2.9.0 / v2.9.6g / v2.9.6h: Autonomous Industrial Quarter builder (Tier 1 Craft-only Grain Silo + Tier 2 workshops + mature 1st Smokehouse fallback)
+    // v3.3.0: Natural Villager-Built Plaza Growth (Stone Town Well, Notice Board, Market Stalls, Plaza Paving & Benches)
+    stepPlazaGrowthDuty(world, npcs, log = null) {
+      if (!world || this.calling !== 'Mason' || this.geniusRole || this.homeProject) return false;
+      if (this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned || this.inPillory) return false;
+      if (world.hour < 6.0 || world.hour >= 18.0) return false;
+      if (world.mootHallProject || world.tavernProject || world.gaolProject || world.boardingHallProject) return false;
+      if (!world.rooms || world.rooms.length < 3) return false;
+      const hasMoot = Boolean(world.mootHall && world.mootHall.exists);
+      if (!hasMoot && (world.day || 1) < 6) return false;
+
+      const T = Sim.CONFIG.TILES;
+      const emitLog = typeof log === 'function' ? log : (world.log || null);
+      const mp = world.townMootPoint;
+      const anchorX = (mp && mp.x > 0) ? mp.x : (hasMoot ? (world.mootHall.doorX || world.mootHall.x0 + 3) : (world.spawnAnchorX || (world.w >> 1)));
+      const anchorY = (mp && mp.y > 0) ? mp.y : (hasMoot ? (world.mootHall.doorY + 2) : (world.spawnAnchorY || (world.h >> 1)));
+
+      const isClearPlazaSlot = (x, y, allowRoad = false) => {
+        if (!world.inBounds(x, y)) return false;
+        if (world.isTileUnlocked && !world.isTileUnlocked(x, y)) return false;
+        const t = world.grid[y][x];
+        if (!t || t.frontierLocked || t.isIndoors || t.onFire) return false;
+        const idx = y * world.w + x;
+        if (world.roomGrid && world.roomGrid[idx] > 0) return false;
+        if (world.structureEstateGrid && world.structureEstateGrid[idx] > 0) return false;
+        if (t.playerPropId > 0) return false;
+        if (world.isDoorwayThresholdTile && world.isDoorwayThresholdTile(x, y)) return false;
+        if (!allowRoad && world.roadGrid && world.roadGrid[idx] > 0) return false;
+        if (t.type !== T.GRASS && t.type !== T.DIRT && t.type !== T.ASH) return false;
+        return true;
+      };
+
+      const findPlazaSlot = (cx, cy, minR, maxR, minSpacingType = null, minSpacing = 0) => {
+        for (let r = minR; r <= maxR; r++) {
+          for (let dy = -r; dy <= r; dy++) {
+            for (let dx = -r; dx <= r; dx++) {
+              if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+              const tx = cx + dx;
+              const ty = cy + dy;
+              if (!isClearPlazaSlot(tx, ty, false)) continue;
+              if (minSpacingType && minSpacing > 0) {
+                let tooClose = false;
+                for (let sy = Math.max(0, ty - minSpacing + 1); sy <= Math.min(world.h - 1, ty + minSpacing - 1) && !tooClose; sy++) {
+                  for (let sx = Math.max(0, tx - minSpacing + 1); sx <= Math.min(world.w - 1, tx + minSpacing - 1); sx++) {
+                    if (world.grid[sy][sx].type === minSpacingType) { tooClose = true; break; }
+                  }
+                }
+                if (tooClose) continue;
+              }
+              return { x: tx, y: ty };
+            }
+          }
+        }
+        return null;
+      };
+
+      const tryBuildPropAt = (slot, tileDef, matKey, matCost, actLabel, msg) => {
+        if (!slot) return false;
+        const have = this.inventory[matKey] || 0;
+        if (have < matCost) {
+          if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, matKey, matCost - have, 28)) return true;
+          if (this.freeCarrySpace && this.freeCarrySpace() >= 1 && this.seekAndHarvest) {
+            return this.seekAndHarvest(world, matKey === 'stone' ? T.STONE_NODE : T.TREE,
+              matKey === 'stone' ? 'Quarrying stone for Town Plaza' : 'Cutting timber for Town Plaza', emitLog, false, 36);
+          }
+          return false;
+        }
+        const d = Math.abs(slot.x - this.x) + Math.abs(slot.y - this.y);
+        if (d <= 1) {
+          world.setTile(slot.x, slot.y, tileDef, null, this);
+          this.inventory[matKey] -= matCost;
+          world.terrainDirty = true;
+          this.action = actLabel;
+          this._didStationaryWork = true;
+          this.moveCooldown = 5;
+          if (emitLog) emitLog(msg, 'build', { pos: [slot.x, slot.y], npcId: this.id });
+          if (this.say) this.say(actLabel + '!', 'eureka', false);
+          return true;
+        }
+        if (this.moveAdjacentTo(world, slot.x, slot.y)) {
+          this.action = `Heading to build ${tileDef.name}`;
+          return true;
+        }
+        return false;
+      };
+
+      // 1. Stone Town Well (doubles as fire-bucket water source)
+      if (((world._townWells && world._townWells.length) || 0) < 1) {
+        const spot = findPlazaSlot(anchorX, anchorY, 2, 6);
+        if (spot && tryBuildPropAt(spot, T.TOWN_WELL, 'stone', 3, 'Built Stone Town Well',
+            `PLAZA GROWTH: Mason ${this.name} built the Stone Town Well at (${spot.x},${spot.y})!`)) {
+          return true;
+        }
+      }
+
+      // 2. Town Notice Board near Town Hall
+      if (hasMoot && ((world._noticeBoards && world._noticeBoards.length) || 0) < 1) {
+        const mh = world.mootHall;
+        const spot = findPlazaSlot(mh.doorX || anchorX, (mh.doorY || anchorY) + 1, 2, 5);
+        if (spot && tryBuildPropAt(spot, T.NOTICE_BOARD, 'wood', 2, 'Built Town Notice Board',
+            `PLAZA GROWTH: Mason ${this.name} erected a Town Notice Board at (${spot.x},${spot.y})!`)) {
+          return true;
+        }
+      }
+
+      // 3. Market Stalls (up to 2)
+      const stallCount = (world._marketStalls && world._marketStalls.length) || 0;
+      if (stallCount < 2) {
+        const spot = findPlazaSlot(anchorX, anchorY, 3, 8, T.MARKET_STALL, 3);
+        if (spot && tryBuildPropAt(spot, T.MARKET_STALL, 'wood', 3, 'Built Market Stall',
+            `PLAZA GROWTH: Mason ${this.name} built a Market Stall at (${spot.x},${spot.y})!`)) {
+          return true;
+        }
+      }
+
+      // 4. Plaza Flagstone Paving (up to 12 tiles around center/well) & up to 2 Plaza Benches
+      const storedStone = world.getVillageStoredStone ? world.getVillageStoredStone() : ((world.stats && world.stats.storedStone) || 0);
+      const storedWood = world.getVillageStoredWood ? world.getVillageStoredWood() : ((world.stats && world.stats.storedWood) || 0);
+      if (storedStone >= 10) {
+        let paved = 0;
+        let openPave = null;
+        for (let dy = -3; dy <= 3; dy++) {
+          for (let dx = -3; dx <= 3; dx++) {
+            const px = anchorX + dx;
+            const py = anchorY + dy;
+            if (!world.inBounds(px, py)) continue;
+            if (world.grid[py][px].type === T.COBBLE_ROAD) { paved++; continue; }
+            if (!openPave && isClearPlazaSlot(px, py, true)) openPave = { x: px, y: py };
+          }
+        }
+        if (paved < 12 && openPave) {
+          if ((this.inventory.stone || 0) >= 1) {
+            if (Math.abs(openPave.x - this.x) + Math.abs(openPave.y - this.y) <= 1) {
+              world.setTile(openPave.x, openPave.y, T.COBBLE_ROAD, null, this);
+              if (world.roadGrid) {
+                world.roadGrid[openPave.y * world.w + openPave.x] = 2;
+                world._roadRev = (world._roadRev || 0) + 1;
+              }
+              this.inventory.stone--;
+              world.terrainDirty = true;
+              this.action = 'Paving Town Plaza flagstones';
+              this._didStationaryWork = true;
+              this.moveCooldown = 4;
+              return true;
+            }
+            if (this.moveAdjacentTo(world, openPave.x, openPave.y)) {
+              this.action = 'Heading to pave Town Plaza';
+              return true;
+            }
+          } else if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'stone', 1, 28)) {
+            return true;
+          }
+        }
+      }
+
+      if (storedWood >= 8 && world.grid) {
+        let benchCount = 0;
+        for (let dy = -5; dy <= 5; dy++) {
+          for (let dx = -5; dx <= 5; dx++) {
+            const bx = anchorX + dx;
+            const by = anchorY + dy;
+            if (world.inBounds(bx, by) && world.grid[by][bx].type === T.DECOR_BENCH) benchCount++;
+          }
+        }
+        if (benchCount < 2) {
+          const spot = findPlazaSlot(anchorX, anchorY, 2, 5, T.DECOR_BENCH, 3);
+          if (spot && tryBuildPropAt(spot, T.DECOR_BENCH, 'wood', 2, 'Built Plaza Bench',
+              `PLAZA GROWTH: Mason ${this.name} placed a bench in the Town Plaza at (${spot.x},${spot.y})!`)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    },
+
     tryBuildIndustrialWorkshop(world, npcs, log = null, preferKind = '') {
       if (!world || !world.stats || !world.planIndustrialWorkshopSite || !world.completeIndustrialWorkshop) return false;
       const hwQuick = (world.stats.storedHardwood || 0) + ((this.inventory && this.inventory.hardwood) || 0);

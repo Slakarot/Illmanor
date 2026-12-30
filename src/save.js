@@ -123,7 +123,7 @@ window.Sim = window.Sim || {};
     'zoningOrdinanceActive', 'zoningOrdinanceCooldownUntilDay', 'surveyMode',
     'mootQuenchFlasks',
     'smiteCooldownUntil', 'coinTossCooldownUntil', '_nextDroppedCoinId', '_activeDroppedCoinCount',
-    '_nextIndustrialWorkshopId', 'frontierPurchasedCount', '_nextConstructionJobId'
+    '_nextIndustrialWorkshopId', 'frontierPurchasedCount', '_nextConstructionJobId', '_nextHunterComplaintId'
   ];
 
   const WORLD_STRUCTS = [
@@ -139,7 +139,8 @@ window.Sim = window.Sim || {};
     'playerProps', 'arenas', 'activeArenaBout', 'tomatoThrows', 'seasonalDecor', 'marketDay', 'crossroads',
     'lastZoningVote',
     'smiteStrikes', 'scorchMarks', 'droppedCoins', 'bushShakeCooldowns', 'playerDecrees',
-    'industrialWorkshops', 'frontierChunks', 'civicMarksBreakdown', 'civicPetition', 'completedMilestones', 'establishedInstitutions'
+    'industrialWorkshops', 'frontierChunks', 'civicMarksBreakdown', 'civicPetition', 'completedMilestones', 'establishedInstitutions',
+    'hunterComplaints'
   ];
 
   function extractTileExtras(t) {
@@ -181,6 +182,10 @@ window.Sim = window.Sim || {};
     if (t._blockedExpansion) put('_blockedExpansion', true);
     if (t.cropStage) put('cropStage', t.cropStage);
     if (t.cropEstateId) put('cropEstateId', t.cropEstateId);
+    if (t.lastGrazedTick !== undefined && t.lastGrazedTick > -9999) put('lastGrazedTick', t.lastGrazedTick);
+    if (t.lastGrazedByAnimalId) put('lastGrazedByAnimalId', t.lastGrazedByAnimalId);
+    if (t.lastGrazedKind) put('lastGrazedKind', t.lastGrazedKind);
+    if (t.lastGrazedComplainedTick !== undefined && t.lastGrazedComplainedTick > -9999) put('lastGrazedComplainedTick', t.lastGrazedComplainedTick);
     if (t.cultivatorId) put('cultivatorId', t.cultivatorId);
     if (t.cultivatorName) put('cultivatorName', t.cultivatorName);
     if (t.plotId) put('plotId', t.plotId);
@@ -554,6 +559,25 @@ window.Sim = window.Sim || {};
       world.stats.storedQuenchFlasks = world.stats.storedQuenchFlasks ?? 0;
       world.stats.firesQuenched = world.stats.firesQuenched ?? 0;
       world.stats.bucketDouses = world.stats.bucketDouses ?? 0;
+      world.stats.cropRaids = world.stats.cropRaids ?? 0;
+    }
+    world.hunterComplaints = Array.isArray(world.hunterComplaints) ? world.hunterComplaints : [];
+    world._nextHunterComplaintId = world._nextHunterComplaintId ?? 1;
+    world._wildStepOut = { x: 0, y: 0 };
+    if (Array.isArray(world.wildlife)) {
+      for (let wi = 0; wi < world.wildlife.length; wi++) {
+        const an = world.wildlife[wi];
+        if (!an || typeof an !== 'object') continue;
+        an.grazeCd = an.grazeCd ?? 0;
+        an.raidTargetX = an.raidTargetX ?? -1;
+        an.raidTargetY = an.raidTargetY ?? -1;
+        an.raidTargetKind = an.raidTargetKind ?? '';
+        an.lastRaidedTick = an.lastRaidedTick ?? -9999;
+        an.lastRaidedX = an.lastRaidedX ?? -1;
+        an.lastRaidedY = an.lastRaidedY ?? -1;
+        an.bountyUntil = an.bountyUntil ?? 0;
+        an.bountyById = an.bountyById ?? 0;
+      }
     }
     world.mootQuenchFlasks = wData.mootQuenchFlasks ?? 0;
     if (world.alchemyFormulas && typeof world.alchemyFormulas === 'object') {
@@ -653,6 +677,26 @@ window.Sim = window.Sim || {};
           if (nd[lKey] !== undefined && lSlot < cdCount) n._cd[lSlot] = nd[lKey] | 0;
         }
       }
+      // Sanitize removed legacy traits on load (one-line alias map)
+      const LEGACY_TRAIT_ALIASES = { bridgewright: 'master_mason' };
+      const sanitizeLegacyTraits = (arr) => {
+        if (!Array.isArray(arr)) return [];
+        const hasSlothful = arr.indexOf('slothful') >= 0;
+        const out = [];
+        for (let ti = 0; ti < arr.length; ti++) {
+          const raw = arr[ti];
+          if (typeof raw !== 'string' || !raw) continue;
+          const mapped = Object.prototype.hasOwnProperty.call(LEGACY_TRAIT_ALIASES, raw)
+            ? LEGACY_TRAIT_ALIASES[raw]
+            : raw;
+          if (!mapped) continue;
+          if (mapped === 'master_mason' && hasSlothful) continue;
+          if (out.indexOf(mapped) < 0) out.push(mapped);
+        }
+        return out;
+      };
+      if (Array.isArray(n.traits)) n.traits = sanitizeLegacyTraits(n.traits);
+      if (Array.isArray(n.bornTraits)) n.bornTraits = sanitizeLegacyTraits(n.bornTraits);
       // Rebuild fast traitSet lookup
       n.traitSet = Object.create(null);
       if (Array.isArray(n.traits)) {

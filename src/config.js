@@ -178,7 +178,18 @@ Sim.CONFIG = {
     STOREHOUSE:           { id: 78, name: 'Storehouse',             color: '#57534e', ignition: Infinity, fuel: 0,   cooling: 0.12,  maxIntegrity: 480, walkable: true,  isStorage: true, isStorageTile: true, isIndustrialCore: true, industrialKind: 'storehouse', propKind: 'storage', cap: 220 },
     GRANITE_FOUNDRY:      { id: 79, name: 'Granite Foundry',        color: '#9a3412', ignition: Infinity, fuel: 320, cooling: 0.015, maxIntegrity: 520, walkable: false, isBloomery: true, isSpecialistProp: true, isIndustrialCore: true, industrialKind: 'foundry', propKind: 'forge' },
     MASONS_YARD:          { id: 80, name: "Mason's Yard",           color: '#64748b', ignition: Infinity, fuel: 0,   cooling: 0.09,  maxIntegrity: 440, walkable: true,  isSpecialistProp: true, isIndustrialCore: true, industrialKind: 'masons_yard', propKind: 'masons_yard' },
-    GRAIN_SILO:           { id: 81, name: 'Grain Silo',             color: '#a16207', ignition: Infinity, fuel: 0,   cooling: 0.14,  maxIntegrity: 440, walkable: true,  isStorage: true, isStorageTile: true, isIndustrialCore: true, industrialKind: 'grain_silo', propKind: 'storage', cap: 240 }
+    GRAIN_SILO:           { id: 81, name: 'Grain Silo',             color: '#a16207', ignition: Infinity, fuel: 0,   cooling: 0.14,  maxIntegrity: 440, walkable: true,  isStorage: true, isStorageTile: true, isIndustrialCore: true, industrialKind: 'grain_silo', propKind: 'storage', cap: 240 },
+    // v3.3.0: Civic Plaza Structures (villager-built) & Expanded Entertainment Props
+    TOWN_WELL:            { id: 82, name: 'Stone Town Well',        color: '#64748b', ignition: Infinity, fuel: 0,   cooling: 0.14,  maxIntegrity: 480, walkable: false, isTownWell: true, isCivicPlazaProp: true, isWaterSource: true, propKind: 'town_well' },
+    MARKET_STALL:         { id: 83, name: 'Market Stall',           color: '#b45309', ignition: 205,      fuel: 85,  cooling: 0.06,  maxIntegrity: 220, walkable: false, isMarketStall: true, isCivicPlazaProp: true, propKind: 'market_stall' },
+    NOTICE_BOARD:         { id: 84, name: 'Town Notice Board',      color: '#78350f', ignition: 195,      fuel: 70,  cooling: 0.06,  maxIntegrity: 220, walkable: false, isNoticeBoard: true, isCivicPlazaProp: true, propKind: 'notice_board' },
+    HNEFATAFL_TABLE:      { id: 85, name: 'Hnefatafl Board',        color: '#7c5329', ignition: 195,      fuel: 80,  cooling: 0.05,  maxIntegrity: 160, walkable: true,  isFunProp: true, isPlayerPlaceable: true, propKind: 'fun_prop', funAura: 9,  funRadius: 4, placeKey: 'hnefatafl_table', cost: 35 },
+    STORY_FIREPIT:        { id: 86, name: "Storyteller's Firepit",  color: '#ea580c', ignition: Infinity, fuel: 0,   cooling: 0.04,  maxIntegrity: 260, walkable: false, isLamp: true, isWeatherproofLamp: true, lightRadius: 4, isFunProp: true, isPlayerPlaceable: true, propKind: 'fun_prop', funAura: 11, funRadius: 5, placeKey: 'story_firepit', cost: 40 },
+    SPARRING_DUMMY:       { id: 87, name: 'Sparring Dummy',         color: '#a16207', ignition: 205,      fuel: 70,  cooling: 0.06,  maxIntegrity: 180, walkable: false, isFunProp: true, isPlayerPlaceable: true, propKind: 'fun_prop', funAura: 6,  funRadius: 4, placeKey: 'sparring_dummy', cost: 20 },
+    QUOITS_PIT:           { id: 88, name: 'Quoits Pit',             color: '#9a7b4f', ignition: Infinity, fuel: 0,   cooling: 0.09,  maxIntegrity: 200, walkable: true,  isFunProp: true, isPlayerPlaceable: true, propKind: 'fun_prop', funAura: 8,  funRadius: 4, placeKey: 'quoits_pit', cost: 25 },
+    MAYPOLE:              { id: 89, name: 'Maypole',                color: '#ec4899', ignition: 210,      fuel: 80,  cooling: 0.07,  maxIntegrity: 220, walkable: false, isFunProp: true, isPlayerPlaceable: true, propKind: 'fun_prop', funAura: 14, funRadius: 6, placeKey: 'maypole', cost: 45 },
+    // v3.3.1: Wildlife-proof hinged Timber Gate (villagers pass freely, wildlife blocked)
+    WOOD_GATE:            { id: 90, name: 'Timber Gate',            color: '#92400e', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 200, walkable: true,  blocksMovement: false, isWoodGate: true, isPlayerPlaceable: true, isDecorProp: true, propKind: 'decor_prop', funAura: 0, funRadius: 0, placeKey: 'wood_gate', cost: 0 }
   },
 
   INDUSTRIAL_WORKSHOPS: {
@@ -196,14 +207,19 @@ Sim.CONFIG = {
   },
 
   PLACEABLES: [
-    { id: 'flower_trough',   name: 'Flower Trough',        shortName: 'Flowers',  icon: '\uD83C\uDF3A', w: 1, h: 1, cost: 15,  maxCount: 12, tileKey: 'FLOWER_TROUGH',   funAura: 10, funRadius: 5, allowTavernIndoor: false, desc: 'Passive +Fun plaza planter (diminishing returns within 6 tiles).' },
-    { id: 'carved_lantern',  name: 'Carved Lantern Post',  shortName: 'Lantern',  icon: '\uD83C\uDFEE', w: 1, h: 1, cost: 15,  maxCount: 12, tileKey: 'CARVED_LANTERN',  funAura: 9,  funRadius: 5, allowTavernIndoor: false, desc: 'Weatherproof warm night lamp + passive +Fun aura.' },
-    { id: 'founders_statue', name: 'Founders Statue',      shortName: 'Statue',   icon: '\uD83D\uDDFF', w: 1, h: 1, cost: 30,  maxCount: 3,  tileKey: 'FOUNDERS_STATUE', funAura: 18, funRadius: 5, allowTavernIndoor: false, desc: 'Strong civic pride monument (+Fun aura, radius 5).' },
-    { id: 'dice_table',      name: 'Dice & Board Table',   shortName: 'Dice',     icon: '\uD83C\uDFB2', w: 1, h: 1, cost: 35,  maxCount: 4,  tileKey: 'DICE_TABLE',      funAura: 8,  funRadius: 4, allowTavernIndoor: true,  desc: 'Off-duty villagers gather to roll dice (+16..20 Fun). Fits outdoors or inside Mead Hall.' },
-    { id: 'bard_stage',      name: 'Bard Stage',           shortName: 'Bard',     icon: '\uD83C\uDFB6', w: 2, h: 1, cost: 45,  maxCount: 2,  tileKey: 'BARD_STAGE',      funAura: 12, funRadius: 5, allowTavernIndoor: true,  desc: '2x1 timber stage for lute performances & crowds (+18..22 Fun). Fits outdoors or inside Mead Hall.' },
-    { id: 'archery_butt',    name: 'Archery Butt',         shortName: 'Archery',  icon: '\uD83C\uDFF9', w: 1, h: 2, cost: 40,  maxCount: 3,  tileKey: 'ARCHERY_BUTT',    funAura: 6,  funRadius: 4, allowTavernIndoor: false, desc: '1x2 range for Hunter & Guard practice (+16 Fun) & onlookers.' },
-    { id: 'pillory',         name: 'Stocks',               shortName: 'Stocks',   icon: '\uD83C\uDF45', w: 1, h: 1, cost: 60,  maxCount: 2,  tileKey: 'PILLORY',         funAura: 4,  funRadius: 4, allowTavernIndoor: false, desc: 'Public wooden stocks for petty offenders (crowds toss tomatoes!).' },
-    { id: 'arena',           name: 'Dueling Arena',        shortName: 'Arena',    icon: '\u2694\uFE0F', w: 5, h: 5, cost: 100, maxCount: 1,  tileKey: 'ARENA_SAND',      funAura: 8,  funRadius: 5, allowTavernIndoor: false, desc: '5x5 sanded ring for non-lethal bouts, spectators (+20 Fun) & +5 Marks.' },
+    { id: 'flower_trough',   name: 'Flower Trough',        shortName: 'Flowers',  icon: '\uD83C\uDF3A', w: 1, h: 1, cost: 15,  maxCount: 0, tileKey: 'FLOWER_TROUGH',   funAura: 10, funRadius: 5, allowTavernIndoor: false, desc: 'Passive +Fun plaza planter (diminishing returns within 6 tiles).' },
+    { id: 'carved_lantern',  name: 'Carved Lantern Post',  shortName: 'Lantern',  icon: '\uD83C\uDFEE', w: 1, h: 1, cost: 15,  maxCount: 0, tileKey: 'CARVED_LANTERN',  funAura: 9,  funRadius: 5, allowTavernIndoor: false, desc: 'Weatherproof warm night lamp + passive +Fun aura.' },
+    { id: 'founders_statue', name: 'Founders Statue',      shortName: 'Statue',   icon: '\uD83D\uDDFF', w: 1, h: 1, cost: 30,  maxCount: 0, tileKey: 'FOUNDERS_STATUE', funAura: 18, funRadius: 5, allowTavernIndoor: false, desc: 'Strong civic pride monument (+Fun aura, radius 5).' },
+    { id: 'dice_table',      name: 'Dice & Board Table',   shortName: 'Dice',     icon: '\uD83C\uDFB2', w: 1, h: 1, cost: 35,  maxCount: 0, tileKey: 'DICE_TABLE',      funAura: 8,  funRadius: 4, allowTavernIndoor: true,  desc: 'Off-duty villagers gather to roll dice (+16..20 Fun). Fits outdoors or inside Mead Hall.' },
+    { id: 'bard_stage',      name: 'Bard Stage',           shortName: 'Bard',     icon: '\uD83C\uDFB6', w: 2, h: 1, cost: 45,  maxCount: 0, tileKey: 'BARD_STAGE',      funAura: 12, funRadius: 5, allowTavernIndoor: true,  desc: '2x1 timber stage for lute performances & crowds (+18..22 Fun). Fits outdoors or inside Mead Hall.' },
+    { id: 'archery_butt',    name: 'Archery Butt',         shortName: 'Archery',  icon: '\uD83C\uDFF9', w: 1, h: 2, cost: 40,  maxCount: 0, tileKey: 'ARCHERY_BUTT',    funAura: 6,  funRadius: 4, allowTavernIndoor: false, desc: '1x2 range for Hunter & Guard practice (+16 Fun) & onlookers.' },
+    { id: 'hnefatafl_table', name: 'Hnefatafl Board',      shortName: 'Tafl',     icon: '\u265F\uFE0F', w: 1, h: 1, cost: 35,  maxCount: 0, tileKey: 'HNEFATAFL_TABLE', funAura: 9,  funRadius: 4, allowTavernIndoor: true,  desc: '2-player strategy board favored by Stoic, Recluse, Inquisitor & Alchemist minds.' },
+    { id: 'story_firepit',   name: "Storyteller's Firepit",shortName: 'Firepit',  icon: '\uD83D\uDD25', w: 1, h: 1, cost: 40,  maxCount: 0, tileKey: 'STORY_FIREPIT',   funAura: 11, funRadius: 5, allowTavernIndoor: false, desc: 'Evening & winter warmth + tales; favored by Night Owls & cold nights.' },
+    { id: 'sparring_dummy',  name: 'Sparring Dummy',       shortName: 'Dummy',    icon: '\uD83E\uDD3A', w: 1, h: 1, cost: 20,  maxCount: 0, tileKey: 'SPARRING_DUMMY',  funAura: 6,  funRadius: 4, allowTavernIndoor: false, desc: 'Cheap solo practice post favored by Watchmen, Hunters & Brawlers.' },
+    { id: 'quoits_pit',      name: 'Quoits Pit',           shortName: 'Quoits',   icon: '\u2B55',       w: 1, h: 1, cost: 25,  maxCount: 0, tileKey: 'QUOITS_PIT',      funAura: 8,  funRadius: 4, allowTavernIndoor: false, desc: 'Casual 2-player ring-toss yard game favored by Commonfolk & Elders.' },
+    { id: 'maypole',         name: 'Maypole',              shortName: 'Maypole',  icon: '\uD83C\uDF80', w: 1, h: 1, cost: 45,  maxCount: 0, tileKey: 'MAYPOLE',         funAura: 14, funRadius: 6, allowTavernIndoor: false, desc: 'Ribboned plaza centerpiece favored by Festive villagers, Youths & Entertainers.' },
+    { id: 'pillory',         name: 'Stocks',               shortName: 'Stocks',   icon: '\uD83C\uDF45', w: 1, h: 1, cost: 60,  maxCount: 0, tileKey: 'PILLORY',         funAura: 4,  funRadius: 4, allowTavernIndoor: false, desc: 'Public wooden stocks for petty offenders (crowds toss tomatoes!).' },
+    { id: 'arena',           name: 'Dueling Arena',        shortName: 'Arena',    icon: '\u2694\uFE0F', w: 5, h: 5, cost: 100, maxCount: 0, tileKey: 'ARENA_SAND',      funAura: 8,  funRadius: 5, allowTavernIndoor: false, desc: '5x5 sanded ring for non-lethal bouts, spectators (+20 Fun) & +5 Marks.' },
     // v2.8.17: Town Decor Pack (strictly cosmetic, unlimited count, free)
     { id: 'decor_lantern',        category: 'decor', name: 'Iron Street Lantern',    shortName: 'St. Lantern', icon: '\uD83D\uDD6F\uFE0F', w: 1, h: 1, cost: 0, maxCount: 0, tileKey: 'DECOR_LANTERN',        funAura: 0, funRadius: 0, walkable: true,  allowTavernIndoor: false, desc: 'Walkable street lantern casting warm flickering light at dusk & night.' },
     { id: 'decor_brazier',        category: 'decor', name: 'Stone Brazier',          shortName: 'Brazier',     icon: '\uD83D\uDD25',       w: 1, h: 1, cost: 0, maxCount: 0, tileKey: 'DECOR_BRAZIER',        funAura: 0, funRadius: 0, walkable: false, allowTavernIndoor: false, desc: 'Flickering firelight bowl ideal for flanking Town Hall or Mead Hall doors.' },
@@ -213,6 +229,7 @@ Sim.CONFIG = {
     { id: 'decor_fountain',       category: 'decor', name: 'Stone Fountain',         shortName: 'Fountain',    icon: '\u26F2',             w: 1, h: 1, cost: 0, maxCount: 0, tileKey: 'DECOR_FOUNTAIN',       funAura: 0, funRadius: 0, walkable: false, allowTavernIndoor: false, desc: 'Plaza centerpiece with subtle animated water shimmer & spout crest.' },
     { id: 'decor_bench',          category: 'decor', name: 'Wooden Bench',           shortName: 'Bench',       icon: '\uD83E\uDE91',       w: 1, h: 1, cost: 0, maxCount: 0, tileKey: 'DECOR_BENCH',          funAura: 0, funRadius: 0, walkable: true,  allowTavernIndoor: false, desc: 'Cozy walkable roadside or plaza wooden bench.' },
     { id: 'decor_fence',          category: 'decor', name: 'Timber Fence',           shortName: 'Fence',       icon: '\uD83E\uDEB5',       w: 1, h: 1, cost: 0, maxCount: 0, tileKey: 'DECOR_FENCE',          funAura: 0, funRadius: 0, walkable: false, blocksMovement: true, allowTavernIndoor: false, desc: 'Solid auto-snapping rustic fence for shaping walkways, courtyards & park entrances.' },
+    { id: 'wood_gate',            category: 'decor', name: 'Timber Gate',            shortName: 'Gate',        icon: '\uD83D\uDEAA',       w: 1, h: 1, cost: 0, maxCount: 0, tileKey: 'WOOD_GATE',            funAura: 0, funRadius: 0, walkable: true,  blocksMovement: false, allowTavernIndoor: false, desc: 'Hinged timber gate that snaps to fences — villagers pass freely while blocking wildlife.' },
     { id: 'decor_signpost',       category: 'decor', name: 'Wooden Signpost',        shortName: 'Signpost',    icon: '\uD83E\uDEA7',       w: 1, h: 1, cost: 0, maxCount: 0, tileKey: 'DECOR_SIGNPOST',       funAura: 0, funRadius: 0, walkable: true,  allowTavernIndoor: false, desc: 'Classic walkable crossroads directional signpost.' },
     { id: 'decor_barrel_cluster', category: 'decor', name: 'Barrel & Crate Cluster', shortName: 'Barrels',     icon: '\uD83D\uDEE2\uFE0F', w: 1, h: 1, cost: 0, maxCount: 0, tileKey: 'DECOR_BARREL_CLUSTER', funAura: 0, funRadius: 0, walkable: true,  allowTavernIndoor: false, desc: 'Walkable lived-in barrels & crates for Craft yards, Granaries & alleys.' }
   ],
@@ -1021,6 +1038,34 @@ Sim.CONFIG.CIVIC_MILESTONES = Object.freeze([
 
 // v2.9.6g: Structured "What's New" patch notes for Main Menu & HUD modal
 Sim.PATCH_NOTES = Object.freeze([
+  Object.freeze({
+    version: 'v3.3.1',
+    title: 'New Entertainment Prop Animations & Wildlife-Proof Timber Gate',
+    highlights: Object.freeze([
+      'Timed Canvas Animations for All v3.3.0 Props & Entertainers: Added live animations for Hnefatafl Boards (sliding pieces & thinking pips), Storyteller\'s Firepits (flickering flame, rising embers & speaker gesture pulse), Sparring Dummies (rocking sway, impact sparks & dust puffs synced to strikes), Quoits Pits (arcing ring toss & clink spark), Maypoles (orbiting multi-color ribbons & dancer bob), and Entertainers (4-ball juggling arcs, dance hops with ribbons & floating notes).',
+      'New Placeable Decor — Timber Gate (wood_gate): Free hinged timber gate in the Decor drawer that snaps cleanly to adjacent Timber Fences (with an open-swing visual when villagers pass through). Villagers, Cultivators, Specialists, and Youths walk right through while deer and boars are strictly blocked — making fenced + gated crop plots 100% wildlife-proof.'
+    ])
+  }),
+  Object.freeze({
+    version: 'v3.3.0',
+    title: 'Plaza Life, Entertainer Calling, Expanded Fun Props & Sandbox QoL',
+    highlights: Object.freeze([
+      'New Calling — Entertainer: Townsfolk with Festive, Silver-Tongued, or Gossip traits can rise as Entertainers (1 slot under 35 pop, 2 at 35+). Daytime performances busk, juggle, and dance in the Town Plaza (preferring Bard Stages, Maypoles, or Market Stalls); evenings, rain, and winter move indoors to the Mead Hall, boosting spectator Fun/Psyche and calming tavern brawl tension.',
+      'Natural Villager-Built Plaza Growth: Idle Masons organically furnish the Town Plaza once core housing and Town Hall/Day 6 are reached — building a Stone Town Well (usable as a closer fire-bucket water source by Watchmen!), Town Notice Board (visited by Gossips, Inquisitors, & Sleuths), up to 2 Market Stalls (visited by Provisioners & Commonfolk), plus flagstone paving and benches.',
+      'Uncapped & Expanded Entertainment Props: Removed placement caps across entertainment props (with a zero-alloc 10-nearest candidate perf guard in the NPC fun-prop scorer) and added 5 new props: Hnefatafl Board, Storyteller\'s Firepit, Sparring Dummy, Quoits Pit, and Maypole.',
+      'Sandbox QoL & v3.2.0 Polish: Added inline Save Overwrite Confirmation showing the occupied slot summary, allowed the Clear tool to remove Berry Bushes (salvaging remaining berries), added tend_crop hysteresis to stop Cultivator furrow/road oscillation, and filtered frontier_locked targets out of Villager harvest/hauling pickers.'
+    ])
+  }),
+  Object.freeze({
+    version: 'v3.2.0',
+    title: 'Crop-Raiding Wildlife, Fence Deterrence, Hunter Complaints & Poachers',
+    highlights: Object.freeze([
+      'Crop-Raiding Wildlife & Grazing Bias: Wild deer and boars now actively seek unfenced Golden Grain plots over Berry Bushes (which remain occasional low-priority snacks), trampling/grazing grain with a per-animal cooldown so fields are never stripped bare in seconds.',
+      'Hard Fence & Gate Deterrence: Wildlife pathfinding and spawn checks now treat Timber Fences, doors/gates, walls, arena posts, and paddocks as impassable barriers (including diagonal corner-cut prevention). Enclosed grain plots stay untouched and wildlife cleanly falls back to wild wandering with zero TASK_BLOCKED spam.',
+      'Villager-to-Hunter Complaints & Priority Hunting: Villagers (with wider awareness for Cultivators and Grove Tenders) spot active crop raids or recently grazed plots and seek an awake Hunter to lodge a complaint. Hunters prioritize bounty animals (even near estate lots) or patrol raided fields; unanswered complaints trigger a trust dip toward town Hunters.',
+      'Active Witness-Aware Poacher Loop: Upgraded [Poacher] villagers to sneak out under night/low-witness windows to poach wild game or raid wicker fish traps without Hunter authorization. Being spotted by a Hunter, Watchman, Sleuth, or owner triggers confrontation/crime reports, Watch dispatch, and trust drops.'
+    ])
+  }),
   Object.freeze({
     version: 'v3.1.2',
     title: 'Civic Priority, Stone Supply Buff, Zoning Overlay Toggle & Turf View Perf',

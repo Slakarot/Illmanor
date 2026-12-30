@@ -28,6 +28,14 @@ window.Sim = window.Sim || {};
     this._bardStages = [];
     this._archeryButts = [];
     this._masonsYards = [];
+    this._townWells = [];
+    this._marketStalls = [];
+    this._noticeBoards = [];
+    this._hnefataflTables = [];
+    this._storyFirepits = [];
+    this._sparringDummies = [];
+    this._quoitsPits = [];
+    this._maypoles = [];
     if (!this._regSlotGrid || this._regSlotGrid.length !== this.w * this.h) {
       this._regSlotGrid = new Int16Array(this.w * this.h);
     }
@@ -67,6 +75,14 @@ window.Sim = window.Sim || {};
     this._tileRegistryById[T.DICE_TABLE.id] = this._diceTables;
     this._tileRegistryById[T.BARD_STAGE.id] = this._bardStages;
     this._tileRegistryById[T.ARCHERY_BUTT.id] = this._archeryButts;
+    if (T.TOWN_WELL) this._tileRegistryById[T.TOWN_WELL.id] = this._townWells;
+    if (T.MARKET_STALL) this._tileRegistryById[T.MARKET_STALL.id] = this._marketStalls;
+    if (T.NOTICE_BOARD) this._tileRegistryById[T.NOTICE_BOARD.id] = this._noticeBoards;
+    if (T.HNEFATAFL_TABLE) this._tileRegistryById[T.HNEFATAFL_TABLE.id] = this._hnefataflTables;
+    if (T.STORY_FIREPIT) this._tileRegistryById[T.STORY_FIREPIT.id] = this._storyFirepits;
+    if (T.SPARRING_DUMMY) this._tileRegistryById[T.SPARRING_DUMMY.id] = this._sparringDummies;
+    if (T.QUOITS_PIT) this._tileRegistryById[T.QUOITS_PIT.id] = this._quoitsPits;
+    if (T.MAYPOLE) this._tileRegistryById[T.MAYPOLE.id] = this._maypoles;
   },
 
   getRegistryForTile(tpOrTile) {
@@ -849,7 +865,7 @@ window.Sim = window.Sim || {};
     const allowCobble = (opts && opts.allowCobble !== undefined)
       ? Boolean(opts.allowCobble)
       : Boolean(!mason || mason.calling === 'Mason' || (mason.hasTrait && (
-        mason.hasTrait('pathfinder') || mason.hasTrait('bridgewright') || mason.hasTrait('master_mason')
+        mason.hasTrait('pathfinder') || mason.hasTrait('master_mason')
       )));
     const reserve = (Sim.CONFIG && typeof Sim.CONFIG.ROAD_COBBLE_STONE_RESERVE === 'number')
       ? Sim.CONFIG.ROAD_COBBLE_STONE_RESERVE : 18;

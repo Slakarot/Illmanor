@@ -1219,22 +1219,22 @@
     if (this.homeProject) return false;
     const T = Sim.CONFIG.TILES;
     const emitLog = typeof log === 'function' ? log : (world.log || null);
-    const isBridgewright = this.hasTrait('bridgewright');
     const isMasterMason = this.hasTrait('master_mason');
+    const isMasonOrMaster = this.calling === 'Mason' || isMasterMason;
 
     if (this.bridgeTarget) {
       return this.workOnBridge(world, emitLog);
     }
 
     // 1. Upgrade decaying WOOD_BRIDGE to permanent STONE_BRIDGE
-    if ((isBridgewright || isMasterMason || this.calling === 'Mason' || this.memory.rotAwareness >= 0.4) && this.inventory.stone >= 2) {
-      const cut = isBridgewright ? 95 : 75;
+    if ((isMasonOrMaster || this.memory.rotAwareness >= 0.4) && this.inventory.stone >= 2) {
+      const cut = isMasonOrMaster ? 95 : 75;
       const weakBridge = this.findNearestReachableTile(world, T.WOOD_BRIDGE, 22, (t) => t.integrity < cut);
       if (weakBridge) {
         const d = Math.abs(weakBridge.x - this.x) + Math.abs(weakBridge.y - this.y);
         if (d <= 1) {
           world.setTile(weakBridge.x, weakBridge.y, T.STONE_BRIDGE, null, this);
-          if (isMasterMason || isBridgewright) {
+          if (isMasonOrMaster) {
             world.grid[weakBridge.y][weakBridge.x].integrity = Math.round(T.STONE_BRIDGE.maxIntegrity * 1.35);
           }
           this.inventory.stone -= 2;
@@ -1258,13 +1258,13 @@
 
     // 2. Patch worn WOOD_BRIDGE planks
     if (this.inventory.wood >= 1) {
-      const repairCut = isBridgewright ? 80 : 55;
+      const repairCut = isMasonOrMaster ? 80 : 55;
       const wornBridge = this.findNearestReachableTile(world, T.WOOD_BRIDGE, 20, (t) => t.integrity < repairCut);
       if (wornBridge) {
         const d = Math.abs(wornBridge.x - this.x) + Math.abs(wornBridge.y - this.y);
         if (d <= 1) {
           const bTile = world.grid[wornBridge.y][wornBridge.x];
-          bTile.integrity = Math.min(T.WOOD_BRIDGE.maxIntegrity, bTile.integrity + (isBridgewright ? 65 : 45));
+          bTile.integrity = Math.min(T.WOOD_BRIDGE.maxIntegrity, bTile.integrity + (isMasonOrMaster ? 65 : 45));
           this.inventory.wood -= 1;
           if (this.clearTaskCommit) this.clearTaskCommit('bridge_repair');
           this.action = 'Repaired wooden bridge!';
@@ -1287,16 +1287,16 @@
     const cov = world.getSpecialistCoverage ? world.getSpecialistCoverage(npcs) : null;
     const noRiverBridgeYet = world.hasAnyRiverBridge ? !world.hasAnyRiverBridge() : false;
     const allowCivicBuildRole = this.calling === 'Mason' || this.calling === 'Villager' ||
-      isBridgewright || this.hasTrait('pathfinder') ||
+      isMasterMason || this.hasTrait('pathfinder') ||
       (noRiverBridgeYet && world.day >= 3 && !this.hasTrait('slothful')) ||
       (cov && cov.freeMasons === 0 && cov.freeVillagers === 0);
-    const motivatedBuilder = isBridgewright || this.calling === 'Mason' || this.hasTrait('pathfinder') ||
+    const motivatedBuilder = isMasonOrMaster || this.hasTrait('pathfinder') ||
       noRiverBridgeYet || this.dna.industriousness > 0.45 || this.dna.sociability > 0.55;
-    const bridgeRoll = isBridgewright ? 0.80
-      : ((noRiverBridgeYet && (this.calling === 'Mason' || this.hasTrait('pathfinder'))) ? 0.65
+    const bridgeRoll = (isMasterMason || (noRiverBridgeYet && this.calling === 'Mason')) ? 0.75
+      : ((this.calling === 'Mason' || (noRiverBridgeYet && this.hasTrait('pathfinder'))) ? 0.65
         : (noRiverBridgeYet ? 0.30 : 0.22));
     if (allowCivicBuildRole && !this.bridgeTarget && motivatedBuilder && Math.random() < bridgeRoll) {
-      if ((isBridgewright || (noRiverBridgeYet && this.calling === 'Mason')) && this.bridgeScanCooldown > 10) {
+      if ((isMasterMason || (noRiverBridgeYet && this.calling === 'Mason')) && this.bridgeScanCooldown > 10) {
         this.bridgeScanCooldown = 10;
       }
       const spot = this.findRiverBridgeSpot(world);
@@ -1318,7 +1318,7 @@
       return false;
     }
     const T = Sim.CONFIG.TILES;
-    const isBridgewright = this.hasTrait('bridgewright');
+    const isMasterMason = this.hasTrait('master_mason');
 
     // v1.1.9b: Never allow firebreak clearing, bridge scans, or ruin salvaging to preempt an active home blueprint or active home_furnish errand (e.g. carrying stone+wood home to build a hearth/bed/wall)!
     if (this.homeProject) {
@@ -1343,12 +1343,12 @@
 
     const cov = world.getSpecialistCoverage ? world.getSpecialistCoverage(npcs) : null;
     const allowCivicBuildRole = this.calling === 'Mason' || this.calling === 'Villager' ||
-      isBridgewright || this.hasTrait('pathfinder') ||
+      isMasterMason || this.hasTrait('pathfinder') ||
       (cov && cov.freeMasons === 0 && cov.freeVillagers === 0);
 
-    // v1.1.7: Bridgewrights (and active civic_lamp builders) flank completed river bridgeheads & crossroads with lamps!
+    // v1.1.7: Masons & Master Masons (and active civic_lamp builders) flank completed river bridgeheads & crossroads with lamps!
     if ((this._errandDomain === 'civic_lamp' && world.tickCount < this._errandUntil) ||
-        (isBridgewright && !this.hasActiveWorkErrand(world) && Math.random() < 0.45)) {
+        ((this.calling === 'Mason' || isMasterMason) && !this.hasActiveWorkErrand(world) && Math.random() < 0.45)) {
       if (this.tryBuildCivicLamp(world, npcs, log)) return true;
     }
 
@@ -1421,8 +1421,8 @@
         return true;
       }
       if (this.maintainAndFurnishHome(world, npcs, log)) return true;
-      // v1.1.8: Masons, Pathfinders, & Bridgewrights pave busy village desire paths into permanent Cobble Trade Roads!
-      if ((this.calling === 'Mason' || this.hasTrait('pathfinder') || this.hasTrait('bridgewright') || this.hasTrait('master_mason')) &&
+      // v1.1.8: Masons & Pathfinders pave busy village desire paths into permanent Cobble Trade Roads!
+      if ((this.calling === 'Mason' || this.hasTrait('pathfinder') || this.hasTrait('master_mason')) &&
           this.tryPaveCobbleRoad(world, npcs, log)) {
         return true;
       }
@@ -2014,7 +2014,12 @@
       const wasCobble = tp === T.COBBLE_ROAD || (world.roadGrid && world.roadGrid[bIdx] === 2);
       const hadDecor = Boolean(world.seasonalDecorGrid && world.seasonalDecorGrid[bIdx] > 0);
       if (this.inventory) {
-        if (wasCobble || tp === T.STONE_WALL || tp === T.ASHLAR_WALL || tp === T.STONE_FLOOR ||
+        if (tp === T.BERRY_BUSH) {
+          const remB = world.grid[bestY][bestX].berries || 0;
+          if (remB > 0 && this.freeCarrySpace) {
+            this.inventory.berries = (this.inventory.berries || 0) + Math.min(remB, this.freeCarrySpace());
+          }
+        } else if (wasCobble || tp === T.STONE_WALL || tp === T.ASHLAR_WALL || tp === T.STONE_FLOOR ||
             tp === T.STONE_NODE || tp === T.IRON_ORE || tp === T.STONE_GRANARY ||
             tp === T.STONE_BRAZIER || tp === T.HEARTH) {
           this.inventory.stone = Math.min(8, (this.inventory.stone || 0) + 1);
@@ -2181,6 +2186,7 @@
           if (pass === 1 && x >= hMinX && x <= hMaxX && y >= hMinY && y <= hMaxY) continue;
           const t = world.grid[y][x];
           if (t.onFire) continue;
+          if (world.isTileInActiveConstructionSite && world.isTileInActiveConstructionSite(x, y, 0)) continue;
           if (this.isTargetBlacklisted(world, x, y)) continue;
           if (world.isTileInCemeteryZone && world.isTileInCemeteryZone(x, y, true)) continue;
           const inCivicZone = Boolean(
@@ -4293,6 +4299,7 @@
                      (t.doorRoomId === rm.id || t.doorRoomIdB === rm.id || world.wallBordersSpecificRoom(x, y, rm.id))) {
             if (!this.isTargetBlacklisted(world, x, y)) {
               if (t.integrity < (t.type === T.WOOD_DOOR ? 98 : 88) && !wornPartToPatch &&
+                  !(world.isTileInActiveConstructionSite && world.isTileInActiveConstructionSite(x, y, 0)) &&
                   world.tickCount >= (this._repairWoodworkCooldownUntil || 0)) {
                 wornPartToPatch = { x, y };
               }
@@ -4953,7 +4960,7 @@
     }
 
     const T = Sim.CONFIG.TILES;
-    const preferBrazier = (this.calling === 'Mason' || this.hasTrait('master_mason') || this.hasTrait('bridgewright')) &&
+    const preferBrazier = (this.calling === 'Mason' || this.hasTrait('master_mason')) &&
                           this.wantsStone() && (this.inventory.stone >= 2 || world.day >= 6);
     const lampType = preferBrazier ? T.STONE_BRAZIER : T.TORCH_POST;
     const needStone = lampType === T.STONE_BRAZIER ? 2 : 0;

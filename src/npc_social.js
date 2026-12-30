@@ -10,6 +10,8 @@
     affinityA: '',
     affinityB: ''
   };
+  const _nearPropIdx = new Int16Array(10);
+  const _nearPropDist = new Int16Array(10);
   const MOOT_FORECOURT_OFFSETS = [
     [-2, 1], [2, 1], [-1, 1], [1, 1],
     [-2, 2], [2, 2], [-1, 2], [1, 2], [0, 2],
@@ -2441,7 +2443,7 @@
     }
     if (!this.isExiled && !this.isCondemned &&
         (this._roadJob || this._errandDomain === 'cobble_road' ||
-         this.calling === 'Mason' || this.hasTrait('pathfinder') || this.hasTrait('bridgewright') ||
+         this.calling === 'Mason' || this.hasTrait('pathfinder') || this.hasTrait('master_mason') ||
          this.isCommonfolk || this.calling === 'Villager' || this.calling === 'Laborer' || this.calling === 'Builder') &&
         this.tryPaveCobbleRoad && this.tryPaveCobbleRoad(world, npcs, log)) {
       return true;
@@ -2522,16 +2524,27 @@
       if (this.tryCourtship(world, npcs, log)) return true;
     }
 
-    // 2c. Civic Fun Props (Bard Stage / Dice Table / Archery Butt) — guarded so un-propped worlds stay deterministic!
+    // 2c. Civic Fun Props, Entertainer audience & Plaza Notice Board / Market Stall visits
     if (((world._bardStages && world._bardStages.length > 0) ||
          (world._diceTables && world._diceTables.length > 0) ||
-         (world._archeryButts && world._archeryButts.length > 0)) &&
+         (world._archeryButts && world._archeryButts.length > 0) ||
+         (world._hnefataflTables && world._hnefataflTables.length > 0) ||
+         (world._storyFirepits && world._storyFirepits.length > 0) ||
+         (world._sparringDummies && world._sparringDummies.length > 0) ||
+         (world._quoitsPits && world._quoitsPits.length > 0) ||
+         (world._maypoles && world._maypoles.length > 0)) &&
         !this.isExiled && !this.isImprisoned && !this.inPillory && !this.isCondemned &&
         this.inArenaBoutId === 0 && !this.hasActiveWorkErrand(world) &&
         this.hunger >= 40 && this.warmth >= 38 && !this.warmingUpIndoors &&
         ((this.fun ?? 65) < 74 || world.hour >= 16.0) &&
         this.stepEntertainmentPropVisit && this.stepEntertainmentPropVisit(world, npcs, log)) {
       return true;
+    }
+    if (!this.isExiled && !this.isImprisoned && !this.inPillory && !this.isCondemned &&
+        this.inArenaBoutId === 0 && !this.hasActiveWorkErrand(world) &&
+        this.hunger >= 36 && this.warmth >= 36 && !this.warmingUpIndoors) {
+      if (this.stepWatchEntertainer && this.stepWatchEntertainer(world, npcs, log)) return true;
+      if (this.stepPlazaLandmarkSocial && this.stepPlazaLandmarkSocial(world, npcs, log)) return true;
     }
 
     // 3. Introverts / Hermits / Recluses: take a quiet walk when crowded!
@@ -5205,6 +5218,10 @@
     if (world.isTileUnlocked && !world.isTileUnlocked(prop.x0, prop.y0)) return false;
     const hr = world.hour;
     const isNightOwl = this.hasTrait && this.hasTrait('night_owl');
+    if (prop.kind === 'story_firepit') {
+      const coldOrWinter = world.season === 'Winter' || (world.ambientTemp ?? 12) < 8;
+      return coldOrWinter || hr >= 16.0 || hr < 3.0;
+    }
     if (t.isIndoors) {
       return isNightOwl ? (hr >= 8.0 || hr < 2.0) : (hr >= 8.0 && hr <= 22.5);
     }
@@ -5232,14 +5249,14 @@
       sessionTicks = Math.max(24, baseTicks);
     } else if (mode === 'bard_listen') {
       sessionTicks = Math.max(12, baseTicks);
-    } else if (mode === 'dice') {
+    } else if (mode === 'dice' || mode === 'hnefatafl' || mode === 'quoits') {
       const roster = npcs || world._npcsRef;
       let partner = null;
       if (roster) {
         for (let i = 0; i < roster.length; i++) {
           const o = roster[i];
           if (!o || o === this || !o.alive || o.isOffMap) continue;
-          if (o.entPropId === prop.id && o.entMode === 'dice') {
+          if (o.entPropId === prop.id && o.entMode === mode) {
             partner = o;
             break;
           }
@@ -5255,6 +5272,8 @@
         waitTicks = 12;
         sessionTicks = Math.max(20, baseTicks);
       }
+    } else if (mode === 'firepit' || mode === 'maypole') {
+      sessionTicks = Math.max(16, baseTicks);
     }
 
     this._funPropTargetId = 0;
@@ -5296,17 +5315,30 @@
     if (mode === 'archery') {
       this.facingX = 0; this.facingY = -1;
       this.action = 'Practicing archery';
-    } else if (mode === 'dice') {
+    } else if (mode === 'dice' || mode === 'hnefatafl' || mode === 'quoits') {
       this.facingX = Math.sign(prop.x0 - this.x);
       this.facingY = Math.sign(prop.y0 - this.y);
+      const gLabel = mode === 'hnefatafl' ? 'Hnefatafl' : (mode === 'quoits' ? 'quoits' : 'dice');
       if (dicePartnerId > 0) {
-        this.action = 'Playing dice at game table';
+        this.action = `Playing ${gLabel} at game board`;
       } else {
-        this.action = 'Inviting players to Dice Table';
+        this.action = `Inviting players to ${gLabel}`;
         if (this.thoughtCooldown <= 0 && this.say) {
-          this.say('Anyone up for a round of dice?', 'social', false);
+          this.say(`Anyone up for a round of ${gLabel}?`, 'social', false);
         }
       }
+    } else if (mode === 'firepit') {
+      this.facingX = Math.sign(prop.x0 - this.x);
+      this.facingY = Math.sign(prop.y0 - this.y);
+      this.action = 'Sharing tales by the firepit';
+    } else if (mode === 'sparring') {
+      this.facingX = Math.sign(prop.x0 - this.x);
+      this.facingY = Math.sign(prop.y0 - this.y);
+      this.action = 'Sparring with training dummy';
+    } else if (mode === 'maypole') {
+      this.facingX = Math.sign(prop.x0 - this.x);
+      this.facingY = Math.sign(prop.y0 - this.y);
+      this.action = 'Dancing round the Maypole';
     } else if (mode === 'bard') {
       this.facingX = 0; this.facingY = 1;
       this.action = 'Performing on Bard Stage';
@@ -5364,20 +5396,28 @@
     if (mode === 'archery') {
       this.facingX = 0; this.facingY = -1;
       this.action = 'Practicing archery';
-    } else if (mode === 'dice') {
+    } else if (mode === 'dice' || mode === 'hnefatafl' || mode === 'quoits') {
       this.facingX = Math.sign(prop.x0 - this.x);
       this.facingY = Math.sign(prop.y0 - this.y);
+      const gLabel = mode === 'hnefatafl' ? 'Hnefatafl' : (mode === 'quoits' ? 'quoits' : 'dice');
       if (this._entWaitTicks > 0) {
         this._entWaitTicks--;
-        this.action = 'Inviting players to Dice Table';
+        this.action = `Inviting players to ${gLabel}`;
         if (this._entWaitTicks === 0 && this._entDicePartnerId === 0) {
           this.entTicksLeft = Math.max(this.entTicksLeft, 8);
         }
       } else if (this._entDicePartnerId > 0) {
-        this.action = 'Playing dice at game table';
+        this.action = `Playing ${gLabel} at game board`;
       } else {
-        this.action = 'Rolling dice solo at game table';
+        this.action = `Playing ${gLabel} solo`;
       }
+    } else if (mode === 'firepit') {
+      this.warmth = Math.min(100, (this.warmth || 50) + 2.5);
+      this.action = 'Sharing tales by the firepit';
+    } else if (mode === 'sparring') {
+      this.action = 'Sparring with training dummy';
+    } else if (mode === 'maypole') {
+      this.action = 'Dancing round the Maypole';
     } else if (mode === 'bard') {
       this.facingX = 0; this.facingY = 1;
       this.action = 'Performing on Bard Stage';
@@ -5391,7 +5431,7 @@
       prop.activeNpcId = this.id;
       prop.activeActorX = this.x;
       prop.activeActorY = this.y;
-      prop.activeUntilTick = world.tickCount + (mode === 'dice' && this._entWaitTicks > 0 ? 4 : 2);
+      prop.activeUntilTick = world.tickCount + ((mode === 'dice' || mode === 'hnefatafl' || mode === 'quoits') && this._entWaitTicks > 0 ? 4 : 2);
     }
     if (this.adjustFun) this.adjustFun(0.25);
 
@@ -5406,12 +5446,14 @@
       this._entRewardGranted = true;
       const bonus = mode === 'bard_listen'
         ? 14
-        : (mode === 'bard'
+        : (mode === 'bard' || mode === 'maypole'
           ? 16
-          : (mode === 'dice' ? (this._entDicePartnerId > 0 ? 16 : 12) : 12));
+          : (mode === 'firepit'
+            ? 15
+            : ((mode === 'dice' || mode === 'hnefatafl' || mode === 'quoits') ? (this._entDicePartnerId > 0 ? 16 : 12) : 12)));
       this.adjustFun(bonus);
     }
-    if (mode === 'dice' && this._entDicePartnerId > 0 && this.adjustTrust) {
+    if ((mode === 'dice' || mode === 'hnefatafl' || mode === 'quoits') && this._entDicePartnerId > 0 && this.adjustTrust) {
       this.adjustTrust(this._entDicePartnerId, 0.04);
     }
     if (mode === 'bard') {
@@ -5612,7 +5654,8 @@
       return false;
     }
 
-    if (kind === 'dice') {
+    if (kind === 'dice' || kind === 'hnefatafl' || kind === 'quoits' ||
+        kind === 'firepit' || kind === 'sparring' || kind === 'maypole') {
       let spotX = -1;
       let spotY = -1;
       let bestSD = 999;
@@ -5636,13 +5679,17 @@
         return false;
       }
       if (this.x === spotX && this.y === spotY) {
-        return this.startEntertainmentSession(world, prop, 'dice', spotX, spotY, npcs);
+        return this.startEntertainmentSession(world, prop, kind, spotX, spotY, npcs);
       }
       if (this.moveToward(world, spotX, spotY)) {
         this._funPropTargetId = prop.id;
         this._funPropTargetKind = kind;
         this._funPropWalkUntil = Math.max(this._funPropWalkUntil || 0, world.tickCount + 85);
-        this.action = 'Heading to dice table';
+        this.action = kind === 'hnefatafl' ? 'Heading to Hnefatafl Board'
+          : (kind === 'firepit' ? 'Heading to Storyteller Firepit'
+            : (kind === 'sparring' ? 'Heading to Sparring Dummy'
+              : (kind === 'quoits' ? 'Heading to Quoits Pit'
+                : (kind === 'maypole' ? 'Heading to Maypole' : 'Heading to dice table'))));
         return true;
       }
       clearWalk();
@@ -5762,31 +5809,76 @@
     const isRecluse = this.hasTrait('recluse');
     const isAscetic = this.hasTrait('ascetic');
     const isBrawler = this.hasTrait('brawler');
+    const isNightOwl = this.hasTrait('night_owl');
+    const isElder = this.getStage() === 'Elder';
+    const isYouth = this.getStage() === 'Child';
+    const isEntertainer = this.calling === 'Entertainer';
+
+    // v3.3.0: Zero-alloc 10-nearest candidate perf guard so uncapped prop spam never degrades FPS
+    let nearCount = 0;
+    for (let i = 0; i < props.length; i++) {
+      const p = props[i];
+      if (!p) continue;
+      const pk = p.kind;
+      if (pk !== 'bard_stage' && pk !== 'dice_table' && pk !== 'archery_butt' &&
+          pk !== 'hnefatafl_table' && pk !== 'story_firepit' && pk !== 'sparring_dummy' &&
+          pk !== 'quoits_pit' && pk !== 'maypole') continue;
+      if (tavernOnly && !(world.isInsideTavern && world.isInsideTavern(p.x0, p.y0))) continue;
+      if (!this.canUseEntertainmentPropNow(world, p)) continue;
+      const pcx = p.cx !== undefined ? p.cx : p.x0;
+      const pcy = p.cy !== undefined ? p.cy : p.y0;
+      const d = Math.abs(pcx - this.x) + Math.abs(pcy - this.y);
+      if (d > 36) continue;
+      if (nearCount < 10) {
+        let pos = nearCount;
+        while (pos > 0 && _nearPropDist[pos - 1] > d) {
+          _nearPropDist[pos] = _nearPropDist[pos - 1];
+          _nearPropIdx[pos] = _nearPropIdx[pos - 1];
+          pos--;
+        }
+        _nearPropDist[pos] = d;
+        _nearPropIdx[pos] = i;
+        nearCount++;
+      } else if (d < _nearPropDist[9]) {
+        let pos = 9;
+        while (pos > 0 && _nearPropDist[pos - 1] > d) {
+          _nearPropDist[pos] = _nearPropDist[pos - 1];
+          _nearPropIdx[pos] = _nearPropIdx[pos - 1];
+          pos--;
+        }
+        _nearPropDist[pos] = d;
+        _nearPropIdx[pos] = i;
+      }
+    }
+    world._lastFunPropScoredCount = nearCount;
 
     let bestProp = null;
     let bestKind = '';
     let bestScore = -1e9;
 
-    for (let i = 0; i < props.length; i++) {
-      const p = props[i];
+    for (let ni = 0; ni < nearCount; ni++) {
+      const p = props[_nearPropIdx[ni]];
       if (!p) continue;
       let kind = '';
       if (p.kind === 'bard_stage') kind = 'bard';
       else if (p.kind === 'dice_table') kind = 'dice';
       else if (p.kind === 'archery_butt') kind = 'archery';
+      else if (p.kind === 'hnefatafl_table') kind = 'hnefatafl';
+      else if (p.kind === 'story_firepit') kind = 'firepit';
+      else if (p.kind === 'sparring_dummy') kind = 'sparring';
+      else if (p.kind === 'quoits_pit') kind = 'quoits';
+      else if (p.kind === 'maypole') kind = 'maypole';
       else continue;
-
-      if (tavernOnly && !(world.isInsideTavern && world.isInsideTavern(p.x0, p.y0))) continue;
-      if (!this.canUseEntertainmentPropNow(world, p)) continue;
 
       const pcx = p.cx !== undefined ? p.cx : p.x0;
       const pcy = p.cy !== undefined ? p.cy : p.y0;
-      const d = Math.abs(pcx - this.x) + Math.abs(pcy - this.y);
-      if (d > 36) continue;
+      const d = _nearPropDist[ni];
 
       let hasPerformer = false;
-      let hasDiceActive = false;
-      if (kind === 'dice') {
+      let hasGameActive = false;
+      const isTwoPlayerBoard = kind === 'dice' || kind === 'hnefatafl' || kind === 'quoits';
+      if (isTwoPlayerBoard || kind === 'firepit' || kind === 'sparring' || kind === 'maypole') {
+        if (kind === 'sparring' && this.hasTrait('pacifist')) continue;
         let openSeat = false;
         for (let sd = 0; sd < 4; sd++) {
           const sx = p.x0 + DIRS_4[sd][0];
@@ -5804,8 +5896,10 @@
           if (!occ) { openSeat = true; break; }
         }
         if (!openSeat) continue;
-        hasDiceActive = (p.activeMode === 'dice' && (p.activeUntilTick || 0) >= world.tickCount &&
-                         (p.activeNpcId || 0) > 0 && p.activeNpcId !== this.id);
+        if (isTwoPlayerBoard) {
+          hasGameActive = (p.activeMode === kind && (p.activeUntilTick || 0) >= world.tickCount &&
+                           (p.activeNpcId || 0) > 0 && p.activeNpcId !== this.id);
+        }
       } else if (kind === 'bard') {
         hasPerformer = (p.activeMode === 'bard' && (p.activeUntilTick || 0) >= world.tickCount &&
                         (p.activeNpcId || 0) > 0);
@@ -5836,13 +5930,13 @@
         if (!isPrimaryShooter && p.activeMode === 'archery' && (p.activeUntilTick || 0) >= world.tickCount) continue;
       }
 
-      if (curFun >= 74 && !hasPerformer && !hasDiceActive && !(kind === 'archery' && isPrimaryShooter)) {
+      if (curFun >= 74 && !hasPerformer && !hasGameActive && !(kind === 'archery' && isPrimaryShooter)) {
         continue;
       }
 
-      // v3.1.0: Recluses avoid crowded fun props, active performances, and lively dice games
-      if (isRecluse) {
-        if (hasPerformer || hasDiceActive) continue;
+      // v3.1.0: Recluses avoid crowded fun props, active performances & lively dice (allow quiet Hnefatafl!)
+      if (isRecluse && kind !== 'hnefatafl') {
+        if (hasPerformer || (kind === 'dice' && hasGameActive)) continue;
         if (npcs) {
           let nearbyPeers = 0;
           for (let nj = 0; nj < npcs.length; nj++) {
@@ -5857,11 +5951,11 @@
         }
       }
 
-      let score = p.funAura || (kind === 'bard' ? 12 : (kind === 'dice' ? 8 : 6));
+      let score = p.funAura || (kind === 'maypole' ? 14 : (kind === 'bard' ? 12 : (kind === 'firepit' ? 11 : (kind === 'hnefatafl' ? 9 : (kind === 'dice' || kind === 'quoits' ? 8 : 6)))));
       score -= d * 0.45;
       if (d <= 1 && this._lastFunPropId !== p.id) score += 12;
       if (kind === 'bard' && hasPerformer) score += 12;
-      if (kind === 'dice' && hasDiceActive) score += 12;
+      if (isTwoPlayerBoard && hasGameActive) score += 12;
 
       if (sinceLast < 1400) {
         if (this._lastFunPropId === p.id) score -= 20;
@@ -5874,7 +5968,7 @@
         if (this.hasTrait('festive')) score += 10;
         if (this.hasTrait('silver_tongued')) score += 9;
         if (this.hasTrait('gossip')) score += 8;
-        if (this.calling === 'Hearth Priest' || this.calling === 'Tavernkeep') score += 6;
+        if (this.calling === 'Hearth Priest' || this.calling === 'Tavernkeep' || isEntertainer) score += 8;
         if (this.dna && this.dna.sociability > 0.6) score += 4;
         if (isRecluse) score -= 6;
         if (!hasBardTrait && !isRecluse) score += 1;
@@ -5887,6 +5981,32 @@
         if (isBrawler) score += 4;
         if (isAscetic) score -= 5;
         if (!hasDiceTrait && !isAscetic) score += 0.5;
+      } else if (kind === 'hnefatafl') {
+        if (this.hasTrait('stoic')) score += 11;
+        if (isRecluse) score += 10;
+        if (this.hasTrait('inquisitor')) score += 10;
+        if (this.geniusRole === 'Alchemist') score += 12;
+        if (this.geniusRole === 'Sleuth') score += 8;
+      } else if (kind === 'firepit') {
+        if (isNightOwl) score += 12;
+        if (world.season === 'Winter') score += 12;
+        if (isElder) score += 6;
+        if (isEntertainer) score += 8;
+        if ((this.warmth ?? 80) < 60) score += 8;
+      } else if (kind === 'sparring') {
+        if (this.calling === 'Watchman') score += 12;
+        if (this.calling === 'Hunter') score += 11;
+        if (isBrawler) score += 12;
+        if (this.hasTrait('vengeful')) score += 6;
+      } else if (kind === 'quoits') {
+        if (this.isCommonfolk) score += 10;
+        if (isElder) score += 11;
+        if (this.calling === 'Villager') score += 6;
+      } else if (kind === 'maypole') {
+        if (this.hasTrait('festive')) score += 14;
+        if (isYouth) score += 10;
+        if (isEntertainer) score += 14;
+        if (world.season === 'Spring' || world.season === 'Summer') score += 5;
       } else {
         if (isPrimaryShooter) score += 12;
         else if (isArcheryKeen) score += 6;
@@ -5905,6 +6025,223 @@
 
     if (!bestProp || bestScore <= -14) return false;
     return this.routeToEntertainmentProp(world, npcs, bestProp, bestKind);
+  },
+
+  // v3.3.0: Entertainer calling daily routine (Plaza day, Mead Hall evening/rain/winter, audience morale boost)
+  stepEntertainerDuty(world, npcs, log = null) {
+    if (!world || this.calling !== 'Entertainer' || this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned) return false;
+    const T = Sim.CONFIG.TILES;
+    const roster = npcs || this._npcs || world._npcsRef || [];
+    const indoorPref = world.hour >= 17.5 || world.weather === 'Rain' || world.weather === 'Snow' || world.season === 'Winter';
+    const hasTavern = Boolean(world.tavern && world.tavern.exists);
+
+    let destX = -1;
+    let destY = -1;
+    let placeLabel = 'Town Plaza';
+
+    if (indoorPref && hasTavern) {
+      const tv = world.tavern;
+      placeLabel = 'Mead Hall';
+      if (world.playerProps) {
+        for (let i = 0; i < world.playerProps.length; i++) {
+          const pp = world.playerProps[i];
+          if (pp && pp.kind === 'bard_stage' && world.isInsideTavern && world.isInsideTavern(pp.x0, pp.y0)) {
+            destX = pp.x0; destY = pp.y0; break;
+          }
+        }
+      }
+      if (destX < 0) {
+        const cx = tv.x0 + (tv.w >> 1);
+        const cy = tv.y0 + (tv.h >> 1);
+        if (world.inBounds(cx, cy) && world.grid[cy][cx].type.walkable && !world.grid[cy][cx].onFire) {
+          destX = cx; destY = cy;
+        }
+      }
+    } else if (indoorPref && (world.weather === 'Rain' || world.weather === 'Snow')) {
+      return false; // Let shelter logic protect Entertainer if no Mead Hall exists yet
+    } else {
+      if (world.hour < 7.5 || world.hour >= 22.5) return false;
+      const mp = world.townMootPoint;
+      const anchorX = (mp && mp.x > 0) ? mp.x : (world.spawnAnchorX || (world.w >> 1));
+      const anchorY = (mp && mp.y > 0) ? mp.y : (world.spawnAnchorY || (world.h >> 1));
+      if (world.playerProps) {
+        let bestD = 26;
+        for (let i = 0; i < world.playerProps.length; i++) {
+          const pp = world.playerProps[i];
+          if (!pp) continue;
+          const isPerfProp = pp.kind === 'bard_stage' || pp.kind === 'maypole' || (indoorPref && pp.kind === 'story_firepit');
+          if (!isPerfProp) continue;
+          if (world.isTileUnlocked && !world.isTileUnlocked(pp.x0, pp.y0)) continue;
+          const d = Math.abs(pp.x0 - anchorX) + Math.abs(pp.y0 - anchorY);
+          if (d < bestD) {
+            if (pp.kind === 'bard_stage') {
+              destX = pp.x0; destY = pp.y0; bestD = d;
+            } else if (world.inBounds(pp.x0, pp.y0 + 1) && world.grid[pp.y0 + 1][pp.x0].type.walkable) {
+              destX = pp.x0; destY = pp.y0 + 1; bestD = d;
+            }
+          }
+        }
+      }
+      if (destX < 0 && world._marketStalls && world._marketStalls.length > 0) {
+        const ms = world._marketStalls[0];
+        if (ms && world.inBounds(ms.x, ms.y + 1) && world.grid[ms.y + 1][ms.x].type.walkable) {
+          destX = ms.x; destY = ms.y + 1;
+        }
+      }
+      if (destX < 0) {
+        for (let r = 0; r <= 3 && destX < 0; r++) {
+          for (let dy = -r; dy <= r && destX < 0; dy++) {
+            for (let dx = -r; dx <= r && destX < 0; dx++) {
+              const tx = anchorX + dx;
+              const ty = anchorY + dy;
+              if (!world.inBounds(tx, ty)) continue;
+              const gt = world.grid[ty][tx];
+              if (gt && !gt.onFire && gt.type.walkable && this.isPassableForPath(gt)) {
+                destX = tx; destY = ty;
+              }
+            }
+          }
+        }
+      }
+    }
+    if (destX < 0) return false;
+
+    const d = Math.abs(destX - this.x) + Math.abs(destY - this.y);
+    if (d <= 1) {
+      const modeIdx = Math.floor((world.tickCount + this.id * 11) / 36) % 3;
+      const mode = modeIdx === 0 ? 'busking' : (modeIdx === 1 ? 'juggling' : 'dancing');
+      this._entPerfMode = mode;
+      this._entPerfTick = world.tickCount;
+      this._entPerfX = this.x;
+      this._entPerfY = this.y;
+      this.action = mode === 'busking'
+        ? `Busking in the ${placeLabel}`
+        : (mode === 'juggling' ? `Juggling in the ${placeLabel}` : `Dancing in the ${placeLabel}`);
+      this._didStationaryWork = true;
+      this.moveCooldown = 4;
+      if (this.thoughtCooldown <= 0 && (world.tickCount % 60 === 0) && this.say) {
+        this.say(mode === 'busking' ? 'A tune for weary hands!' : (mode === 'juggling' ? 'Watch the pins—don\'t blink!' : 'Step lively, Illmanor!'), 'social', false);
+      }
+      if (world.tickCount % 6 === 0) {
+        const myRoom = world.grid[this.y][this.x].roomId;
+        for (let i = 0; i < roster.length; i++) {
+          const o = roster[i];
+          if (!o || o === this || !o.alive || o.isOffMapOrOut(world) || o.isSleeping || o.isImprisoned) continue;
+          const sameTavern = placeLabel === 'Mead Hall' && myRoom > 0 && world.grid[o.y] && world.grid[o.y][o.x] && world.grid[o.y][o.x].roomId === myRoom;
+          const od = Math.abs(o.x - this.x) + Math.abs(o.y - this.y);
+          if (sameTavern || od <= 6) {
+            if (o.adjustFun) o.adjustFun(1.6);
+            if (o.adjustPsyche) o.adjustPsyche(0.8, 'entertainer');
+            if (sameTavern && (o.intoxication || 0) > 0) o.intoxication = Math.max(0, o.intoxication - 0.04);
+          }
+        }
+      }
+      return true;
+    }
+    if (this.moveToward(world, destX, destY)) {
+      this.action = `Heading to perform in ${placeLabel}`;
+      return true;
+    }
+    return false;
+  },
+
+  stepWatchEntertainer(world, npcs, log = null) {
+    if (!world || this.calling === 'Entertainer' || this.hasTrait('recluse')) return false;
+    const roster = npcs || this._npcs || world._npcsRef || [];
+    if ((this._entWatchUntil || 0) > world.tickCount && this._entWatchTargetId > 0) {
+      let ent = null;
+      for (let i = 0; i < roster.length; i++) {
+        const o = roster[i];
+        if (o && o.id === this._entWatchTargetId && o.alive && (world.tickCount - (o._entPerfTick || -9999)) <= 12) {
+          ent = o; break;
+        }
+      }
+      if (!ent) { this._entWatchUntil = 0; this._entWatchTargetId = 0; return false; }
+      const d = Math.abs(ent.x - this.x) + Math.abs(ent.y - this.y);
+      if (d <= 3) {
+        if (this.adjustFun) this.adjustFun(0.55);
+        if (this.adjustPsyche) this.adjustPsyche(0.25, 'entertainer');
+        this.facingX = Math.sign(ent.x - this.x);
+        this.facingY = Math.sign(ent.y - this.y);
+        this.action = 'Watching Entertainer perform';
+        this._didStationaryWork = true;
+        this.moveCooldown = 4;
+        return true;
+      }
+      if (this.moveToward(world, ent.x, ent.y)) {
+        this.action = 'Walking over to watch Entertainer';
+        return true;
+      }
+      this._entWatchUntil = 0;
+      this._entWatchTargetId = 0;
+      return false;
+    }
+    if (world.tickCount < (this._entWatchCdUntil || 0) || (this.fun ?? 65) >= 78) return false;
+    for (let i = 0; i < roster.length; i++) {
+      const ent = roster[i];
+      if (!ent || ent === this || !ent.alive || ent.calling !== 'Entertainer') continue;
+      if ((world.tickCount - (ent._entPerfTick || -9999)) > 8) continue;
+      const d = Math.abs(ent.x - this.x) + Math.abs(ent.y - this.y);
+      if (d > 12) continue;
+      this._entWatchTargetId = ent.id;
+      this._entWatchUntil = world.tickCount + 24;
+      this._entWatchCdUntil = world.tickCount + 260;
+      if (d <= 3) {
+        this.action = 'Watching Entertainer perform';
+        if (this.adjustFun) this.adjustFun(0.55);
+        this._didStationaryWork = true;
+        this.moveCooldown = 4;
+        return true;
+      }
+      if (this.moveToward(world, ent.x, ent.y)) {
+        this.action = 'Walking over to watch Entertainer';
+        return true;
+      }
+    }
+    return false;
+  },
+
+  stepPlazaLandmarkSocial(world, npcs, log = null) {
+    if (!world || (this.onCd && this.onCd(Sim.CD.ADMIRE, world.tickCount))) return false;
+    const isBoardUser = this.hasTrait('gossip') || this.hasTrait('inquisitor') || this.geniusRole === 'Sleuth';
+    if (isBoardUser && world._noticeBoards && world._noticeBoards.length > 0) {
+      const nb = world._noticeBoards[0];
+      if (nb && Math.abs(nb.x - this.x) + Math.abs(nb.y - this.y) <= 14) {
+        if (Math.abs(nb.x - this.x) + Math.abs(nb.y - this.y) <= 2) {
+          if (this.setCd) this.setCd(Sim.CD.ADMIRE, world.tickCount + 300);
+          if (this.adjustFun) this.adjustFun(4);
+          if (this.adjustPsyche) this.adjustPsyche(2, 'notice_board');
+          this.action = 'Reading Town Notice Board';
+          this._didStationaryWork = true;
+          this.moveCooldown = 6;
+          return true;
+        }
+        if (this.moveAdjacentTo(world, nb.x, nb.y)) {
+          this.action = 'Heading to Town Notice Board';
+          return true;
+        }
+      }
+    }
+    const isMarketUser = this.calling === 'Provisioner' || Boolean(this.isCommonfolk);
+    if (isMarketUser && world._marketStalls && world._marketStalls.length > 0) {
+      const ms = world._marketStalls[this.id % world._marketStalls.length];
+      if (ms && Math.abs(ms.x - this.x) + Math.abs(ms.y - this.y) <= 14) {
+        if (Math.abs(ms.x - this.x) + Math.abs(ms.y - this.y) <= 2) {
+          if (this.setCd) this.setCd(Sim.CD.ADMIRE, world.tickCount + 320);
+          if (this.adjustFun) this.adjustFun(4);
+          if (this.adjustPsyche) this.adjustPsyche(2, 'market_stall');
+          this.action = 'Chatting at the Market Stall';
+          this._didStationaryWork = true;
+          this.moveCooldown = 6;
+          return true;
+        }
+        if (this.moveAdjacentTo(world, ms.x, ms.y)) {
+          this.action = 'Heading to Market Stall';
+          return true;
+        }
+      }
+    }
+    return false;
   },
 
   stepFestiveDecorating(world, npcs, log = null) {
@@ -6197,6 +6534,180 @@
         return true;
       }
     }
+    return false;
+  },
+
+  // v3.2.0: Villager-to-Hunter crop-raid complaints & neglect-window tracking
+  stepCropRaidComplaint(world, npcs, log = null) {
+    if (!world || !world._cropPlots || world._cropPlots.length === 0) return false;
+    if (this.calling === 'Hunter' || this.isOffMapOrOut(world) || this.isImprisoned || this.isExiled) return false;
+    if (this.getStage() === 'Child') return false;
+    const T = Sim.CONFIG.TILES;
+    const roster = npcs || this._npcs || world._npcsRef || [];
+    const now = world.tickCount | 0;
+
+    const findNearestAwakeHunter = () => {
+      let bestH = null;
+      let bestD = 99999;
+      for (let i = 0; i < roster.length; i++) {
+        const o = roster[i];
+        if (!o || o === this || !o.alive || o.calling !== 'Hunter') continue;
+        if (o.isOffMapOrOut(world) || o.isImprisoned || o.isExiled || o.isSleeping) continue;
+        const d = Math.abs(o.x - this.x) + Math.abs(o.y - this.y);
+        if (d < bestD) {
+          bestD = d;
+          bestH = o;
+        }
+      }
+      return bestH;
+    };
+
+    // 1. Continue walking toward a Hunter to lodge an active spotted crop-raid complaint
+    if ((this._cropComplaintUntil || 0) > now && this._cropComplaintPlotX >= 0) {
+      let hunter = null;
+      if (this._cropComplaintHunterId > 0) {
+        for (let i = 0; i < roster.length; i++) {
+          const o = roster[i];
+          if (o && o.id === this._cropComplaintHunterId && o.alive && o.calling === 'Hunter' &&
+              !o.isOffMapOrOut(world) && !o.isImprisoned && !o.isExiled && !o.isSleeping) {
+            hunter = o;
+            break;
+          }
+        }
+      }
+      if (!hunter) hunter = findNearestAwakeHunter();
+      const an = this._cropComplaintAnimalId > 0 && world.getWildlifeById
+        ? world.getWildlifeById(this._cropComplaintAnimalId) : null;
+      if (hunter) {
+        const hd = Math.abs(hunter.x - this.x) + Math.abs(hunter.y - this.y);
+        if (hd <= 4) {
+          if (world.lodgeCropRaidComplaint) {
+            world.lodgeCropRaidComplaint(this, hunter, an, this._cropComplaintPlotX, this._cropComplaintPlotY, this._cropComplaintKind, log);
+          }
+          this._cropComplaintUntil = 0;
+          this._cropComplaintHunterId = 0;
+          this._cropComplaintCdUntil = now + 360;
+          this.action = 'Reported crop raid to Hunter';
+          return true;
+        }
+        if (this.moveToward(world, hunter.x, hunter.y)) {
+          this._cropComplaintHunterId = hunter.id;
+          this.action = 'Reporting crop raid to Hunter';
+          return true;
+        }
+      }
+      if (world.lodgeCropRaidComplaint) {
+        world.lodgeCropRaidComplaint(this, null, an, this._cropComplaintPlotX, this._cropComplaintPlotY, this._cropComplaintKind, log);
+      }
+      this._cropComplaintUntil = 0;
+      this._cropComplaintHunterId = 0;
+      this._cropComplaintCdUntil = now + 360;
+      return false;
+    }
+
+    // 2. Scan nearby active raids & recently grazed crop plots
+    if (now < (this._cropComplaintCdUntil || 0)) return false;
+    if (((now + this.id) % 5) !== 0 && !this._forceCropComplaintScan) return false;
+
+    const scanRad = (this.geniusRole === 'Cultivator' || this.calling === 'Grove Tender') ? 10 : 6;
+    let foundPlotX = -1;
+    let foundPlotY = -1;
+    let foundAnimal = null;
+    let foundKind = 'deer';
+
+    // Prefer spotting a live offending animal near/on a crop plot
+    if (world.wildlife) {
+      for (let wi = 0; wi < world.wildlife.length; wi++) {
+        const an = world.wildlife[wi];
+        if (!an || !an.active) continue;
+        const dMe = Math.abs(an.x - this.x) + Math.abs(an.y - this.y);
+        if (dMe > scanRad) continue;
+        const onPlot = world.inBounds(an.x, an.y) && world.grid[an.y][an.x].type === T.CROP_PLOT;
+        const recentlyRaided = (now - (an.lastRaidedTick || -9999)) <= 100 && an.lastRaidedX >= 0;
+        const raidingNow = an.state === 'raiding' && an.raidTargetKind === 'crop';
+        if (onPlot || raidingNow || recentlyRaided) {
+          foundAnimal = an;
+          foundKind = an.kind || 'deer';
+          if (onPlot) {
+            foundPlotX = an.x;
+            foundPlotY = an.y;
+          } else if (recentlyRaided) {
+            foundPlotX = an.lastRaidedX;
+            foundPlotY = an.lastRaidedY;
+          } else {
+            foundPlotX = an.raidTargetX >= 0 ? an.raidTargetX : an.x;
+            foundPlotY = an.raidTargetY >= 0 ? an.raidTargetY : an.y;
+          }
+          break;
+        }
+      }
+    }
+
+    // Fallback: discover a recently grazed crop plot tile
+    if (foundPlotX < 0) {
+      const cropReg = world._cropPlots;
+      for (let ci = 0; ci < cropReg.length; ci++) {
+        const cp = cropReg[ci];
+        if (!cp || !world.inBounds(cp.x, cp.y)) continue;
+        if (Math.abs(cp.x - this.x) + Math.abs(cp.y - this.y) > scanRad) continue;
+        const ct = world.grid[cp.y][cp.x];
+        if (!ct || ct.type !== T.CROP_PLOT) continue;
+        if ((ct.lastGrazedTick || -9999) <= 0 || (now - ct.lastGrazedTick) > 420) continue;
+        if ((now - (ct.lastGrazedComplainedTick || -9999)) < 420) continue;
+        foundPlotX = cp.x;
+        foundPlotY = cp.y;
+        foundKind = ct.lastGrazedKind || 'deer';
+        foundAnimal = (ct.lastGrazedByAnimalId > 0 && world.getWildlifeById)
+          ? world.getWildlifeById(ct.lastGrazedByAnimalId) : null;
+        break;
+      }
+    }
+
+    if (foundPlotX < 0) return false;
+
+    // Skip if an unresolved complaint already covers this plot
+    if (world.hunterComplaints) {
+      for (let i = 0; i < world.hunterComplaints.length; i++) {
+        const c = world.hunterComplaints[i];
+        if (!c || c.resolved || now >= c.expiresTick) continue;
+        if (Math.abs(c.plotX - foundPlotX) + Math.abs(c.plotY - foundPlotY) <= 4) return false;
+      }
+    }
+
+    const hunter = findNearestAwakeHunter();
+    if (!hunter) {
+      if (world.lodgeCropRaidComplaint) {
+        world.lodgeCropRaidComplaint(this, null, foundAnimal, foundPlotX, foundPlotY, foundKind, log);
+      }
+      this._cropComplaintCdUntil = now + 360;
+      return false;
+    }
+
+    const hd = Math.abs(hunter.x - this.x) + Math.abs(hunter.y - this.y);
+    if (hd <= 4) {
+      if (world.lodgeCropRaidComplaint) {
+        world.lodgeCropRaidComplaint(this, hunter, foundAnimal, foundPlotX, foundPlotY, foundKind, log);
+      }
+      this._cropComplaintCdUntil = now + 360;
+      this.action = 'Reported crop raid to Hunter';
+      return true;
+    }
+
+    this._cropComplaintAnimalId = (foundAnimal && foundAnimal.active) ? (foundAnimal.id | 0) : 0;
+    this._cropComplaintPlotX = foundPlotX | 0;
+    this._cropComplaintPlotY = foundPlotY | 0;
+    this._cropComplaintKind = foundKind;
+    this._cropComplaintHunterId = hunter.id | 0;
+    this._cropComplaintUntil = now + 140;
+    if (this.moveToward(world, hunter.x, hunter.y)) {
+      this.action = 'Reporting crop raid to Hunter';
+      return true;
+    }
+    if (world.lodgeCropRaidComplaint) {
+      world.lodgeCropRaidComplaint(this, null, foundAnimal, foundPlotX, foundPlotY, foundKind, log);
+    }
+    this._cropComplaintUntil = 0;
+    this._cropComplaintCdUntil = now + 360;
     return false;
   }
   });

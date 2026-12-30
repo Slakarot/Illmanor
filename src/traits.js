@@ -233,14 +233,14 @@ Sim.TRAIT_LIST = [
     desc: '140 Max Health and 1.5x faster passive health recovery.'
   },
 
-  // --- 5. CRAFT & LABOR (6) ---
+  // --- 5. CRAFT & LABOR (5) ---
   {
     id: 'master_mason',
     name: 'Master Mason',
     category: 'craft',
     weight: 1.05,
     excl: ['slothful'],
-    desc: 'Quarries faster, builds +35% tougher stone walls & bridges, and upgrades rotted wood cottages.'
+    desc: 'Quarries faster, builds +35% tougher stone walls & bridges, maintains river bridges, and upgrades rotted wood cottages.'
   },
   {
     id: 'smokemaster',
@@ -257,14 +257,6 @@ Sim.TRAIT_LIST = [
     weight: 1.00,
     excl: [],
     desc: '4x berry seeding rate and deliberately plants new berry bushes on fertile soil near water.'
-  },
-  {
-    id: 'bridgewright',
-    name: 'Bridgewright',
-    category: 'craft',
-    weight: 0.92,
-    excl: [],
-    desc: 'Prioritizes spanning rivers, patching worn bridge planks, and upgrading causeways to stone.'
   },
   {
     id: 'workaholic',
@@ -461,6 +453,18 @@ Sim.CALLINGS = {
     maxCap: 1,
     desc: 'Brews mead/ale from safe raw surplus, tends the Mead Hall bar, and calms rowdy patrons.'
   },
+  'Entertainer': {
+    id: 'Entertainer',
+    displayName: 'Entertainer',
+    shortPlural: 'Entertainers',
+    color: '#f472b6',
+    rumorSuspMod: 0.92,
+    tribunalWeight: 1.0,
+    capRatio: 0.06,
+    minCap: 0,
+    maxCap: 2,
+    desc: 'Busks, juggles, and dances in the Town Plaza by day and the Mead Hall at night, boosting morale and easing brawls.'
+  },
   'Drifter': {
     id: 'Drifter',
     displayName: 'Drifter',
@@ -632,6 +636,7 @@ Sim.CALLING_ORDER = [
   'Grove Tender',
   'Hunter',
   'Tavernkeep',
+  'Entertainer',
   'Drifter',
   'Villager'
 ];
@@ -949,8 +954,7 @@ Sim.evaluateCalling = function evaluateCalling(npc, world, npcs) {
         score += 3.5;
       }
     } else if (cid === 'Mason') {
-      if (has('master_mason')) score += 3.3;
-      if (has('bridgewright')) score += 2.5;
+      if (has('master_mason')) score += 3.6;
       if (has('workaholic')) score += 1.9;
       if (has('slothful') || has('poacher')) score -= 3.0;
       score += dna.industriousness * 1.5 + (npc.wantsStone && npc.wantsStone() ? 0.7 : 0) + (lowHomes ? 0.6 : 0);
@@ -1006,6 +1010,16 @@ Sim.evaluateCalling = function evaluateCalling(npc, world, npcs) {
       }
       if (npc.calling === 'Tavernkeep' && world && world.tavern && world.tavernEstateId > 0 && (_callingCounts['Tavernkeep'] || 0) === 0) {
         score += 5.5;
+      }
+    } else if (cid === 'Entertainer') {
+      if (has('festive')) score += 3.8;
+      if (has('silver_tongued')) score += 2.8;
+      if (has('gossip')) score += 2.2;
+      if (has('peacemaker')) score += 1.0;
+      if (has('recluse') || has('stoic') || has('bloodthirsty')) score -= 4.0;
+      score += dna.sociability * 1.8;
+      if ((_callingCounts['Entertainer'] || 0) === 0 && adultPop >= 8) {
+        score += 1.4;
       }
     }
 
@@ -1204,7 +1218,7 @@ Sim.balanceMainCastFounders = function balanceMainCastFounders(world, npcs, main
     if (role === 'Gravetender') return (h('stoic') ? 2.5 : 0) + (h('bloodthirsty') ? 2.5 : 0) + (h('inquisitor') ? 1.5 : 0) + d.caution * 1.5;
     if (role === 'Hearth Priest') return (h('zealot') ? 3 : 0) + (h('peacemaker') ? 2.5 : 0) + (h('silver_tongued') ? 2 : 0) + d.sociability * 2 - (h('bloodthirsty') ? 2 : 0);
     if (role === 'Grove Tender') return (h('frostborn') ? 2.5 : 0) + (h('ascetic') ? 1.5 : 0) + (h('pathfinder') ? 1.5 : 0) + d.industriousness * 2;
-    if (role === 'Mason') return (h('master_mason') ? 3.5 : 0) + (h('workaholic') ? 2 : 0) + (h('bridgewright') ? 1.5 : 0) + d.industriousness * 2;
+    if (role === 'Mason') return (h('master_mason') ? 4.0 : 0) + (h('workaholic') ? 2 : 0) + d.industriousness * 2;
     if (role === 'Watchman') return (h('inquisitor') ? 3 : 0) + (h('loyal') ? 2 : 0) + (h('brave') ? 2 : 0) + (h('paranoid') ? 1.5 : 0) + (h('brawler') ? 1.5 : 0) + d.caution - (h('pacifist') ? 4 : 0) - (h('coward') ? 4 : 0);
     return 0;
   };

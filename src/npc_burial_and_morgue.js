@@ -791,7 +791,7 @@ window.Sim = window.Sim || {};
       if (_origStepCallingDuty.call(this, world, npcs, log)) return true;
       if (!this.isExiled && !this.isCondemned &&
           (this._roadJob || this._errandDomain === 'cobble_road' ||
-           this.calling === 'Mason' || this.hasTrait('pathfinder') || this.hasTrait('bridgewright'))) {
+           this.calling === 'Mason' || this.hasTrait('pathfinder') || this.hasTrait('master_mason'))) {
         if (this.tryPaveCobbleRoad(world, npcs, log)) return true;
       }
       return false;

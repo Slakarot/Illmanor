@@ -1685,7 +1685,7 @@ window.Sim = window.Sim || {};
       } else if (seat === 'steward') {
         if (cand.calling === 'Mason') sc += 2.8;
         else if (cand.calling === 'Provisioner') sc += 2.5;
-        else if (cand.calling === 'Bridgewright' || cand.calling === 'Grove Tender') sc += 2.0;
+        else if (cand.calling === 'Grove Tender') sc += 2.0;
         if (cand.hasTrait('master_mason') || cand.hasTrait('smokemaster') || cand.hasTrait('workaholic')) sc += 1.85;
         if (cand.hasTrait('slothful')) sc -= 2.3;
       }

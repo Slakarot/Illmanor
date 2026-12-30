@@ -3086,6 +3086,7 @@ window.Sim = window.Sim || {};
 
   function renderRoster() {
     if (!rosterListEl || !App.world) return;
+    const prevScrollTop = rosterEl ? rosterEl.scrollTop : 0;
 
     // 1. Mark active murder suspects across open cases in O(N)
     const maxId = Math.min(_suspectScratch.length - 1, App.npcs.length + 1);
@@ -3461,6 +3462,10 @@ window.Sim = window.Sim || {};
           }
         }
       }
+    }
+    if (rosterEl && prevScrollTop > 0 && rosterEl.scrollTop !== prevScrollTop) {
+      const maxScroll = Math.max(0, (rosterEl.scrollHeight || 0) - (rosterEl.clientHeight || 0));
+      rosterEl.scrollTop = Math.min(prevScrollTop, maxScroll);
     }
   }
 
@@ -6652,9 +6657,82 @@ window.Sim = window.Sim || {};
   bindRichTooltips(civicFunBarEl, '.civic-place-btn');
   renderTutorial();
 
-  // --- v2.9.0: Shared Viewport-Clamped Draggable Windows Helper ---
+  // --- v2.9.0 / v3.1.1: Shared Persistent Viewport-Clamped Draggable Windows Helper ---
+  const WINDOW_LAYOUT_KEY = 'illmanor_window_layout';
   const _draggableRegistry = [];
   let _dragResizeBound = false;
+  let _floatZCounter = 420;
+
+  function readWindowLayout() {
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.getItem === 'function') {
+        const raw = localStorage.getItem(WINDOW_LAYOUT_KEY);
+        if (!raw) return Object.create(null);
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch (_) {}
+    return Object.create(null);
+  }
+
+  function writeWindowLayout(map) {
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.setItem === 'function') {
+        localStorage.setItem(WINDOW_LAYOUT_KEY, JSON.stringify(map || {}));
+      }
+    } catch (_) {}
+  }
+
+  function clearWindowLayout() {
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.removeItem === 'function') {
+        localStorage.removeItem(WINDOW_LAYOUT_KEY);
+      }
+    } catch (_) {}
+  }
+
+  function savePanelLayoutRecord(rec) {
+    if (!rec || !rec.id || !rec.panelEl) return;
+    const map = readWindowLayout();
+    if (!rec.moved) {
+      if (Object.prototype.hasOwnProperty.call(map, rec.id)) {
+        delete map[rec.id];
+        writeWindowLayout(map);
+      }
+      return;
+    }
+    const s = rec.panelEl.style || {};
+    const left = parseFloat(s.left);
+    const top = parseFloat(s.top);
+    const width = parseFloat(s.width);
+    const height = parseFloat(s.height);
+    map[rec.id] = {
+      moved: true,
+      left: Number.isFinite(left) ? Math.round(left) : 0,
+      top: Number.isFinite(top) ? Math.round(top) : 0,
+      width: Number.isFinite(width) && width > 0 ? Math.round(width) : 0,
+      height: Number.isFinite(height) && height > 0 ? Math.round(height) : 0
+    };
+    writeWindowLayout(map);
+  }
+
+  function nextFloatZ() {
+    _floatZCounter += 1;
+    if (_floatZCounter >= 760) {
+      _floatZCounter = 420;
+      const floated = [];
+      for (let i = 0; i < _draggableRegistry.length; i++) {
+        const r = _draggableRegistry[i];
+        if (r && r.moved && r.panelEl && r.panelEl.style) floated.push(r);
+      }
+      floated.sort((a, b) => (parseInt(a.panelEl.style.zIndex, 10) || 420) - (parseInt(b.panelEl.style.zIndex, 10) || 420));
+      for (let i = 0; i < floated.length; i++) {
+        floated[i].panelEl.style.zIndex = String(420 + i);
+      }
+      _floatZCounter = 420 + floated.length;
+    }
+    return _floatZCounter;
+  }
 
   function clampDragPosition(left, top, panelW, panelH, viewW, viewH, margin = 8) {
     const m = Math.max(0, Number(margin) || 0);
@@ -6672,34 +6750,83 @@ window.Sim = window.Sim || {};
     };
   }
 
-  function resetDraggablePanel(panelEl) {
+  function clampDraggableRecord(rec) {
+    if (!rec || !rec.moved || !rec.panelEl || !rec.panelEl.style) return false;
+    const vw = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1280;
+    const vh = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 720;
+    const margin = rec.margin !== undefined ? rec.margin : 8;
+    const minW = rec.minWidth || 200;
+    const minH = rec.minHeight || 120;
+    const s = rec.panelEl.style;
+    const rect = (typeof rec.panelEl.getBoundingClientRect === 'function')
+      ? rec.panelEl.getBoundingClientRect()
+      : { left: parseFloat(s.left) || 0, top: parseFloat(s.top) || 0, width: parseFloat(s.width) || 260, height: parseFloat(s.height) || 220 };
+    const maxW = Math.max(minW, vw - margin * 2);
+    const maxH = Math.max(minH, vh - margin * 2);
+    let curW = parseFloat(s.width);
+    if (!Number.isFinite(curW) || curW <= 0) curW = rect.width || 260;
+    let curH = parseFloat(s.height);
+    if (!Number.isFinite(curH) || curH <= 0) curH = rect.height || 220;
+    const nextW = Math.round(Math.min(maxW, Math.max(rec.resizable ? minW : 0, curW)));
+    const nextH = Math.round(Math.min(maxH, Math.max(rec.lockHeight ? minH : 0, curH)));
+    if (rec.resizable || (parseFloat(s.width) > maxW)) s.width = `${nextW}px`;
+    if (rec.lockHeight || (parseFloat(s.height) > maxH)) s.height = `${nextH}px`;
+    s.maxHeight = `${maxH}px`;
+    const curLeft = Number.isFinite(parseFloat(s.left)) ? parseFloat(s.left) : rect.left;
+    const curTop = Number.isFinite(parseFloat(s.top)) ? parseFloat(s.top) : rect.top;
+    const c = clampDragPosition(curLeft, curTop, nextW, nextH, vw, vh, margin);
+    s.left = `${c.left}px`;
+    s.top = `${c.top}px`;
+    s.right = 'auto';
+    s.bottom = 'auto';
+    savePanelLayoutRecord(rec);
+    return true;
+  }
+
+  function clampAllDraggablePanels() {
+    for (let i = 0; i < _draggableRegistry.length; i++) {
+      const rec = _draggableRegistry[i];
+      if (rec && rec.moved) clampDraggableRecord(rec);
+    }
+  }
+
+  function cancelAllDraggableInteractions() {
+    for (let i = 0; i < _draggableRegistry.length; i++) {
+      const rec = _draggableRegistry[i];
+      if (rec && typeof rec.cancelInteraction === 'function') rec.cancelInteraction();
+    }
+  }
+
+  function resetDraggablePanel(panelEl, skipStorage = false) {
     if (!panelEl) return false;
     for (let i = 0; i < _draggableRegistry.length; i++) {
       const rec = _draggableRegistry[i];
       if (!rec || rec.panelEl !== panelEl) continue;
-      if (!rec.moved) {
-        if (rec.panelEl.classList) rec.panelEl.classList.remove('is-dragging', 'is-floated');
-        return false;
-      }
+      if (typeof rec.cancelInteraction === 'function') rec.cancelInteraction();
       const s = rec.panelEl.style;
       const o = rec.orig;
-      s.position = o.position;
-      s.left = o.left;
-      s.top = o.top;
-      s.right = o.right;
-      s.bottom = o.bottom;
-      s.width = o.width;
-      s.height = o.height;
-      s.maxHeight = o.maxHeight;
-      s.margin = o.margin;
-      s.transform = o.transform;
-      s.zIndex = o.zIndex;
+      if (s) {
+        s.position = o.position;
+        s.left = o.left;
+        s.top = o.top;
+        s.right = o.right;
+        s.bottom = o.bottom;
+        s.width = o.width;
+        s.height = o.height;
+        s.maxHeight = o.maxHeight;
+        s.margin = o.margin;
+        s.transform = o.transform;
+        s.zIndex = o.zIndex;
+        s.pointerEvents = o.pointerEvents;
+      }
       if (rec.panelEl.classList) {
         rec.panelEl.classList.remove('is-dragging');
         rec.panelEl.classList.remove('is-floated');
       }
+      const wasMoved = rec.moved;
       rec.moved = false;
-      return true;
+      if (!skipStorage) savePanelLayoutRecord(rec);
+      return wasMoved;
     }
     return false;
   }
@@ -6707,24 +6834,48 @@ window.Sim = window.Sim || {};
   function resetDraggablePanels() {
     for (let i = 0; i < _draggableRegistry.length; i++) {
       const rec = _draggableRegistry[i];
-      if (rec && rec.panelEl && rec.moved) resetDraggablePanel(rec.panelEl);
+      if (rec && rec.panelEl) resetDraggablePanel(rec.panelEl, true);
     }
+    clearWindowLayout();
+  }
+
+  function resetAllWindows() {
+    cancelAllDraggableInteractions();
+    clearWindowLayout();
+    for (let i = 0; i < _draggableRegistry.length; i++) {
+      const rec = _draggableRegistry[i];
+      if (rec && rec.panelEl) resetDraggablePanel(rec.panelEl, true);
+    }
+    _floatZCounter = 420;
+    if (typeof closeHelpPopover === 'function') closeHelpPopover();
+    if (Sim.UITips && typeof Sim.UITips.hide === 'function') Sim.UITips.hide();
+    return true;
   }
 
   function makeDraggable(panelEl, handleEl, opts = null) {
     if (!panelEl || !handleEl || handleEl._draggableBound) return false;
     handleEl._draggableBound = true;
+    const panelId = (opts && opts.id) ? String(opts.id) : '';
     const margin = (opts && typeof opts.margin === 'number') ? opts.margin : 8;
     const lockHeight = Boolean(opts && opts.lockHeight);
     const resizable = Boolean(opts && opts.resizable);
+    const minW = (opts && typeof opts.minWidth === 'number') ? opts.minWidth : 240;
+    const minH = (opts && typeof opts.minHeight === 'number') ? opts.minHeight : 150;
     const ignoreSel = 'button, input, select, textarea, a, label, .tab-btn, .rename-inline-btn, [data-action], [data-tab]';
     if (handleEl.classList) handleEl.classList.add('is-draggable-handle');
 
     const ps = panelEl.style || {};
     const rec = {
+      id: panelId,
       panelEl,
       handleEl,
+      margin,
+      lockHeight,
+      resizable,
+      minWidth: minW,
+      minHeight: minH,
       moved: false,
+      cancelInteraction: null,
       orig: {
         position: ps.position || '',
         left: ps.left || '',
@@ -6736,14 +6887,37 @@ window.Sim = window.Sim || {};
         maxHeight: ps.maxHeight || '',
         margin: ps.margin || '',
         transform: ps.transform || '',
-        zIndex: ps.zIndex || ''
+        zIndex: ps.zIndex || '',
+        pointerEvents: ps.pointerEvents || ''
       }
     };
     _draggableRegistry.push(rec);
 
     if (!_dragResizeBound && typeof window !== 'undefined' && window.addEventListener) {
       _dragResizeBound = true;
-      window.addEventListener('resize', resetDraggablePanels);
+      window.addEventListener('resize', clampAllDraggablePanels);
+      window.addEventListener('blur', cancelAllDraggableInteractions);
+    }
+
+    // Restore persisted layout if present (clamped to current viewport)
+    if (panelId) {
+      const savedMap = readWindowLayout();
+      const saved = savedMap && savedMap[panelId];
+      if (saved && saved.moved && panelEl.style) {
+        rec.moved = true;
+        panelEl.style.position = 'fixed';
+        panelEl.style.left = `${saved.left || 0}px`;
+        panelEl.style.top = `${saved.top || 0}px`;
+        panelEl.style.right = 'auto';
+        panelEl.style.bottom = 'auto';
+        panelEl.style.margin = '0';
+        panelEl.style.transform = 'none';
+        if (saved.width > 0) panelEl.style.width = `${saved.width}px`;
+        if (saved.height > 0 && lockHeight) panelEl.style.height = `${saved.height}px`;
+        panelEl.style.zIndex = String(nextFloatZ());
+        if (panelEl.classList) panelEl.classList.add('is-floated');
+        clampDraggableRecord(rec);
+      }
     }
 
     let pendingDrag = false;
@@ -6755,6 +6929,40 @@ window.Sim = window.Sim || {};
     let origTop = 0;
     let panelW = 0;
     let panelH = 0;
+    let resizing = false;
+    let rPtrId = null;
+    let rStartX = 0, rStartY = 0, rStartW = 0, rStartH = 0, rLeft = 0, rTop = 0;
+    const resizer = (resizable && typeof panelEl.querySelector === 'function')
+      ? panelEl.querySelector('.panel-resize-handle')
+      : null;
+
+    rec.cancelInteraction = () => {
+      pendingDrag = false;
+      if (dragging) {
+        dragging = false;
+        try {
+          if (handleEl.releasePointerCapture && pointerId !== null) handleEl.releasePointerCapture(pointerId);
+        } catch (_) {}
+      }
+      pointerId = null;
+      if (resizing) {
+        resizing = false;
+        try {
+          if (resizer && resizer.releasePointerCapture && rPtrId !== null) resizer.releasePointerCapture(rPtrId);
+        } catch (_) {}
+      }
+      rPtrId = null;
+      if (panelEl.classList) panelEl.classList.remove('is-dragging');
+    };
+
+    if (panelEl.addEventListener && !panelEl._floatFocusBound) {
+      panelEl._floatFocusBound = true;
+      panelEl.addEventListener('pointerdown', () => {
+        if (rec.moved && panelEl.style) {
+          panelEl.style.zIndex = String(nextFloatZ());
+        }
+      });
+    }
 
     handleEl.addEventListener('pointerdown', (e) => {
       if (!e || (e.button !== undefined && e.button !== 0)) return;
@@ -6795,6 +7003,7 @@ window.Sim = window.Sim || {};
           panelEl.style.bottom = 'auto';
           panelEl.style.margin = '0';
           panelEl.style.transform = 'none';
+          panelEl.style.zIndex = String(nextFloatZ());
           if (panelW > 0) panelEl.style.width = `${Math.round(panelW)}px`;
           if (lockHeight && panelH > 0) panelEl.style.height = `${clampedH}px`;
           panelEl.style.maxHeight = `${maxH}px`;
@@ -6818,6 +7027,7 @@ window.Sim = window.Sim || {};
 
     const onUp = () => {
       if (!pendingDrag && !dragging) return;
+      const didDrag = dragging;
       pendingDrag = false;
       if (dragging) {
         dragging = false;
@@ -6827,6 +7037,7 @@ window.Sim = window.Sim || {};
         } catch (_) {}
       }
       pointerId = null;
+      if (didDrag) savePanelLayoutRecord(rec);
     };
 
     if (typeof window !== 'undefined' && window.addEventListener) {
@@ -6852,57 +7063,51 @@ window.Sim = window.Sim || {};
       }
     }
 
-    if (resizable && typeof panelEl.querySelector === 'function') {
-      const resizer = panelEl.querySelector('.panel-resize-handle');
-      if (resizer && !resizer._resizeBound) {
-        resizer._resizeBound = true;
-        let resizing = false;
-        let rPtrId = null;
-        let rStartX = 0, rStartY = 0, rStartW = 0, rStartH = 0, rLeft = 0, rTop = 0;
-        const minW = (opts && typeof opts.minWidth === 'number') ? opts.minWidth : 240;
-        const minH = (opts && typeof opts.minHeight === 'number') ? opts.minHeight : 150;
-        resizer.addEventListener('pointerdown', (e) => {
-          if (!e || (e.button !== undefined && e.button !== 0)) return;
-          if (!rec.moved) return;
-          const rect = (typeof panelEl.getBoundingClientRect === 'function')
-            ? panelEl.getBoundingClientRect()
-            : { left: 0, top: 0, width: 260, height: 220 };
-          resizing = true;
-          rPtrId = e.pointerId;
-          rStartX = e.clientX || 0;
-          rStartY = e.clientY || 0;
-          rStartW = rect.width;
-          rStartH = rect.height;
-          rLeft = rect.left;
-          rTop = rect.top;
-          try { if (resizer.setPointerCapture && rPtrId !== undefined) resizer.setPointerCapture(rPtrId); } catch (_) {}
-          if (typeof e.preventDefault === 'function') e.preventDefault();
-          if (typeof e.stopPropagation === 'function') e.stopPropagation();
+    if (resizer && !resizer._resizeBound) {
+      resizer._resizeBound = true;
+      resizer.addEventListener('pointerdown', (e) => {
+        if (!e || (e.button !== undefined && e.button !== 0)) return;
+        if (!rec.moved) return;
+        const rect = (typeof panelEl.getBoundingClientRect === 'function')
+          ? panelEl.getBoundingClientRect()
+          : { left: 0, top: 0, width: 260, height: 220 };
+        resizing = true;
+        rPtrId = e.pointerId;
+        rStartX = e.clientX || 0;
+        rStartY = e.clientY || 0;
+        rStartW = rect.width;
+        rStartH = rect.height;
+        rLeft = rect.left;
+        rTop = rect.top;
+        if (panelEl.style) panelEl.style.zIndex = String(nextFloatZ());
+        try { if (resizer.setPointerCapture && rPtrId !== undefined) resizer.setPointerCapture(rPtrId); } catch (_) {}
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        if (typeof e.stopPropagation === 'function') e.stopPropagation();
+      });
+      if (typeof window !== 'undefined' && window.addEventListener) {
+        window.addEventListener('pointermove', (e) => {
+          if (!resizing || !e) return;
+          if (rPtrId !== null && e.pointerId !== undefined && e.pointerId !== rPtrId) return;
+          const vw = window.innerWidth || 1280;
+          const vh = window.innerHeight || 720;
+          const maxW = Math.max(minW, vw - rLeft - margin);
+          const maxH = Math.max(minH, vh - rTop - margin);
+          const newW = Math.round(Math.max(minW, Math.min(maxW, rStartW + ((e.clientX || 0) - rStartX))));
+          const newH = Math.round(Math.max(minH, Math.min(maxH, rStartH + ((e.clientY || 0) - rStartY))));
+          if (panelEl.style) {
+            panelEl.style.width = `${newW}px`;
+            panelEl.style.height = `${newH}px`;
+          }
         });
-        if (typeof window !== 'undefined' && window.addEventListener) {
-          window.addEventListener('pointermove', (e) => {
-            if (!resizing || !e) return;
-            if (rPtrId !== null && e.pointerId !== undefined && e.pointerId !== rPtrId) return;
-            const vw = window.innerWidth || 1280;
-            const vh = window.innerHeight || 720;
-            const maxW = Math.max(minW, vw - rLeft - margin);
-            const maxH = Math.max(minH, vh - rTop - margin);
-            const newW = Math.round(Math.max(minW, Math.min(maxW, rStartW + ((e.clientX || 0) - rStartX))));
-            const newH = Math.round(Math.max(minH, Math.min(maxH, rStartH + ((e.clientY || 0) - rStartY))));
-            if (panelEl.style) {
-              panelEl.style.width = `${newW}px`;
-              panelEl.style.height = `${newH}px`;
-            }
-          });
-          const endResize = () => {
-            if (!resizing) return;
-            resizing = false;
-            try { if (resizer.releasePointerCapture && rPtrId !== null) resizer.releasePointerCapture(rPtrId); } catch (_) {}
-            rPtrId = null;
-          };
-          window.addEventListener('pointerup', endResize);
-          window.addEventListener('pointercancel', endResize);
-        }
+        const endResize = () => {
+          if (!resizing) return;
+          resizing = false;
+          try { if (resizer.releasePointerCapture && rPtrId !== null) resizer.releasePointerCapture(rPtrId); } catch (_) {}
+          rPtrId = null;
+          savePanelLayoutRecord(rec);
+        };
+        window.addEventListener('pointerup', endResize);
+        window.addEventListener('pointercancel', endResize);
       }
     }
     return true;
@@ -6914,21 +7119,34 @@ window.Sim = window.Sim || {};
       ['#crossroads-overlay', '#crossroads-overlay .cr-head', null],
       ['#tutorial-card', '#tutorial-card .tutorial-head', null],
       ['#ui-tip-popover', '#ui-tip-title', null],
-      ['.inspector-panel', '.inspector-panel .sidebar-tabs', { lockHeight: true }],
-      ['.log-panel', '.log-panel .log-header-row', { lockHeight: true, resizable: true, dockBtnSelector: '#btn-chronicle-dock' }],
+      ['.inspector-panel', '.inspector-panel .sidebar-tabs', { id: 'inspector', lockHeight: true, resizable: true, dockBtnSelector: '#btn-inspector-dock', minWidth: 280, minHeight: 220 }],
+      ['.log-panel', '.log-panel .log-header-row', { id: 'chronicle', lockHeight: true, resizable: true, dockBtnSelector: '#btn-chronicle-dock', minWidth: 260, minHeight: 160 }],
       ['#vignette-modal .vig-dialog', '#vignette-modal .vig-head', null],
-      ['#help-popover', '#help-popover .help-pop-head', null],
+      ['#help-popover', '#help-popover .help-pop-head', { id: 'help' }],
       ['#custom-names-modal .custom-names-dialog', '#custom-names-modal .custom-names-head', null],
       ['#save-load-modal .custom-names-dialog', '#save-load-modal .custom-names-head', null],
       ['#codex-modal .custom-names-dialog', '#codex-modal .custom-names-head', null],
       ['#whats-new-dialog', '#whats-new-dialog .whats-new-head', null],
-      ['#petition-card', '#petition-card .petition-head', null]
+      ['#petition-card', '#petition-card .petition-head', { id: 'petition' }]
     ];
     for (let i = 0; i < pairs.length; i++) {
       const pEl = document.querySelector(pairs[i][0]);
       const hEl = document.querySelector(pairs[i][1]);
       if (pEl && hEl) makeDraggable(pEl, hEl, pairs[i][2]);
     }
+    clampAllDraggablePanels();
+    const bindResetBtn = (id) => {
+      const btn = document.getElementById ? document.getElementById(id) : null;
+      if (!btn || btn._resetWinBound) return;
+      btn._resetWinBound = true;
+      btn.addEventListener('click', (e) => {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+        resetAllWindows();
+      });
+    };
+    bindResetBtn('btn-reset-windows');
+    bindResetBtn('btn-help-reset-windows');
+    bindResetBtn('btn-menu-reset-windows');
   }
   function renderPetitionCard() {
     if (typeof document === 'undefined' || !document.getElementById) return;
@@ -7203,9 +7421,12 @@ window.Sim = window.Sim || {};
       renderCrossroadsOverlay,
       stepCrossroadsUi,
       clampDragPosition,
+      clampAllDraggablePanels,
+      cancelAllDraggableInteractions,
       makeDraggable,
       resetDraggablePanel,
-      resetDraggablePanels
+      resetDraggablePanels,
+      resetAllWindows
     };
     Object.assign(App, Sim.UI);
     if (typeof App.showZoneOverlay !== 'boolean') App.showZoneOverlay = false;

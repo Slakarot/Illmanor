@@ -3887,8 +3887,9 @@ Object.assign(Sim.NPC.prototype, {
           this.moveCooldown = 3;
           return doused > 0 || true;
         }
-        // Sprint toward a cool stand-off tile within throwing range
-        if (this.moveToward(world, target.x, target.y) || this.moveAdjacentTo(world, target.x, target.y)) {
+        // Sprint toward a cool stand-off tile within throwing range (adjacentOk for solid burning walls/crates)
+        const tPass = world.inBounds(target.x, target.y) && this.isPassableForPath(world.grid[target.y][target.x]);
+        if (this.moveAdjacentTo(world, target.x, target.y) || (tPass && this.moveToward(world, target.x, target.y))) {
           this.action = 'Sprinting to quench fire!';
           return true;
         }
@@ -3914,7 +3915,7 @@ Object.assign(Sim.NPC.prototype, {
               this.moveCooldown = 2;
               return true;
             }
-            if (this.moveAdjacentTo(world, water.x, water.y) || this.moveToward(world, water.x, water.y)) {
+            if (this.moveAdjacentTo(world, water.x, water.y)) {
               this.action = 'Hauling bucket to river for fire';
               return true;
             }
@@ -3929,7 +3930,8 @@ Object.assign(Sim.NPC.prototype, {
             this.moveCooldown = 4;
             return true;
           }
-          if (this.moveAdjacentTo(world, target.x, target.y) || this.moveToward(world, target.x, target.y)) {
+          const tPass = world.inBounds(target.x, target.y) && this.isPassableForPath(world.grid[target.y][target.x]);
+          if (this.moveAdjacentTo(world, target.x, target.y) || (tPass && this.moveToward(world, target.x, target.y))) {
             this.action = 'Rushing water bucket to fire!';
             return true;
           }
@@ -5797,6 +5799,391 @@ Object.assign(Sim.NPC.prototype, {
       }
     }
     return true;
+  },
+
+  // v3.0.0: Commonfolk on-demand labor & logistics pool (strictly after survival needs)
+  stepCommonfolkLaborPool(world, npcs, log = null) {
+    if (!world || !this.isCommonfolk || this.calling !== 'Villager') return false;
+    if (this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned || this.isCondemned || this.inPillory) return false;
+    if (this.inArenaBoutId > 0 || this.entPropId > 0) return false;
+    if (this.getStage && this.getStage() === 'Child') return false;
+    // Priority 0: Survival needs first
+    if (this.hunger < 38 || this.warmth < 36 || this.hp < 45 || this.warmingUpIndoors) return false;
+    if (this.shouldStaySheltered && this.shouldStaySheltered(world)) return false;
+    if (this.situation && this.situation.dangerNearby) return false;
+    const isNightOwl = this.hasTrait('night_owl');
+    const isWorkaholic = this.hasTrait('workaholic');
+    const isSlothful = this.hasTrait('slothful');
+    const isFleet = this.hasTrait('fleet_footed');
+    const isSalvager = this.hasTrait('salvager');
+    if (isNightOwl) {
+      if (world.hour >= 6.0 && world.hour < 14.0) return false;
+    } else if (isWorkaholic) {
+      if (world.hour < 5.0 || world.hour >= 20.5) return false;
+    } else if (isSlothful) {
+      if (world.hour < 7.0 || world.hour >= 16.5) return false;
+    } else if (world.hour < 5.5 || world.hour >= 18.5) {
+      return false;
+    }
+    if (isSlothful && !this._cfHaulDomain && ((world.tickCount + this.id * 17) % 10) < 3) {
+      return false;
+    }
+    const haulCd = Math.max(1, (isWorkaholic ? 2 : (isSlothful ? 4 : 3)) - (isFleet ? 1 : 0));
+
+    const T = Sim.CONFIG.TILES;
+    const clearHaul = () => {
+      this._cfHaulDomain = '';
+      this._cfHaulMat = '';
+      this._cfHaulTargetX = -1;
+      this._cfHaulTargetY = -1;
+      this._cfHaulSiteKey = '';
+      this._cfHaulUntil = 0;
+    };
+
+    // v3.0.1: Honor active Commonfolk gather commitment (55t) so villagers don't ping-pong between timber, stone, and berries
+    if (this._cfHaulDomain && world.tickCount < (this._cfHaulUntil || 0)) {
+      if ((this._cfHaulDomain === 'site_gather_stone' || this._cfHaulDomain === 'site_gather_wood') &&
+          this._cfHaulMat && this.freeCarrySpace() >= 1 && (this.inventory[this._cfHaulMat] || 0) < 3) {
+        const gMat = this._cfHaulMat;
+        if (gMat === 'stone' && this.tool !== 'none' &&
+            this.seekAndHarvest(world, T.STONE_NODE, 'Quarrying stone for construction site', log, false)) {
+          return true;
+        }
+        if (gMat === 'wood' &&
+            this.seekAndHarvest(world, T.TREE, 'Cutting timber for construction site', log, true)) {
+          return true;
+        }
+      } else if (this._cfHaulDomain === 'site_delivery' && this._cfHaulMat &&
+                 (this.inventory[this._cfHaulMat] || 0) >= 1 &&
+                 world.inBounds(this._cfHaulTargetX, this._cfHaulTargetY)) {
+        const dSite = Math.abs(this._cfHaulTargetX - this.x) + Math.abs(this._cfHaulTargetY - this.y);
+        if (dSite > 2 && (this.moveAdjacentTo(world, this._cfHaulTargetX, this._cfHaulTargetY) ||
+                          this.moveToward(world, this._cfHaulTargetX, this._cfHaulTargetY))) {
+          this.action = this._cfHaulMat === 'stone' ? 'Hauling stone to construction site' : 'Hauling timber to construction site';
+          return true;
+        }
+      }
+      clearHaul();
+    }
+
+    const storedStoneEarly = world.getVillageStoredStone ? world.getVillageStoredStone() : ((world.stats && world.stats.storedStone) || 0);
+    let hasStoneSite = Boolean(world.gaolProject || world.tavernProject || world.mootHallProject);
+    if (!hasStoneSite && Array.isArray(world.constructionJobs)) {
+      for (let sj = 0; sj < world.constructionJobs.length; sj++) {
+        if (world.constructionJobs[sj] && world.constructionJobs[sj].useStone) { hasStoneSite = true; break; }
+      }
+    }
+    const stoneUrgent = storedStoneEarly < 18 || hasStoneSite;
+
+    // Priority 1a: Deliver wood/stone to active staked residential & civic blueprints
+    let targetSite = null;
+    let targetMat = '';
+    let bestSiteScore = -99999;
+    const considerSite = (site, isCivic, basePrio) => {
+      if (!site || !world.inBounds(site.x0, site.y0)) return;
+      const sx = site.doorX >= 0 ? site.doorX : (site.x0 + (site.w >> 1));
+      const sy = site.doorY >= 0 ? site.doorY : (site.y0 + (site.h >> 1));
+      if (this.isTargetBlacklisted && this.isTargetBlacklisted(world, sx, sy)) return;
+      const need = world.countSiteRemainingMaterials ? world.countSiteRemainingMaterials(site, isCivic) : null;
+      if (!need) return;
+      const wantStone = Math.min(need.stone, 12) - (site.stagedStone || 0);
+      const wantWood = Math.min(need.wood, 12) - (site.stagedWood || 0);
+      let mat = '';
+      if (wantStone > 0 && ((this.inventory.stone || 0) >= 1 || this.tool !== 'none' || storedStoneEarly > 0 || !this.hasTrait('pacifist'))) {
+        mat = 'stone';
+      } else if (wantWood > 0) {
+        mat = 'wood';
+      } else if (wantStone > 0) {
+        mat = 'stone';
+      }
+      if (!mat) return;
+      const carryBonus = (this.inventory[mat] || 0) >= 1 ? 28 : 0;
+      const stoneBoost = (mat === 'stone' && stoneUrgent) ? 16 : 0;
+      const d = Math.abs(sx - this.x) + Math.abs(sy - this.y);
+      const sc = basePrio + carryBonus + stoneBoost - d * 0.45;
+      if (sc > bestSiteScore) {
+        bestSiteScore = sc;
+        targetSite = site;
+        targetMat = mat;
+      }
+    };
+
+    if (Array.isArray(world.constructionJobs)) {
+      for (let i = 0; i < world.constructionJobs.length; i++) {
+        const j = world.constructionJobs[i];
+        if (!j) continue;
+        considerSite(j, false, j.isRepair ? 95 : (j.isAnnex ? 48 : 72));
+      }
+    }
+    if (world.boardingHallProject) considerSite(world.boardingHallProject, true, 82);
+    if (world.gaolProject) considerSite(world.gaolProject, true, 80);
+    if (world.tavernProject) considerSite(world.tavernProject, true, 76);
+    if (world.mootHallProject) considerSite(world.mootHallProject, true, 78);
+
+    if (targetSite && targetMat) {
+      const tx = targetSite.doorX >= 0 ? targetSite.doorX : (targetSite.x0 + (targetSite.w >> 1));
+      const ty = targetSite.doorY >= 0 ? targetSite.doorY : (targetSite.y0 + (targetSite.h >> 1));
+      const carried = this.inventory[targetMat] || 0;
+      if (carried >= 1) {
+        const d = Math.abs(tx - this.x) + Math.abs(ty - this.y);
+        if (d <= 2) {
+          const sKey = targetMat === 'stone' ? 'stagedStone' : 'stagedWood';
+          targetSite[sKey] = (targetSite[sKey] || 0) + carried;
+          targetSite.lastProgressTick = world.tickCount;
+          this.inventory[targetMat] = 0;
+          clearHaul();
+          this.action = targetMat === 'stone' ? 'Delivered stone to construction site' : 'Delivered timber to construction site';
+          this._didStationaryWork = true;
+          this.moveCooldown = haulCd;
+          return true;
+        }
+        if (this.moveAdjacentTo(world, tx, ty) || this.moveToward(world, tx, ty)) {
+          this._cfHaulDomain = 'site_delivery';
+          this._cfHaulMat = targetMat;
+          this._cfHaulTargetX = tx;
+          this._cfHaulTargetY = ty;
+          this._cfHaulUntil = world.tickCount + 90;
+          this.action = targetMat === 'stone' ? 'Hauling stone to construction site' : 'Hauling timber to construction site';
+          return true;
+        }
+        if (this.blacklistTarget) this.blacklistTarget(world, tx, ty, 120);
+        clearHaul();
+      } else if (this.freeCarrySpace() >= 1) {
+        if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, targetMat, Math.min(3, this.freeCarrySpace()), 28)) {
+          this._cfHaulDomain = 'site_fetch';
+          this._cfHaulMat = targetMat;
+          this._cfHaulTargetX = tx;
+          this._cfHaulTargetY = ty;
+          this._cfHaulUntil = world.tickCount + 90;
+          return true;
+        }
+        if (targetMat === 'wood' && this.seekAndHarvest(world, T.TREE, 'Cutting timber for construction site', log, true)) {
+          this._cfHaulDomain = 'site_gather_wood';
+          this._cfHaulMat = 'wood';
+          this._cfHaulTargetX = tx;
+          this._cfHaulTargetY = ty;
+          this._cfHaulUntil = world.tickCount + 55;
+          return true;
+        }
+        if (targetMat === 'stone') {
+          if (this.tool === 'none' && !this.hasTrait('pacifist') && this.tryCraftTool && this.tryCraftTool(world, log)) return true;
+          if (this.tool !== 'none' && this.seekAndHarvest(world, T.STONE_NODE, 'Quarrying stone for construction site', log, false)) {
+            this._cfHaulDomain = 'site_gather_stone';
+            this._cfHaulMat = 'stone';
+            this._cfHaulTargetX = tx;
+            this._cfHaulTargetY = ty;
+            this._cfHaulUntil = world.tickCount + 55;
+            return true;
+          }
+        }
+      }
+    }
+
+    // Priority 1b: Supply ore/wood fuel to active Smithy bloomery/foundry
+    if (world._bloomeries && world._bloomeries.length > 0) {
+      for (let bi = 0; bi < world._bloomeries.length; bi++) {
+        const br = world._bloomeries[bi];
+        if (!br || !world.inBounds(br.x, br.y)) continue;
+        const bt = world.grid[br.y][br.x];
+        if (!bt || bt.onFire || (bt.type !== T.BLOOMERY && bt.type !== T.GRANITE_FOUNDRY)) continue;
+        if (!bt.forgeStock) bt.forgeStock = { ore: 0, wood: 0, ingot: 0, curedLeather: 0 };
+        const needOre = (bt.forgeStock.ore || 0) < 6;
+        const needFuel = (bt.forgeStock.wood || 0) < 6;
+        if (!needOre && !needFuel) continue;
+        const fMat = (needOre && ((this.inventory.ore || 0) >= 1 || this.tool !== 'none')) ? 'ore' : (needFuel ? 'wood' : '');
+        if (!fMat) continue;
+        const dF = Math.abs(br.x - this.x) + Math.abs(br.y - this.y);
+        if ((this.inventory[fMat] || 0) >= 1) {
+          if (dF <= 2) {
+            const give = this.inventory[fMat];
+            bt.forgeStock[fMat] = (bt.forgeStock[fMat] || 0) + give;
+            this.inventory[fMat] = 0;
+            this.action = fMat === 'ore' ? 'Delivered ore to Smithy' : 'Delivered fuel to Smithy';
+            this._didStationaryWork = true;
+            this.moveCooldown = haulCd;
+            return true;
+          }
+          if (this.moveAdjacentTo(world, br.x, br.y)) {
+            this.action = fMat === 'ore' ? 'Hauling ore to Smithy' : 'Hauling fuel to Smithy';
+            return true;
+          }
+        } else if (this.freeCarrySpace() >= 1) {
+          if (fMat === 'ore' && this.tool !== 'none' && this.seekAndHarvest(world, T.IRON_ORE, 'Mining ore for Smithy', log, false)) return true;
+          if (fMat === 'wood') {
+            if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'wood', Math.min(2, this.freeCarrySpace()), 24)) return true;
+            if (this.seekAndHarvest(world, T.TREE, 'Cutting fuel for Smithy', log, true)) return true;
+          }
+        }
+      }
+    }
+
+    // v3.1.0: Salvagers prioritize debris/clear-zone & ruined foundation reclamation ahead of routine food hauling
+    if (isSalvager) {
+      if (world._clearTileCount > 0 && this.stepClearMarkedTile && this.stepClearMarkedTile(world, npcs, log)) {
+        return true;
+      }
+      if (((world.abandonedSites && world.abandonedSites.length > 0) || (world._derelictEstateCount || 0) > 0) &&
+          this.stepSalvagerDuty && this.stepSalvagerDuty(world, npcs, log)) {
+        return true;
+      }
+    }
+
+    // Priority 2: Bulk food hauling (cured rations/smoked meat/fish, grain, berries) to Granaries / Silos / Storehouses
+    const keepFood = this.hunger < 72 ? 1 : 0;
+    const invR = this.inventory.rations || 0;
+    const invSM = this.inventory.smokedMeat || 0;
+    const invSF = this.inventory.smokedFish || 0;
+    const invG = this.inventory.grain || 0;
+    const invB = this.inventory.berries || 0;
+    const hasSurplusFood = (invR + invSM + invSF) >= (2 + keepFood) || invG >= (2 + keepFood) || invB >= (3 + keepFood);
+    const stores = world._storageTiles || [];
+
+    if (hasSurplusFood && stores.length > 0) {
+      let bestStore = null;
+      let bestSD = 9999;
+      for (let i = 0; i < stores.length; i++) {
+        const ref = stores[i];
+        if (!ref || !world.inBounds(ref.x, ref.y)) continue;
+        const st = world.grid[ref.y][ref.x];
+        if (!st || !st.storage || st.onFire || st.isIndoors) continue;
+        const stTp = st.type;
+        if (stTp !== T.GRAIN_SILO && stTp !== T.STOREHOUSE && stTp !== T.STONE_GRANARY && stTp !== T.WOOD_CRATE) continue;
+        const used = world.getStorageUsed ? world.getStorageUsed(st.storage) : 0;
+        const cap = stTp.cap || 30;
+        if (used >= cap) continue;
+        const d = Math.abs(ref.x - this.x) + Math.abs(ref.y - this.y);
+        const siloBonus = (invG >= 2 && stTp === T.GRAIN_SILO) ? -14 : (stTp === T.STOREHOUSE ? -6 : (stTp === T.STONE_GRANARY ? -4 : 0));
+        if (d + siloBonus < bestSD) { bestSD = d + siloBonus; bestStore = ref; }
+      }
+      if (bestStore) {
+        const d = Math.abs(bestStore.x - this.x) + Math.abs(bestStore.y - this.y);
+        if (d <= 1) {
+          const stTile = world.grid[bestStore.y][bestStore.x];
+          const st = stTile.storage;
+          const cap = stTile.type.cap || 30;
+          let space = Math.max(0, cap - (world.getStorageUsed ? world.getStorageUsed(st) : 0));
+          let remKeep = keepFood;
+          const depositKey = (key) => {
+            if (space <= 0) return;
+            const have = this.inventory[key] || 0;
+            const hold = Math.min(have, remKeep);
+            remKeep -= hold;
+            const give = Math.min(space, Math.max(0, have - hold));
+            if (give > 0) {
+              st[key] = (st[key] || 0) + give;
+              this.inventory[key] -= give;
+              space -= give;
+            }
+          };
+          depositKey('grain');
+          depositKey('smokedMeat');
+          depositKey('smokedFish');
+          depositKey('rations');
+          depositKey('berries');
+          st.lastCheckedTick = world.tickCount;
+          this.action = 'Stocked village food depot';
+          this._didStationaryWork = true;
+          this.moveCooldown = haulCd;
+          return true;
+        }
+        if (this.moveAdjacentTo(world, bestStore.x, bestStore.y)) {
+          this.action = 'Hauling food to village depot';
+          return true;
+        }
+      }
+    }
+
+    // Collect cured food from outdoor Drying Racks to bring to Granaries/Storehouses
+    if (this.freeCarrySpace() >= 2 && stores.length > 0) {
+      let hasDepotRoom = false;
+      for (let i = 0; i < stores.length; i++) {
+        const ref = stores[i];
+        if (!ref || !world.inBounds(ref.x, ref.y)) continue;
+        const st = world.grid[ref.y][ref.x];
+        if (!st || !st.storage || st.onFire || st.isIndoors) continue;
+        if (st.type !== T.STOREHOUSE && st.type !== T.STONE_GRANARY && st.type !== T.WOOD_CRATE) continue;
+        const used = world.getStorageUsed ? world.getStorageUsed(st.storage) : 0;
+        if (used + 2 <= (st.type.cap || 30)) { hasDepotRoom = true; break; }
+      }
+      if (hasDepotRoom) {
+        let bestRack = null;
+        let bestRD = 9999;
+        for (let i = 0; i < stores.length; i++) {
+          const ref = stores[i];
+          if (!ref || !world.inBounds(ref.x, ref.y)) continue;
+          const rt = world.grid[ref.y][ref.x];
+          if (!rt || !rt.storage || rt.onFire || rt.type !== T.DRYING_RACK) continue;
+          const cured = (rt.storage.rations || 0) + (rt.storage.smokedMeat || 0) + (rt.storage.smokedFish || 0);
+          if (cured < 2) continue;
+          const d = Math.abs(ref.x - this.x) + Math.abs(ref.y - this.y);
+          if (d < bestRD) { bestRD = d; bestRack = ref; }
+        }
+        if (bestRack) {
+          if (bestRD <= 1) {
+            const rst = world.grid[bestRack.y][bestRack.x].storage;
+            let room = this.freeCarrySpace();
+            const takeKey = (key) => {
+              if (room <= 0) return;
+              const take = Math.min(room, rst[key] || 0);
+              if (take > 0) {
+                rst[key] -= take;
+                this.inventory[key] = (this.inventory[key] || 0) + take;
+                room -= take;
+              }
+            };
+            takeKey('smokedMeat');
+            takeKey('smokedFish');
+            takeKey('rations');
+            rst.lastCheckedTick = world.tickCount;
+            this.action = 'Collecting cured food from rack';
+            this._didStationaryWork = true;
+            this.moveCooldown = haulCd;
+            return true;
+          }
+          if (this.moveAdjacentTo(world, bestRack.x, bestRack.y)) {
+            this.action = 'Heading to collect cured food';
+            return true;
+          }
+        }
+      }
+    }
+
+    // Priority 3: Debris / Clear-Zone upkeep, salvage, and cobble roads
+    if (world._clearTileCount > 0 && this.stepClearMarkedTile && this.stepClearMarkedTile(world, npcs, log)) {
+      return true;
+    }
+    if (((world.abandonedSites && world.abandonedSites.length > 0) || (world._derelictEstateCount || 0) > 0) &&
+        this.stepSalvagerDuty && this.stepSalvagerDuty(world, npcs, log)) {
+      return true;
+    }
+    if (this.tryPaveCobbleRoad && this.tryPaveCobbleRoad(world, npcs, log)) {
+      return true;
+    }
+
+    // Priority 4: Depot replenishment gathering (elevate stone quarrying above routine berry foraging!)
+    const alivePop = (world.stats && world.stats.alive) || 12;
+    const storedFood = world.getVillageStoredFood ? world.getVillageStoredFood() : ((world.stats && (world.stats.storedFood || 0)) || 0);
+    const storedWoodNow = world.getVillageStoredWood ? world.getVillageStoredWood() : ((world.stats && world.stats.storedWood) || 0);
+    if (isSlothful && storedFood >= alivePop && storedStoneEarly >= 8 && storedWoodNow >= 8) {
+      return false;
+    }
+    const foodTight = storedFood < Math.max(18, alivePop * 1.6);
+    if (foodTight && world.season !== 'Winter' && this.freeCarrySpace() >= 2) {
+      if (this.seekAndHarvest(world, T.BERRY_BUSH, 'Foraging berries for village depot', log, false, 18)) return true;
+    }
+    const stoneTarget = hasStoneSite ? 28 : 20;
+    if (storedStoneEarly < stoneTarget && this.freeCarrySpace() >= 2) {
+      if (this.tool === 'none' && storedStoneEarly < 16 && !this.hasTrait('pacifist') && this.tryCraftTool && this.tryCraftTool(world, log)) return true;
+      if (this.tool !== 'none' && this.seekAndHarvest(world, T.STONE_NODE, 'Quarrying stone for village depot', log, false)) return true;
+    }
+    const storedWood = world.getVillageStoredWood ? world.getVillageStoredWood() : ((world.stats && world.stats.storedWood) || 0);
+    if (storedWood < 18 && this.freeCarrySpace() >= 2) {
+      if (this.seekAndHarvest(world, T.TREE, 'Cutting timber for village depot', log, true)) return true;
+    }
+    if (storedFood < Math.max(24, alivePop * 2.5) && world.season !== 'Winter' && this.freeCarrySpace() >= 2) {
+      if (this.seekAndHarvest(world, T.BERRY_BUSH, 'Foraging berries for village depot', log, false, 18)) return true;
+    }
+    return false;
   }
   });
 })();

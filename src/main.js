@@ -1838,7 +1838,7 @@ window.Sim = window.Sim || {};
   }
 
   canvas.addEventListener('wheel', (e) => {
-    if (!App.world || App.inMainMenu) return;
+    if (!App.world || App.inMainMenu || e.target !== canvas) return;
     e.preventDefault();
     const pt = screenToWorld(e.clientX, e.clientY);
     if (!pt) return;
@@ -2468,6 +2468,7 @@ window.Sim = window.Sim || {};
   if (window.addEventListener) {
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if (App.cancelAllDraggableInteractions) App.cancelAllDraggableInteractions();
         if (Sim.UITips && Sim.UITips.isOpen && Sim.UITips.isOpen()) {
           Sim.UITips.hide();
           return;
@@ -2552,6 +2553,12 @@ window.Sim = window.Sim || {};
             Sim.Audio.toggleMute();
           }
         }
+        return;
+      }
+      if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'R' || e.key === 'r')) {
+        if (isEditableTarget(e.target)) return;
+        e.preventDefault();
+        if (App.resetAllWindows) App.resetAllWindows();
         return;
       }
       if (e.shiftKey && (e.key === 'L' || e.key === 'l')) {
@@ -2828,6 +2835,7 @@ window.Sim = window.Sim || {};
     syncLiveSpeedButtons();
     if (App.syncZoningToolbarUi) App.syncZoningToolbarUi();
     if (App.syncSurveyBannerUi) App.syncSurveyBannerUi();
+    if (App.clampAllDraggablePanels) App.clampAllDraggablePanels();
     updateHUD();
     renderInspector();
     renderRoster();
@@ -2910,6 +2918,9 @@ window.Sim = window.Sim || {};
           .catch(() => {});
       }
     }
+    if (App.cancelAllDraggableInteractions) App.cancelAllDraggableInteractions();
+    if (App.closeHelpPopover) App.closeHelpPopover();
+    if (Sim.UITips && Sim.UITips.hide) Sim.UITips.hide();
     if (App.closeCodexModal) App.closeCodexModal();
     if (App.closeNewWorldModal) App.closeNewWorldModal();
     if (App.closeVignetteModal) App.closeVignetteModal();

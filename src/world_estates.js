@@ -4833,6 +4833,156 @@ window.Sim = window.Sim || {};
       }
     }
     return totalPlaced;
+  },
+
+  // v3.0.0: Decoupled construction job queue (non-Masons commission, Commonfolk haul, Masons build)
+  registerConstructionJob(ownerNpc, project, log = null) {
+    if (!project || (ownerNpc && ownerNpc.isExiled)) return null;
+    if (!Array.isArray(this.constructionJobs)) this.constructionJobs = [];
+    for (let i = 0; i < this.constructionJobs.length; i++) {
+      const existing = this.constructionJobs[i];
+      if (!existing) continue;
+      if (existing === project ||
+          (existing.x0 === project.x0 && existing.y0 === project.y0 && existing.w === project.w && existing.h === project.h) ||
+          (ownerNpc && existing.ownerId === ownerNpc.id)) {
+        if (ownerNpc && !existing.ownerId) {
+          existing.ownerId = ownerNpc.id;
+          existing.ownerName = ownerNpc.name;
+        }
+        return existing;
+      }
+    }
+    project.jobId = project.jobId > 0 ? project.jobId : (this._nextConstructionJobId = (this._nextConstructionJobId || 1) + 1) - 1;
+    project.ownerId = ownerNpc ? ownerNpc.id : (project.ownerId || 0);
+    project.ownerName = ownerNpc ? ownerNpc.name : (project.ownerName || '');
+    project.stagedWood = Math.max(0, project.stagedWood | 0);
+    project.stagedStone = Math.max(0, project.stagedStone | 0);
+    project.stakedTick = project.stakedTick !== undefined ? project.stakedTick : this.tickCount;
+    project.lastProgressTick = project.lastProgressTick !== undefined ? project.lastProgressTick : this.tickCount;
+    this.constructionJobs.push(project);
+    if (this.ensureMasonAvailable) this.ensureMasonAvailable(this._npcsRef, log);
+    return project;
+  },
+
+  removeConstructionJob(projectOrId) {
+    if (!Array.isArray(this.constructionJobs) || !projectOrId) return false;
+    const isNum = typeof projectOrId === 'number';
+    for (let i = this.constructionJobs.length - 1; i >= 0; i--) {
+      const j = this.constructionJobs[i];
+      if (!j) { this.constructionJobs.splice(i, 1); continue; }
+      const match = isNum
+        ? (j.jobId === projectOrId)
+        : (j === projectOrId ||
+           (projectOrId.jobId > 0 && j.jobId === projectOrId.jobId) ||
+           (j.x0 === projectOrId.x0 && j.y0 === projectOrId.y0 && j.w === projectOrId.w && j.h === projectOrId.h));
+      if (match) {
+        this.constructionJobs.splice(i, 1);
+        return true;
+      }
+    }
+    return false;
+  },
+
+  pruneConstructionJobs(npcs = null) {
+    if (!Array.isArray(this.constructionJobs) || this.constructionJobs.length === 0) return;
+    const roster = npcs || this._npcsRef || [];
+    const T = Sim.CONFIG.TILES;
+    const tpd = (Sim.CONFIG && Sim.CONFIG.TICKS_PER_DAY) || 840;
+    const sameProj = (a, b) => Boolean(a && b && (a === b || (a.jobId > 0 && a.jobId === b.jobId) || (a.x0 === b.x0 && a.y0 === b.y0 && a.w === b.w && a.h === b.h)));
+    const seenOwner = Object.create(null);
+
+    for (let i = this.constructionJobs.length - 1; i >= 0; i--) {
+      const j = this.constructionJobs[i];
+      if (!j || !this.inBounds(j.x0, j.y0) || !this.inBounds(j.x0 + j.w - 1, j.y0 + j.h - 1)) {
+        this.constructionJobs.splice(i, 1);
+        continue;
+      }
+      // Already enclosed (non-repair)
+      const inTile = this.grid[j.y0 + 1] && this.grid[j.y0 + 1][j.x0 + 1];
+      if (!j.isRepair && !j.isAnnex && inTile && inTile.isIndoors && inTile.roomId > 0) {
+        this.constructionJobs.splice(i, 1);
+        continue;
+      }
+      // Owner already has a completed home (non-annex/non-repair)
+      const ow = (j.ownerId > 0 && roster[j.ownerId - 1]) ? roster[j.ownerId - 1] : null;
+      if (ow && ow.alive && !ow.isExiled && !ow.isOffMap && !j.isAnnex && !j.isRepair && ow.homeRoomId > 0) {
+        this.constructionJobs.splice(i, 1);
+        continue;
+      }
+      // Check if any living non-exiled NPC actively references this job as homeProject
+      let hasActiveRef = false;
+      if (roster.length > 0) {
+        for (let r = 0; r < roster.length; r++) {
+          const n = roster[r];
+          if (n && n.alive && !n.isExiled && !n.isOffMap && sameProj(n.homeProject, j)) {
+            if (!j.ownerId) { j.ownerId = n.id; j.ownerName = n.name; }
+            hasActiveRef = true;
+            break;
+          }
+        }
+      }
+      // Deduplicate by ownerId (keep only the job matching owner.homeProject when multiple exist, e.g., pre-hotfix autosaves)
+      let isDupForOwner = false;
+      if (j.ownerId > 0) {
+        if (seenOwner[j.ownerId]) {
+          isDupForOwner = true;
+        } else if (hasActiveRef || !ow || !ow.alive || ow.isExiled || ow.isOffMap || !ow.homeProject) {
+          if (hasActiveRef) seenOwner[j.ownerId] = 1;
+        } else {
+          // Owner points to a different homeProject -> this entry is an orphaned duplicate
+          isDupForOwner = true;
+        }
+      }
+      const idle = this.tickCount - (j.lastProgressTick !== undefined ? j.lastProgressTick : (j.stakedTick || this.tickCount));
+      let builtWalls = 0;
+      for (let py = j.y0; py < j.y0 + j.h; py++) {
+        for (let px = j.x0; px < j.x0 + j.w; px++) {
+          if (px !== j.x0 && px !== j.x0 + j.w - 1 && py !== j.y0 && py !== j.y0 + j.h - 1) continue;
+          const tp = this.grid[py][px].type;
+          if (tp === T.WOOD_WALL || tp === T.STONE_WALL || tp === T.ASHLAR_WALL || tp === T.HARDWOOD_WALL || Sim.isAnyDoorTile(tp)) {
+            builtWalls++;
+          }
+        }
+      }
+      const orphaned = (!hasActiveRef && roster.length > 0);
+      if (isDupForOwner || orphaned || (builtWalls === 0 && idle > tpd * 6) || (builtWalls > 0 && idle > tpd * 8)) {
+        if (builtWalls > 0 && this.registerAbandonedSite) {
+          this.registerAbandonedSite(j, j.ownerId || 0, 'stalled', roster);
+        }
+        this.constructionJobs.splice(i, 1);
+      }
+    }
+  },
+
+  countSiteRemainingMaterials(site, isCivic = false) {
+    const out = this._matNeedScratch || (this._matNeedScratch = { wood: 0, stone: 0 });
+    out.wood = 0;
+    out.stone = 0;
+    if (!site || !this.inBounds(site.x0, site.y0) || !this.inBounds(site.x0 + site.w - 1, site.y0 + site.h - 1)) return out;
+    const T = Sim.CONFIG.TILES;
+    const wantStone = isCivic ? (site !== this.boardingHallProject) : Boolean(site.useStone);
+    for (let py = site.y0; py < site.y0 + site.h; py++) {
+      for (let px = site.x0; px < site.x0 + site.w; px++) {
+        const onPerim = px === site.x0 || px === site.x0 + site.w - 1 || py === site.y0 || py === site.y0 + site.h - 1;
+        const tp = this.grid[py][px].type;
+        if (onPerim) {
+          const isDoorSpot = (px === site.doorX && py === site.doorY) || (site.doorX2 > 0 && px === site.doorX2 && py === site.doorY);
+          if (isDoorSpot) {
+            if (!Sim.isAnyDoorTile(tp)) out.wood++;
+          } else if (wantStone) {
+            if (tp !== T.STONE_WALL && tp !== T.ASHLAR_WALL && tp !== T.HARDWOOD_WALL && !Sim.isAnyDoorTile(tp)) out.stone++;
+          } else {
+            if (tp !== T.WOOD_WALL && tp !== T.STONE_WALL && tp !== T.ASHLAR_WALL && tp !== T.HARDWOOD_WALL && !Sim.isAnyDoorTile(tp)) out.wood++;
+          }
+        } else if (isCivic && tp !== T.STONE_FLOOR && tp !== T.WOOD_FLOOR && tp !== T.HALL_CARPET &&
+                   tp !== T.COUNCIL_DAIS && tp !== T.BALLOT_URN && tp !== T.MOOT_BENCH && tp !== T.STONE_BRAZIER &&
+                   tp !== T.HEARTH && tp !== T.LOFT_STAIRS && !this.grid[py][px].playerPropId) {
+          if (wantStone) out.stone++;
+          else out.wood++;
+        }
+      }
+    }
+    return out;
   }
   });
 })();

@@ -1645,6 +1645,7 @@ window.Sim = window.Sim || {};
         const voter = freePool[vi];
         if (voter === cand) continue;
         let vt = voter.getTrust ? voter.getTrust(cand.id) : 0;
+        if (Sim.getTraitCompatibilityDelta) vt += Sim.getTraitCompatibilityDelta(voter, cand) * 4.0;
         if (voter.isClanmateOf && voter.isClanmateOf(cand)) vt += 0.35;
         trustSum += vt;
       }
@@ -2744,7 +2745,8 @@ window.Sim = window.Sim || {};
             for (let b = 0; b < hostilePool.length; b++) {
               const p = hostilePool[b];
               if (p === f || p.clanId > 0) continue;
-              if (f.getTrust(p.id) >= 0.55 && p.getTrust(f.id) >= 0.55) {
+              const compatAdj = Sim.getTraitCompatibilityDelta ? Sim.getTraitCompatibilityDelta(f, p) * 2.0 : 0;
+              if (f.getTrust(p.id) + compatAdj >= 0.55 && p.getTrust(f.id) + compatAdj >= 0.55) {
                 mates.push(p);
               }
             }
@@ -2796,8 +2798,9 @@ window.Sim = window.Sim || {};
                 p.getStage() === 'Child' || p.clanId > 0) {
               continue;
             }
-            const mutual = (f.getTrust(p.id) >= 0.40 && p.getTrust(f.id) >= 0.40) ||
-              (f.partnerId === p.id && f.getTrust(p.id) >= 0.30 && p.getTrust(f.id) >= 0.30);
+            const compatAdj = Sim.getTraitCompatibilityDelta ? Sim.getTraitCompatibilityDelta(f, p) * 2.0 : 0;
+            const mutual = (f.getTrust(p.id) + compatAdj >= 0.40 && p.getTrust(f.id) + compatAdj >= 0.40) ||
+              (f.partnerId === p.id && f.getTrust(p.id) + compatAdj >= 0.30 && p.getTrust(f.id) + compatAdj >= 0.30);
             if (mutual) mates.push(p);
           }
           if (mates.length >= 1) {
@@ -2836,8 +2839,12 @@ window.Sim = window.Sim || {};
           if (capActive && (clanAdultCounts[clan.id] || 0) >= maxVoluntaryAdults) continue;
           const ts = this.getNpcTrustWithClan(n, clan.id, roster);
           if (ts.count === 0) continue;
-          if (ts.maxTrust >= 0.55 && ts.minTrust > -0.45) {
-            const sc = ts.maxTrust + ts.avgTrust * 0.5;
+          const clanLeader = this.getClanLeaderNpc ? this.getClanLeaderNpc(clan.id, roster) : null;
+          const compatBoost = (clanLeader && Sim.getTraitCompatibilityDelta)
+            ? Sim.getTraitCompatibilityDelta(n, clanLeader) * 2.0
+            : 0;
+          if (ts.maxTrust + compatBoost >= 0.55 && ts.minTrust + compatBoost > -0.45) {
+            const sc = ts.maxTrust + ts.avgTrust * 0.5 + compatBoost;
             if (sc > bestScore) {
               bestScore = sc;
               bestClan = clan;

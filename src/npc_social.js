@@ -1,6 +1,15 @@
 // src/npc_social.js — Courtship, Kinship, Childhood, Rumors, Leisure & Memorial Cairns
 (() => {
   const { DIRS_4, DIRS_8 } = Sim.NPCHelpers;
+  const _socialCompatBuf = {
+    frictionCount: 0,
+    affinityCount: 0,
+    trustDelta: 0,
+    frictionA: '',
+    frictionB: '',
+    affinityA: '',
+    affinityB: ''
+  };
   const MOOT_FORECOURT_OFFSETS = [
     [-2, 1], [2, 1], [-1, 1], [1, 1],
     [-2, 2], [2, 2], [-1, 2], [1, 2], [0, 2],
@@ -2277,6 +2286,42 @@
       const tr = this.getTrust(other.id);
       const sway = this.hasTrait('silver_tongued') ? 2.0 : 1.0;
 
+      // v3.1.0: Data-driven Trait Friction & Affinity compatibility matrix (throttled mutual trust drift)
+      if (Sim.evaluateTraitCompatibility &&
+          world.tickCount >= (this._traitCompatCdUntil || 0) &&
+          world.tickCount >= (other._traitCompatCdUntil || 0)) {
+        const compat = Sim.evaluateTraitCompatibility(this, other, _socialCompatBuf);
+        if (compat.frictionCount > 0) {
+          const fDelta = Math.max(-0.045, compat.trustDelta);
+          this.adjustTrust(other.id, fDelta);
+          other.adjustTrust(this.id, fDelta);
+          this._traitCompatCdUntil = world.tickCount + 240;
+          other._traitCompatCdUntil = world.tickCount + 240;
+          if (world.day >= 2 && tr < 0.08 && Math.random() < 0.45) {
+            this.say(`Your habits grate on my nerves, ${other.name}.`, 'thought', true, 'Trait friction eroded trust.');
+            other.say('Mind your own business.', 'thought', true);
+            this.startConvoLink(other, 30, 'danger');
+            return true;
+          }
+        } else if (compat.affinityCount > 0) {
+          const aDelta = Math.min(0.055, compat.trustDelta) * (sway > 1 ? 1.25 : 1.0);
+          this.adjustTrust(other.id, aDelta);
+          other.adjustTrust(this.id, aDelta);
+          this._traitCompatCdUntil = world.tickCount + 240;
+          other._traitCompatCdUntil = world.tickCount + 240;
+          if (tr >= -0.05 && Math.random() < 0.45) {
+            this.say(`Always glad to work alongside you, ${other.name}!`, 'social', true, 'Shared trait affinity boosted trust.');
+            other.say('Likewise, friend!', 'social', true);
+            if (this.adjustFun) this.adjustFun(2);
+            if (other.adjustFun) other.adjustFun(2);
+            if (this.adjustPsyche) this.adjustPsyche(2);
+            if (other.adjustPsyche) other.adjustPsyche(2);
+            this.startConvoLink(other, 36, 'social');
+            return true;
+          }
+        }
+      }
+
       // 1. Comforting a grieving neighbor or family member
       if (other.griefTimer > 0 && other.griefTargetName && tr >= 0) {
         this.say(`I miss ${other.griefTargetName} too, ${other.name}.`, 'social', true, 'Comforted a grieving peer.');
@@ -2290,8 +2335,8 @@
         return true;
       }
 
-      // 2. Grudge tension warning — Brawlers escalate bitter arguments into non-lethal fist/club fights (respecting 300-tick post-brawl truce)!
-      if (tr < -0.35 && this.hasTrait('brawler') && !this.hasTrait('pacifist') && other.getStage() !== 'Child' &&
+      // 2. Grudge tension warning — Brawlers escalate bitter arguments into non-lethal fist/club fights (respecting Day 2+ & 300-tick post-brawl truce)!
+      if (world.day >= 2 && tr < -0.35 && this.hasTrait('brawler') && !this.hasTrait('pacifist') && other.getStage() !== 'Child' &&
           this.hp >= 55 && other.hp >= 42 && !other.isCondemned && !other.isYieldingState() &&
           !(world && world.isOnBrawlTruce && world.isOnBrawlTruce(this, other)) &&
           Math.random() < 0.45) {
@@ -3306,7 +3351,8 @@
       if (!fighter || fighter === this || fighter.id === this.id || fighter.isOffMapOrOut(world) || fighter.isImprisoned || fighter.combatTargetId <= 0) continue;
       if (fighter.onCd(Sim.CD.BRAWL_PACIFIED, world.tickCount)) continue;
       const d = Math.abs(fighter.x - this.x) + Math.abs(fighter.y - this.y);
-      if (d > 6) continue;
+      const scanRad = this.hasTrait('peacemaker') ? 9 : 6;
+      if (d > scanRad) continue;
       const foe = npcs[fighter.combatTargetId - 1];
       if (!foe || foe === this || foe.id === this.id || fighter.id === this.id || foe.isOffMapOrOut(world) || foe.isImprisoned || foe.isCondemned || fighter.isCondemned) continue;
       if (foe.onCd(Sim.CD.BRAWL_PACIFIED, world.tickCount)) continue;
@@ -3336,7 +3382,14 @@
       foe._lethalFightTargetId = 0;
       foe.setCd(Sim.CD.BRAWL_PACIFIED, world.tickCount + 180);
 
+      if (fighter.adjustTrust) fighter.adjustTrust(foe.id, 0.08);
+      if (foe.adjustTrust) foe.adjustTrust(fighter.id, 0.08);
+
       this.setCd(Sim.CD.PEACEMAKER_LOCK, world.tickCount + 120);
+      this._brawlsBroken = (this._brawlsBroken || 0) + 1;
+      if (this._brawlsBroken >= 2 && !this.hasTrait('peacemaker') && this.getStage() !== 'Child' && this.awakenTraumaTrait) {
+        this.awakenTraumaTrait('peacemaker', world, 'Earned a reputation as a peacemaker after breaking up repeated brawls', { triggerType: 'brawls_broken', count: this._brawlsBroken });
+      }
       if (Sim.Meta) Sim.Meta.discover('milestone_peacemaker_truce', { world });
 
       if (Sim.DVR && Sim.DVR.recordVignette) {
@@ -3782,7 +3835,8 @@
     const isMercifulReeve = cTitle === 'Reeve' && world.council && world.council.regime === 'Merciful Order';
     const hasDiplomatTrait = this.hasTrait('peacemaker') || this.hasTrait('silver_tongued');
     const isEligibleRole = this.calling === 'Hearth Priest' || isSteward || isMercifulReeve;
-    if (!hasDiplomatTrait || !isEligibleRole) return false;
+    const canMediate = this.hasTrait('peacemaker') || (hasDiplomatTrait && isEligibleRole);
+    if (!canMediate) return false;
 
     const holdingMed = this._errandDomain === 'feud_mediation' && world.tickCount < (this._errandUntil || 0);
     if (!holdingMed && world.tickCount < (this._mediateCooldownUntil || 0)) return false;
@@ -3835,6 +3889,10 @@
       world.coolEstateFeudPair(targetPair.ea, targetPair.eb, 'mediated', this, npcs, log);
       this.clearWorkErrand('feud_mediation');
       this._mediateCooldownUntil = world.tickCount + (Sim.CONFIG.TICKS_PER_DAY || 840);
+      this._brawlsBroken = (this._brawlsBroken || 0) + 1;
+      if (this._brawlsBroken >= 2 && !this.hasTrait('peacemaker') && this.getStage() !== 'Child' && this.awakenTraumaTrait) {
+        this.awakenTraumaTrait('peacemaker', world, 'Earned a reputation as a peacemaker after mediating feuds', { triggerType: 'feud_mediated', count: this._brawlsBroken });
+      }
       this.action = 'Mediated neighbor turf feud!';
       this._didStationaryWork = true;
       this.say('Enough bitter feuding—shake hands across the boundary line!', 'social', true, 'Mediated a neighbor turf feud!');
@@ -3866,7 +3924,10 @@
       return false;
     }
     const tavernRoundActive = Boolean(world.playerDecrees && world.tickCount < (world.playerDecrees.tavernRoundUntil || 0));
-    if (!tavernRoundActive && (world.hour < 17.5 || world.hour >= 23.0)) {
+    const tavernOpenHour = this.hasTrait('night_owl')
+      ? (world.hour >= 17.5 || world.hour < 2.0)
+      : (world.hour >= 17.5 && world.hour < 23.0);
+    if (!tavernRoundActive && !tavernOpenHour) {
       if (this._actLockDomain === 'tavern' && this.clearActivityLock) this.clearActivityLock('tavern');
       return false;
     }
@@ -3898,6 +3959,10 @@
     const curPatrons = world.countTavernPatrons ? world.countTavernPatrons(npcs) : 0;
 
     if (!inside && !committedVisit) {
+      if (this.hasTrait('recluse') && curPatrons >= 2) {
+        this._tavernCooldownUntil = world.tickCount + 90;
+        return false;
+      }
       const cap = hasAle ? 10 : 4;
       if (curPatrons >= cap) {
         this._tavernCooldownUntil = world.tickCount + 85;
@@ -5139,10 +5204,13 @@
     if (!t || t.onFire) return false;
     if (world.isTileUnlocked && !world.isTileUnlocked(prop.x0, prop.y0)) return false;
     const hr = world.hour;
+    const isNightOwl = this.hasTrait && this.hasTrait('night_owl');
     if (t.isIndoors) {
-      return hr >= 8.0 && hr <= 22.5;
+      return isNightOwl ? (hr >= 8.0 || hr < 2.0) : (hr >= 8.0 && hr <= 22.5);
     }
-    return hr >= 8.0 && hr <= 21.0 && world.weather !== 'Snow' && world.weather !== 'Rain';
+    const isLit = world.getLightLevelAt ? (world.getLightLevelAt(prop.x0, prop.y0) > 0) : false;
+    const nightOk = isNightOwl && isLit && (hr >= 21.0 || hr < 2.0);
+    return ((hr >= 8.0 && hr <= 21.0) || nightOk) && world.weather !== 'Snow' && world.weather !== 'Rain';
   },
 
   startEntertainmentSession(world, prop, mode, actorX, actorY, npcs = null) {
@@ -5770,6 +5838,23 @@
 
       if (curFun >= 74 && !hasPerformer && !hasDiceActive && !(kind === 'archery' && isPrimaryShooter)) {
         continue;
+      }
+
+      // v3.1.0: Recluses avoid crowded fun props, active performances, and lively dice games
+      if (isRecluse) {
+        if (hasPerformer || hasDiceActive) continue;
+        if (npcs) {
+          let nearbyPeers = 0;
+          for (let nj = 0; nj < npcs.length; nj++) {
+            const o = npcs[nj];
+            if (!o || o === this || !o.alive || o.isOffMap || o.isSleeping) continue;
+            if (Math.abs(o.x - pcx) + Math.abs(o.y - pcy) <= 3) {
+              nearbyPeers++;
+              if (nearbyPeers >= 2) break;
+            }
+          }
+          if (nearbyPeers >= 2) continue;
+        }
       }
 
       let score = p.funAura || (kind === 'bard' ? 12 : (kind === 'dice' ? 8 : 6));

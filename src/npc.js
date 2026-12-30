@@ -1,5 +1,5 @@
 window.Sim = window.Sim || {};
-Sim.BUILD_VERSION = 'v2.9.6h';
+Sim.BUILD_VERSION = 'v3.1.1';
 
 // v2.8.10: Module-level frozen bark pools (zero hot-loop allocations, zero Math.random())
 const NPC_BARKS_COLD = Object.freeze([
@@ -320,6 +320,19 @@ Sim.NPC = class NPC {
     this._prevFunPropKind = '';
     this._entWaitTicks = 0;
     this._entDicePartnerId = 0;
+    this._masonJobId = 0;
+    this._masonJobUntil = 0;
+    this._cfHaulDomain = '';
+    this._cfHaulMat = '';
+    this._cfHaulTargetX = -1;
+    this._cfHaulTargetY = -1;
+    this._cfHaulSiteKey = '';
+    this._cfHaulUntil = 0;
+    this._exileShelterCdUntil = 0;
+    this._exileCampUntil = 0;
+    this._exileCampCooldownUntil = 0;
+    this._exileCampX = -1;
+    this._exileCampY = -1;
     this.syndicateDebt = 0;
     this._intimidatedUntil = 0;
     this._intimidatedBySocietyId = 0;
@@ -394,6 +407,8 @@ Sim.NPC = class NPC {
     this.stunTimer = 0;
     this._lethalFightTargetId = 0;
     this.washedBloodTimer = 0;
+    this.washedBloodCaseId = 0;
+    this.washedBloodVictimId = 0;
     this.sootHandsTimer = 0;
     this.snuffedLampTimer = 0;
     this._killedByArson = false;
@@ -403,8 +418,15 @@ Sim.NPC = class NPC {
     this.patrolTarget = null;
     this._specialCd = 40 + (id % 35);
     this._winterStarvedFlag = false;
+    this._winterColdFlag = false;
     this._traumaCombatDone = false;
     this._traumaFireDone = false;
+    this._traumaHomeFireDone = false;
+    this._brawlWins = 0;
+    this._brawlsBroken = 0;
+    this._traitCompatCdUntil = 0;
+    this._crimeDeferUntil = 0;
+    this._morgueSlabRetryUntil = 0;
     this._exileLogCd = 0;
     this._benchPropId = 0;
     this._benchX = -1;
@@ -617,6 +639,10 @@ Sim.NPC = class NPC {
 
     // Forensics, Premeditated Murder, Suspicion & Salem Tribunal State
     this.bloodiedTimer = 0;
+    this.bloodiedCaseId = 0;
+    this.bloodiedVictimId = 0;
+    this.lastSawBloodiedCaseId = 0;
+    this.lastSawBloodiedVictimId = 0;
     this.murderCooldown = 250 + Math.floor(Math.random() * 310);
     this.investigatingTimer = 0;
     this.isExiled = false;
@@ -836,7 +862,8 @@ Sim.NPC = class NPC {
   addTrait(id, world = null, journalMsg = null) {
     if (!id || !Sim.TRAITS || !Sim.TRAITS[id]) return false;
     if (this.traitSet[id]) return false;
-    if (this.traits.length >= 4) return false;
+    const maxTraits = (Sim.MAX_TRAITS && Sim.MAX_TRAITS > 0) ? Sim.MAX_TRAITS : 4;
+    if (this.traits.length >= maxTraits) return false;
     if (Sim.areTraitsCompatible && !Sim.areTraitsCompatible(this.traits, id)) return false;
 
     this.traits.push(id);
@@ -2073,7 +2100,7 @@ Sim.NPC = class NPC {
   canFinishYieldingOpponent(enemy) {
     if (!enemy) return false;
     if (enemy.isCondemned) return true;
-    if (this.hasTrait('bloodthirsty') || this.hasTrait('cold_blooded')) return true;
+    if (this.hasTrait('bloodthirsty')) return true;
     if (this.vendettaTargetId > 0 && this.vendettaTargetId === enemy.id) return true;
     return false;
   }
@@ -2814,9 +2841,14 @@ Sim.NPC = class NPC {
     if (!force && this.bubble && this.bubble.priority) return;
     if (!force && this.thoughtCooldown > 0) return;
 
+    const cleanText = Sim.sanitizeSpeechText
+      ? Sim.sanitizeSpeechText(text, 78)
+      : (typeof text === 'string' ? text.trim() : '');
+    if (!cleanText) return;
+
     const duration = force ? 210 : 155;
     this.bubble = {
-      text,
+      text: cleanText,
       tone,
       frames: duration,
       priority: force,
@@ -2824,7 +2856,7 @@ Sim.NPC = class NPC {
     };
     this.thoughtCooldown = force ? 22 : (45 + Math.floor(Math.random() * 55));
     if (this._world) {
-      this._world.recordBubble(statKey || text);
+      this._world.recordBubble(statKey || cleanText);
     }
   }
 
@@ -2892,11 +2924,14 @@ Sim.NPC = class NPC {
           if (other.bloodiedTimer > 0 && d <= 6) {
             this.lastSawBloodiedId = other.id;
             this.lastSawBloodiedTick = world.tickCount;
+            this.lastSawBloodiedCaseId = other.bloodiedCaseId || 0;
+            this.lastSawBloodiedVictimId = other.bloodiedVictimId || 0;
             this.adjustTrust(other.id, -0.18);
-            // v1.0.1: Only attach bloodied clue to recent active murder cases (prevents pinning older cold-case victims onto fresh blood!)
+            // v3.0.1: Only attach bloodied_cloak anchor to the matching murder caseId/victimId
             for (let ci = 0; ci < world.activeCases.length; ci++) {
               const ac = world.activeCases[ci];
-              if (!ac.resolved && ac.crimeType !== 'arson' && (world.tickCount - ac.tickCreated) <= 650) {
+              if (!ac.resolved && ac.crimeType !== 'arson' && (world.tickCount - ac.tickCreated) <= 650 &&
+                  (!world.matchesBloodEvidenceForCase || world.matchesBloodEvidenceForCase(other, ac, 'bloodied'))) {
                 this.addSuspicion(ac.id, other.id, 0.58, 'bloodied_cloak');
               }
             }
@@ -2908,11 +2943,18 @@ Sim.NPC = class NPC {
             other.washedBloodTimer = Math.max(0, other.washedBloodTimer - 75);
             this.lastSawBloodiedId = other.id;
             this.lastSawBloodiedTick = world.tickCount;
+            this.lastSawBloodiedCaseId = other.washedBloodCaseId || 0;
+            this.lastSawBloodiedVictimId = other.washedBloodVictimId || 0;
             for (let ci = 0; ci < world.activeCases.length; ci++) {
               const ac = world.activeCases[ci];
-              if (!ac.resolved && ac.crimeType !== 'arson' && (world.tickCount - ac.tickCreated) <= 950) {
+              if (!ac.resolved && ac.crimeType !== 'arson' && (world.tickCount - ac.tickCreated) <= 950 &&
+                  (!world.matchesBloodEvidenceForCase || world.matchesBloodEvidenceForCase(other, ac, 'washed'))) {
                 this.addSuspicion(ac.id, other.id, 0.56, 'washed_blood_cuffs');
               }
+            }
+            if (other.washedBloodTimer <= 0) {
+              other.washedBloodCaseId = 0;
+              other.washedBloodVictimId = 0;
             }
             if (this.thoughtCooldown <= 0) {
               this.say(`River water didn't hide the blood on your cuffs, ${other.name}!`, 'danger', true, 'Spotted washed blood residue!');
@@ -3025,7 +3067,13 @@ Sim.NPC = class NPC {
     if (this.murderCooldown > 0) this.murderCooldown--;
     if (this.investigatingTimer > 0) this.investigatingTimer--;
     if (this._specialCd > 0) this._specialCd--;
-    if (this.washedBloodTimer > 0) this.washedBloodTimer--;
+    if (this.washedBloodTimer > 0) {
+      this.washedBloodTimer--;
+      if (this.washedBloodTimer <= 0) {
+        this.washedBloodCaseId = 0;
+        this.washedBloodVictimId = 0;
+      }
+    }
     if (this.sootHandsTimer > 0) {
       const wetHands = !world.grid[this.y][this.x].isIndoors && (world.weather === 'Rain' || world.weather === 'Snow');
       this.sootHandsTimer = Math.max(0, this.sootHandsTimer - (wetHands ? 2.2 : 1.0));
@@ -3140,6 +3188,10 @@ Sim.NPC = class NPC {
     if (this.bloodiedTimer > 0) {
       const wetOutdoors = !hereTile.isIndoors && (world.weather === 'Rain' || world.weather === 'Snow');
       this.bloodiedTimer = Math.max(0, this.bloodiedTimer - (wetOutdoors ? 2.4 : 1.0));
+      if (this.bloodiedTimer <= 0) {
+        this.bloodiedCaseId = 0;
+        this.bloodiedVictimId = 0;
+      }
     }
 
     if (this.yieldTimer > 0) {
@@ -3410,13 +3462,27 @@ Sim.NPC = class NPC {
       this.tryEvaluateEurekaAwakening(world, npcs, log);
     }
 
-    // Trauma check: surviving < 8 winter starvation awakens Doomsayer or Covetous!
-    if (world.season === 'Winter' && this.hunger > 0 && this.hunger < 8) {
+    // Trauma check: surviving winter starvation (<12) awakens Hoarder, Doomsayer, or Covetous!
+    if (world.season === 'Winter' && this.hunger > 0 && this.hunger < 12) {
       this._winterStarvedFlag = true;
     } else if (this._winterStarvedFlag && this.hunger >= 36 && stage !== 'Child') {
       this._winterStarvedFlag = false;
-      const pick = Math.random() < 0.5 ? 'doomsayer' : 'covetous';
-      this.awakenTraumaTrait(pick, world, 'Survived near-fatal winter starvation');
+      const rSt = Math.random();
+      const pick = rSt < 0.45 ? 'hoarder' : (rSt < 0.75 ? 'doomsayer' : 'covetous');
+      if (!this.awakenTraumaTrait(pick, world, 'Survived near-fatal winter starvation', { triggerType: 'winter_starvation' })) {
+        const fb = pick === 'hoarder' ? 'stoic' : 'hoarder';
+        this.awakenTraumaTrait(fb, world, 'Survived near-fatal winter starvation', { triggerType: 'winter_starvation' });
+      }
+    }
+    // Trauma check: surviving severe winter cold (<15 warmth) awakens Frostborn or Hoarder!
+    if (world.season === 'Winter' && this.warmth > 0 && this.warmth < 15) {
+      this._winterColdFlag = true;
+    } else if (this._winterColdFlag && this.warmth >= 55 && stage !== 'Child') {
+      this._winterColdFlag = false;
+      const pick = Math.random() < 0.62 ? 'frostborn' : 'hoarder';
+      if (!this.awakenTraumaTrait(pick, world, 'Endured a brutal winter freeze', { triggerType: 'winter_cold' })) {
+        this.awakenTraumaTrait(pick === 'frostborn' ? 'hoarder' : 'frostborn', world, 'Endured a brutal winter freeze', { triggerType: 'winter_cold' });
+      }
     }
 
     const curTile = world.grid[this.y][this.x];
@@ -3486,8 +3552,19 @@ Sim.NPC = class NPC {
       if (!this._traumaFireDone && curTile.onFire && this.hp > 0 && this.hp < 58 && stage !== 'Child') {
         this._traumaFireDone = true;
         this.addBattleScar(3);
-        if (Math.random() < 0.24) {
-          this.awakenTraumaTrait('pyromaniac', world, 'Fascinated by flame after surviving wildfire burns');
+        const rFire = Math.random();
+        if (rFire < 0.14) {
+          if (!this.awakenTraumaTrait('pyromaniac', world, 'Fascinated by flame after surviving wildfire burns', { triggerType: 'fire_burn' })) {
+            this.awakenTraumaTrait('stoic', world, 'Hardened by surviving fire burns', { triggerType: 'fire_burn' });
+          }
+        } else if (rFire < 0.57) {
+          if (!this.awakenTraumaTrait('stoic', world, 'Hardened by surviving fire burns', { triggerType: 'fire_burn' })) {
+            this.awakenTraumaTrait('caretaker', world, 'Resolved to protect neighbors after surviving fire burns', { triggerType: 'fire_burn' });
+          }
+        } else {
+          if (!this.awakenTraumaTrait('caretaker', world, 'Resolved to protect neighbors after surviving fire burns', { triggerType: 'fire_burn' })) {
+            this.awakenTraumaTrait('stoic', world, 'Hardened by surviving fire burns', { triggerType: 'fire_burn' });
+          }
         }
       }
       this.action = 'Fleeing Fire!';
@@ -3918,9 +3995,9 @@ Sim.NPC = class NPC {
       if (this.stepActiveEntertainmentSession(world, npcs, log)) return;
     }
 
-    // -0.5. v1.1.9 + v1.3.0 + v2.9.4 Town-Wide Alert Reactions ("Exile Spotted!") — armed defenders & starving villagers never shelter!
+    // -0.5. v1.1.9 + v1.3.0 + v2.9.4 + v3.0.0 Town-Wide Alert Reactions ("Exile Spotted!") — armed defenders & hungry/cold villagers never stay trapped!
     if (world.tickCount < (this._exileShelterUntil || 0)) {
-      if (this.hunger < 15 || this.calling === 'Watchman' || this.combatTargetId > 0 || this.tool === 'iron_blade') {
+      if (this.hunger < 22 || this.warmth < 20 || this.calling === 'Watchman' || this.combatTargetId > 0 || this.tool === 'iron_blade') {
         this._exileShelterUntil = 0;
       } else if (this.stepShelterFromExileAlert && this.stepShelterFromExileAlert(world)) {
         return;
@@ -3958,7 +4035,12 @@ Sim.NPC = class NPC {
     }
 
     // 0a2. Peacemaker Intervention: break up nearby non-lethal brawls!
-    if (stage !== 'Child' && (this.hasTrait('peacemaker') || this.calling === 'Hearth Priest')) {
+    if (stage !== 'Child' && (
+          this.hasTrait('peacemaker') ||
+          this.calling === 'Hearth Priest' ||
+          this.calling === 'Watchman' ||
+          (!this.hasTrait('brawler') && !this.hasTrait('bloodthirsty') && this.dna && this.dna.empathy >= 0.72)
+        )) {
       if (this.tryPeacemakerIntervene(world, npcs, log)) return;
     }
 
@@ -4854,7 +4936,7 @@ Sim.NPC = class NPC {
     if ((stage === 'Adult' || (stage === 'Elder' && Boolean(this.geniusRole))) && !sit.hasHome && !this.isCommonfolk && !this.isExiled && !urgentHomelessCustody &&
         this.calling && this.calling !== 'Villager' && this.calling !== 'Youth' && this.calling !== 'Drifter') {
       if (this.homeProject && this.workOnHomeProject(world, npcs, log)) return;
-      if (this.homePlanCooldown <= 0) {
+      if (!this.homeProject && this.homePlanCooldown <= 0) {
         if (this.tryClaimEmptyHome(world, npcs, log)) return;
         const campAnchor = this.findNearestReachableTile(world, T.HEARTH, 18, (t) => t.fuel > 0 || t.temp >= 20) ||
                            this.findNearestReachableTile(world, T.CAMPFIRE, 18);
@@ -4917,6 +4999,21 @@ Sim.NPC = class NPC {
         (this.calling === 'Healer' && activeHealLock);
       if (this.calling !== 'Tavernkeep' && (inDayCallingShift || offHourSpecialistUrgent) &&
           this.stepCallingDuty(world, npcs, log)) {
+        return;
+      }
+    }
+
+    // 3i2. v3.0.0 Commonfolk On-Demand Labor & Hauling Pool (survival needs already handled above!)
+    if (this.isCommonfolk && this.calling === 'Villager' && stage !== 'Child' &&
+        !this.isExiled && !this.isImprisoned && !sit.dangerNearby &&
+        world.hour >= 5.5 && world.hour < 18.5 && !this.warmingUpIndoors &&
+        !(this.shouldStaySheltered && this.shouldStaySheltered(world))) {
+      if (this.homeRoomId <= 0 && (!world.boardingHalls || world.boardingHalls.length === 0) &&
+          !world.boardingHallProject && this.tryBuildOrJoinBoardingHall &&
+          this.tryBuildOrJoinBoardingHall(world, npcs, log)) {
+        return;
+      }
+      if (this.stepCommonfolkLaborPool && this.stepCommonfolkLaborPool(world, npcs, log)) {
         return;
       }
     }
@@ -5264,14 +5361,11 @@ Sim.NPC = class NPC {
     if (stage === 'Adult' && !sit.hasHome && this.isCommonfolk && this.tryBuildOrJoinBoardingHall) {
       if (this.tryBuildOrJoinBoardingHall(world, npcs, log)) return;
     }
-    if (stage === 'Adult' && !sit.hasHome && !this.isCommonfolk && this.homePlanCooldown <= 0) {
+    if (stage === 'Adult' && !sit.hasHome && !this.isCommonfolk && !this.homeProject && this.homePlanCooldown <= 0) {
       if (!this.isExiled && this.tryClaimEmptyHome(world, npcs, log)) return;
       if (this.isExiled) {
-        // Exiles may only build a solitary hermit shelter >= 22 tiles away from the village!
-        if (world.minDistToClanTown(this.x, this.y, npcs) >= 22 && (world.season === 'Autumn' || world.season === 'Winter' || this.dna.industriousness > 0.55)) {
-          this.planHomeProject(world, npcs, null, log);
-          if (this.homeProject && this.workOnHomeProject(world, npcs, log)) return;
-        }
+        // v3.0.0: Exiles use bounded temporary camps with duration, rebuild cooldown & >=22-tile town-boundary exclusion
+        if (this.stepExileTemporaryShelter && this.stepExileTemporaryShelter(world, npcs, log)) return;
       } else if (this.calling !== 'Drifter' || world.season === 'Autumn' || world.season === 'Winter') {
         const campAnchor = this.findNearestReachableTile(world, T.HEARTH, 18, (t) => t.fuel > 0 || t.temp >= 20) ||
                            this.findNearestReachableTile(world, T.CAMPFIRE, 18);
@@ -6056,10 +6150,13 @@ Sim.NPC = class NPC {
       return this.stepTavernkeepDuty(world, npcs, log);
     }
 
-    // 4. MASON: construct Civic Stone Gaol, patch/re-seal cottages, pave cobble roads, upgrade walls, stockpile stone depot & dress stone!
+    // 4. MASON: construct commissioned homes, civic blueprints, patch/re-seal cottages, pave cobble roads, upgrade walls, stockpile stone depot & dress stone!
     if (role === 'Mason') {
       if (!this.hasTrait('pacifist') && this.tool === 'none' && this.tryCraftTool(world, log)) return true;
       if (this.tryEquipFromArmory && this.tryEquipFromArmory(world, npcs, log)) return true;
+      if (this.stepMasonConstructionDuty && this.stepMasonConstructionDuty(world, npcs, log)) {
+        return true;
+      }
       if (this.tryBuildCivicGaol && this.tryBuildCivicGaol(world, npcs, log)) {
         return true;
       }

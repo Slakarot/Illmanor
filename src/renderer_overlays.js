@@ -1711,24 +1711,27 @@ window.Sim = window.Sim || {};
 
       // Compact cached merchant speech pill on recent deal
       if (md.speechText && (w.tickCount || 0) < (md.speechUntilTick || 0) && App.showBubbles !== false) {
-        ctx.font = 'bold 7px sans-serif';
-        if (md._speechCachedText !== md.speechText || !md._speechBoxW) {
-          md._speechCachedText = md.speechText;
-          md._speechBoxW = Math.ceil(ctx.measureText(md.speechText).width) + 8;
+        const safeMerchText = Sim.sanitizeSpeechText ? Sim.sanitizeSpeechText(md.speechText, 64) : String(md.speechText);
+        if (safeMerchText) {
+          ctx.font = 'bold 7px sans-serif';
+          if (md._speechCachedText !== safeMerchText || !md._speechBoxW) {
+            md._speechCachedText = safeMerchText;
+            md._speechBoxW = Math.ceil(ctx.measureText(safeMerchText).width) + 8;
+          }
+          const bw = md._speechBoxW;
+          const bh = 12;
+          const bx = Math.round(cx - bw * 0.5);
+          const by = Math.round(cy - 22 - bob);
+          ctx.fillStyle = 'rgba(28, 25, 23, 0.90)';
+          ctx.fillRect(bx, by, bw, bh);
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 0.8;
+          ctx.strokeRect(bx, by, bw, bh);
+          ctx.fillStyle = '#fde68a';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(safeMerchText, cx, by + bh * 0.5 + 0.5);
         }
-        const bw = md._speechBoxW;
-        const bh = 12;
-        const bx = Math.round(cx - bw * 0.5);
-        const by = Math.round(cy - 22 - bob);
-        ctx.fillStyle = 'rgba(28, 25, 23, 0.90)';
-        ctx.fillRect(bx, by, bw, bh);
-        ctx.strokeStyle = '#f59e0b';
-        ctx.lineWidth = 0.8;
-        ctx.strokeRect(bx, by, bw, bh);
-        ctx.fillStyle = '#fde68a';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(md.speechText, cx, by + bh * 0.5 + 0.5);
       }
     }
   }

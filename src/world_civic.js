@@ -272,6 +272,13 @@ window.Sim = window.Sim || {};
     if (cp && cp !== ignoreProj) {
       if (hits(cp.x0, cp.y0, cp.x0 + cp.w - 1, cp.y0 + cp.h - 1, p)) return true;
     }
+    if (Array.isArray(this.constructionJobs)) {
+      for (let ji = 0; ji < this.constructionJobs.length; ji++) {
+        const j = this.constructionJobs[ji];
+        if (!j || j === ignoreProj || (ignoreProj && ignoreProj.jobId > 0 && j.jobId === ignoreProj.jobId)) continue;
+        if (hits(j.x0, j.y0, j.x0 + j.w - 1, j.y0 + j.h - 1, p)) return true;
+      }
+    }
 
     const roster = npcs || this._npcsRef;
     if (roster) {
@@ -1635,7 +1642,7 @@ window.Sim = window.Sim || {};
       const sl = this.cemetery.slots[i];
       if (!this.inBounds(sl.x, sl.y)) continue;
       const t = this.grid[sl.y][sl.x];
-      if (t.onFire || t.isIndoors) continue;
+      if (!t || t.frontierLocked || (this.isTileUnlocked && !this.isTileUnlocked(sl.x, sl.y)) || t.onFire || t.isIndoors) continue;
       if (t.type === T.GRASS || t.type === T.DIRT || t.type === T.ASH) {
         return { x: sl.x, y: sl.y };
       }
@@ -1663,7 +1670,7 @@ window.Sim = window.Sim || {};
         if (this.isTileInCemeteryZone(x, y, true)) continue;
         if (this.roadGrid && this.roadGrid[idx] > 0) continue;
         const t = this.grid[y][x];
-        if (t.isIndoors || t.onFire || (t.type !== T.GRASS && t.type !== T.DIRT)) continue;
+        if (!t || t.frontierLocked || (this.isTileUnlocked && !this.isTileUnlocked(x, y)) || t.isIndoors || t.onFire || (t.type !== T.GRASS && t.type !== T.DIRT)) continue;
 
         // Keep at least 2 Manhattan tiles clear of all doorways so family graves never rattle or block doors!
         let nearDoor = false;
@@ -1695,19 +1702,24 @@ window.Sim = window.Sim || {};
     this.updateClanCenters(roster);
     let best = null;
     let bestScore = -9999;
+    const ubO = this.unlockedBounds || { minX: 0, maxX: this.w - 1, minY: 0, maxY: this.h - 1 };
+    const oMinY = Math.max(2, (ubO.minY | 0) + 1);
+    const oMaxY = Math.min(this.h - 2, (ubO.maxY | 0) - 1);
+    const oMinX = Math.max(2, (ubO.minX | 0) + 1);
+    const oMaxX = Math.min(this.w - 2, (ubO.maxX | 0) - 1);
     for (let pass = 0; pass < 2 && !best; pass++) {
       const minTownDist = pass === 0 ? 8 : 5;
       const maxTownDist = pass === 0 ? 18 : 26;
-      for (let y = 2; y < this.h - 2; y += 2) {
+      for (let y = oMinY; y < oMaxY; y += 2) {
         const rOff = y * this.w;
-        for (let x = 2; x < this.w - 2; x += 2) {
+        for (let x = oMinX; x < oMaxX; x += 2) {
           if (pass === 0 && this.isSameRiverBank && !this.isSameRiverBank(actorX, actorY, x, y)) continue;
           const idx = rOff + x;
           if (this.isTileInCemeteryZone(x, y, true)) continue;
           if (this.lotEstateGrid && this.lotEstateGrid[idx] > 0) continue;
           if (this.roadGrid && this.roadGrid[idx] > 0) continue;
           const t = this.grid[y][x];
-          if (!t || t.isIndoors || t.onFire) continue;
+          if (!t || t.frontierLocked || (this.isTileUnlocked && !this.isTileUnlocked(x, y)) || t.isIndoors || t.onFire) continue;
           if (t.type !== T.GRASS && t.type !== T.DIRT && t.type !== T.ASH) continue;
           if (this.isTileInTavernZone && this.isTileInTavernZone(x, y, 2)) continue;
           if (this.isTileInMootHallZone && this.isTileInMootHallZone(x, y, 2, true)) continue;
@@ -1745,18 +1757,23 @@ window.Sim = window.Sim || {};
     let best = null;
     let bestScore = -9999;
 
+    const ubP = this.unlockedBounds || { minX: 0, maxX: this.w - 1, minY: 0, maxY: this.h - 1 };
+    const pMinY = Math.max(2, (ubP.minY | 0) + 1);
+    const pMaxY = Math.min(this.h - 2, (ubP.maxY | 0) - 1);
+    const pMinX = Math.max(2, (ubP.minX | 0) + 1);
+    const pMaxX = Math.min(this.w - 2, (ubP.maxX | 0) - 1);
     for (let pass = 0; pass < 2 && !best; pass++) {
       const minTownDist = pass === 0 ? 15 : 11;
-      for (let y = 2; y < this.h - 2; y += 2) {
+      for (let y = pMinY; y < pMaxY; y += 2) {
         const rOff = y * this.w;
-        for (let x = 2; x < this.w - 2; x += 2) {
+        for (let x = pMinX; x < pMaxX; x += 2) {
           if (pass === 0 && this.isSameRiverBank && !this.isSameRiverBank(actorX, actorY, x, y)) continue;
           const idx = rOff + x;
           if (this.isTileInCemeteryZone(x, y, true)) continue;
           if (this.lotEstateGrid && this.lotEstateGrid[idx] > 0) continue;
           if (this.roadGrid && this.roadGrid[idx] > 0) continue;
           const t = this.grid[y][x];
-          if (t.isIndoors || t.onFire) continue;
+          if (!t || t.frontierLocked || (this.isTileUnlocked && !this.isTileUnlocked(x, y)) || t.isIndoors || t.onFire) continue;
           if (t.type !== T.GRASS && t.type !== T.DIRT && t.type !== T.ASH) continue;
 
           const townD = this.minDistToClanTown(x, y, roster);

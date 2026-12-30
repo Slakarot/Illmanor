@@ -123,12 +123,12 @@ window.Sim = window.Sim || {};
     'zoningOrdinanceActive', 'zoningOrdinanceCooldownUntilDay', 'surveyMode',
     'mootQuenchFlasks',
     'smiteCooldownUntil', 'coinTossCooldownUntil', '_nextDroppedCoinId', '_activeDroppedCoinCount',
-    '_nextIndustrialWorkshopId', 'frontierPurchasedCount'
+    '_nextIndustrialWorkshopId', 'frontierPurchasedCount', '_nextConstructionJobId'
   ];
 
   const WORLD_STRUCTS = [
     'crimeScenes', 'activeCases', 'recentClosedCases', 'recentAutopsies', 'activeBlazes',
-    '_estateFireAlertTick', 'estateHistory', 'abandonedSites', 'civicSiteCooldowns', 'gaol', 'gaolProject', 'mootHall', 'mootHallProject',
+    '_estateFireAlertTick', 'estateHistory', 'abandonedSites', 'civicSiteCooldowns', 'constructionJobs', 'gaol', 'gaolProject', 'mootHall', 'mootHallProject',
     'townMootPoint', 'activeVoteSession', 'lastMootSummary', 'activeTribunalHearing',
     'tavern', 'tavernProject',
     'lastTavernVote', 'boardingHalls', 'boardingHallProject', 'cemetery', 'lastCemeteryVote',
@@ -354,6 +354,8 @@ window.Sim = window.Sim || {};
     if (world.estateHistory === undefined || world.estateHistory === null) world.estateHistory = Object.create(null);
     if (!Array.isArray(world.abandonedSites)) world.abandonedSites = [];
     if (!Array.isArray(world.civicSiteCooldowns)) world.civicSiteCooldowns = [];
+    if (!Array.isArray(world.constructionJobs)) world.constructionJobs = [];
+    world._nextConstructionJobId = wData._nextConstructionJobId ?? (world.constructionJobs.length + 1);
     world._nextAbandonedSiteId = wData._nextAbandonedSiteId ?? (world.abandonedSites.length + 1);
     world._inConnectivityPass = false;
     for (const hidStr in world.estateHistory) {
@@ -742,7 +744,43 @@ window.Sim = window.Sim || {};
       n._graduatedFromLoft = Boolean(nd._graduatedFromLoft ?? false);
       if (n.homeProject && typeof n.homeProject === 'object') {
         n.homeProject.lastProgressTick = n.homeProject.lastProgressTick ?? (world.tickCount || 0);
+        if (Array.isArray(world.constructionJobs)) {
+          for (let ji = 0; ji < world.constructionJobs.length; ji++) {
+            const cj = world.constructionJobs[ji];
+            if (cj && ((n.homeProject.jobId > 0 && cj.jobId === n.homeProject.jobId) ||
+                       (cj.x0 === n.homeProject.x0 && cj.y0 === n.homeProject.y0 && cj.w === n.homeProject.w && cj.h === n.homeProject.h))) {
+              n.homeProject = cj;
+              break;
+            }
+          }
+        }
       }
+      n._masonJobId = 0;
+      n._masonJobUntil = 0;
+      n._cfHaulDomain = '';
+      n._cfHaulMat = '';
+      n._cfHaulTargetX = -1;
+      n._cfHaulTargetY = -1;
+      n._cfHaulSiteKey = '';
+      n._cfHaulUntil = 0;
+      n._exileShelterCdUntil = nd._exileShelterCdUntil ?? 0;
+      n._exileCampUntil = nd._exileCampUntil ?? 0;
+      n._exileCampCooldownUntil = nd._exileCampCooldownUntil ?? 0;
+      n._exileCampX = nd._exileCampX ?? -1;
+      n._exileCampY = nd._exileCampY ?? -1;
+      n._brawlWins = nd._brawlWins ?? 0;
+      n._brawlsBroken = nd._brawlsBroken ?? 0;
+      n._winterColdFlag = Boolean(nd._winterColdFlag);
+      n._traumaHomeFireDone = Boolean(nd._traumaHomeFireDone);
+      n._traitCompatCdUntil = nd._traitCompatCdUntil ?? 0;
+      n._crimeDeferUntil = nd._crimeDeferUntil ?? 0;
+      n._morgueSlabRetryUntil = nd._morgueSlabRetryUntil ?? 0;
+      n.bloodiedCaseId = nd.bloodiedCaseId ?? 0;
+      n.bloodiedVictimId = nd.bloodiedVictimId ?? 0;
+      n.washedBloodCaseId = nd.washedBloodCaseId ?? 0;
+      n.washedBloodVictimId = nd.washedBloodVictimId ?? 0;
+      n.lastSawBloodiedCaseId = nd.lastSawBloodiedCaseId ?? 0;
+      n.lastSawBloodiedVictimId = nd.lastSawBloodiedVictimId ?? 0;
       n._fishShoalId = nd._fishShoalId ?? 0;
       n._fishCastTicks = nd._fishCastTicks ?? 0;
       n._fishCastX = nd._fishCastX ?? -1;
@@ -907,6 +945,7 @@ window.Sim = window.Sim || {};
     if (world.refreshDerelictEstateCount) world.refreshDerelictEstateCount();
     if (world.rebuildSeasonalDecorGrid) world.rebuildSeasonalDecorGrid();
     if (world.pruneOrphanedPlayerProps) world.pruneOrphanedPlayerProps(npcs);
+    if (world.pruneConstructionJobs) world.pruneConstructionJobs(npcs);
     // v2.9.3: Infer institutional memory on legacy saves that already have established Smithies or Apothecary desks
     if (world.establishedInstitutions) {
       const ei = world.establishedInstitutions;

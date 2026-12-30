@@ -488,7 +488,7 @@
     const tp = tile.type;
     if (tp.blocksMovement) return false;
     if (tp === T.CELL_DOOR && this.isImprisoned && !this._canTraverseCellDoor) return false;
-    return (tp.walkable || Boolean(tp.isDoor) || Boolean(tp.isBed)) &&
+    return (tp.walkable || Boolean(tp.isDoor) || Boolean(tp.isBed) || Boolean(tp.isLoftStairs)) &&
            !tile.onFire &&
            tp !== T.CAMPFIRE &&
            tp !== T.HEARTH &&
@@ -530,20 +530,15 @@
       return false;
     }
 
-    // v1.9.0a (?v=193): Keep Youth & ordinary non-lodger Main Cast adults out of Boarding Hall rooms!
+    // v3.0.1: Shared Boarding Hall doors allow residents/boarders & non-exiled adult visitors/workers
     if (src && !src.isIndoors && (dest.isIndoors || dest.type.isDoor)) {
       const destRm = dest.isIndoors ? dest.roomId : (dest.doorRoomId || dest.doorRoomIdB || 0);
       if (destRm > 0 && world.rooms && world.rooms[destRm - 1] && world.rooms[destRm - 1].isBoardingHallRoom) {
-        const act = this.action || '';
-        const allowBhEntry = this.isCommonfolk ||
-          Boolean(world.boardingHallProject && this.calling === 'Mason') ||
-          (this.getStage() !== 'Child' && (
-            this.calling === 'Watchman' || this.geniusRole === 'Sleuth' || this.calling === 'Gravetender' ||
-            this._activeIntentTag === 'douse_fire' || this.combatTargetId > 0 ||
-            (act && (act.indexOf('flame') >= 0 || act.indexOf('fire') >= 0 || act.indexOf('blaze') >= 0 ||
-                     act.indexOf('Investigat') >= 0 || act.indexOf('Pursuing') >= 0 ||
-                     act.indexOf('corpse') >= 0 || act.indexOf('autopsy') >= 0))
-          ));
+        const destEstId = world.rooms[destRm - 1].estateId || 0;
+        const isResident = this.isCommonfolk || this.homeRoomId === destRm ||
+          (destEstId > 0 && this.lodgingEstateId === destEstId);
+        const allowBhEntry = isResident ||
+          (this.getStage() !== 'Child' && !this.isExiled && !this.isImprisoned && !this.isCondemned);
         if (!allowBhEntry) return false;
       }
     }
@@ -1985,7 +1980,8 @@
       head++;
 
       const curTile = world.grid[cy][cx];
-      if (curTile.type === tileType && !curTile.onFire &&
+      if (!curTile.frontierLocked && (!world.isTileUnlocked || world.isTileUnlocked(cx, cy)) &&
+          curTile.type === tileType && !curTile.onFire &&
           (allowHighTemp || curTile.temp < 130) &&
           !this.isTargetBlacklisted(world, cx, cy) &&
           (!avoidTown || world.minDistToClanTown(cx, cy) >= 16) &&
@@ -2002,7 +1998,8 @@
         if (sg[idx] === stamp) continue;
 
         const t = world.grid[ny][nx];
-        if (!t.frontierLocked && t.type === tileType && !t.onFire &&
+        if (!t.frontierLocked && (!world.isTileUnlocked || world.isTileUnlocked(nx, ny)) &&
+            t.type === tileType && !t.onFire &&
             (allowHighTemp || t.temp < 130) &&
             !this.isTargetBlacklisted(world, nx, ny) &&
             (!avoidTown || world.minDistToClanTown(nx, ny) >= 16) &&
@@ -2032,6 +2029,7 @@
       // Never cut diagonally across wall corners or doors even when fleeing hazard!
       if (i >= 4 && !this.canStepBetween(world, this.x, this.y, nx, ny)) continue;
       const t = world.grid[ny][nx];
+      if (t.frontierLocked || (world.isTileUnlocked && !world.isTileUnlocked(nx, ny))) continue;
       if (world.isTileWalkable(t) && !t.onFire && t.temp < minTemp) {
         minTemp = t.temp;
         coolest = { x: nx, y: ny };

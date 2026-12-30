@@ -5327,6 +5327,15 @@ window.Sim = window.Sim || {};
         if (ambientCount > maxAmbient) continue;
       }
 
+      if (!b.boxW) {
+        const safeText = Sim.sanitizeSpeechText ? Sim.sanitizeSpeechText(b.text, 78) : (typeof b.text === 'string' ? b.text : '');
+        if (!safeText) {
+          npc.bubble = null;
+          continue;
+        }
+        b.text = safeText;
+      }
+
       const label = `${npc.name}: ${b.text}`;
       const padX = 7;
       if (!b.boxW) {
@@ -5336,14 +5345,15 @@ window.Sim = window.Sim || {};
       const alpha = Math.min(1, b.frames / 30);
       const cx = npc.rx * S + S / 2;
       const cy = npc.ry * S;
-      const boxW = b.boxW;
-      const boxH = 20;
-
-      const hasNameplate = (npc.id === App.selectedNpcId) || (App.world && App.world.isPinned && App.world.isPinned(npc.id));
       const camZ = App.camera;
       const vMinX = camZ ? camZ.x * S : 0;
       const vMaxX = camZ ? (camZ.x + camZ.w) * S : canvas.width;
       const vMinY = camZ ? camZ.y * S : 0;
+      const maxBoxW = Math.max(80, (vMaxX - vMinX) - 12);
+      const boxW = Math.min(b.boxW, maxBoxW);
+      const boxH = 20;
+
+      const hasNameplate = (npc.id === App.selectedNpcId) || (App.world && App.world.isPinned && App.world.isPinned(npc.id));
       const bx = Math.max(vMinX + 4, Math.min(vMaxX - boxW - 4, cx - boxW / 2));
       const by = Math.max(vMinY + 4, cy - boxH - (hasNameplate ? 25 : 7));
 
@@ -5356,7 +5366,16 @@ window.Sim = window.Sim || {};
       ctx.stroke();
 
       ctx.fillStyle = b.tone === 'danger' ? '#fecaca' : (b.tone === 'eureka' ? '#fde68a' : '#f1f5f9');
-      ctx.fillText(label, bx + padX, by + boxH / 2);
+      if (b.boxW > maxBoxW) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(bx + 2, by, boxW - 4, boxH);
+        ctx.clip();
+        ctx.fillText(label, bx + padX, by + boxH / 2);
+        ctx.restore();
+      } else {
+        ctx.fillText(label, bx + padX, by + boxH / 2);
+      }
       ctx.globalAlpha = 1.0;
     }
   }

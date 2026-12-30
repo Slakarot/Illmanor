@@ -1,6 +1,13 @@
 // src/npc_crime.js — Dark Urges, Murder, Arson, Theft, Combat, Forensics & Outcast Exile
 (() => {
   const { DIRS_4, DIRS_8 } = Sim.NPCHelpers;
+  const _crimeRiskBuf = {
+    witnesses: 0,
+    watchmen: 0,
+    inquisitors: 0,
+    totalRisk: 0,
+    closestWatchDist: 999
+  };
 
   const CRIME_BARKS_JAIL_HUNGRY = Object.freeze([
     'Guard! Any rations, or are we doing intermittent fasting?',
@@ -23,6 +30,14 @@
     'Not on my shift! Thief!!'
   ]);
   Object.assign(Sim.NPC.prototype, {
+
+  recordBrawlWin(world) {
+    this._brawlWins = (this._brawlWins || 0) + 1;
+    if (this._brawlWins >= 3 && !this.hasTrait('brawler') && !this.hasTrait('pacifist') &&
+        this.getStage() !== 'Child' && this.awakenTraumaTrait) {
+      this.awakenTraumaTrait('brawler', world, 'Hardened by winning repeated village brawls', { triggerType: 'brawl_wins', wins: this._brawlWins });
+    }
+  },
   getSuspicion(caseId, suspectId) {
     const table = this.suspicion[caseId];
     return table ? (table[suspectId] || 0) : 0;
@@ -507,6 +522,7 @@
         w.adjustTrust(this.id, -0.65);
         if (w.getStage() !== 'Child' && w.hp >= 30 && !w.hasTrait('pacifist') &&
             !(this.isYieldingState && this.isYieldingState()) &&
+            !(!this.isCondemned && !this.isExiled && this.fleeTarget) &&
             (isVictim || isClanmateOfVictim || w.calling === 'Watchman' || (victimId > 0 && w.getTrust(victimId) > 0.35) || guardsCamp)) {
           const wCanFight = w.shouldPersonallyConfront
             ? w.shouldPersonallyConfront(world, npcs, this, isHomeowner ? 'larder' : 'thief')
@@ -1320,8 +1336,21 @@
     const awayDy = enemy ? Math.sign(this.y - enemy.y) : Math.sign(this.y - anchorY);
     const dirX = (awayDx || (Math.random() < 0.5 ? -1 : 1));
     const dirY = (awayDy || (Math.random() < 0.5 ? -1 : 1));
-    const targetX = Math.max(2, Math.min(world.w - 3, this.x + dirX * 12));
-    const targetY = Math.max(2, Math.min(world.h - 3, this.y + dirY * 10));
+    let targetX;
+    let targetY;
+    if (this.isExiled && this.findNearestMapEdgeExit) {
+      const edge = this.findNearestMapEdgeExit(world);
+      targetX = edge.x;
+      targetY = edge.y;
+    } else {
+      const ub = world.unlockedBounds || { minX: 0, maxX: world.w - 1, minY: 0, maxY: world.h - 1 };
+      const minX = Math.max(2, (ub.minX | 0) + 2);
+      const maxX = Math.min(world.w - 3, (ub.maxX | 0) - 2);
+      const minY = Math.max(2, (ub.minY | 0) + 2);
+      const maxY = Math.min(world.h - 3, (ub.maxY | 0) - 2);
+      targetX = Math.max(minX, Math.min(maxX, this.x + dirX * 12));
+      targetY = Math.max(minY, Math.min(maxY, this.y + dirY * 10));
+    }
     this.fleeTarget = { x: targetX, y: targetY, ticks: 26 };
     this.homeX = targetX;
     this.homeY = targetY;
@@ -1420,6 +1449,8 @@
     }
     if (!isBloodless) {
       this.bloodiedTimer = o.bloodiedTicks || 420;
+      this.bloodiedCaseId = cs.id || 0;
+      this.bloodiedVictimId = victim ? (victim.id || 0) : 0;
     }
     if (killerId === this.id && this.vendettaTargetId === victim.id) {
       this.vendettaTargetId = 0;
@@ -2380,8 +2411,10 @@
 
     const canKillYielding = this.canFinishYieldingOpponent(enemy);
 
-    // v1.1.6: Strictly respect "Knocked down & yielding!" / low-HP surrender in all non-murderous skirmishes!
-    if (!canKillYielding && ((enemy.isYieldingState && enemy.isYieldingState()) || enemy.hp <= 10)) {
+    // v1.1.6 / v3.0.1: Strictly respect "Knocked down & yielding!" and "Fleeing into exile!" in non-Bloodthirsty / non-vendetta skirmishes!
+    const enemyYielding = Boolean((enemy.isYieldingState && enemy.isYieldingState()) || enemy.hp <= 10 || enemy.action === 'Knocked down & yielding!');
+    const enemyFleeing = Boolean(!enemy.isCondemned && !enemy.isExiled && (enemy.fleeTarget || enemy.action === 'Fleeing into exile!'));
+    if (!canKillYielding && (enemyYielding || enemyFleeing)) {
       if (enemy.hp <= 10 && (!enemy.isYieldingState || !enemy.isYieldingState())) {
         enemy.yieldTimer = 95;
         enemy.stunTimer = Math.max(enemy.stunTimer, 10);
@@ -2397,7 +2430,7 @@
       this.combatTimer = 0;
       this.isNonLethalBrawl = false;
       this._lethalFightTargetId = 0;
-      this.action = `Spared yielding ${enemy.name}`;
+      this.action = enemyYielding ? `Spared yielding ${enemy.name}` : `Let fleeing ${enemy.name} go`;
       this._didStationaryWork = true;
       this.moveCooldown = 4;
       return true;
@@ -2551,6 +2584,7 @@
         this._lethalFightTargetId = 0;
         this.setCd(Sim.CD.TAVERN_BRAWL, world.tickCount + 260);
         this.action = `Scuffled with ${enemy.name} at the Tavern`;
+        this.recordBrawlWin(world);
         this._didStationaryWork = true;
         this.moveCooldown = 5;
         return true;
@@ -2582,12 +2616,14 @@
         if (world && world.recordBrawlTruce) world.recordBrawlTruce(this, enemy, 300);
         this.haltAllNonLethalAttackersOnYield(world, npcs, enemy);
 
+        const wasBrawl = Boolean(this.isNonLethalBrawl);
         this.combatTargetId = 0;
         this.combatTimer = 0;
         this.isNonLethalBrawl = false;
         this._lethalFightTargetId = 0;
         this.action = `Knocked down ${enemy.name}`;
         this.say(`Stay down, ${enemy.name}!`, 'danger', true, 'Won a tavern/street brawl!');
+        if (wasBrawl) this.recordBrawlWin(world);
         this._didStationaryWork = true;
         this.moveCooldown = 4;
         return true;
@@ -2651,6 +2687,7 @@
         }
         this.action = `Won brawl against ${enemy.name}`;
         this.say(`Stay out of my face, ${enemy.name}!`, 'danger', true, 'Won a tavern/street brawl!');
+        this.recordBrawlWin(world);
         this._didStationaryWork = true;
         this.moveCooldown = 4;
         return true;
@@ -2708,7 +2745,11 @@
     const bank = this.findNearestWaterBank(world, 34);
     if (!bank) return false;
     if (bank.x === this.x && bank.y === this.y) {
+      this.washedBloodCaseId = this.bloodiedCaseId || 0;
+      this.washedBloodVictimId = this.bloodiedVictimId || 0;
       this.bloodiedTimer = 0;
+      this.bloodiedCaseId = 0;
+      this.bloodiedVictimId = 0;
       const meticulousScrub = this.calling === 'Gravetender' || this.hasTrait('cold_blooded');
       // v1.1.1: Damp blood-stained cuffs/boots persist longer on repeat serial killers (detectable by Inquisitor, Watchman, or Vengeful kin!)
       this.washedBloodTimer = meticulousScrub
@@ -2739,9 +2780,59 @@
       if (!w || w.isOffMapOrOut(wRef) || w.isImprisoned || w === this || w.id === victimId || w.isSleeping) continue;
       const d1 = Math.abs(w.x - tx) + Math.abs(w.y - ty);
       const d2 = Math.abs(w.x - this.x) + Math.abs(w.y - this.y);
-      if (d1 <= effRadius || d2 <= effRadius) count++;
+      const wBonus = w.calling === 'Watchman'
+        ? ((w.hasTrait && w.hasTrait('inquisitor')) ? 4 : 2)
+        : 0;
+      if (d1 <= effRadius + wBonus || d2 <= effRadius + wBonus) count++;
     }
     return count;
+  },
+
+  scanCrimeWitnessRisk(world, npcs, tx, ty, victimId = 0, baseWitnessRadius = 6, baseWatchRadius = 8, out = null) {
+    const res = out || { witnesses: 0, watchmen: 0, inquisitors: 0, totalRisk: 0, closestWatchDist: 999 };
+    res.witnesses = 0;
+    res.watchmen = 0;
+    res.inquisitors = 0;
+    res.totalRisk = 0;
+    res.closestWatchDist = 999;
+    if (!npcs) return res;
+    const wRef = world || this._world;
+    const isDark = Boolean(wRef && wRef.isNightDark && wRef.isNightDark());
+    const lit = Boolean(wRef && wRef.getLightLevelAt && wRef.getLightLevelAt(tx, ty) > 0);
+    const effWitRad = (isDark && !lit) ? Math.max(3, baseWitnessRadius - 1) : (lit ? baseWitnessRadius + 1 : baseWitnessRadius);
+
+    for (let i = 0; i < npcs.length; i++) {
+      const w = npcs[i];
+      if (!w || w === this || w.id === victimId || w.isOffMapOrOut(wRef) || w.isImprisoned || w.isSleeping) continue;
+      if (w.getStage && w.getStage() === 'Child') continue;
+      const d1 = Math.abs(w.x - tx) + Math.abs(w.y - ty);
+      const d2 = Math.abs(w.x - this.x) + Math.abs(w.y - this.y);
+      const d = d1 < d2 ? d1 : d2;
+
+      if (w.calling === 'Watchman') {
+        const isInq = Boolean(w.hasTrait && w.hasTrait('inquisitor'));
+        const wRad = baseWatchRadius + (isInq ? 4 : 0) + (lit ? 1 : 0);
+        if (d <= wRad && (d <= 3 || !wRef || !wRef.hasLineOfSight ||
+            wRef.hasLineOfSight(tx, ty, w.x, w.y) || wRef.hasLineOfSight(this.x, this.y, w.x, w.y))) {
+          res.watchmen++;
+          if (isInq) {
+            res.inquisitors++;
+            res.totalRisk += 3;
+          } else {
+            res.totalRisk += 2;
+          }
+          if (d < res.closestWatchDist) res.closestWatchDist = d;
+        }
+        continue;
+      }
+
+      if (baseWitnessRadius > 0 && d <= effWitRad && (d <= 2 || !wRef || !wRef.hasLineOfSight ||
+          wRef.hasLineOfSight(tx, ty, w.x, w.y) || wRef.hasLineOfSight(this.x, this.y, w.x, w.y))) {
+        res.witnesses++;
+        res.totalRisk += 1;
+      }
+    }
+    return res;
   },
 
   executeSecretMurder(world, npcs, target, motive, checkRadius, log, snappedLowPsyche = false, extraOpts = null) {
@@ -2966,8 +3057,19 @@
 
   tryBloodthirstyHunt(world, npcs, log) {
     if (this.isOffMapOrOut(world) || this.hasTrait('pacifist') || this.hasTrait('coward')) return false;
+    if (world.tickCount < (this._crimeDeferUntil || 0)) {
+      this._stalkingMurderActive = false;
+      return false;
+    }
     if (this.isBloodlustSated && this.isBloodlustSated(world)) {
       this._stalkingMurderActive = false;
+      return false;
+    }
+    const huntRisk = this.scanCrimeWitnessRisk(world, npcs, this.x, this.y, 0, 0, 8, _crimeRiskBuf);
+    if (huntRisk.watchmen > 0) {
+      this._stalkingMurderActive = false;
+      this._crimeDeferUntil = world.tickCount + (huntRisk.inquisitors > 0 ? 110 : 70);
+      this.murderCooldown = Math.max(this.murderCooldown || 0, 65);
       return false;
     }
     const isCoverOfDark = world.hour >= 19.5 || world.hour < 5.8 || world.weather === 'Snow' || world.weather === 'Rain';
@@ -3057,9 +3159,20 @@
 
   tryPremeditatedMurder(world, npcs, log) {
     if (this.isOffMapOrOut(world) || this.hasTrait('pacifist') || this.hasTrait('coward')) return false;
+    if (world.tickCount < (this._crimeDeferUntil || 0)) {
+      this._stalkingMurderActive = false;
+      return false;
+    }
     // v1.3.0 Rational Composure & v1.4.0 Duty Hardening: clean Geniuses & non-dark Watchmen/Wardens never snap into premeditated murder
     if (this.geniusRole && (!this.isBornCorruptGenius || !this.isBornCorruptGenius())) return false;
     if (this.isDutyHardenedNonSnapper && this.isDutyHardenedNonSnapper(world)) return false;
+    const pmRisk = this.scanCrimeWitnessRisk(world, npcs, this.x, this.y, 0, 0, 8, _crimeRiskBuf);
+    if (pmRisk.watchmen > 0) {
+      this._stalkingMurderActive = false;
+      this._crimeDeferUntil = world.tickCount + (pmRisk.inquisitors > 0 ? 110 : 70);
+      this.murderCooldown = Math.max(this.murderCooldown || 0, 65);
+      return false;
+    }
 
     const curPsyche = this.psyche !== undefined ? this.psyche : 80;
     const isSaneKiller = curPsyche >= 25;
@@ -3329,7 +3442,8 @@
 
         // Immediate concrete clues noticed by the discoverer (no omniscience, and ZERO blood-cloak guesses on poison deaths!)
         if (!isPoisonScene) {
-          if (this.lastSawBloodiedId > 0 && (world.tickCount - this.lastSawBloodiedTick) < 620) {
+          if (this.lastSawBloodiedId > 0 && (world.tickCount - this.lastSawBloodiedTick) < 620 &&
+              (!world.matchesObservedBloodForCase || world.matchesObservedBloodForCase(this, this.lastSawBloodiedId, c))) {
             this.addSuspicion(c.id, this.lastSawBloodiedId, 0.60, 'bloodied_cloak');
           }
           const isFreshDeath = (world.tickCount - cs.tickCreated) <= 320;
@@ -3341,9 +3455,12 @@
               const hasGravetenderAlibi = o.calling === 'Gravetender' &&
                 !(o.exposedDarkTraits && o.exposedDarkTraits.length > 0) &&
                 this.geniusRole !== 'Sleuth';
-              if (!hasGravetenderAlibi && o.bloodiedTimer > 0) {
+              if (!hasGravetenderAlibi && o.bloodiedTimer > 0 &&
+                  (!world.matchesBloodEvidenceForCase || world.matchesBloodEvidenceForCase(o, c, 'bloodied'))) {
                 this.addSuspicion(c.id, o.id, 0.68, 'bloodied_at_scene');
-              } else if (!hasGravetenderAlibi && (this.hasTrait('inquisitor') || this.calling === 'Watchman' || this.hasTrait('vengeful')) && o.washedBloodTimer > 0) {
+              } else if (!hasGravetenderAlibi && (this.hasTrait('inquisitor') || this.calling === 'Watchman' || this.hasTrait('vengeful')) &&
+                         o.washedBloodTimer > 0 &&
+                         (!world.matchesBloodEvidenceForCase || world.matchesBloodEvidenceForCase(o, c, 'washed'))) {
                 this.addSuspicion(c.id, o.id, 0.56, 'washed_blood_cuffs');
               } else if (o.combatTargetId > 0 || o.fleeTarget) {
                 this.addSuspicion(c.id, o.id, 0.42, 'spotted_near_crime_scene');
@@ -3846,9 +3963,12 @@
       const hasGravetenderBloodAlibi = s.calling === 'Gravetender' &&
         !(s.exposedDarkTraits && s.exposedDarkTraits.length > 0) &&
         this.geniusRole !== 'Sleuth';
-      if (!hasGravetenderBloodAlibi && (s.bloodiedTimer > 0 || (this.lastSawBloodiedId === s.id && (world.tickCount - this.lastSawBloodiedTick) < 620))) {
+      const matchBlood = (!world.matchesBloodEvidenceForCase || world.matchesBloodEvidenceForCase(s, targetCase, 'bloodied'));
+      const matchObsBlood = (!world.matchesObservedBloodForCase || world.matchesObservedBloodForCase(this, s.id, targetCase));
+      const matchWashed = (!world.matchesBloodEvidenceForCase || world.matchesBloodEvidenceForCase(s, targetCase, 'washed'));
+      if (!hasGravetenderBloodAlibi && (matchBlood || matchObsBlood)) {
         this.addSuspicion(targetCase.id, s.id, weaponMatched ? 0.74 : 0.62, 'bloodied_cloak');
-      } else if (!hasGravetenderBloodAlibi && spotsWashedCuffs && s.washedBloodTimer > 0) {
+      } else if (!hasGravetenderBloodAlibi && spotsWashedCuffs && matchWashed) {
         this.addSuspicion(targetCase.id, s.id, weaponMatched ? 0.72 : 0.58, 'washed_blood_cuffs');
       }
       if (snuffedClue) {
@@ -3866,6 +3986,7 @@
 
   tryCovetousPilfer(world, npcs, log) {
     if (this.isOffMapOrOut(world)) return false;
+    if (world.tickCount < (this._crimeDeferUntil || 0)) return false;
     const myHousing = this.getHousingTierInfo(world);
     // v1.1.0 / v2.9.1 Housing Envy: burglars & Covetous villagers prioritize renovated Tier 3/2 estates, then multi-room manors!
     let targetStore = null;
@@ -3913,11 +4034,19 @@
     }
     if (!targetStore) return false;
 
-    // v1.2.1 Fix #3: Flawed close-range thief caution (only checks immediate 2-3 tiles in direct sight, and greedy thieves occasionally gamble!)
-    // Allows Watchmen, lit-tile bystanders, and occupied-manor homeowners within 6-9 tiles to genuinely catch thieves red-handed!
+    // v1.2.1 + v3.1.0: Witness- & Watchman-aware thief caution (Inquisitor Watchmen deter at wider range!)
     const cautionRad = this.dna.caution > 0.68 ? 3 : 2;
-    const immediateSpotters = this.countImmediateThiefCautionWitnesses(world, npcs, targetStore.x, targetStore.y, cautionRad);
-    if (immediateSpotters > 0 && (this.dna.caution > 0.40 || Math.random() < 0.72)) return false;
+    const pilferRisk = this.scanCrimeWitnessRisk(world, npcs, targetStore.x, targetStore.y, 0, cautionRad + 2, 7, _crimeRiskBuf);
+    if (pilferRisk.watchmen > 0 ||
+        (pilferRisk.witnesses > 0 && (this.dna.caution > 0.30 || (world.hour >= 6 && world.hour < 19.5) || Math.random() < 0.80))) {
+      const deferTicks = pilferRisk.inquisitors > 0 ? 110 : (pilferRisk.watchmen > 0 ? 75 : 50);
+      this._crimeDeferUntil = world.tickCount + deferTicks;
+      this._specialCd = Math.max(this._specialCd || 0, Math.min(deferTicks, 90));
+      if (pilferRisk.watchmen > 0 && this.thoughtCooldown <= 0) {
+        this.say('Guard nearby... better wait for nightfall.', 'thought', false);
+      }
+      return false;
+    }
 
     const d = Math.abs(targetStore.x - this.x) + Math.abs(targetStore.y - this.y);
     if (d <= 4 && this.trySnuffLampBeforeCrime(world, npcs, targetStore.x, targetStore.y, 0)) {
@@ -4018,6 +4147,10 @@
 
   tryPyromaniacArson(world, npcs, log) {
     if (this.isOffMapOrOut(world)) return false;
+    if (world.tickCount < (this._crimeDeferUntil || 0)) {
+      this._arsonTarget = null;
+      return false;
+    }
     if (this.isBloodlustSated && this.isBloodlustSated(world)) {
       this._arsonTarget = null;
       return false;
@@ -4033,15 +4166,20 @@
       return false;
     }
 
-    // Watchman patrol deterrence within 8 tiles!
-    if (this.hasWatchmanNear(npcs, this.x, this.y, 8)) {
-      this.pyroUrge = Math.max(0.42, (this.pyroUrge || 0.85) - 0.25);
-      this._arsonTarget = null;
-      this._specialCd = 180;
-      this.action = 'Hiding flint from Guard patrol';
-      if (this.thoughtCooldown <= 0) {
-        this.say('Guard on patrol... hiding the flint for later.', 'thought', false);
+    // Watchman patrol deterrence (8 tiles standard, 12 tiles for Inquisitor Watchmen!) + witness check
+    const pyroSelfRisk = this.scanCrimeWitnessRisk(world, npcs, this.x, this.y, 0, 5, 8, _crimeRiskBuf);
+    if (pyroSelfRisk.watchmen > 0 || pyroSelfRisk.witnesses > 0) {
+      if (pyroSelfRisk.watchmen > 0) {
+        this.pyroUrge = Math.max(0.42, (this.pyroUrge || 0.85) - 0.25);
+        this.action = 'Hiding flint from Guard patrol';
+        if (this.thoughtCooldown <= 0) {
+          this.say('Guard on patrol... hiding the flint for later.', 'thought', false);
+        }
       }
+      this._arsonTarget = null;
+      const deferTicks = pyroSelfRisk.inquisitors > 0 ? 160 : 95;
+      this._crimeDeferUntil = world.tickCount + deferTicks;
+      this._specialCd = Math.max(this._specialCd || 0, pyroSelfRisk.inquisitors > 0 ? 180 : 120);
       return false;
     }
 
@@ -4060,10 +4198,11 @@
         const flammable = at.type === T.TREE || at.type === T.GRASS || at.type === T.BERRY_BUSH ||
                           at.type === T.DRYING_RACK || at.type === T.WOOD_CRATE ||
                           (at.type === T.WOOD_WALL && world.wallBordersIndoorRoom(ax, ay) !== this.homeRoomId);
-        if (!at.isIndoors && !at.onFire && at.moisture <= 0.58 && flammable &&
-            !this.hasWatchmanNear(npcs, ax, ay, 8) &&
-            this.countWitnessesNear(npcs, ax, ay, 0, 6) === 0) {
-          spot = this._arsonTarget;
+        if (!at.isIndoors && !at.onFire && at.moisture <= 0.58 && flammable) {
+          const valRisk = this.scanCrimeWitnessRisk(world, npcs, ax, ay, 0, 6, 8, _crimeRiskBuf);
+          if (valRisk.watchmen === 0 && valRisk.witnesses === 0) {
+            spot = this._arsonTarget;
+          }
         }
       }
       if (!spot) this._arsonTarget = null;
@@ -4084,7 +4223,8 @@
             const bRm = world.wallBordersIndoorRoom(wx, wy);
             if ((bRm > 0 && world.getEstateIdForRoom(bRm) === rEstId) || world.getLotEstateAt(wx, wy) === rEstId) {
               if (Math.abs(wx - homeAnchorX) + Math.abs(wy - homeAnchorY) < 5) continue;
-              if (this.hasWatchmanNear(npcs, wx, wy, 8) || this.countWitnessesNear(npcs, wx, wy, 0, 6) > 0) continue;
+              const turfRisk = this.scanCrimeWitnessRisk(world, npcs, wx, wy, 0, 6, 8, _crimeRiskBuf);
+              if (turfRisk.watchmen > 0 || turfRisk.witnesses > 0) continue;
               spot = { x: wx, y: wy, ticks: 36 };
               this._arsonTarget = spot;
               break;
@@ -4109,8 +4249,8 @@
         const isBrush = (t.type === T.TREE || t.type === T.GRASS || t.type === T.BERRY_BUSH);
         if (!isBrush && !isOuterWoodStruct) continue;
         if (Math.abs(tx - homeAnchorX) + Math.abs(ty - homeAnchorY) < 10) continue;
-        if (this.hasWatchmanNear(npcs, tx, ty, 8)) continue;
-        if (this.countWitnessesNear(npcs, tx, ty, 0, 6) > 0) continue;
+        const brushRisk = this.scanCrimeWitnessRisk(world, npcs, tx, ty, 0, 6, 8, _crimeRiskBuf);
+        if (brushRisk.watchmen > 0 || brushRisk.witnesses > 0) continue;
         spot = { x: tx, y: ty, ticks: 36 };
         this._arsonTarget = spot;
         break;
@@ -4139,10 +4279,13 @@
     }
 
     const witnessClearRad = (this.pyroUrge || 0) >= 1.05 ? 4 : 6;
-    if (this.hasWatchmanNear(npcs, spot.x, spot.y, 8) || this.countWitnessesNear(npcs, spot.x, spot.y, 0, witnessClearRad) > 0) {
+    const finalPyroRisk = this.scanCrimeWitnessRisk(world, npcs, spot.x, spot.y, 0, witnessClearRad, 8, _crimeRiskBuf);
+    if (finalPyroRisk.watchmen > 0 || finalPyroRisk.witnesses > 0) {
       this._arsonTarget = null;
       this.pyroUrge = Math.max(0.50, (this.pyroUrge || 0.85) - 0.20);
-      this._specialCd = 160;
+      const deferTicks = finalPyroRisk.inquisitors > 0 ? 160 : 95;
+      this._crimeDeferUntil = world.tickCount + deferTicks;
+      this._specialCd = Math.max(this._specialCd || 0, finalPyroRisk.inquisitors > 0 ? 180 : 120);
       return false;
     }
 
@@ -4666,7 +4809,11 @@
     this.witnessedThefts = 0;
     this.caughtTheftTimer = 0;
     this.bloodiedTimer = 0;
+    this.bloodiedCaseId = 0;
+    this.bloodiedVictimId = 0;
     this.washedBloodTimer = 0;
+    this.washedBloodCaseId = 0;
+    this.washedBloodVictimId = 0;
     this.sootHandsTimer = 0;
     this.snuffedLampTimer = 0;
 
@@ -5398,11 +5545,82 @@
     return true;
   },
 
+  // v3.0.0: Bounded exile temporary shelter/camp (2-day duration, 1-day rebuild cooldown, >=22-tile town exclusion)
+  stepExileTemporaryShelter(world, npcs, log = null) {
+    if (!world || !this.isExiled || this.isOffMapOrOut(world)) return false;
+    const tpd = (Sim.CONFIG && Sim.CONFIG.TICKS_PER_DAY) || 840;
+    const campDuration = tpd * 2;
+    const campCooldown = tpd;
+    const T = Sim.CONFIG.TILES;
+
+    // Expire or invalidate existing camp
+    if (this._exileCampX >= 0 && this._exileCampY >= 0) {
+      const ct = world.inBounds(this._exileCampX, this._exileCampY) ? world.grid[this._exileCampY][this._exileCampX] : null;
+      const dTownCamp = world.minDistToClanTown ? world.minDistToClanTown(this._exileCampX, this._exileCampY, npcs) : 99;
+      if (world.tickCount >= (this._exileCampUntil || 0) || !ct || ct.onFire || ct.isIndoors || dTownCamp < 20) {
+        this._exileCampX = -1;
+        this._exileCampY = -1;
+        this._exileCampUntil = 0;
+        this._exileCampCooldownUntil = world.tickCount + campCooldown;
+        return false;
+      }
+      const dCamp = Math.abs(this._exileCampX - this.x) + Math.abs(this._exileCampY - this.y);
+      if (dCamp <= 1) {
+        this.action = 'Resting at outcast camp';
+        this._didStationaryWork = true;
+        this.moveCooldown = 4;
+        return true;
+      }
+      if (this.moveToward(world, this._exileCampX, this._exileCampY)) {
+        this.action = 'Returning to outcast camp';
+        return true;
+      }
+      this._exileCampX = -1;
+      this._exileCampY = -1;
+      this._exileCampUntil = 0;
+      this._exileCampCooldownUntil = world.tickCount + campCooldown;
+      return false;
+    }
+
+    if (world.tickCount < (this._exileCampCooldownUntil || 0)) return false;
+    const curTownDist = world.minDistToClanTown ? world.minDistToClanTown(this.x, this.y, npcs) : 99;
+    if (curTownDist < 22) return false;
+
+    const ub = world.unlockedBounds || { minX: 0, maxX: world.w - 1, minY: 0, maxY: world.h - 1 };
+    const t = world.inBounds(this.x, this.y) ? world.grid[this.y][this.x] : null;
+    if (!t || t.isIndoors || t.onFire || (t.type !== T.GRASS && t.type !== T.DIRT)) return false;
+    if (this.x <= ub.minX || this.x >= ub.maxX || this.y <= ub.minY || this.y >= ub.maxY) return false;
+    if (world.isTileInAnyCivicZone && world.isTileInAnyCivicZone(this.x, this.y, '', 0, 0, 0, 0, 1, true)) return false;
+    if (world.structureEstateGrid && world.structureEstateGrid[this.y * world.w + this.x] > 0) return false;
+    if (world.isTileInCultivatorPlotZone && world.isTileInCultivatorPlotZone(this.x, this.y, 1)) return false;
+
+    this._exileCampX = this.x;
+    this._exileCampY = this.y;
+    this._exileCampUntil = world.tickCount + campDuration;
+    this.action = 'Setting up temporary outcast camp';
+    this._didStationaryWork = true;
+    this.moveCooldown = 4;
+    return true;
+  },
+
   stepShelterFromExileAlert(world) {
     if (!world || this.isOffMapOrOut(world) || this.homeRoomId <= 0 ||
-        this.hunger < 15 || this.calling === 'Watchman' || this.combatTargetId > 0 || this.tool === 'iron_blade') {
+        this.hunger < 22 || this.warmth < 20 ||
+        this.calling === 'Watchman' || this.combatTargetId > 0 || this.tool === 'iron_blade') {
       this._exileShelterUntil = 0;
       return false;
+    }
+    if ((world.exileAlertTimer || 0) <= 0) {
+      this._exileShelterUntil = 0;
+      return false;
+    }
+    if (world.exileAlertTargetId > 0 && world._npcsRef) {
+      const ex = world._npcsRef[world.exileAlertTargetId - 1];
+      if (!ex || !ex.alive || ex.isOffMap || !ex.isExiled ||
+          (Math.abs(ex.x - this.x) + Math.abs(ex.y - this.y)) > 30) {
+        this._exileShelterUntil = 0;
+        return false;
+      }
     }
     const cur = world.inBounds(this.x, this.y) ? world.grid[this.y][this.x] : null;
     if (cur && cur.isIndoors && !cur.type.isDoor && this.isInMyEstate(world, cur.roomId)) {
@@ -5486,7 +5704,11 @@
         const meltedWeapon = this.tool;
         this.tool = 'none';
         this.bloodiedTimer = 0;
+        this.bloodiedCaseId = 0;
+        this.bloodiedVictimId = 0;
         this.washedBloodTimer = 0;
+        this.washedBloodCaseId = 0;
+        this.washedBloodVictimId = 0;
         this.inventory.ingot = (this.inventory.ingot || 0) + 1;
         bloom.tile.fuel = Math.max(bloom.tile.fuel || 0, 140);
         bloom.tile.temp = 320;
@@ -6310,7 +6532,8 @@
               }
               this.setDirectSuspicion(activeCase.id, suspect.id, 0.88, 'sleuth_forensic_anchor');
             } else if (hasPhysicalCarry) {
-              this.setDirectSuspicion(activeCase.id, suspect.id, 0.88, suspect.bloodiedTimer > 0 ? 'bloodied_cloak' : null);
+              const matchSleuthBlood = (!world.matchesBloodEvidenceForCase || world.matchesBloodEvidenceForCase(suspect, activeCase, 'bloodied'));
+              this.setDirectSuspicion(activeCase.id, suspect.id, 0.88, matchSleuthBlood ? 'bloodied_cloak' : null);
             }
             this.action = `Shadowing ${suspect.name}`;
             this._didStationaryWork = true;
@@ -6933,7 +7156,7 @@
           this.moveCooldown = 5;
           return true;
         }
-        if (this.moveToward(world, bestHearth.x, bestHearth.y)) {
+        if (this.moveAdjacentTo(world, bestHearth.x, bestHearth.y)) {
           this.setActivityLock('blood_shelter', world.tickCount + 120, bestHearth.x, bestHearth.y, 'blood_shelter');
           this._activeIntentTag = 'corpse_evac';
           this.action = 'Seeking shelter away from bloodied room';

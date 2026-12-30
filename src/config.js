@@ -1022,6 +1022,45 @@ Sim.CONFIG.CIVIC_MILESTONES = Object.freeze([
 // v2.9.6g: Structured "What's New" patch notes for Main Menu & HUD modal
 Sim.PATCH_NOTES = Object.freeze([
   Object.freeze({
+    version: 'v3.1.1',
+    title: 'Playtester UI & Undertaker Bugfixes (Reset Windows, Docking, Roster Scroll, Speech & Slab Loop)',
+    highlights: Object.freeze([
+      'Reset Windows & Persistent Viewport Clamping: Added persistent panel layout (localStorage), automatic load/resize clamping so windows can never slip off-screen, Reset UI / Reset Windows buttons (Topbar, Quick Controls, and Main Menu Settings), and the Shift+R hotkey.',
+      'Menu & Inspector Docking Fixes: Added Dock button and resize handle on the floating Inspector panel, capped floating/dragging z-index below the Main Menu and modals, hid floated panels on the Main Menu, and cancelled stuck drag/resize states on Escape, window blur, and menu transitions.',
+      'Roster Scroll Fix: Made #inspector-content, .roster-view, and .stats-view independent scroll containers with pinned sidebar tabs and overscroll-behavior: contain, preserved Roster scrollTop across live 20-frame re-renders, and restricted canvas wheel zoom strictly to events directly on #sim-canvas.',
+      'Speech Bubble Sanitizer & Undertaker No-Slab Fix: Added Sim.sanitizeSpeechText() across NPC.say(), drawBubbles(), and merchant speech (blocking raw keys, arrays, JSON blobs, [object ...], and overlong text) with shorter forensic autopsy bubbles. Added _morgueSlabRetryUntil cooldown and clean field-exam/direct-burial fallback when no Autopsy Morgue Slab exists.'
+    ])
+  }),
+  Object.freeze({
+    version: 'v3.1.0',
+    title: 'Trait Overhaul (Active Hooks, Friction/Affinity Matrix, Witness-Aware Crime & Dynamic Evolution)',
+    highlights: Object.freeze([
+      'Active Trait Hooks Across Labor & Leisure: Workaholic, Slothful, Night Owl, Fleet-Footed, and Salvager now drive Commonfolk shifts, rest breaks, haul cadence, and salvage priority. Recluses avoid crowded taverns (2+ patrons) and lively/crowded fun props. Any adult Peacemaker can mediate neighbor feuds and breaks up brawls from a wider radius.',
+      'Trait Friction & Affinity Matrix: Added data-driven compatibility tables (Workaholic vs. Slothful, Ascetic vs. Glutton/Hoarder, Peacemaker vs. Brawler/Bloodthirsty, Loyal vs. Covetous, Zealot vs. Doomsayer; Festive+Festive, Green Thumb+Caretaker, Inquisitor+Loyal, Pathfinder+Salvager) driving throttled mutual trust drift, social friction barks, council voting, and clan alignment.',
+      'Witness-Aware Dark Traits & Inquisitor Deterrence: Unified zero-alloc crime witness risk scanner across Covetous pilfering, Pyromaniac arson, Bloodthirsty hunting, and premeditated murder. Guards deter crime cleanly with cooldown deferral, and Inquisitor Guards deter from +4 tiles wider range.',
+      'Expanded Dynamic Trait Evolution (4-Trait Cap): Added emergent TRAIT_AWAKEN triggers for winter cold survival (Frostborn/Hoarder), fire & home-fire survival (rare Pyromaniac, else Stoic/Caretaker), repeated brawl wins (Brawler), and repeated brawl breakups/feud mediations (Peacemaker), capped cleanly at Sim.MAX_TRAITS = 4.'
+    ])
+  }),
+  Object.freeze({
+    version: 'v3.0.1',
+    title: 'Labor & Pathing Stabilization (Stone Supply, Frontier Filtering, Case-Tagged Blood & Yield Guards)',
+    highlights: Object.freeze([
+      'Stone-Supply Tuning & Starter Shelters: Boosted Commonfolk stone quarrying/hauling above routine berry foraging whenever stone blueprints exist or depot stone runs low, added a 55-tick gather commitment lock to stop mid-trip ping-ponging, and sped up Days 1-3 starter wood shelter building.',
+      'Frontier Filtering & Adjacent Solid Pathing: Excluded locked Frontier tiles from resource/hearth/burial-plot/flee-hazard/exile-retreat target pickers, and switched water-bucket, fire-quenching, and hearth-shelter pathing to adjacent walkable tiles to eliminate goal_solid failures.',
+      'Boarding Hall Door & Stair Walkability: Guaranteed shared Boarding Hall doors allow residents, boarders, and non-exiled adult visitors, marked loft stairs explicitly passable in A*, and prevented stairs from spawning directly inside the doorway tile.',
+      'Case-Tagged Blood Evidence & Yielding/Fleeing Guards: Stamped bloodied_cloak and washed_blood_cuffs with caseId/victimId so blood from Murder B cannot wrongfully anchor Murder A, and stopped non-Bloodthirsty/non-vendetta skirmishers from striking yielding or fleeing targets.'
+    ])
+  }),
+  Object.freeze({
+    version: 'v3.0.0',
+    title: 'Commonfolk Labor Pool, Mason-Only Construction & Exile-Shelter Fix',
+    highlights: Object.freeze([
+      'Commonfolk On-Demand Labor & Hauling Pool: Unspecialized Commonfolk Villagers now actively prioritize survival first, then haul timber/stone to active residential & civic construction sites, supply ore/wood to the Smithy, move cured food from Drying Racks to Granaries/Silos/Storehouses, clear debris/abandoned ruins, pave cobble roads, and replenish low depots. Only Festive Commonfolk decorate.',
+      'Strict Mason-Only Construction Pipeline: Decoupled blueprint commissioning from building. Non-Masons stake homes, annexes, repairs, and civic sites onto world.constructionJobs; only Masons lay walls, hang doors, and flag floors (consuming staged deliveries first). Auto-promotes an eligible Commonfolk/Villager to Mason when Mason count drops to 0 with active blueprints, and logs missing-material/blocked builds to the Blockers feed.',
+      'Exile-Shelter Duration & Cooldown Fix: Capped civilian "Sheltering indoors—exile spotted!" alerts at 90 ticks with a 260-tick cooldown and cleared immediately when hunger/warmth dip or the exile leaves range. Added bounded 2-day temporary outcast camps with a 1-day rebuild cooldown and strict >=22-tile town-boundary exclusion.'
+    ])
+  }),
+  Object.freeze({
     version: 'v2.9.6h',
     title: 'Stocks Routing, Smokehouse Trigger, Autopsy Weapon Fix & Rain Hysteresis',
     highlights: Object.freeze([

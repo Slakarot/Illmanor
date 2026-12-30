@@ -243,7 +243,9 @@ button.danger:hover {
   border-bottom: 1px solid #2a3241;
   min-height: 310px;
   max-height: 65vh;
-  overflow-y: auto;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .sidebar-tabs {
@@ -254,6 +256,7 @@ button.danger:hover {
   border-radius: 6px;
   border: 1px solid #2a3241;
   margin-bottom: 10px;
+  flex-shrink: 0;
 }
 .tab-btn {
   flex: 1;
@@ -965,12 +968,18 @@ button.danger:hover {
   display: flex;
   flex-direction: column;
   gap: 7px;
+  flex: 1 1 0;
   min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 .roster-pills {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+  flex-shrink: 0;
 }
 .roster-pill {
   padding: 3px 7px;
@@ -994,6 +1003,7 @@ button.danger:hover {
   display: flex;
   gap: 5px;
   align-items: center;
+  flex-shrink: 0;
 }
 .roster-search-input {
   flex: 1;
@@ -1032,6 +1042,7 @@ button.danger:hover {
   margin: 1px 0 3px;
   font-size: 10px;
   color: #94a3b8;
+  flex-shrink: 0;
 }
 .roster-clan-label {
   font-size: 9.8px;
@@ -1527,8 +1538,17 @@ button.danger:hover {
   height: 58vh;
   min-height: 58vh;
   max-height: 58vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+#inspector-content,
+.stats-view {
+  flex: 1 1 0;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
 .log-panel {
@@ -2305,7 +2325,7 @@ button.danger:hover {
   cursor: grabbing !important;
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.75) !important;
   border-color: #f59e0b !important;
-  z-index: 950 !important;
+  z-index: 790 !important;
 }
 .is-dragging .is-draggable-handle {
   cursor: grabbing;
@@ -2319,15 +2339,35 @@ button.danger:hover {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  pointer-events: auto;
 }
-.chronicle-dock-btn {
+.chronicle-dock-btn,
+.panel-dock-btn {
   display: none;
   border-color: #f59e0b;
   color: #fde68a;
+  flex-shrink: 0;
 }
-.log-panel.is-floated .chronicle-dock-btn {
+.log-panel.is-floated .chronicle-dock-btn,
+.panel.is-floated .panel-dock-btn {
   display: inline-flex;
   align-items: center;
+}
+.reset-windows-btn {
+  background: #1e293b;
+  color: #cbd5e1;
+  border: 1px solid #334155;
+  border-radius: 5px;
+  padding: 3px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.reset-windows-btn:hover {
+  background: #334155;
+  color: #f8fafc;
+  border-color: #64748b;
 }
 .panel-resize-handle {
   display: none;
@@ -2743,7 +2783,9 @@ body.in-main-menu #eureka-toast,
 body.in-main-menu #codex-toast,
 body.in-main-menu #tutorial-card,
 body.in-main-menu #help-popover,
-body.in-main-menu #hud-rich-tooltip {
+body.in-main-menu #hud-rich-tooltip,
+body.in-main-menu .panel.is-floated,
+body.in-main-menu #petition-card {
   display: none !important;
 }
 body.in-main-menu .workspace {

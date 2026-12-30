@@ -336,6 +336,9 @@
         lastProgressTick: world.tickCount
       };
       this.homeProject = proj;
+      if (world.registerConstructionJob && !this.isExiled) {
+        world.registerConstructionJob(this, proj, log);
+      }
 
       if (npcs && sh.estateId > 0) {
         for (let i = 0; i < npcs.length; i++) {
@@ -419,6 +422,17 @@
       m.houseY = -1;
       m.bedX = -1;
       m.bedY = -1;
+      if (m.homeProject && world.removeConstructionJob) {
+        const mp = m.homeProject;
+        let shared = false;
+        if (Array.isArray(npcs)) {
+          for (let si = 0; si < npcs.length; si++) {
+            const o = npcs[si];
+            if (o && o !== m && o.alive && !o.isExiled && isSameHomeProject(o.homeProject, mp)) { shared = true; break; }
+          }
+        }
+        if (!shared) world.removeConstructionJob(mp);
+      }
       m.homeProject = null;
       m.savedHomeShells = null;
       m._savedEstateSig = '';
@@ -604,12 +618,21 @@
       const prevEst1 = (this.homeRoomId > 0 && world.getEstateIdForRoom) ? world.getEstateIdForRoom(this.homeRoomId) : 0;
       const prevEst2 = (partner && partner.homeRoomId > 0 && world.getEstateIdForRoom) ? world.getEstateIdForRoom(partner.homeRoomId) : 0;
 
+      const prevOwnProj = this.homeProject;
       this.houseX = bestFloorX;
       this.houseY = bestFloorY;
       this.homeRoomId = bestClaimRoom.id;
       this.homeX = bestClaimRoom.cx;
       this.homeY = bestClaimRoom.cy;
       this.homeProject = null;
+      if (prevOwnProj && world.removeConstructionJob) {
+        let shared = false;
+        for (let si = 0; si < npcs.length; si++) {
+          const o = npcs[si];
+          if (o && o !== this && o !== partner && o.alive && !o.isExiled && isSameHomeProject(o.homeProject, prevOwnProj)) { shared = true; break; }
+        }
+        if (!shared) world.removeConstructionJob(prevOwnProj);
+      }
       this.squatEstateId = 0;
       this.savedHomeShells = null;
       this._savedEstateSig = '';
@@ -623,12 +646,21 @@
 
       const householdClaimants = [this];
       if (partner) {
+        const prevPartProj = partner.homeProject;
         partner.houseX = bestFloorX;
         partner.houseY = bestFloorY;
         partner.homeRoomId = bestClaimRoom.id;
         partner.homeX = bestClaimRoom.cx;
         partner.homeY = bestClaimRoom.cy;
         partner.homeProject = null;
+        if (prevPartProj && world.removeConstructionJob) {
+          let shared = false;
+          for (let si = 0; si < npcs.length; si++) {
+            const o = npcs[si];
+            if (o && o !== partner && o !== this && o.alive && !o.isExiled && isSameHomeProject(o.homeProject, prevPartProj)) { shared = true; break; }
+          }
+          if (!shared) world.removeConstructionJob(prevPartProj);
+        }
         partner.squatEstateId = 0;
         partner.savedHomeShells = null;
         partner._savedEstateSig = '';
@@ -2272,6 +2304,10 @@
       return false;
     }
 
+    if ((rehangDoor || patchWallGap) && this.calling !== 'Mason') {
+      this.clearWorkErrand('village_masonry');
+      return false;
+    }
     if ((rehangDoor || patchWallGap) && bestD <= 1 && !(this.x === bestX && this.y === bestY)) {
       if (this._npcs) {
         for (let i = 0; i < this._npcs.length; i++) {
@@ -2345,6 +2381,7 @@
 
   planHomeProject(world, npcs, camp, log = null, opts = null) {
     if (this.isCommonfolk || this.isOffMapOrOut(world)) return;
+    if (this.homeProject) return;
     const isUpsize = Boolean(opts && opts.isUpsize);
     const forceOuterFrontier = Boolean(opts && opts.forceOuterFrontier);
     const upsizeFromEstateId = (opts && opts.upsizeFromEstateId) || 0;
@@ -2903,6 +2940,9 @@
       world.handleZoningViolation(this, chosenEncroachedZone, chosenX, chosenY, npcs, log);
       if (!this.homeProject) return;
     }
+    if (world.registerConstructionJob && !this.isExiled) {
+      world.registerConstructionJob(this, project, log);
+    }
     if (encroachedRes) {
       this.action = `Staking private claim over the ${encroachedKind} [Turf-Builder]`;
       this.say(`Claiming this ${encroachedKind} for my own yard! [Turf-Builder]`, 'social', true, `Staking private claim over the ${encroachedKind} [Turf-Builder]`);
@@ -3293,6 +3333,9 @@
       return false;
     }
     this.homeProject = bestProj;
+    if (world.registerConstructionJob && !this.isExiled) {
+      world.registerConstructionJob(this, bestProj, log);
+    }
     for (let i = 0; i < npcs.length; i++) {
       const hm = npcs[i];
       if (hm && hm !== this && !hm.isCommonfolk && !hm.isOffMapOrOut(world) && !hm.isImprisoned && hm.getStage() === 'Adult' && !hm.homeProject && this.isInMyEstate(world, hm.homeRoomId)) {
@@ -3331,26 +3374,93 @@
     }
   },
 
-  workOnHomeProject(world, npcs, log) {
-    if (this.isCommonfolk) { this.homeProject = null; return false; }
+  consumeStagedSiteMaterial(site, matName) {
+    if (!site || !matName || (this.inventory[matName] || 0) >= 1) return false;
+    const key = matName === 'stone' ? 'stagedStone' : (matName === 'wood' ? 'stagedWood' : '');
+    if (!key || (site[key] || 0) < 1) return false;
+    const avail = site[key] | 0;
+    const take = Math.min(avail, Math.max(1, this.freeCarrySpace()));
+    if (take <= 0) return false;
+    site[key] = avail - take;
+    this.inventory[matName] = (this.inventory[matName] || 0) + take;
+    return true;
+  },
+
+  stepMasonConstructionDuty(world, npcs, log = null) {
+    if (!world || this.calling !== 'Mason' || this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned) return false;
+    const jobs = world.constructionJobs;
+    if (Array.isArray(jobs) && jobs.length > 0) {
+      let chosen = null;
+      if (this._masonJobId > 0 && world.tickCount < (this._masonJobUntil || 0)) {
+        for (let i = 0; i < jobs.length; i++) {
+          const j = jobs[i];
+          if (j && j.jobId === this._masonJobId) { chosen = j; break; }
+        }
+      }
+      if (!chosen) {
+        let bestScore = -99999;
+        for (let i = 0; i < jobs.length; i++) {
+          const j = jobs[i];
+          if (!j || !world.inBounds(j.x0, j.y0)) continue;
+          const ow = (j.ownerId > 0 && npcs && npcs[j.ownerId - 1]) ? npcs[j.ownerId - 1] : null;
+          let prio = 10;
+          if (j.isRepair) prio = 100;
+          else if (ow && ow === this && this.homeRoomId <= 0) prio = 60;
+          else if (ow && ow.alive && !ow.isExiled && ow.homeRoomId <= 0 && !j.isAnnex) prio = 40;
+          if (world.day <= 3 && !j.isAnnex && !j.isRepair) prio += 25;
+          const dist = Math.abs(j.doorX - this.x) + Math.abs(j.doorY - this.y);
+          const sc = prio - dist * 0.4;
+          if (sc > bestScore) { bestScore = sc; chosen = j; }
+        }
+      }
+      if (chosen) {
+        this._masonJobId = chosen.jobId || 0;
+        this._masonJobUntil = world.tickCount + 140;
+        if (this.workOnHomeProject(world, npcs, log, chosen)) return true;
+        this._masonJobId = 0;
+        this._masonJobUntil = 0;
+      }
+    }
+    if (world.boardingHallProject && this.tryBuildOrJoinBoardingHall && this.tryBuildOrJoinBoardingHall(world, npcs, log)) return true;
+    if (world.gaolProject && this.tryBuildCivicGaol && this.tryBuildCivicGaol(world, npcs, log)) return true;
+    if (world.tavernProject && this.tryBuildCivicTavern && this.tryBuildCivicTavern(world, npcs, log)) return true;
+    if (world.mootHallProject && this.tryBuildCivicMootHall && this.tryBuildCivicMootHall(world, npcs, log)) return true;
+    if (this.tryBuildIndustrialWorkshop && this.tryBuildIndustrialWorkshop(world, npcs, log)) return true;
+    return false;
+  },
+
+  workOnHomeProject(world, npcs, log, jobProject = null) {
+    // v3.0.0: Strict Mason-only residential construction pipeline (non-Masons commission, Commonfolk haul, Masons build!)
+    if (this.calling !== 'Mason') return false;
     if (this.isOffMapOrOut(world)) return false;
     const T = Sim.CONFIG.TILES;
-    const p = this.homeProject;
+    const p = jobProject || this.homeProject;
     if (!p) return false;
     if (!world.inBounds(p.x0, p.y0) || !world.inBounds(p.x0 + p.w - 1, p.y0 + p.h - 1) || !world.inBounds(p.doorX, p.doorY)) {
-      this.homeProject = null;
+      if (world.removeConstructionJob) world.removeConstructionJob(p);
+      if (isSameHomeProject(this.homeProject, p)) this.homeProject = null;
       return false;
     }
 
-    const cancelHomeProject = () => {
+    const beneficiary = (p.ownerId > 0 && npcs && npcs[p.ownerId - 1] && npcs[p.ownerId - 1].alive && !npcs[p.ownerId - 1].isExiled)
+      ? npcs[p.ownerId - 1]
+      : this;
+
+    const clearJobFromAll = () => {
+      if (world.removeConstructionJob) world.removeConstructionJob(p);
       if (npcs) {
         for (let ci = 0; ci < npcs.length; ci++) {
           const hm = npcs[ci];
           if (hm && isSameHomeProject(hm.homeProject, p)) hm.homeProject = null;
         }
       }
-      this.homeProject = null;
-      this.homePlanCooldown = 25;
+      if (isSameHomeProject(this.homeProject, p)) this.homeProject = null;
+      if (this._masonJobId === p.jobId) { this._masonJobId = 0; this._masonJobUntil = 0; }
+    };
+
+    const cancelHomeProject = () => {
+      clearJobFromAll();
+      beneficiary.homePlanCooldown = 25;
       return false;
     };
 
@@ -3366,9 +3476,9 @@
       if (!world.inBounds(ix, iy)) return true;
       const it = world.grid[iy][ix];
       const inExistingOwn = p.isAnnex && (
-        (it.isIndoors && this.isInMyEstate(world, it.roomId)) ||
-        (it.doorRoomId > 0 && this.isInMyEstate(world, it.doorRoomId)) ||
-        (world.wallBordersIndoorRoom(ix, iy) > 0 && this.isInMyEstate(world, world.wallBordersIndoorRoom(ix, iy)))
+        (it.isIndoors && beneficiary.isInMyEstate(world, it.roomId)) ||
+        (it.doorRoomId > 0 && beneficiary.isInMyEstate(world, it.doorRoomId)) ||
+        (world.wallBordersIndoorRoom(ix, iy) > 0 && beneficiary.isInMyEstate(world, world.wallBordersIndoorRoom(ix, iy)))
       );
       if (inExistingOwn) return false;
       if (world.isTileInAnyCivicZone &&
@@ -3380,21 +3490,24 @@
         const stEstObj = world.getEstateById ? world.getEstateById(stEst) : null;
         if (!isOwnUnclaimedNewShell(stEstObj)) return true;
       }
-      if (it.isIndoors && (!p.isAnnex || !this.isInMyEstate(world, it.roomId))) {
+      if (it.isIndoors && (!p.isAnnex || !beneficiary.isInMyEstate(world, it.roomId))) {
         const rmEstObj = world.getEstateByRoomId ? world.getEstateByRoomId(it.roomId) : null;
         if (!isOwnUnclaimedNewShell(rmEstObj)) return true;
       }
       return false;
     };
 
-    p.ticksSpent++;
-    if (p.ticksSpent > 1300) {
-      if (world.registerAbandonedSite) world.registerAbandonedSite(p, this.id, 'stalled', npcs);
-      this.homeProject = null;
+    if (p._lastCountedTick !== world.tickCount) {
+      p._lastCountedTick = world.tickCount;
+      p.ticksSpent = (p.ticksSpent || 0) + 1;
+    }
+    if (p.ticksSpent > 2200) {
+      if (world.registerAbandonedSite) world.registerAbandonedSite(p, beneficiary.id, 'stalled', npcs);
+      clearJobFromAll();
       return false;
     }
 
-    if (this.wantsStone() && !p.useStone && (p.isAnnex || this.isMasonOrCouncilor(world))) {
+    if (beneficiary.wantsStone() && !p.useStone && (p.isAnnex || beneficiary.isMasonOrCouncilor(world))) {
       p.useStone = true;
     }
 
@@ -3404,9 +3517,9 @@
         for (let ix = p.x0; ix < p.x0 + p.w; ix++) {
           const it = world.grid[iy][ix];
           const inExistingOwn = p.isAnnex && (
-            (it.isIndoors && this.isInMyEstate(world, it.roomId)) ||
-            (it.doorRoomId > 0 && this.isInMyEstate(world, it.doorRoomId)) ||
-            (world.wallBordersIndoorRoom(ix, iy) > 0 && this.isInMyEstate(world, world.wallBordersIndoorRoom(ix, iy)))
+            (it.isIndoors && beneficiary.isInMyEstate(world, it.roomId)) ||
+            (it.doorRoomId > 0 && beneficiary.isInMyEstate(world, it.doorRoomId)) ||
+            (world.wallBordersIndoorRoom(ix, iy) > 0 && beneficiary.isInMyEstate(world, world.wallBordersIndoorRoom(ix, iy)))
           );
           if (inExistingOwn) continue;
           if (isTileProtectedFromProject(ix, iy)) {
@@ -3584,10 +3697,15 @@
       if (!Sim.isHouseDoorTile(doorTile.type)) {
         const reusesWoodWall = doorTile.type === T.WOOD_WALL;
         if (!reusesWoodWall && this.inventory.wood < 1) {
+          this.consumeStagedSiteMaterial(p, 'wood');
+        }
+        if (!reusesWoodWall && this.inventory.wood < 1) {
           if (this.freeCarrySpace() < 1 && this.inventory.berries > 2) this.inventory.berries = 2;
           if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'wood', 1, 22)) return true;
           if (this.trySalvageRuin(world, npcs, 'wood', log)) return true;
-          return this.seekAndHarvest(world, T.TREE, `Cutting timber for ${p.styleName} door`, log, false);
+          if (this.seekAndHarvest(world, T.TREE, `Cutting timber for ${p.styleName} door`, log, false)) return true;
+          if (world.logTaskBlocked) world.logTaskBlocked(this, `build ${p.styleName} door`, 'no_materials', 'missing wood in depot or site', [p.doorX, p.doorY]);
+          return false;
         }
         if (this.x === p.doorX && this.y === p.doorY) {
           // Prefer stepping outward onto the exterior stoop (or into the parent room for an annex)
@@ -3651,18 +3769,18 @@
 
       if (cornersSolid && interiorTile && interiorTile.isIndoors && interiorTile.roomId > 0) {
         if (p.isRepair) {
-          if (this.homeRoomId <= 0) {
-            this.houseX = inX;
-            this.houseY = inY;
-            this.homeX = p.x0 + (p.w >> 1);
-            this.homeY = p.y0 + (p.h >> 1);
+          if (beneficiary.homeRoomId <= 0) {
+            beneficiary.houseX = inX;
+            beneficiary.houseY = inY;
+            beneficiary.homeX = p.x0 + (p.w >> 1);
+            beneficiary.homeY = p.y0 + (p.h >> 1);
           }
-          this._savedEstateSig = '';
-          this.syncHomeRoom(world);
+          beneficiary._savedEstateSig = '';
+          beneficiary.syncHomeRoom(world);
 
           for (let i = 0; i < npcs.length; i++) {
             const hm = npcs[i];
-            if (!hm || hm.isOffMapOrOut(world) || hm === this) continue;
+            if (!hm || hm.isOffMapOrOut(world) || hm === beneficiary) continue;
             const sharedRepair = isSameHomeProject(hm.homeProject, p) ||
               (p.baseEstateId > 0 && hm.savedHomeShells && hm.savedHomeShells.some((hs) => hs.estateId === p.baseEstateId));
             if (sharedRepair) {
@@ -3678,10 +3796,10 @@
             }
           }
 
-          this.prideTimer = 260;
-          this.addJournal(world, p.useStone ? 'Rebuilt our damaged home in fireproof stone' : 'Rebuilt our damaged cottage walls');
-          this.action = 'Rebuilt damaged home walls!';
-          this.say(
+          beneficiary.prideTimer = 260;
+          beneficiary.addJournal(world, p.useStone ? 'Rebuilt our damaged home in fireproof stone' : 'Rebuilt our damaged cottage walls');
+          this.action = beneficiary === this ? 'Rebuilt damaged home walls!' : `Repaired ${beneficiary.name}'s home!`;
+          beneficiary.say(
             p.useStone
               ? 'Our home is roofed in solid stone again!'
               : 'Sealed the breach—our home is roofed and warm again!',
@@ -3691,16 +3809,18 @@
           );
           if (typeof log === 'function') {
             log(
-              `${this.name} rebuilt the damaged walls of their homestead at (${p.x0},${p.y0})${p.useStone ? ' in fireproof stone' : ''}!`,
+              beneficiary === this
+                ? `${this.name} rebuilt the damaged walls of their homestead at (${p.x0},${p.y0})${p.useStone ? ' in fireproof stone' : ''}!`
+                : `${this.name} (Mason) repaired ${beneficiary.name}'s homestead at (${p.x0},${p.y0})${p.useStone ? ' in fireproof stone' : ''}!`,
               'build',
               { pos: [p.x0, p.y0], npcId: this.id }
             );
           }
         } else if (p.isAnnex) {
-          this.syncHomeRoom(world);
+          beneficiary.syncHomeRoom(world);
           for (let i = 0; i < npcs.length; i++) {
             const hm = npcs[i];
-            if (hm && hm !== this && isSameHomeProject(hm.homeProject, p)) hm.homeProject = null;
+            if (hm && isSameHomeProject(hm.homeProject, p)) hm.homeProject = null;
           }
           const parentTile = world.inBounds(p.parentRoomX, p.parentRoomY) ? world.grid[p.parentRoomY][p.parentRoomX] : null;
           const est = world.getEstateByRoomId ? world.getEstateByRoomId(interiorTile.roomId) : null;
@@ -3708,19 +3828,20 @@
           // v2.9.0b: Skip duplicate rewards/logs if annex was already enclosed & door-hung before this tick (e.g. post-save/load co-builder copy)
           if (!annexAlreadyEnclosed && est && est.roomCount >= 2 && (!parentTile || (parentTile.isIndoors && parentTile.roomId !== interiorTile.roomId))) {
             if (p.wingRole === 'bedchamber' && world.stampResidentialBedsInRoom) {
-              world.stampResidentialBedsInRoom(interiorTile.roomId, 2, this);
+              world.stampResidentialBedsInRoom(interiorTile.roomId, 2, beneficiary);
             }
             const rmCount = est.roomCount;
-            this.prideTimer = 340;
-            if (this.adjustFun) this.adjustFun(5);
-            this.addJournal(world, `Annexed a ${p.styleName.toLowerCase()} (${rmCount}-room estate)`);
-            this.action = `Annexed ${p.styleName}!`;
-            this.say(`Our homestead now has a ${p.styleName.toLowerCase()}!`, 'eureka', true, 'Expanded home into a multi-room homestead!');
+            beneficiary.prideTimer = 340;
+            if (beneficiary.adjustFun) beneficiary.adjustFun(5);
+            beneficiary.addJournal(world, `Annexed a ${p.styleName.toLowerCase()} (${rmCount}-room estate)`);
+            this.action = beneficiary === this ? `Annexed ${p.styleName}!` : `Built ${beneficiary.name}'s ${p.styleName}!`;
+            beneficiary.say(`Our homestead now has a ${p.styleName.toLowerCase()}!`, 'eureka', true, 'Expanded home into a multi-room homestead!');
             if (Sim.Logger) {
               Sim.Logger.record('ESTATE_EXPAND', `${this.name} annexed ${p.styleName} at (${p.x0},${p.y0}) -> ${rmCount}-room ${est.tierLabel}`, {
                 subtype: 'wing_annex',
                 builder: this.name,
                 builderId: this.id,
+                ownerId: beneficiary.id,
                 wingRole: p.wingRole,
                 styleName: p.styleName,
                 estateId: est.id,
@@ -3731,30 +3852,36 @@
               }, world);
             }
             if (typeof log === 'function') {
-              log(`${this.name} annexed an attached ${p.styleName} at (${p.x0},${p.y0}), expanding their home into a ${rmCount}-room homestead!`, 'build', { pos: [p.x0, p.y0], npcId: this.id });
+              log(
+                beneficiary === this
+                  ? `${this.name} annexed an attached ${p.styleName} at (${p.x0},${p.y0}), expanding their home into a ${rmCount}-room homestead!`
+                  : `${this.name} (Mason) completed ${beneficiary.name}'s ${p.styleName} at (${p.x0},${p.y0}), expanding their home into a ${rmCount}-room homestead!`,
+                'build',
+                { pos: [p.x0, p.y0], npcId: this.id }
+              );
             }
             if (p.encroachedEstateId > 0 && !p.feudTriggered) {
-              this.triggerTerritoryFeud(world, npcs, p.encroachedEstateId, p.x0 + (p.w >> 1), p.y0 + (p.h >> 1), log);
+              beneficiary.triggerTerritoryFeud(world, npcs, p.encroachedEstateId, p.x0 + (p.w >> 1), p.y0 + (p.h >> 1), log);
             }
             if (world.ensureEstateConnectivity) world.ensureEstateConnectivity(est.id);
           }
         } else {
-          const prevEst = (this.homeRoomId > 0 && world.getEstateIdForRoom) ? world.getEstateIdForRoom(this.homeRoomId) : 0;
+          const prevEst = (beneficiary.homeRoomId > 0 && world.getEstateIdForRoom) ? world.getEstateIdForRoom(beneficiary.homeRoomId) : 0;
           const newEstId = world.getEstateIdForRoom ? world.getEstateIdForRoom(interiorTile.roomId) : 0;
-          this.houseX = inX;
-          this.houseY = inY;
-          this.homeRoomId = interiorTile.roomId;
-          this.homeX = p.x0 + (p.w >> 1);
-          this.homeY = p.y0 + (p.h >> 1);
-          this.savedHomeShells = null;
-          this._savedEstateSig = '';
-          this.bedX = -1;
-          this.bedY = -1;
-          this.syncHomeRoom(world);
+          beneficiary.houseX = inX;
+          beneficiary.houseY = inY;
+          beneficiary.homeRoomId = interiorTile.roomId;
+          beneficiary.homeX = p.x0 + (p.w >> 1);
+          beneficiary.homeY = p.y0 + (p.h >> 1);
+          beneficiary.savedHomeShells = null;
+          beneficiary._savedEstateSig = '';
+          beneficiary.bedX = -1;
+          beneficiary.bedY = -1;
+          beneficiary.syncHomeRoom(world);
           if (world.stampResidentialBedsInRoom) {
-            world.stampResidentialBedsInRoom(interiorTile.roomId, 1, this);
+            world.stampResidentialBedsInRoom(interiorTile.roomId, 1, beneficiary);
           }
-          if (this.adjustFun) this.adjustFun(5);
+          if (beneficiary.adjustFun) beneficiary.adjustFun(5);
           if (p.encroachedResource && newEstId > 0) {
             const newEstObj = world.getEstateById ? world.getEstateById(newEstId) : null;
             if (newEstObj) newEstObj.encroachedResource = true;
@@ -3775,18 +3902,18 @@
           // Move bonded partner & children into the completed family home
           for (let i = 0; i < npcs.length; i++) {
             const fam = npcs[i];
-            if (!fam || fam.isOffMapOrOut(world) || fam.isExiled || fam === this) continue;
+            if (!fam || fam.isOffMapOrOut(world) || fam.isExiled || fam === beneficiary) continue;
             const isMyChild = fam.getStage() === 'Child' && fam.parentIds &&
-                              (fam.parentIds[0] === this.id || fam.parentIds[1] === this.id);
-            const isPartner = isSameHomeProject(fam.homeProject, p) || (fam.getStage() !== 'Child' && fam.homeRoomId === 0 && this.getTrust(fam.id) >= 0.38);
+                              (fam.parentIds[0] === beneficiary.id || fam.parentIds[1] === beneficiary.id);
+            const isPartner = isSameHomeProject(fam.homeProject, p) || (fam.getStage() !== 'Child' && fam.homeRoomId === 0 && beneficiary.getTrust(fam.id) >= 0.38);
             if (isMyChild || isPartner) {
               if (fam.adjustFun) fam.adjustFun(3);
               const famPrevEst = (fam.homeRoomId > 0 && world.getEstateIdForRoom) ? world.getEstateIdForRoom(fam.homeRoomId) : 0;
               fam.houseX = inX;
               fam.houseY = inY;
               fam.homeRoomId = interiorTile.roomId;
-              fam.homeX = this.homeX;
-              fam.homeY = this.homeY;
+              fam.homeX = beneficiary.homeX;
+              fam.homeY = beneficiary.homeY;
               fam.savedHomeShells = null;
               fam._savedEstateSig = '';
               fam.bedX = -1;
@@ -3799,29 +3926,39 @@
             }
           }
 
-          if (!this.milestones.home) this.milestones.home = true;
+          if (!beneficiary.milestones.home) beneficiary.milestones.home = true;
           if (p.useStone && !this.milestones.masonry) this.milestones.masonry = true;
-          this.prideTimer = 280;
-          this.addJournal(world, `Built a ${p.styleName.toLowerCase()}`);
-          this.action = `Completed ${p.styleName}!`;
-          this.say(`Our ${p.styleName.toLowerCase()} is roofed and dry!`, 'eureka', true, 'Our new home is roofed and dry!');
+          beneficiary.prideTimer = 280;
+          beneficiary.addJournal(world, `Built a ${p.styleName.toLowerCase()}`);
+          this.action = beneficiary === this ? `Completed ${p.styleName}!` : `Built ${beneficiary.name}'s ${p.styleName}!`;
+          beneficiary.say(`Our ${p.styleName.toLowerCase()} is roofed and dry!`, 'eureka', true, 'Our new home is roofed and dry!');
           if (typeof log === 'function') {
-            log(`${this.name} completed an enclosed ${p.styleName} at (${p.x0},${p.y0})!`, 'build', { pos: [p.x0, p.y0], npcId: this.id });
+            log(
+              beneficiary === this
+                ? `${this.name} completed an enclosed ${p.styleName} at (${p.x0},${p.y0})!`
+                : `${this.name} (Mason) completed ${beneficiary.name}'s ${p.styleName} at (${p.x0},${p.y0})!`,
+              'build',
+              { pos: [p.x0, p.y0], npcId: beneficiary.id }
+            );
           }
         }
       }
-      this.homeProject = null;
-      this.moveCooldown = 4;
+      clearJobFromAll();
+      this.moveCooldown = (world.day <= 3 && !p.useStone && !p.isAnnex) ? 2 : 4;
       return true;
     }
 
-    // Gather wall material (1 stone or 1 wood per wall segment; on urgent repair, use carried stone first or fall back to wood if no quarry is reachable!)
+    // Gather wall material (1 stone or 1 wood per wall segment; check staged site materials FIRST!)
     if (p.isRepair && !p.useStone && this.inventory.stone >= 1) {
       p.useStone = true;
     }
     let matName = p.useStone ? 'stone' : 'wood';
     if (this.inventory[matName] < 1) {
+      this.consumeStagedSiteMaterial(p, matName);
+    }
+    if (this.inventory[matName] < 1) {
       if (this.freeCarrySpace() < 1 && this.inventory.berries > 2) this.inventory.berries = 2;
+      if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, matName, 2, 24)) return true;
       if (this.trySalvageRuin(world, npcs, matName, log)) return true;
       const nodeType = p.useStone ? T.STONE_NODE : T.TREE;
       if (this.seekAndHarvest(world, nodeType, `Gathering ${matName} for ${p.styleName}`, log, false)) {
@@ -3830,12 +3967,13 @@
       if (p.isRepair && p.useStone) {
         p.useStone = false;
         matName = 'wood';
+        if (this.inventory.wood < 1) this.consumeStagedSiteMaterial(p, 'wood');
         if (this.inventory.wood < 1) {
           if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'wood', 1, 22)) return true;
           return this.seekAndHarvest(world, T.TREE, `Cutting timber for ${p.styleName}`, log, false);
         }
       } else {
-        if (world.logTaskBlocked) world.logTaskBlocked(this, `build ${p.styleName} wall`, 'no_materials', `missing ${matName} in depot`, [targetX, targetY]);
+        if (world.logTaskBlocked) world.logTaskBlocked(this, `build ${p.styleName} wall`, 'no_materials', `missing ${matName} in depot or site`, [targetX, targetY]);
         return false;
       }
     }
@@ -3900,7 +4038,7 @@
         this.say(Sim.pickBark(ESTATE_BARKS_STONE_WALL, this, world, 11), 'eureka', true);
       }
       this._didStationaryWork = true;
-      this.moveCooldown = p.useStone ? 4 : 3;
+      this.moveCooldown = p.useStone ? 4 : ((world.day <= 3 && !p.isAnnex) ? 1 : 3);
       if (world.tickCount < (this.whetstoneBoostUntil || 0) && this.moveCooldown > 1) {
         this.moveCooldown = Math.max(1, this.moveCooldown - 1);
       }
@@ -4170,8 +4308,8 @@
       }
     }
 
-    // 0. Seal any missing outer corner post across the estate!
-    if (missingCorner && world.inBounds(missingCorner.x, missingCorner.y)) {
+    // 0. Seal any missing outer corner post across the estate (Mason-only wall construction)!
+    if (this.calling === 'Mason' && missingCorner && world.inBounds(missingCorner.x, missingCorner.y)) {
       const cx = missingCorner.x;
       const cy = missingCorner.y;
       const ct = world.grid[cy][cx];
@@ -4267,8 +4405,8 @@
       }
     }
 
-    // 1b. v1.1.1 Preventive Cottage Maintenance FIRST: patch worn wood walls & doorways BEFORE beds/storage so cottages never rot open!
-    if (wornPartToPatch) {
+    // 1b. v1.1.1 Preventive Cottage Maintenance FIRST: Masons patch worn wood walls & doorways BEFORE beds/storage so cottages never rot open!
+    if (this.calling === 'Mason' && wornPartToPatch) {
       if (useStone && world.grid[wornPartToPatch.y][wornPartToPatch.x].type === T.WOOD_WALL && this.inventory.stone >= 1) {
         const d = Math.abs(wornPartToPatch.x - this.x) + Math.abs(wornPartToPatch.y - this.y);
         if (d <= 1) {
@@ -4617,8 +4755,8 @@
       }
     }
 
-    // 6. Retrofit wooden estate walls into fireproof Stone Manor walls (including corners & partition walls!)
-    if (useStone && woodWallToUpgrade && !mLowAutumnFood) {
+    // 6. Retrofit wooden estate walls into fireproof Stone Manor walls (Mason-only construction)!
+    if (this.calling === 'Mason' && useStone && woodWallToUpgrade && !mLowAutumnFood) {
       if (this.inventory.stone < 1) {
         this.commitWorkErrand(world, 'home_furnish', 90);
         if (this.freeCarrySpace() < 1 && this.inventory.berries > 2) this.inventory.berries = 2;
@@ -4654,8 +4792,8 @@
       return true;
     }
 
-    // 7. Pave multi-room Stone Manor interiors with fitted Manor Flagstone (STONE_FLOOR)!
-    if (useStone && floorToStoneSpot) {
+    // 7. Pave multi-room Stone Manor interiors with fitted Manor Flagstone (Mason-only floor flagging)!
+    if (this.calling === 'Mason' && useStone && floorToStoneSpot) {
       if (this.inventory.stone < 1) {
         this.commitWorkErrand(world, 'home_furnish', 90);
         if (this.freeCarrySpace() < 1 && this.inventory.berries > 2) this.inventory.berries = 2;

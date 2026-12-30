@@ -273,6 +273,9 @@ Sim.World = class World {
     this._dailyCraftMarksDay = 1;
     this.playerProps = [];
     this._nextPlayerPropId = 1;
+    this.constructionJobs = [];
+    this._nextConstructionJobId = 1;
+    this._matNeedScratch = { wood: 0, stone: 0 };
     this._mutatingPlayerProp = false;
     this.arenas = [];
     this.activeArenaBout = null;
@@ -3523,7 +3526,9 @@ Sim.World = class World {
 
     if ((this.tickCount % 60 === 0) && this._npcsRef) {
       if (this.pruneOrphanedDoorsAndLamps) this.pruneOrphanedDoorsAndLamps(this._npcsRef);
+      if (this.pruneConstructionJobs) this.pruneConstructionJobs(this._npcsRef);
       this.evaluateCivicCallingVacancies(this._npcsRef, this.log);
+      if (this.ensureMasonAvailable) this.ensureMasonAvailable(this._npcsRef, this.log);
       if (this.evaluateCivicMilestones) this.evaluateCivicMilestones(this._npcsRef, this.log);
     }
     if ((this.tickCount % 30 === 0) && this.civicPetition && this.civicPetition.active && this.evaluateCivicPetition) {
@@ -4321,8 +4326,8 @@ Sim.World = class World {
       return false;
     };
 
-    const pickAndPromote = (targetRole, scoreFn, sayLine, journalLine, logLine) => {
-      if ((counts[targetRole] || 0) > 0 && targetRole !== 'Hunter') return null;
+    const pickAndPromote = (targetRole, scoreFn, sayLine, journalLine, logLine, allowMultiple = false) => {
+      if ((counts[targetRole] || 0) > 0 && targetRole !== 'Hunter' && !allowMultiple) return null;
       let best = null;
       let bestScore = -9999;
       for (let i = 0; i < npcs.length; i++) {
@@ -4451,8 +4456,16 @@ Sim.World = class World {
     }
 
     let filledMason = null;
-    if ((counts['Mason'] || 0) === 0 && adultCount >= 6) {
-      filledMason = pickAndPromote(
+    const activeBuildJobs = (this.constructionJobs ? this.constructionJobs.length : 0) +
+      (this.boardingHallProject ? 1 : 0) + (this.gaolProject ? 1 : 0) +
+      (this.tavernProject ? 1 : 0) + (this.mootHallProject ? 1 : 0);
+    const masonTarget = (adultCount >= 22 && activeBuildJobs >= 3)
+      ? 3
+      : ((adultCount >= 8 || activeBuildJobs >= 2) ? 2 : (activeBuildJobs >= 1 ? 1 : (adultCount >= 6 ? 1 : 0)));
+    let masonTries = 0;
+    while ((counts['Mason'] || 0) < masonTarget && masonTries < 3) {
+      masonTries++;
+      const promotedMason = pickAndPromote(
         'Mason',
         (n) => {
           let s = ((n.dna && n.dna.industriousness) || 0.5) * 6 + ((n.dna && n.dna.caution) || 0.5) * 2;
@@ -4468,8 +4481,11 @@ Sim.World = class World {
         },
         'Someone must keep our bridges, roads, and stonework standing strong!',
         'Stepped up as village Mason',
-        (b) => `MASON APPOINTED: ${b.name} took up hammer and chisel as village Mason!`
+        (b) => `MASON APPOINTED: ${b.name} took up hammer and chisel as village Mason!`,
+        true
       );
+      if (!promotedMason) break;
+      filledMason = filledMason || promotedMason;
     }
 
     // v2.8.0b: Backfill Grove Tender so berry groves do not collapse unchecked after the sitting tender dies
@@ -4548,6 +4564,63 @@ Sim.World = class World {
     }
 
     return { tavernkeep: filledTavernkeep, gravetender: filledGravetender, watchman: filledWatchman, mason: filledMason, hunter: filledHunter, healer: filledHealer };
+  }
+
+  // v3.0.0: Deadlock-prevention rescue — if active blueprints exist and Mason count hits 0, promote best Commonfolk/Villager immediately.
+  ensureMasonAvailable(npcs = null, log = null) {
+    const roster = npcs || this._npcsRef || [];
+    const activeBuildJobs = (this.constructionJobs ? this.constructionJobs.length : 0) +
+      (this.boardingHallProject ? 1 : 0) + (this.gaolProject ? 1 : 0) +
+      (this.tavernProject ? 1 : 0) + (this.mootHallProject ? 1 : 0);
+    if (activeBuildJobs <= 0) return null;
+    for (let i = 0; i < roster.length; i++) {
+      const n = roster[i];
+      if (!n || !n.alive || n.isOffMap || n.isExiled || n.isImprisoned || n.isCondemned) continue;
+      if (n.getStage && n.getStage() === 'Child') continue;
+      if (n.calling === 'Mason') return null;
+    }
+    let best = null;
+    let bestScore = -9999;
+    for (let i = 0; i < roster.length; i++) {
+      const n = roster[i];
+      if (!n || !n.alive || n.isOffMap || n.isExiled || n.isImprisoned || n.isCondemned) continue;
+      if (n.getStage && n.getStage() === 'Child') continue;
+      if (n.geniusRole) continue;
+      if ((this.day || 1) < (n.civicDisqualifiedUntilDay || 0)) continue;
+      if (this.council && this.council.formed && this.council.reeveId === n.id) continue;
+      const isCF = Boolean(n.isCommonfolk);
+      const isPlain = !n.calling || n.calling === 'Villager' || n.calling === 'None';
+      if (!isCF && !isPlain) continue;
+      let sc = (isCF ? 30 : 25) + ((n.dna && n.dna.industriousness) || 0.5) * 8;
+      if (n.hasTrait) {
+        if (n.hasTrait('master_mason')) sc += 22;
+        if (n.hasTrait('bridgewright')) sc += 20;
+        if (n.hasTrait('workaholic')) sc += 16;
+        if (n.hasTrait('slothful')) sc -= 20;
+      }
+      if (sc > bestScore) { bestScore = sc; best = n; }
+    }
+    if (!best) return null;
+    const prevRole = best.calling || 'Villager';
+    best.calling = 'Mason';
+    best.callingLocked = true;
+    best._callingEvalTick = this.tickCount;
+    best._callingRetentionUntil = this.tickCount + 2520;
+    if (best.isCommonfolk && best.promoteFromCommonfolk) {
+      best.promoteFromCommonfolk(this, 'filled urgent Mason vacancy', log, { keepCallingLock: true });
+    }
+    if (best.addJournal) best.addJournal(this, 'Promoted to Mason to build active village blueprints');
+    if (best.say) best.say('No Mason left? Hand me the trowel—I will build it!', 'eureka', true);
+    if (Sim.Logger) {
+      Sim.Logger.record('CALLING', `${best.name} (${prevRole} -> Mason) auto-promoted to prevent blueprint deadlock [jobs=${activeBuildJobs}]`, {
+        subtype: 'mason_emergency_promotion', npc: best.name, npcId: best.id, prevCalling: prevRole, activeBuildJobs
+      }, this);
+    }
+    const emitLog = (typeof log === 'function') ? log : this.log;
+    if (emitLog) {
+      emitLog(`MASON APPOINTED: ${best.name} was auto-promoted to Mason to keep active blueprints moving!`, 'life', { npcId: best.id });
+    }
+    return best;
   }
 
   getSpecialistCoverage(npcs = null) {

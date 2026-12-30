@@ -221,6 +221,10 @@ window.Sim = window.Sim || {};
       else if (mat === 'wood' && this.inventory.stone > 3) this.inventory.stone--;
       else if (this.inventory.berries > 0 && this.hunger > 60) this.inventory.berries--;
     }
+    if (this.consumeStagedSiteMaterial && this.consumeStagedSiteMaterial(world.gaolProject, mat)) {
+      this.commitWorkErrand(world, 'civic_gaol', 90);
+      return true;
+    }
     if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, mat, 1, 28)) {
       this.commitWorkErrand(world, 'civic_gaol', 90);
       return true;
@@ -689,7 +693,11 @@ window.Sim = window.Sim || {};
           { pos: [site.doorX, site.doorY], npcId: this.id }
         );
       }
+      if (world.ensureMasonAvailable) world.ensureMasonAvailable(npcs, log);
     }
+
+    // v3.0.0: Non-Masons may stake the Town Jail blueprint, but only Masons build its walls/door/floor
+    if (this.calling !== 'Mason') return false;
 
     const gp = world.gaolProject;
     if (gp._lastCountedTick !== world.tickCount) {
@@ -1067,6 +1075,11 @@ window.Sim = window.Sim || {};
       else if (this.inventory.rations > 2) this.inventory.rations--;
       else if (this.inventory.grain > 2) this.inventory.grain--;
       else if (this.inventory.berries > 0 && this.hunger > 60) this.inventory.berries--;
+    }
+    const civicSiteForDomain = domain === 'civic_moot' ? world.mootHallProject : (domain === 'civic_tavern' ? world.tavernProject : null);
+    if (civicSiteForDomain && this.consumeStagedSiteMaterial && this.consumeStagedSiteMaterial(civicSiteForDomain, mat)) {
+      this.commitWorkErrand(world, domain, 120);
+      return true;
     }
     if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, mat, 1, 56)) {
       this.commitWorkErrand(world, domain, 120);
@@ -1524,7 +1537,11 @@ window.Sim = window.Sim || {};
           log(`${this.name} staked out the ${site.w}x${site.h} Civic Mead Hall near (${site.doorX},${site.doorY})!`, 'build', { pos: [site.doorX, site.doorY], npcId: this.id });
         }
       }
+      if (world.ensureMasonAvailable) world.ensureMasonAvailable(npcs, log);
     }
+
+    // v3.0.0: Non-Masons may stake/repair-commission the Mead Hall blueprint, but only Masons build it
+    if (this.calling !== 'Mason') return false;
 
     const tp = world.tavernProject;
     if (tp._lastCountedTick !== world.tickCount) {
@@ -1954,7 +1971,11 @@ window.Sim = window.Sim || {};
           log(`${this.name} staked out the ${site.w}x${site.h} Town Hall near (${site.doorX},${site.doorY})!`, 'build', { pos: [site.doorX, site.doorY], npcId: this.id });
         }
       }
+      if (world.ensureMasonAvailable) world.ensureMasonAvailable(npcs, log);
     }
+
+    // v3.0.0: Non-Masons may stake the Town Hall blueprint, but only Masons build its walls/doors/floors
+    if (this.calling !== 'Mason') return false;
 
     const mp = world.mootHallProject;
     if (mp._lastCountedTick !== world.tickCount) {
@@ -2447,12 +2468,18 @@ window.Sim = window.Sim || {};
             const sc = (bw * bh) - clearPen - cdPenB - distHub * 0.45 + zBhBonus + spreadB;
             if (sc > bestScore) {
               bestScore = sc;
+              let bhStairsX = x0 + bw - 2;
+              let bhStairsY = y0 + bh - 2;
+              if (bhStairsX === doorX && bhStairsY === doorY - 1) {
+                bhStairsX = x0 + 1;
+                if (bhStairsX === doorX && bhStairsY === doorY - 1) bhStairsY = y0 + 2;
+              }
               best = {
                 x0, y0, w: bw, h: bh,
                 doorX, doorY, stoopX: doorX, stoopY,
                 hearthX: x0 + 1, hearthY: y0 + 1,
                 crateX: x0 + bw - 2, crateY: y0 + 1,
-                stairsX: x0 + bw - 2, stairsY: y0 + bh - 2,
+                stairsX: bhStairsX, stairsY: bhStairsY,
                 ticksSpent: 0
               };
             }
@@ -2509,7 +2536,10 @@ window.Sim = window.Sim || {};
         if (emitLog) {
           emitLog(`${this.name} staked out a ${site.w}x${site.h} Commoners' Boarding Hall near (${site.doorX},${site.doorY})!`, 'build', { pos: [site.doorX, site.doorY], npcId: this.id });
         }
+        if (world.ensureMasonAvailable) world.ensureMasonAvailable(npcs, log);
       }
+      // v3.0.0: Non-Masons may stake the Boarding Hall blueprint, but only Masons construct it
+      if (this.calling !== 'Mason') return false;
       const p = world.boardingHallProject;
       if (p._lastCountedTick !== world.tickCount) {
         p._lastCountedTick = world.tickCount;
@@ -2593,6 +2623,7 @@ window.Sim = window.Sim || {};
             this._bhGatherTarget = Math.min(remMat, Math.max(2, Math.min(6, have + this.freeCarrySpace())));
           }
           const needMore = Math.max(1, (this._bhGatherTarget || 2) - have);
+          if (this.consumeStagedSiteMaterial && this.consumeStagedSiteMaterial(p, mat)) return true;
           if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, mat, needMore, 24)) return true;
           if (this.seekAndHarvest(world, mat === 'stone' ? T.STONE_NODE : T.TREE, `Gathering ${mat} for Boarding Hall`, log, false, 36)) return true;
           if (have < 1) return false;

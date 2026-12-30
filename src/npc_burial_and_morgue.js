@@ -803,6 +803,9 @@ window.Sim = window.Sim || {};
       if (!world || this.calling !== 'Gravetender' || this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned || this.homeRoomId <= 0) {
         return false;
       }
+      if (world.tickCount < (this._morgueSlabRetryUntil || 0)) {
+        return false;
+      }
       // v2.1.2: Settlement-wide cap of 1 intact Autopsy Morgue Slab (reuse/reassign instead of duplicating)
       const existingSlab = world.findAnyIntactMorgueSlab ? world.findAnyIntactMorgueSlab() : null;
       if (existingSlab) {
@@ -879,6 +882,8 @@ window.Sim = window.Sim || {};
           altSlab.tile.morgueOwnerId = this.id;
           altSlab.tile.morgueOwnerName = this.name;
         }
+        this.clearWorkErrand('morgue_slab');
+        this._morgueSlabRetryUntil = world.tickCount + 420;
         return false;
       }
 
@@ -895,18 +900,48 @@ window.Sim = window.Sim || {};
         this._morgueCraftPool.wood++;
       }
       const emitLog = typeof log === 'function' ? log : world.log;
-      this.commitWorkErrand(world, 'morgue_slab', 160, 'slab', slabFloor.x, slabFloor.y);
 
       if (this._morgueCraftPool.stone < 2) {
-        if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'stone', 2 - this._morgueCraftPool.stone, 24)) return true;
+        if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'stone', 2 - this._morgueCraftPool.stone, 24)) {
+          this.commitWorkErrand(world, 'morgue_slab', 160, 'slab', slabFloor.x, slabFloor.y);
+          return true;
+        }
+        if (this.tool === 'none') {
+          if (!this.hasTrait('pacifist') && this.tryCraftTool && this.tryCraftTool(world, emitLog)) {
+            this.commitWorkErrand(world, 'morgue_slab', 160, 'slab', slabFloor.x, slabFloor.y);
+            return true;
+          }
+          this.clearWorkErrand('morgue_slab');
+          this._morgueSlabRetryUntil = world.tickCount + 360;
+          if (world.logTaskBlocked) {
+            world.logTaskBlocked(this, 'craft morgue slab', 'missing_materials', 'no stone or tool for morgue slab', [slabFloor.x, slabFloor.y]);
+          }
+          return false;
+        }
         if (this.freeCarrySpace() < 1 && this.inventory.berries > 1) this.inventory.berries = 1;
-        return this.seekAndHarvest(world, T.STONE_NODE, 'Quarrying stone for Morgue Slab', emitLog, false);
+        if (this.seekAndHarvest(world, T.STONE_NODE, 'Quarrying stone for Morgue Slab', emitLog, false)) {
+          this.commitWorkErrand(world, 'morgue_slab', 160, 'slab', slabFloor.x, slabFloor.y);
+          return true;
+        }
+        this.clearWorkErrand('morgue_slab');
+        this._morgueSlabRetryUntil = world.tickCount + 360;
+        return false;
       }
       if (this._morgueCraftPool.wood < 1) {
-        if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'wood', 1, 24)) return true;
+        if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'wood', 1, 24)) {
+          this.commitWorkErrand(world, 'morgue_slab', 160, 'slab', slabFloor.x, slabFloor.y);
+          return true;
+        }
         if (this.freeCarrySpace() < 1 && this.inventory.berries > 1) this.inventory.berries = 1;
-        return this.seekAndHarvest(world, T.TREE, 'Cutting timber for Morgue Slab', emitLog, false);
+        if (this.seekAndHarvest(world, T.TREE, 'Cutting timber for Morgue Slab', emitLog, false)) {
+          this.commitWorkErrand(world, 'morgue_slab', 160, 'slab', slabFloor.x, slabFloor.y);
+          return true;
+        }
+        this.clearWorkErrand('morgue_slab');
+        this._morgueSlabRetryUntil = world.tickCount + 360;
+        return false;
       }
+      this.commitWorkErrand(world, 'morgue_slab', 160, 'slab', slabFloor.x, slabFloor.y);
 
       const d = Math.abs(slabFloor.x - this.x) + Math.abs(slabFloor.y - this.y);
       if (d <= 1) {
@@ -962,6 +997,7 @@ window.Sim = window.Sim || {};
       }
       this.blacklistTarget(world, slabFloor.x, slabFloor.y, 120);
       this.clearWorkErrand('morgue_slab');
+      this._morgueSlabRetryUntil = world.tickCount + 240;
       return false;
     },
 
@@ -1203,10 +1239,19 @@ window.Sim = window.Sim || {};
             primeSuspectName: primeSuspect ? primeSuspect.name : ''
           };
         }
+        const shortWeapon = isPoison
+          ? 'nightshade toxin'
+          : (body.woundType === 'iron_blade'
+            ? 'iron blade'
+            : (body.woundType === 'iron_cleave'
+              ? 'iron axe'
+              : (body.woundType === 'slash'
+                ? 'stone axe'
+                : (body.woundType === 'blight' ? 'blighted ration' : 'blunt force'))));
         this.say(
           primeSuspect
-            ? `Autopsy complete: ${weaponLabel}, ~${ageHours}h old. Prime match: ${primeSuspect.name}.`
-            : `Autopsy complete: ${weaponLabel}, ~${ageHours}h old.`,
+            ? `Autopsy: ${shortWeapon} (~${ageHours}h). Match: ${primeSuspect.name}.`
+            : `Autopsy: ${shortWeapon} (~${ageHours}h).`,
           'eureka',
           true,
           'Completed forensic autopsy report'
@@ -1397,8 +1442,9 @@ window.Sim = window.Sim || {};
           }
           this.clearBurialTaskLock('corpse');
         }
-        // Fallback if no empty slab exists or unreachable after 18 retries: complete coroner report first so case never softlocks!
+        // Fallback if no empty slab exists or unreachable: complete coroner report first & switch to direct burial so case never softlocks!
         this.completeMorgueAutopsy(world, npcs, null, cc, emitLog);
+        this._morgueSlabRetryUntil = Math.max(this._morgueSlabRetryUntil || 0, world.tickCount + 240);
         cc.mode = 'to_burial';
       }
 
@@ -1609,8 +1655,10 @@ window.Sim = window.Sim || {};
           }
           if (this.isTargetBlacklisted && this.isTargetBlacklisted(world, cs.x, cs.y)) continue;
 
-          // If housed without a Morgue Slab yet and an unlawful homicide awaits pickup (fresh < 260 ticks), craft home Morgue Slab first!
+          // If housed without a Morgue Slab yet and an unlawful homicide awaits pickup (fresh < 260 ticks), craft home Morgue Slab first (with retry cooldown)!
           if (!slab && !cs.isNaturalCorpse && this.homeRoomId > 0 &&
+              !(cs.fieldExamProgress > 0) &&
+              world.tickCount >= (this._morgueSlabRetryUntil || 0) &&
               (world.tickCount - (cs.tickCreated || 0)) < 260 &&
               this.tryCraftMorgueSlab && this.tryCraftMorgueSlab(world, npcs, log)) {
             return true;
@@ -1723,6 +1771,8 @@ window.Sim = window.Sim || {};
               isPariah
             };
             this.completeMorgueAutopsy(world, npcs, null, fieldBody, emitLog);
+            cs.custodyStage = 'released_for_burial';
+            if (activeCase) activeCase.custodyStage = 'released_for_burial';
             cs.bodyRemoved = true;
             cs.carrierId = this.id;
             const hasCemNow = Boolean(world.hasConsecratedCemetery && world.hasConsecratedCemetery());

@@ -17,6 +17,29 @@ window.Sim = window.Sim || {};
   };
 
   Object.assign(Sim.World.prototype, {
+  // v3.0.1: Case-tagged blood evidence matching so blood from Murder B cannot convict for Murder A
+  matchesBloodEvidenceForCase(suspect, caseObj, mode = 'bloodied') {
+    if (!suspect) return false;
+    const isWashed = mode === 'washed';
+    const timer = isWashed ? (suspect.washedBloodTimer || 0) : (suspect.bloodiedTimer || 0);
+    if (timer <= 0) return false;
+    const cId = isWashed ? (suspect.washedBloodCaseId || 0) : (suspect.bloodiedCaseId || 0);
+    const vId = isWashed ? (suspect.washedBloodVictimId || 0) : (suspect.bloodiedVictimId || 0);
+    if (cId > 0) return Boolean(caseObj && caseObj.id === cId);
+    if (vId > 0 && caseObj && caseObj.victimId > 0) return vId === caseObj.victimId;
+    return true;
+  },
+
+  matchesObservedBloodForCase(observer, suspectId, caseObj) {
+    if (!observer || observer.lastSawBloodiedId !== suspectId) return false;
+    if ((this.tickCount - (observer.lastSawBloodiedTick ?? -9999)) >= 620) return false;
+    const cId = observer.lastSawBloodiedCaseId || 0;
+    const vId = observer.lastSawBloodiedVictimId || 0;
+    if (cId > 0) return Boolean(caseObj && caseObj.id === cId);
+    if (vId > 0 && caseObj && caseObj.victimId > 0) return vId === caseObj.victimId;
+    return true;
+  },
+
   openMurderCase(cs) {
     if (!cs) return null;
     if (!cs.custodyStage || cs.custodyStage === 'undiscovered') {
@@ -217,7 +240,8 @@ window.Sim = window.Sim || {};
       if ((s.exposedDarkTraits && s.exposedDarkTraits.length > 0) || hasA('sleuth_forensic_anchor')) {
         pushBadge('exposed', 'EXPOSED');
       }
-      if (hasA('bloodied_cloak') || hasA('bloodied_at_scene') || hasA('washed_blood_cuffs') || (s.bloodiedTimer || 0) > 0) {
+      if (hasA('bloodied_cloak') || hasA('bloodied_at_scene') || hasA('washed_blood_cuffs') ||
+          (this.matchesBloodEvidenceForCase ? this.matchesBloodEvidenceForCase(s, c, 'bloodied') : (s.bloodiedTimer || 0) > 0)) {
         pushBadge('blood', 'Bloodstain');
       }
       if (hasA('coroner_autopsy_match') || hasSoftPrefix('weapon_match')) {
@@ -1927,16 +1951,28 @@ window.Sim = window.Sim || {};
         if (o.clearWorkErrand) o.clearWorkErrand();
         o.action = 'Hunting spotted exile!';
         huntersRallied++;
-      } else if (!isArmedDefender && o.hunger >= 15 &&
+      } else if (!isArmedDefender && o.hunger >= 22 && o.warmth >= 20 &&
+                 this.tickCount >= (o._exileShelterUntil || 0) &&
+                 this.tickCount >= (o._exileShelterCdUntil || 0) &&
                  (isChild || isCoward || hasNonSleuthWatchman || (!isWatchman && o.dna.aggression < 0.52)) &&
                  o.homeRoomId > 0 && dist <= 28) {
-        o._exileShelterUntil = this.tickCount + 145;
+        // v3.0.0: Cap shelter at 90t with 260t cooldown so repeated exile alerts never freeze civilians indoors
+        o._exileShelterUntil = this.tickCount + 90;
+        o._exileShelterCdUntil = this.tickCount + 260;
         o._huntingExileId = 0;
         o.journeyLock = null;
         if (o.clearWorkErrand) o.clearWorkErrand();
         o.action = 'Sheltering indoors—exile spotted!';
         shelteredCount++;
       }
+    }
+
+    // v3.0.0: Spotted exile loses any temporary camp and starts 1-day rebuild cooldown
+    if (exile._exileCampX >= 0 || exile._exileCampUntil > 0) {
+      exile._exileCampX = -1;
+      exile._exileCampY = -1;
+      exile._exileCampUntil = 0;
+      exile._exileCampCooldownUntil = Math.max(exile._exileCampCooldownUntil || 0, this.tickCount + ((Sim.CONFIG && Sim.CONFIG.TICKS_PER_DAY) || 840));
     }
 
     // v2.8.13: Desperation-tiered outcast reaction (0 = Cautious flee, 1 = Bold ignore civilians / flee Guards, 2 = Stand & brawl Guards)

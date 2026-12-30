@@ -896,6 +896,24 @@ window.Sim = window.Sim || {};
           { pos: [x, y], npcId: ownerInfo.ownerId }
         );
       }
+      // v3.1.0: Emergent trait awakening for homeowners/residents whose home burns
+      if (impact && impact.estateId > 0 && this._npcsRef) {
+        for (let ri = 0; ri < this._npcsRef.length; ri++) {
+          const rn = this._npcsRef[ri];
+          if (!rn || !rn.alive || rn.isOffMap || rn._traumaHomeFireDone) continue;
+          if (rn.getStage && rn.getStage() === 'Child') continue;
+          if (!rn.homeRoomId || this.getEstateIdForRoom(rn.homeRoomId) !== impact.estateId) continue;
+          rn._traumaHomeFireDone = true;
+          const rHf = Math.random();
+          if (rHf < 0.45 && rn.awakenTraumaTrait) {
+            const pick = rHf < 0.06 ? 'pyromaniac' : (rHf < 0.26 ? 'stoic' : 'caretaker');
+            if (!rn.awakenTraumaTrait(pick, this, 'Lost their home to fire', { triggerType: 'home_fire', estateId: impact.estateId })) {
+              const fb = pick === 'stoic' ? 'caretaker' : 'stoic';
+              rn.awakenTraumaTrait(fb, this, 'Lost their home to fire', { triggerType: 'home_fire', estateId: impact.estateId });
+            }
+          }
+        }
+      }
     }
   },
 

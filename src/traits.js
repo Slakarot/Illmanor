@@ -589,6 +589,39 @@ Sim.pickBark = function pickBark(arr, npc, world, salt) {
   return arr[idx];
 };
 
+// v3.1.1: Defensive NPC speech bubble sanitizer (blocks arrays, JSON, [object ...], raw keys & overlong lines)
+Sim.sanitizeSpeechText = function sanitizeSpeechText(rawText, maxLen = 78) {
+  let str = '';
+  if (Array.isArray(rawText)) {
+    for (let i = 0; i < rawText.length; i++) {
+      if (typeof rawText[i] === 'string' && rawText[i].trim()) {
+        str = rawText[i];
+        break;
+      }
+    }
+    if (!str) return '';
+  } else if (typeof rawText === 'string') {
+    str = rawText;
+  } else {
+    return '';
+  }
+  const s = str.replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  if (!s) return '';
+  if (s.indexOf('[object ') !== -1) return '';
+  if ((s[0] === '{' || s[0] === '[') && s.indexOf('":') !== -1) return '';
+  if (/\b(?:undefined|NaN)\b/.test(s) && s.indexOf(' ') === -1) return '';
+  // Reject raw programmatic key tokens (single unbroken identifier >= 22 chars with '_' or ':')
+  if (s.length >= 22 && s.indexOf(' ') === -1 && (s.indexOf('_') !== -1 || s.indexOf(':') !== -1)) {
+    return '';
+  }
+  const limit = (typeof maxLen === 'number' && maxLen > 12) ? (maxLen | 0) : 78;
+  if (s.length <= limit) return s;
+  const cut = s.slice(0, limit - 1);
+  const lastSp = cut.lastIndexOf(' ');
+  const trimmed = (lastSp > limit - 24 && lastSp > 0) ? cut.slice(0, lastSp) : cut;
+  return trimmed.trimEnd() + '\u2026';
+};
+
 Sim.CALLING_ORDER = [
   'Hearth Priest',
   'Watchman',
@@ -604,6 +637,98 @@ Sim.CALLING_ORDER = [
 ];
 
 // Check strict physical/logical opposite exclusions ONLY (allows Dark + Virtuous double lives!)
+Sim.MAX_TRAITS = 4;
+
+// v3.1.0: Data-driven Trait Friction & Affinity compatibility matrix
+Sim.TRAIT_FRICTION_PAIRS = Object.freeze([
+  Object.freeze(['workaholic', 'slothful', -0.032]),
+  Object.freeze(['ascetic', 'glutton', -0.030]),
+  Object.freeze(['ascetic', 'hoarder', -0.028]),
+  Object.freeze(['peacemaker', 'brawler', -0.032]),
+  Object.freeze(['peacemaker', 'bloodthirsty', -0.035]),
+  Object.freeze(['loyal', 'covetous', -0.030]),
+  Object.freeze(['zealot', 'doomsayer', -0.028])
+]);
+
+Sim.TRAIT_AFFINITY_PAIRS = Object.freeze([
+  Object.freeze(['festive', 'festive', 0.038]),
+  Object.freeze(['green_thumb', 'caretaker', 0.035]),
+  Object.freeze(['inquisitor', 'loyal', 0.035]),
+  Object.freeze(['pathfinder', 'salvager', 0.032])
+]);
+
+Sim.evaluateTraitCompatibility = function evaluateTraitCompatibility(npcA, npcB, out = null) {
+  const res = out || { frictionCount: 0, affinityCount: 0, trustDelta: 0, frictionA: '', frictionB: '', affinityA: '', affinityB: '' };
+  res.frictionCount = 0;
+  res.affinityCount = 0;
+  res.trustDelta = 0;
+  res.frictionA = '';
+  res.frictionB = '';
+  res.affinityA = '';
+  res.affinityB = '';
+  if (!npcA || !npcB || !npcA.hasTrait || !npcB.hasTrait) return res;
+
+  const fr = Sim.TRAIT_FRICTION_PAIRS;
+  for (let i = 0; i < fr.length; i++) {
+    const t1 = fr[i][0];
+    const t2 = fr[i][1];
+    const delta = fr[i][2];
+    if (npcA.hasTrait(t1) && npcB.hasTrait(t2)) {
+      res.frictionCount++;
+      res.trustDelta += delta;
+      if (!res.frictionA) { res.frictionA = t1; res.frictionB = t2; }
+    } else if (t1 !== t2 && npcA.hasTrait(t2) && npcB.hasTrait(t1)) {
+      res.frictionCount++;
+      res.trustDelta += delta;
+      if (!res.frictionA) { res.frictionA = t2; res.frictionB = t1; }
+    }
+  }
+
+  const af = Sim.TRAIT_AFFINITY_PAIRS;
+  for (let i = 0; i < af.length; i++) {
+    const t1 = af[i][0];
+    const t2 = af[i][1];
+    const delta = af[i][2];
+    if (npcA.hasTrait(t1) && npcB.hasTrait(t2)) {
+      res.affinityCount++;
+      res.trustDelta += delta;
+      if (!res.affinityA) { res.affinityA = t1; res.affinityB = t2; }
+    } else if (t1 !== t2 && npcA.hasTrait(t2) && npcB.hasTrait(t1)) {
+      res.affinityCount++;
+      res.trustDelta += delta;
+      if (!res.affinityA) { res.affinityA = t2; res.affinityB = t1; }
+    }
+  }
+
+  if (res.trustDelta < -0.06) res.trustDelta = -0.06;
+  else if (res.trustDelta > 0.06) res.trustDelta = 0.06;
+  return res;
+};
+
+Sim.getTraitCompatibilityDelta = function getTraitCompatibilityDelta(npcA, npcB) {
+  if (!npcA || !npcB || !npcA.hasTrait || !npcB.hasTrait) return 0;
+  let total = 0;
+  const fr = Sim.TRAIT_FRICTION_PAIRS;
+  for (let i = 0; i < fr.length; i++) {
+    const t1 = fr[i][0];
+    const t2 = fr[i][1];
+    if ((npcA.hasTrait(t1) && npcB.hasTrait(t2)) || (t1 !== t2 && npcA.hasTrait(t2) && npcB.hasTrait(t1))) {
+      total += fr[i][2];
+    }
+  }
+  const af = Sim.TRAIT_AFFINITY_PAIRS;
+  for (let i = 0; i < af.length; i++) {
+    const t1 = af[i][0];
+    const t2 = af[i][1];
+    if ((npcA.hasTrait(t1) && npcB.hasTrait(t2)) || (t1 !== t2 && npcA.hasTrait(t2) && npcB.hasTrait(t1))) {
+      total += af[i][2];
+    }
+  }
+  if (total < -0.06) return -0.06;
+  if (total > 0.06) return 0.06;
+  return total;
+};
+
 Sim.areTraitsCompatible = function areTraitsCompatible(existingIds, candidateId) {
   const cand = Sim.TRAITS[candidateId];
   if (!cand) return false;

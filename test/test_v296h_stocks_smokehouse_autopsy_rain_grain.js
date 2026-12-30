@@ -332,7 +332,7 @@ test('5. Grain utilization: communal Grain Silo stays unprivatized, Commonfolk e
   assert.strictEqual(prov.inventory.grain, 1, 'baking must consume 1 grain');
 });
 
-test('6. All 32 src/*.js parse, BUILD_VERSION=v2.9.6h, index.html ?v=338, PATCH_NOTES[0]=v2.9.6h', () => {
+test('6. All 32 src/*.js parse, BUILD_VERSION=v2.9.6h, index.html ?v=339, PATCH_NOTES[0]=v2.9.6h', () => {
   const parsed = loadSim.verifyAllScriptsParse();
   assert.strictEqual(parsed.length, 32, `expected 32 src/*.js files, got ${parsed.length}`);
   const { Sim } = loadSim.createSimContext(1006, { headless: true });
@@ -340,9 +340,9 @@ test('6. All 32 src/*.js parse, BUILD_VERSION=v2.9.6h, index.html ?v=338, PATCH_
   assert.strictEqual(Sim.PATCH_NOTES[0].version, 'v2.9.6h');
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.ok(html.includes('<title>Illmanor — v2.9.6h</title>'), 'index.html title must show v2.9.6h');
-  const v338 = html.match(/\?v=338/g) || [];
-  assert.ok(v338.length >= 33, `expected >= 33 ?v=338 tags, got ${v338.length}`);
-  assert.strictEqual((html.match(/\?v=337/g) || []).length, 0, 'no stale ?v=337 tags should remain');
+  const v339 = html.match(/\?v=339/g) || [];
+  assert.ok(v339.length >= 33, `expected >= 33 ?v=339 tags, got ${v339.length}`);
+  assert.strictEqual((html.match(/\?v=338/g) || []).length, 0, 'no stale ?v=338 tags should remain');
 });
 
 console.log('ALL v2.9.6h TESTS PASSED!');

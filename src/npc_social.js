@@ -2477,6 +2477,18 @@
       if (this.tryCourtship(world, npcs, log)) return true;
     }
 
+    // 2c. Civic Fun Props (Bard Stage / Dice Table / Archery Butt) — guarded so un-propped worlds stay deterministic!
+    if (((world._bardStages && world._bardStages.length > 0) ||
+         (world._diceTables && world._diceTables.length > 0) ||
+         (world._archeryButts && world._archeryButts.length > 0)) &&
+        !this.isExiled && !this.isImprisoned && !this.inPillory && !this.isCondemned &&
+        this.inArenaBoutId === 0 && !this.hasActiveWorkErrand(world) &&
+        this.hunger >= 40 && this.warmth >= 38 && !this.warmingUpIndoors &&
+        ((this.fun ?? 65) < 74 || world.hour >= 16.0) &&
+        this.stepEntertainmentPropVisit && this.stepEntertainmentPropVisit(world, npcs, log)) {
+      return true;
+    }
+
     // 3. Introverts / Hermits / Recluses: take a quiet walk when crowded!
     const isReclusive = this.hasTrait('recluse') || this.dna.sociability < 0.35;
     const crowdTrigger = this.hasTrait('recluse') ? 2 : 4;
@@ -2689,7 +2701,7 @@
           this.stepMarketDayVisit && this.stepMarketDayVisit(world, npcs, log)) {
         return true;
       }
-      if (((this.fun ?? 65) < 65 || world.hour >= 16.5) && this.stepEntertainmentPropVisit && this.stepEntertainmentPropVisit(world, npcs, log)) {
+      if (((this.fun ?? 65) < 74 || world.hour >= 16.5) && this.stepEntertainmentPropVisit && this.stepEntertainmentPropVisit(world, npcs, log)) {
         return true;
       }
       if (this.stepBenchRestAndParkAdmire && this.stepBenchRestAndParkAdmire(world, npcs, log)) {
@@ -4019,6 +4031,12 @@
       return true;
     }
 
+    if (!this.onCd(Sim.CD.FUN_PROP, world.tickCount) &&
+        ((world._bardStages && world._bardStages.length > 0) || (world._diceTables && world._diceTables.length > 0)) &&
+        this.stepEntertainmentPropVisit && this.stepEntertainmentPropVisit(world, npcs, log, true)) {
+      return true;
+    }
+
     this.gossipNearFire(npcs, log);
     this.action = !hasAle
       ? 'Warming up by Tavern hearth'
@@ -4998,6 +5016,12 @@
     const bout = world && world.activeArenaBout;
     if (!bout || this.inArenaBoutId > 0 || this.id === bout.fighterAId || this.id === bout.fighterBId) return false;
     if (this.onCd(Sim.CD.ARENA_SPECTATE, world.tickCount)) return false;
+    if (this._funPropTargetId > 0 && world.tickCount < (this._funPropWalkUntil || 0)) return false;
+    if (this._lastFunPropKind === 'arena' && (world.tickCount - (this._lastFunPropTick ?? -9999)) < 900 &&
+        ((world._bardStages && world._bardStages.length > 0) || (world._diceTables && world._diceTables.length > 0)) &&
+        !this.hasTrait('brawler') && !this.hasTrait('vengeful')) {
+      return false;
+    }
     if ((this.fun ?? 65) >= 82) return false;
     const dCenter = Math.max(Math.abs(this.x - bout.cx), Math.abs(this.y - bout.cy));
     if (dCenter > 16) return false;
@@ -5109,21 +5133,71 @@
     return false;
   },
 
-  startEntertainmentSession(world, prop, mode, actorX, actorY) {
+  canUseEntertainmentPropNow(world, prop) {
+    if (!world || !prop || !world.inBounds(prop.x0, prop.y0)) return false;
+    const t = world.grid[prop.y0][prop.x0];
+    if (!t || t.onFire) return false;
+    if (world.isTileUnlocked && !world.isTileUnlocked(prop.x0, prop.y0)) return false;
+    const hr = world.hour;
+    if (t.isIndoors) {
+      return hr >= 8.0 && hr <= 22.5;
+    }
+    return hr >= 8.0 && hr <= 21.0 && world.weather !== 'Snow' && world.weather !== 'Rain';
+  },
+
+  startEntertainmentSession(world, prop, mode, actorX, actorY, npcs = null) {
     if (!world || !prop || !mode) return false;
     const simSpeed = (Sim.App && Sim.App.simSpeed > 0) ? Sim.App.simSpeed : 1;
     const fps = (Sim.App && Sim.App.currentFps > 20)
       ? Sim.App.currentFps
       : ((Sim.Logger && Sim.Logger._fps > 20) ? Sim.Logger._fps : 60);
-    const ticks = Sim.computeEntertainmentSessionTicks
+    const baseTicks = Sim.computeEntertainmentSessionTicks
       ? Sim.computeEntertainmentSessionTicks(simSpeed, fps)
       : 9;
     const isBrowserLive = typeof requestAnimationFrame === 'function' && Boolean(Sim.App && Sim.App.world);
     const nowMs = isBrowserLive ? Date.now() : 0;
+
+    let sessionTicks = baseTicks;
+    let waitTicks = 0;
+    let dicePartnerId = 0;
+    if (mode === 'bard') {
+      sessionTicks = Math.max(24, baseTicks);
+    } else if (mode === 'bard_listen') {
+      sessionTicks = Math.max(12, baseTicks);
+    } else if (mode === 'dice') {
+      const roster = npcs || world._npcsRef;
+      let partner = null;
+      if (roster) {
+        for (let i = 0; i < roster.length; i++) {
+          const o = roster[i];
+          if (!o || o === this || !o.alive || o.isOffMap) continue;
+          if (o.entPropId === prop.id && o.entMode === 'dice') {
+            partner = o;
+            break;
+          }
+        }
+      }
+      if (partner) {
+        dicePartnerId = partner.id;
+        partner._entWaitTicks = 0;
+        partner._entDicePartnerId = this.id;
+        partner.entTicksLeft = Math.max(partner.entTicksLeft || 0, 10);
+        sessionTicks = Math.max(12, baseTicks);
+      } else {
+        waitTicks = 12;
+        sessionTicks = Math.max(20, baseTicks);
+      }
+    }
+
+    this._funPropTargetId = 0;
+    this._funPropTargetKind = '';
+    this._funPropWalkUntil = 0;
     this.entPropId = prop.id;
     this.entMode = mode;
-    this.entTicksLeft = ticks;
+    this.entTicksLeft = sessionTicks;
     this.entPhase = 0;
+    this._entWaitTicks = waitTicks;
+    this._entDicePartnerId = dicePartnerId;
     this._entMinEndMs = isBrowserLive ? (nowMs + 2400) : 0;
     this._entMaxEndMs = isBrowserLive ? (nowMs + 3400) : 0;
     this._entRewardGranted = false;
@@ -5133,17 +5207,23 @@
     this.ry = actorY;
     this._didStationaryWork = true;
     this.moveCooldown = 0;
-    prop.useCount = (prop.useCount || 0) + 1;
-    prop.lastUsedTick = world.tickCount;
+    if (mode === 'bard_listen') {
+      prop.spectatorCount = (prop.spectatorCount || 0) + 1;
+    } else {
+      prop.useCount = (prop.useCount || 0) + 1;
+      prop.lastUsedTick = world.tickCount;
+    }
+    const recKind = mode === 'bard_listen' ? 'bard' : mode;
+    if (this.recordFunPropUse) this.recordFunPropUse(recKind, prop.id, world.tickCount);
     if (mode !== 'bard_listen') {
       prop.activeMode = mode;
       prop.activeNpcId = this.id;
       prop.activeActorX = actorX;
       prop.activeActorY = actorY;
       prop.activeStartTick = world.tickCount;
-      prop.activeUntilTick = world.tickCount + ticks + 2;
-    } else if ((prop.activeUntilTick || 0) < world.tickCount + ticks) {
-      prop.activeUntilTick = world.tickCount + ticks + 2;
+      prop.activeUntilTick = world.tickCount + sessionTicks + 2;
+    } else if ((prop.activeUntilTick || 0) < world.tickCount + sessionTicks) {
+      prop.activeUntilTick = world.tickCount + sessionTicks + 2;
     }
     if (mode === 'archery') {
       this.facingX = 0; this.facingY = -1;
@@ -5151,10 +5231,23 @@
     } else if (mode === 'dice') {
       this.facingX = Math.sign(prop.x0 - this.x);
       this.facingY = Math.sign(prop.y0 - this.y);
-      this.action = 'Rolling dice at game table';
+      if (dicePartnerId > 0) {
+        this.action = 'Playing dice at game table';
+      } else {
+        this.action = 'Inviting players to Dice Table';
+        if (this.thoughtCooldown <= 0 && this.say) {
+          this.say('Anyone up for a round of dice?', 'social', false);
+        }
+      }
     } else if (mode === 'bard') {
       this.facingX = 0; this.facingY = 1;
       this.action = 'Performing on Bard Stage';
+      if (this.thoughtCooldown <= 0 && this.say) {
+        const line = ((this.id + (world.day || 1)) % 2 === 0)
+          ? 'Gather round — time for a tune!'
+          : 'Let us liven up the square!';
+        this.say(line, 'social', false);
+      }
     } else {
       this.facingX = 0; this.facingY = -1;
       this.action = 'Listening to lute performance';
@@ -5170,6 +5263,8 @@
       this.entMode = '';
       this.entTicksLeft = 0;
       this.entPhase = 0;
+      this._entWaitTicks = 0;
+      this._entDicePartnerId = 0;
       this._entMinEndMs = 0;
       this._entMaxEndMs = 0;
       this._entRewardGranted = false;
@@ -5204,7 +5299,17 @@
     } else if (mode === 'dice') {
       this.facingX = Math.sign(prop.x0 - this.x);
       this.facingY = Math.sign(prop.y0 - this.y);
-      this.action = 'Rolling dice at game table';
+      if (this._entWaitTicks > 0) {
+        this._entWaitTicks--;
+        this.action = 'Inviting players to Dice Table';
+        if (this._entWaitTicks === 0 && this._entDicePartnerId === 0) {
+          this.entTicksLeft = Math.max(this.entTicksLeft, 8);
+        }
+      } else if (this._entDicePartnerId > 0) {
+        this.action = 'Playing dice at game table';
+      } else {
+        this.action = 'Rolling dice solo at game table';
+      }
     } else if (mode === 'bard') {
       this.facingX = 0; this.facingY = 1;
       this.action = 'Performing on Bard Stage';
@@ -5218,7 +5323,7 @@
       prop.activeNpcId = this.id;
       prop.activeActorX = this.x;
       prop.activeActorY = this.y;
-      prop.activeUntilTick = world.tickCount + 2;
+      prop.activeUntilTick = world.tickCount + (mode === 'dice' && this._entWaitTicks > 0 ? 4 : 2);
     }
     if (this.adjustFun) this.adjustFun(0.25);
 
@@ -5231,15 +5336,25 @@
 
     if (!this._entRewardGranted && this.adjustFun) {
       this._entRewardGranted = true;
-      const bonus = mode === 'bard_listen' ? 14 : (mode === 'bard' ? 12 : (mode === 'dice' ? 12 : 10));
+      const bonus = mode === 'bard_listen'
+        ? 14
+        : (mode === 'bard'
+          ? 16
+          : (mode === 'dice' ? (this._entDicePartnerId > 0 ? 16 : 12) : 12));
       this.adjustFun(bonus);
+    }
+    if (mode === 'dice' && this._entDicePartnerId > 0 && this.adjustTrust) {
+      this.adjustTrust(this._entDicePartnerId, 0.04);
+    }
+    if (mode === 'bard') {
+      prop.lastUsedTick = world.tickCount;
     }
     if (mode !== 'bard_listen' && prop.activeNpcId === this.id) {
       prop.activeUntilTick = 0;
       prop.activeMode = '';
       prop.activeNpcId = 0;
     }
-    this.setCd(Sim.CD.FUN_PROP, world.tickCount + 160);
+    this.setCd(Sim.CD.FUN_PROP, world.tickCount + 180);
     clearEnt();
     return true;
   },
@@ -5393,76 +5508,20 @@
     return false;
   },
 
-  stepEntertainmentPropVisit(world, npcs, log = null) {
-    if (!world || this.onCd(Sim.CD.FUN_PROP, world.tickCount)) return false;
-    if (this.entPropId > 0) return false;
-    const activeCommit = this.getActiveTaskCommit ? this.getActiveTaskCommit(world) : '';
-    if (activeCommit === 'build_hearth' || activeCommit === 'install_formulary_desk') return false;
-    if (this.hasActiveWorkErrand && this.hasActiveWorkErrand(world) &&
-        (this._errandDomain === 'home_furnish' || this._errandDomain === 'eureka_ledger')) {
-      return false;
-    }
-    if (this.hasActiveWatchPriority && this.hasActiveWatchPriority(world)) return false;
-    const isPrimaryShooter = this.calling === 'Hunter' || this.calling === 'Watchman';
-    const isArcheryKeen = isPrimaryShooter || this.calling === 'Blacksmith' || this.geniusRole === 'Sleuth' ||
-      this.hasTrait('brawler') || this.hasTrait('vengeful') || this.hasTrait('pathfinder') || this.hasTrait('inquisitor');
-    const isMilitiaEligible = !isArcheryKeen && this.getStage() !== 'Child' && !this.hasTrait('pacifist') && (this.fun ?? 65) < 68;
-    const curFun = this.fun ?? 65;
-    if (curFun >= (isPrimaryShooter ? 78 : (isArcheryKeen ? 74 : 72))) return false;
-    let best = null;
-    let bestScore = 999;
-    const consider = (list, kind, distBias = 0, requireIdle = false) => {
-      if (!list || list.length === 0) return;
-      for (let i = 0; i < list.length; i++) {
-        const ref = list[i];
-        if (!ref || !world.inBounds(ref.x, ref.y)) continue;
-        const t = world.grid[ref.y][ref.x];
-        if (!t || t.onFire) continue;
-        if (requireIdle && world.getPlayerPropAt) {
-          const p = world.getPlayerPropAt(ref.x, ref.y);
-          if (p && p.activeMode === kind && (p.activeUntilTick || 0) >= world.tickCount) continue;
-        }
-        // v2.8.3: Skip full Dice Tables whose 4 cardinal seats are all blocked or occupied so 5th+ players route to open tables!
-        if (kind === 'dice') {
-          let openSeat = false;
-          for (let sd = 0; sd < 4; sd++) {
-            const sx = ref.x + DIRS_4[sd][0];
-            const sy = ref.y + DIRS_4[sd][1];
-            if (!world.inBounds(sx, sy)) continue;
-            const st = world.grid[sy][sx];
-            if (!st || st.onFire || !st.type.walkable || !this.isPassableForPath(st)) continue;
-            let occ = false;
-            if (npcs) {
-              for (let nj = 0; nj < npcs.length; nj++) {
-                const o = npcs[nj];
-                if (o && o !== this && o.alive && !o.isOffMap && o.x === sx && o.y === sy) { occ = true; break; }
-              }
-            }
-            if (!occ) { openSeat = true; break; }
-          }
-          if (!openSeat) continue;
-        }
-        const d = Math.abs(ref.x - this.x) + Math.abs(ref.y - this.y);
-        const score = d + distBias;
-        if (d <= 28 && score < bestScore) { bestScore = score; best = { x: ref.x, y: ref.y, kind }; }
-      }
+  routeToEntertainmentProp(world, npcs, prop, kind) {
+    if (!world || !prop || !kind) return false;
+    const clearWalk = () => {
+      this._funPropTargetId = 0;
+      this._funPropTargetKind = '';
+      this._funPropWalkUntil = 0;
     };
-    consider(world._diceTables, 'dice', 0, false);
-    consider(world._bardStages, 'bard', 0, false);
-    if (isPrimaryShooter) consider(world._archeryButts, 'archery', -6, false);
-    else if (isArcheryKeen) consider(world._archeryButts, 'archery', -3, true);
-    else if (isMilitiaEligible) consider(world._archeryButts, 'archery', 5, true);
-    if (!best) return false;
-    const prop = world.getPlayerPropAt ? world.getPlayerPropAt(best.x, best.y) : null;
-    if (!prop) return false;
-
     const isWalkOpen = (tx, ty) => {
       if (!world.inBounds(tx, ty)) return false;
       const gt = world.grid[ty][tx];
       return Boolean(gt && !gt.onFire && gt.type.walkable && this.isPassableForPath(gt));
     };
 
-    if (best.kind === 'archery') {
+    if (kind === 'archery') {
       let sx = prop.x0;
       let sy = prop.y0 + 1;
       const dists = [3, 4, 2, 1];
@@ -5471,22 +5530,27 @@
         if (isWalkOpen(prop.x0, cy)) { sx = prop.x0; sy = cy; break; }
       }
       if (this.x === sx && this.y === sy) {
-        return this.startEntertainmentSession(world, prop, 'archery', sx, sy);
+        return this.startEntertainmentSession(world, prop, 'archery', sx, sy, npcs);
       }
       if (this.moveToward(world, sx, sy)) {
+        this._funPropTargetId = prop.id;
+        this._funPropTargetKind = kind;
+        this._funPropWalkUntil = Math.max(this._funPropWalkUntil || 0, world.tickCount + 85);
         this.action = 'Heading to Archery Butt';
         return true;
       }
+      clearWalk();
+      this.setCd(Sim.CD.FUN_PROP, world.tickCount + 45);
       return false;
     }
 
-    if (best.kind === 'dice') {
-      const sides = [[0, 1], [1, 0], [-1, 0], [0, -1]];
-      let spot = null;
+    if (kind === 'dice') {
+      let spotX = -1;
+      let spotY = -1;
       let bestSD = 999;
-      for (let i = 0; i < sides.length; i++) {
-        const tx = prop.x0 + sides[i][0];
-        const ty = prop.y0 + sides[i][1];
+      for (let i = 0; i < 4; i++) {
+        const tx = prop.x0 + DIRS_4[i][0];
+        const ty = prop.y0 + DIRS_4[i][1];
         if (!isWalkOpen(tx, ty)) continue;
         let occ = false;
         if (npcs) {
@@ -5497,16 +5561,24 @@
         }
         if (occ) continue;
         const sd = Math.abs(tx - this.x) + Math.abs(ty - this.y);
-        if (sd < bestSD) { bestSD = sd; spot = { x: tx, y: ty }; }
+        if (sd < bestSD) { bestSD = sd; spotX = tx; spotY = ty; }
       }
-      if (!spot) return false;
-      if (this.x === spot.x && this.y === spot.y) {
-        return this.startEntertainmentSession(world, prop, 'dice', spot.x, spot.y);
+      if (spotX < 0) {
+        clearWalk();
+        return false;
       }
-      if (this.moveToward(world, spot.x, spot.y)) {
+      if (this.x === spotX && this.y === spotY) {
+        return this.startEntertainmentSession(world, prop, 'dice', spotX, spotY, npcs);
+      }
+      if (this.moveToward(world, spotX, spotY)) {
+        this._funPropTargetId = prop.id;
+        this._funPropTargetKind = kind;
+        this._funPropWalkUntil = Math.max(this._funPropWalkUntil || 0, world.tickCount + 85);
         this.action = 'Heading to dice table';
         return true;
       }
+      clearWalk();
+      this.setCd(Sim.CD.FUN_PROP, world.tickCount + 45);
       return false;
     }
 
@@ -5515,16 +5587,26 @@
     if (!hasPerformer) {
       const sx = prop.x0;
       const sy = prop.y0;
+      if (!isWalkOpen(sx, sy)) {
+        clearWalk();
+        return false;
+      }
       if (this.x === sx && this.y === sy) {
-        return this.startEntertainmentSession(world, prop, 'bard', sx, sy);
+        return this.startEntertainmentSession(world, prop, 'bard', sx, sy, npcs);
       }
       if (this.moveToward(world, sx, sy)) {
+        this._funPropTargetId = prop.id;
+        this._funPropTargetKind = kind;
+        this._funPropWalkUntil = Math.max(this._funPropWalkUntil || 0, world.tickCount + 85);
         this.action = 'Heading to Bard Stage';
         return true;
       }
+      clearWalk();
+      this.setCd(Sim.CD.FUN_PROP, world.tickCount + 45);
       return false;
     }
-    let listenSpot = null;
+    let listenX = -1;
+    let listenY = -1;
     let bestLD = 999;
     for (let ly = prop.y0 + 1; ly <= prop.y0 + 2; ly++) {
       for (let lx = prop.x0 - 1; lx <= prop.x0 + 2; lx++) {
@@ -5538,18 +5620,206 @@
         }
         if (occ) continue;
         const ld = Math.abs(lx - this.x) + Math.abs(ly - this.y);
-        if (ld < bestLD) { bestLD = ld; listenSpot = { x: lx, y: ly }; }
+        if (ld < bestLD) { bestLD = ld; listenX = lx; listenY = ly; }
       }
     }
-    if (!listenSpot) return false;
-    if (this.x === listenSpot.x && this.y === listenSpot.y) {
-      return this.startEntertainmentSession(world, prop, 'bard_listen', listenSpot.x, listenSpot.y);
+    if (listenX < 0) {
+      clearWalk();
+      return false;
     }
-    if (this.moveToward(world, listenSpot.x, listenSpot.y)) {
+    if (this.x === listenX && this.y === listenY) {
+      return this.startEntertainmentSession(world, prop, 'bard_listen', listenX, listenY, npcs);
+    }
+    if (this.moveToward(world, listenX, listenY)) {
+      this._funPropTargetId = prop.id;
+      this._funPropTargetKind = kind;
+      this._funPropWalkUntil = Math.max(this._funPropWalkUntil || 0, world.tickCount + 85);
       this.action = 'Heading to Bard Stage';
       return true;
     }
+    clearWalk();
+    this.setCd(Sim.CD.FUN_PROP, world.tickCount + 45);
     return false;
+  },
+
+  stepCommittedFunPropWalk(world, npcs, log = null) {
+    if (!world || !this._funPropTargetId) return false;
+    const clearWalk = () => {
+      this._funPropTargetId = 0;
+      this._funPropTargetKind = '';
+      this._funPropWalkUntil = 0;
+    };
+    const activeCommit = this.getActiveTaskCommit ? this.getActiveTaskCommit(world) : '';
+    if (world.tickCount >= (this._funPropWalkUntil || 0) ||
+        this.entPropId > 0 || this.inArenaBoutId > 0 ||
+        this.hunger < 25 || this.warmth < 28 ||
+        this.combatTargetId > 0 || (this.situation && this.situation.dangerNearby) ||
+        this.inPillory || this.isImprisoned || this.isExiled || this.isCondemned ||
+        activeCommit === 'build_hearth' || activeCommit === 'install_formulary_desk' ||
+        (this.hasActiveWatchPriority && this.hasActiveWatchPriority(world))) {
+      clearWalk();
+      return false;
+    }
+    const prop = world.getPlayerPropById ? world.getPlayerPropById(this._funPropTargetId) : null;
+    if (!prop || !this.canUseEntertainmentPropNow(world, prop)) {
+      clearWalk();
+      return false;
+    }
+    return this.routeToEntertainmentProp(world, npcs, prop, this._funPropTargetKind);
+  },
+
+  stepEntertainmentPropVisit(world, npcs, log = null, tavernOnly = false) {
+    if (!world || this.onCd(Sim.CD.FUN_PROP, world.tickCount)) return false;
+    if (this.entPropId > 0) return false;
+    const props = world.playerProps;
+    if (!props || props.length === 0) return false;
+    const activeCommit = this.getActiveTaskCommit ? this.getActiveTaskCommit(world) : '';
+    if (activeCommit === 'build_hearth' || activeCommit === 'install_formulary_desk') return false;
+    if (this.hasActiveWorkErrand && this.hasActiveWorkErrand(world) &&
+        (this._errandDomain === 'home_furnish' || this._errandDomain === 'eureka_ledger')) {
+      return false;
+    }
+    if (this.hasActiveWatchPriority && this.hasActiveWatchPriority(world)) return false;
+
+    const isPrimaryShooter = this.calling === 'Hunter' || this.calling === 'Watchman';
+    const isArcheryKeen = isPrimaryShooter || this.calling === 'Blacksmith' || this.geniusRole === 'Sleuth' ||
+      this.hasTrait('brawler') || this.hasTrait('vengeful') || this.hasTrait('pathfinder') || this.hasTrait('inquisitor');
+    const isMilitiaEligible = !isArcheryKeen && this.getStage() !== 'Child' && !this.hasTrait('pacifist') && (this.fun ?? 65) < 74;
+    const curFun = this.fun ?? 65;
+    if (curFun >= 78) return false;
+
+    const sinceLast = world.tickCount - (this._lastFunPropTick ?? -9999);
+    const hasBardTrait = this.hasTrait('festive') || this.hasTrait('silver_tongued') || this.hasTrait('gossip');
+    const hasDiceTrait = this.hasTrait('covetous') || this.hasTrait('glutton') || this.hasTrait('slothful');
+    const isRecluse = this.hasTrait('recluse');
+    const isAscetic = this.hasTrait('ascetic');
+    const isBrawler = this.hasTrait('brawler');
+
+    let bestProp = null;
+    let bestKind = '';
+    let bestScore = -1e9;
+
+    for (let i = 0; i < props.length; i++) {
+      const p = props[i];
+      if (!p) continue;
+      let kind = '';
+      if (p.kind === 'bard_stage') kind = 'bard';
+      else if (p.kind === 'dice_table') kind = 'dice';
+      else if (p.kind === 'archery_butt') kind = 'archery';
+      else continue;
+
+      if (tavernOnly && !(world.isInsideTavern && world.isInsideTavern(p.x0, p.y0))) continue;
+      if (!this.canUseEntertainmentPropNow(world, p)) continue;
+
+      const pcx = p.cx !== undefined ? p.cx : p.x0;
+      const pcy = p.cy !== undefined ? p.cy : p.y0;
+      const d = Math.abs(pcx - this.x) + Math.abs(pcy - this.y);
+      if (d > 36) continue;
+
+      let hasPerformer = false;
+      let hasDiceActive = false;
+      if (kind === 'dice') {
+        let openSeat = false;
+        for (let sd = 0; sd < 4; sd++) {
+          const sx = p.x0 + DIRS_4[sd][0];
+          const sy = p.y0 + DIRS_4[sd][1];
+          if (!world.inBounds(sx, sy)) continue;
+          const st = world.grid[sy][sx];
+          if (!st || st.onFire || !st.type.walkable || !this.isPassableForPath(st)) continue;
+          let occ = false;
+          if (npcs) {
+            for (let nj = 0; nj < npcs.length; nj++) {
+              const o = npcs[nj];
+              if (o && o !== this && o.alive && !o.isOffMap && o.x === sx && o.y === sy) { occ = true; break; }
+            }
+          }
+          if (!occ) { openSeat = true; break; }
+        }
+        if (!openSeat) continue;
+        hasDiceActive = (p.activeMode === 'dice' && (p.activeUntilTick || 0) >= world.tickCount &&
+                         (p.activeNpcId || 0) > 0 && p.activeNpcId !== this.id);
+      } else if (kind === 'bard') {
+        hasPerformer = (p.activeMode === 'bard' && (p.activeUntilTick || 0) >= world.tickCount &&
+                        (p.activeNpcId || 0) > 0);
+        if (hasPerformer) {
+          let openListen = false;
+          for (let ly = p.y0 + 1; ly <= p.y0 + 2 && !openListen; ly++) {
+            for (let lx = p.x0 - 1; lx <= p.x0 + 2; lx++) {
+              if (!world.inBounds(lx, ly)) continue;
+              const lt = world.grid[ly][lx];
+              if (!lt || lt.onFire || !lt.type.walkable || !this.isPassableForPath(lt)) continue;
+              let occ = false;
+              if (npcs) {
+                for (let nj = 0; nj < npcs.length; nj++) {
+                  const o = npcs[nj];
+                  if (o && o !== this && o.alive && !o.isOffMap && o.x === lx && o.y === ly) { occ = true; break; }
+                }
+              }
+              if (!occ) { openListen = true; break; }
+            }
+          }
+          if (!openListen) continue;
+        } else {
+          const stTile = world.grid[p.y0][p.x0];
+          if (!stTile || stTile.onFire || !stTile.type.walkable || !this.isPassableForPath(stTile)) continue;
+        }
+      } else {
+        if (!isPrimaryShooter && !isArcheryKeen && !isMilitiaEligible) continue;
+        if (!isPrimaryShooter && p.activeMode === 'archery' && (p.activeUntilTick || 0) >= world.tickCount) continue;
+      }
+
+      if (curFun >= 74 && !hasPerformer && !hasDiceActive && !(kind === 'archery' && isPrimaryShooter)) {
+        continue;
+      }
+
+      let score = p.funAura || (kind === 'bard' ? 12 : (kind === 'dice' ? 8 : 6));
+      score -= d * 0.45;
+      if (d <= 1 && this._lastFunPropId !== p.id) score += 12;
+      if (kind === 'bard' && hasPerformer) score += 12;
+      if (kind === 'dice' && hasDiceActive) score += 12;
+
+      if (sinceLast < 1400) {
+        if (this._lastFunPropId === p.id) score -= 20;
+        else if (this._lastFunPropKind === kind) score -= 14;
+        else if (this._lastFunPropKind) score += 6;
+      }
+      if (this._prevFunPropKind === kind && sinceLast < 2200) score -= 5;
+
+      if (kind === 'bard') {
+        if (this.hasTrait('festive')) score += 10;
+        if (this.hasTrait('silver_tongued')) score += 9;
+        if (this.hasTrait('gossip')) score += 8;
+        if (this.calling === 'Hearth Priest' || this.calling === 'Tavernkeep') score += 6;
+        if (this.dna && this.dna.sociability > 0.6) score += 4;
+        if (isRecluse) score -= 6;
+        if (!hasBardTrait && !isRecluse) score += 1;
+      } else if (kind === 'dice') {
+        if (this.hasTrait('covetous')) score += 10;
+        if (this.hasTrait('glutton')) score += 9;
+        if (this.hasTrait('slothful')) score += 6;
+        if (this.isCommonfolk) score += 7;
+        if (this.calling === 'Drifter') score += 6;
+        if (isBrawler) score += 4;
+        if (isAscetic) score -= 5;
+        if (!hasDiceTrait && !isAscetic) score += 0.5;
+      } else {
+        if (isPrimaryShooter) score += 12;
+        else if (isArcheryKeen) score += 6;
+        else if (isMilitiaEligible) score -= 4;
+      }
+
+      if ((world.tickCount - (p.lastUsedTick ?? -9999)) > 350) score += 3;
+      score += ((this.id * 31 + p.id * 17 + (world.day || 1) * 7) % 5) * 0.25;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestProp = p;
+        bestKind = kind;
+      }
+    }
+
+    if (!bestProp || bestScore <= -14) return false;
+    return this.routeToEntertainmentProp(world, npcs, bestProp, bestKind);
   },
 
   stepFestiveDecorating(world, npcs, log = null) {

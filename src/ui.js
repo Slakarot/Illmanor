@@ -2340,7 +2340,7 @@ window.Sim = window.Sim || {};
     let usageVal = `${uses}`;
     if (prop.kind === 'archery_butt') usageLabel = 'Volleys Practiced';
     else if (prop.kind === 'dice_table') usageLabel = 'Games Played';
-    else if (prop.kind === 'bard_stage') usageLabel = 'Performances';
+    else if (prop.kind === 'bard_stage') { usageLabel = 'Performances'; usageVal = `${uses} • ${prop.spectatorCount || 0} listeners`; }
     else if (prop.kind === 'pillory') { usageLabel = 'Sentences Served'; usageVal = `${uses} • ${prop.tomatoCount || 0} tomatoes`; }
     else if (prop.kind === 'arena') { usageLabel = 'Bouts Hosted'; usageVal = `${uses} • ${prop.spectatorCount || 0} spectators`; }
     else usageLabel = 'Admired by Passersby';

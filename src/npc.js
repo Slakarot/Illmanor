@@ -311,6 +311,15 @@ Sim.NPC = class NPC {
     this._entMinEndMs = 0;
     this._entMaxEndMs = 0;
     this._entRewardGranted = false;
+    this._funPropTargetId = 0;
+    this._funPropTargetKind = '';
+    this._funPropWalkUntil = 0;
+    this._lastFunPropKind = '';
+    this._lastFunPropId = 0;
+    this._lastFunPropTick = -9999;
+    this._prevFunPropKind = '';
+    this._entWaitTicks = 0;
+    this._entDicePartnerId = 0;
     this.syndicateDebt = 0;
     this._intimidatedUntil = 0;
     this._intimidatedBySocietyId = 0;
@@ -1095,6 +1104,15 @@ Sim.NPC = class NPC {
     const cur = (typeof this.fun === 'number' && !isNaN(this.fun)) ? this.fun : 65;
     this.fun = Math.max(0, Math.min(100, cur + delta));
     return this.fun;
+  }
+
+  recordFunPropUse(kind, propId, tickCount) {
+    if (this._lastFunPropKind && this._lastFunPropKind !== kind) {
+      this._prevFunPropKind = this._lastFunPropKind;
+    }
+    this._lastFunPropKind = kind || '';
+    this._lastFunPropId = propId || 0;
+    this._lastFunPropTick = tickCount || 0;
   }
 
   isBloodlustSated(world = null) {
@@ -4995,6 +5013,10 @@ Sim.NPC = class NPC {
     }
 
     // 4a2b. v1.5.1 Active Tavernkeeping / Evening Tavern Patronage (17:30-23:00; committed tavern walk holds down to hunger >= 32 & warmth >= 26!)
+    if (this._funPropTargetId > 0 && world.tickCount < (this._funPropWalkUntil || 0) &&
+        this.stepCommittedFunPropWalk && this.stepCommittedFunPropWalk(world, npcs, log)) {
+      return;
+    }
     if (this.calling === 'Tavernkeep' && world.tavern && world.tavernEstateId > 0 &&
         world.hour >= 17.5 && world.hour < 23.0 && this.hunger > 38 && this.warmth > 34 &&
         !this.hasActiveWorkErrand(world) && this.stepTavernkeepDuty && this.stepTavernkeepDuty(world, npcs, log)) {
@@ -5041,6 +5063,16 @@ Sim.NPC = class NPC {
         world.tavern && world.tavernEstateId > 0 && this.warmth >= 26 && this.hunger >= 32 &&
         !(world.estateHasBloodiedCorpse && !this.hasTrait('bloodthirsty') && world.estateHasBloodiedCorpse(world.tavernEstateId))
       );
+      if (world.playerProps && world.playerProps.length > 0 &&
+          ((world._bardStages && world._bardStages.length > 0) ||
+           (world._diceTables && world._diceTables.length > 0) ||
+           (world._archeryButts && world._archeryButts.length > 0)) &&
+          !this.isExiled && !this.isImprisoned && !this.inPillory && !this.isCondemned &&
+          this.inArenaBoutId === 0 && this.hunger >= 45 && this.warmth >= 42 &&
+          !this.warmingUpIndoors && world.hour <= 21.0 && !this.onCd(Sim.CD.FUN_PROP, world.tickCount) &&
+          this.stepEntertainmentPropVisit && this.stepEntertainmentPropVisit(world, npcs, log)) {
+        return;
+      }
       if (!meadHallHoldNow && (this.calling !== 'Watchman' && !this.hasTrait('inquisitor') && !this.hasTrait('homewrecker')) &&
           (world.tickCount < (this._duskHearthCommitUntil || 0) ||
            (this._actLockDomain === 'dusk_hearth' && world.tickCount < (this._actLockUntil || 0)) ||

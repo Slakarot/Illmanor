@@ -27,9 +27,9 @@ test('1. index.html, style.css, main.js, and ui.js replace Build/Rot with Blocke
   assert.ok(css.includes('.log-entry.blockers'), 'style.css must style .log-entry.blockers');
   assert.ok(css.includes('.cat-blockers .cat-dot'), 'style.css must style .cat-blockers .cat-dot');
 
-  const v338 = html.match(/\?v=338/g) || [];
-  assert.ok(v338.length >= 33, `expected >= 33 ?v=338 tags, got ${v338.length}`);
-  assert.strictEqual((html.match(/\?v=337/g) || []).length, 0, 'no stale ?v=337 tags should remain');
+  const v339 = html.match(/\?v=339/g) || [];
+  assert.ok(v339.length >= 33, `expected >= 33 ?v=339 tags, got ${v339.length}`);
+  assert.strictEqual((html.match(/\?v=338/g) || []).length, 0, 'no stale ?v=338 tags should remain');
 });
 
 test('2. Routine rot spam is suppressed while major completions route to life and blockers stay on blockers', () => {

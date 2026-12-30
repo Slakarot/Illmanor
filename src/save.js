@@ -787,6 +787,15 @@ window.Sim = window.Sim || {};
       n._entMinEndMs = 0;
       n._entMaxEndMs = 0;
       n._entRewardGranted = Boolean(nd._entRewardGranted ?? false);
+      n._funPropTargetId = 0;
+      n._funPropTargetKind = '';
+      n._funPropWalkUntil = 0;
+      n._lastFunPropKind = nd._lastFunPropKind ?? '';
+      n._lastFunPropId = nd._lastFunPropId ?? 0;
+      n._lastFunPropTick = (typeof nd._lastFunPropTick === 'number') ? nd._lastFunPropTick : -9999;
+      n._prevFunPropKind = nd._prevFunPropKind ?? '';
+      n._entWaitTicks = 0;
+      n._entDicePartnerId = 0;
       const nameBase = String(n.name || '').trim().split(/\s+/)[0].replace(/[^A-Za-z]/g, '').toLowerCase();
       const explicitMapG = (Sim.NAME_GENDER_MAP && nameBase) ? Sim.NAME_GENDER_MAP[nameBase] : '';
       const fallbackFem = (Sim.Appearances && Sim.Appearances.getGenderForName)

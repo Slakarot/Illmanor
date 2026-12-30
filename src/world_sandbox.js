@@ -555,6 +555,13 @@ window.Sim = window.Sim || {};
         n._entMinEndMs = 0;
         n._entMaxEndMs = 0;
         n._entRewardGranted = false;
+        n._entWaitTicks = 0;
+        n._entDicePartnerId = 0;
+      }
+      if (n._funPropTargetId === id) {
+        n._funPropTargetId = 0;
+        n._funPropTargetKind = '';
+        n._funPropWalkUntil = 0;
       }
       const inOld = n._targetX >= oldX0 && n._targetX <= oldX1 && n._targetY >= oldY0 && n._targetY <= oldY1;
       const jlOld = n.journeyLock && n.journeyLock.tx >= oldX0 && n.journeyLock.tx <= oldX1 && n.journeyLock.ty >= oldY0 && n.journeyLock.ty <= oldY1;
@@ -759,6 +766,13 @@ window.Sim = window.Sim || {};
         n._entMinEndMs = 0;
         n._entMaxEndMs = 0;
         n._entRewardGranted = false;
+        n._entWaitTicks = 0;
+        n._entDicePartnerId = 0;
+      }
+      if (n._funPropTargetId === propId) {
+        n._funPropTargetId = 0;
+        n._funPropTargetKind = '';
+        n._funPropWalkUntil = 0;
       }
     }
     if (prop.kind === 'pillory' && this.releaseFromPillory) {
@@ -892,6 +906,13 @@ window.Sim = window.Sim || {};
         n._entMinEndMs = 0;
         n._entMaxEndMs = 0;
         n._entRewardGranted = false;
+        n._entWaitTicks = 0;
+        n._entDicePartnerId = 0;
+      }
+      if (n && n._funPropTargetId === prop.id) {
+        n._funPropTargetId = 0;
+        n._funPropTargetKind = '';
+        n._funPropWalkUntil = 0;
       }
     }
     if (prop.kind === 'pillory' && this.releaseFromPillory) {
@@ -970,6 +991,8 @@ window.Sim = window.Sim || {};
     fB.isSleeping = false;
     fA.combatTargetId = 0;
     fB.combatTargetId = 0;
+    fA._funPropTargetId = 0; fA._funPropTargetKind = ''; fA._funPropWalkUntil = 0;
+    fB._funPropTargetId = 0; fB._funPropTargetKind = ''; fB._funPropWalkUntil = 0;
     if (fA.clearWorkErrand) fA.clearWorkErrand();
     if (fB.clearWorkErrand) fB.clearWorkErrand();
     this.activeArenaBout = {
@@ -1015,7 +1038,7 @@ window.Sim = window.Sim || {};
         if (fA && fA.inArenaBoutId === bout.id) fA.inArenaBoutId = 0;
         if (fB && fB.inArenaBoutId === bout.id) fB.inArenaBoutId = 0;
         this.activeArenaBout = null;
-        this._nextArenaBoutTick = this.tickCount + 120;
+        this._nextArenaBoutTick = this.tickCount + 200;
         return;
       }
       if (bout.state === 'gathering') {
@@ -1052,8 +1075,12 @@ window.Sim = window.Sim || {};
           if (Sim.Meta) Sim.Meta.discover('milestone_arena_yield', { world: this });
           fA.adjustTrust(fB.id, 0.20);
           fB.adjustTrust(fA.id, 0.20);
-          if (winner.adjustFun) winner.adjustFun(20);
-          if (loser.adjustFun) loser.adjustFun(16);
+          if (winner.adjustFun) winner.adjustFun(16);
+          if (loser.adjustFun) loser.adjustFun(14);
+          if (fA.recordFunPropUse) fA.recordFunPropUse('arena', bout.arenaId, this.tickCount);
+          if (fB.recordFunPropUse) fB.recordFunPropUse('arena', bout.arenaId, this.tickCount);
+          if (fA.setCd) fA.setCd(Sim.CD.FUN_PROP, this.tickCount + 220);
+          if (fB.setCd) fB.setCd(Sim.CD.FUN_PROP, this.tickCount + 220);
           if (winner.say) winner.say('Good bout! Handshake and honor!', 'eureka', true);
           let specCount = 0;
           for (let i = 0; i < roster.length; i++) {
@@ -1061,8 +1088,9 @@ window.Sim = window.Sim || {};
             if (!sp || !sp.alive || sp === fA || sp === fB || sp.isOffMap) continue;
             const dSpec = Math.max(Math.abs(sp.x - bout.cx), Math.abs(sp.y - bout.cy));
             if (dSpec <= 6 || (bout.spectatorIds && bout.spectatorIds.indexOf(sp.id) !== -1)) {
-              if (sp.adjustFun) sp.adjustFun(20);
-              sp.setCd(Sim.CD.ARENA_SPECTATE, this.tickCount + 180);
+              if (sp.adjustFun) sp.adjustFun(14);
+              if (sp.recordFunPropUse) sp.recordFunPropUse('arena', bout.arenaId, this.tickCount);
+              sp.setCd(Sim.CD.ARENA_SPECTATE, this.tickCount + 240);
               specCount++;
             }
           }
@@ -1106,7 +1134,7 @@ window.Sim = window.Sim || {};
             emitLog(`ARENA BOUT: ${winner.name} bested ${loser.name} in ${bout.rounds} sparring rounds! Rivalries cooled & crowd cheered (+5 Marks).`, 'drama', { pos: [bout.cx, bout.cy], npcId: winner.id, vignetteId: aVigId });
           }
           this.activeArenaBout = null;
-          this._nextArenaBoutTick = this.tickCount + 280;
+          this._nextArenaBoutTick = this.tickCount + 520;
         }
       }
       return;
@@ -1116,6 +1144,9 @@ window.Sim = window.Sim || {};
     if (this.hour < 8.0 || this.hour > 21.0 || this.weather === 'Snow' || this.weather === 'Rain') return;
     const arena = this.arenas[0];
     if (!arena) return;
+    const arenaProp = this.getPlayerPropById ? this.getPlayerPropById(arena.id) : null;
+    const arenaLastUsed = arenaProp ? (arenaProp.lastUsedTick ?? -9999) : -9999;
+    if ((this.tickCount - arenaLastUsed) < 480) return;
     const candidates = [];
     for (let i = 0; i < roster.length; i++) {
       const n = roster[i];
@@ -1124,23 +1155,34 @@ window.Sim = window.Sim || {};
       if (n.hp < 75 || n.hunger < 45 || n.warmth < 40 || n.combatTargetId > 0 || n.escortPrisonerId > 0 || n.detainedById > 0) continue;
       if (n.hasTrait && n.hasTrait('pacifist')) continue;
       if (n.carryingCorpseId > 0) continue;
+      if (n.entPropId > 0) continue;
+      if (n._funPropTargetId > 0 && this.tickCount < (n._funPropWalkUntil || 0)) continue;
+      if (n.onCd && n.onCd(Sim.CD.FUN_PROP, this.tickCount)) continue;
       const d = Math.abs(n.x - arena.cx) + Math.abs(n.y - arena.cy);
       if (d <= 36) candidates.push(n);
     }
     if (candidates.length < 2) return;
+    const hasOtherFunProps = Boolean((this._bardStages && this._bardStages.length > 0) || (this._diceTables && this._diceTables.length > 0));
+    const minPairScore = hasOtherFunProps ? 12 : 1;
     let bestA = null, bestB = null, bestScore = -999;
     for (let i = 0; i < candidates.length; i++) {
       for (let j = i + 1; j < candidates.length; j++) {
         const a = candidates[i], b = candidates[j];
         const tr = a.getTrust ? a.getTrust(b.id) : 0;
+        const aFun = a.fun ?? 65;
+        const bFun = b.fun ?? 65;
+        if (tr >= -0.35 && aFun >= 74 && bFun >= 74) continue;
         let sc = 0;
         if (tr < -0.35) sc += 50;
         if ((a.hasTrait && a.hasTrait('brawler')) || (b.hasTrait && b.hasTrait('brawler'))) sc += 24;
         if ((a.hasTrait && a.hasTrait('vengeful')) || (b.hasTrait && b.hasTrait('vengeful'))) sc += 16;
         if (a.calling === 'Watchman' || a.calling === 'Hunter') sc += 10;
         if (b.calling === 'Watchman' || b.calling === 'Hunter') sc += 10;
-        if ((a.fun || 65) < 45 || (b.fun || 65) < 45) sc += 14;
-        if (sc > 0 && sc > bestScore) { bestScore = sc; bestA = a; bestB = b; }
+        if (aFun < 55 || bFun < 55) sc += 14;
+        if (aFun < 45 || bFun < 45) sc += 14;
+        if (a._lastFunPropKind === 'arena' && (this.tickCount - (a._lastFunPropTick ?? -9999)) < 1400) sc -= 18;
+        if (b._lastFunPropKind === 'arena' && (this.tickCount - (b._lastFunPropTick ?? -9999)) < 1400) sc -= 18;
+        if (sc >= minPairScore && sc > bestScore) { bestScore = sc; bestA = a; bestB = b; }
       }
     }
     if (bestA && bestB) {

@@ -2567,6 +2567,8 @@
         if (cx < 2 || cy < 2 || cx + candW + 1 >= world.w || cy + candH + 1 >= world.h) return -1e9;
         const ubR = world.unlockedBounds;
         if (ubR && (cx - buf < ubR.minX || cy - buf < ubR.minY || cx + candW - 1 + buf >= ubR.maxX || cy + candH - 1 + buf >= ubR.maxY)) return -1e9;
+        if (!this.isExiled && world.isWithinResidentialSprawlCap &&
+            !world.isWithinResidentialSprawlCap(cx + (candW >> 1), cy + (candH >> 1))) return -1e9;
         const zScore = world.scoreFootprintForZone(cx, cy, candW, candH, 'residential');
         const isEstMode = zoneMode === 'estates_only' || zoneMode === 'estates_relaxed';
         const isNonForbMode = zoneMode === 'non_forbidden' || zoneMode === 'non_forbidden_relaxed';
@@ -2797,6 +2799,8 @@
           if (cx < 2 || cy < 2 || cx + candW + 1 >= world.w || cy + candH + 1 >= world.h) continue;
           const ubU = world.unlockedBounds;
           if (ubU && (cx - buf < ubU.minX || cy - buf < ubU.minY || cx + candW - 1 + buf >= ubU.maxX || cy + candH - 1 + buf >= ubU.maxY)) continue;
+          if (!this.isExiled && world.isWithinResidentialSprawlCap &&
+              !world.isWithinResidentialSprawlCap(cx + (candW >> 1), cy + (candH >> 1))) continue;
           const ringInfo = world.getHousingRingInfo ? world.getHousingRingInfo(cx + candW * 0.5, cy + candH * 0.5) : null;
           if (ringInfo) {
             const fitsRing = (candW <= ringInfo.maxW && candH <= ringInfo.maxH) ||

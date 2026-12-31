@@ -2019,6 +2019,7 @@
   },
 
   fleeHazard(world, log) {
+    const T = Sim.CONFIG.TILES;
     let coolest = null;
     let minTemp = world.grid[this.y][this.x].temp;
 
@@ -2029,8 +2030,8 @@
       // Never cut diagonally across wall corners or doors even when fleeing hazard!
       if (i >= 4 && !this.canStepBetween(world, this.x, this.y, nx, ny)) continue;
       const t = world.grid[ny][nx];
-      if (t.frontierLocked || (world.isTileUnlocked && !world.isTileUnlocked(nx, ny))) continue;
-      if (world.isTileWalkable(t) && !t.onFire && t.temp < minTemp) {
+      if (!t || t.frontierLocked || (world.isTileUnlocked && !world.isTileUnlocked(nx, ny))) continue;
+      if (t.type !== T.CAMPFIRE && world.isTileWalkable(t) && this.isPassableForPath(t) && !t.onFire && t.temp < minTemp) {
         minTemp = t.temp;
         coolest = { x: nx, y: ny };
       }
@@ -2040,6 +2041,31 @@
     } else {
       this.checkAndEscapeTrap(world, log);
     }
+  },
+
+  // v3.4.2: Resolve a strictly walkable, unlocked, non-burning, non-campfire destination away from hazard/threat
+  findSafeFleeDestination(world, threatX, threatY, stepDist = 7) {
+    if (!world) return null;
+    const T = Sim.CONFIG.TILES;
+    const awayX = Math.max(2, Math.min(world.w - 3, this.x + (Math.sign(this.x - threatX) || 1) * stepDist));
+    const awayY = Math.max(2, Math.min(world.h - 3, this.y + (Math.sign(this.y - threatY) || 1) * stepDist));
+    for (let r = 0; r <= 3; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const cx = awayX + dx;
+          const cy = awayY + dy;
+          if (!world.inBounds(cx, cy)) continue;
+          const t = world.grid[cy][cx];
+          if (!t || t.type === T.CAMPFIRE || t.onFire || t.temp >= 85) continue;
+          if (t.frontierLocked || (world.isTileUnlocked && !world.isTileUnlocked(cx, cy))) continue;
+          if (world.isTileWalkable(t) && this.isPassableForPath(t)) {
+            return { x: cx, y: cy };
+          }
+        }
+      }
+    }
+    return null;
   },
 
   stepToSafeNeighbor(world) {
@@ -2500,9 +2526,8 @@
       this.blacklistTarget(world, this.journeyLock.tx, this.journeyLock.ty, 150);
       this.journeyLock = null;
     }
-    const awayX = Math.max(2, Math.min(world.w - 3, this.x + (Math.sign(this.x - threatX) || 1) * 7));
-    const awayY = Math.max(2, Math.min(world.h - 3, this.y + (Math.sign(this.y - threatY) || 1) * 7));
-    if (!this.moveToward(world, awayX, awayY)) return false;
+    const safeDest = this.findSafeFleeDestination(world, threatX, threatY, 7);
+    if (!safeDest || !this.moveToward(world, safeDest.x, safeDest.y)) return false;
     this.action = 'Fleeing in panic!';
     if (this.thoughtCooldown <= 0) this.say(threatMsg, 'danger', false, 'Coward fled from danger!');
     return true;

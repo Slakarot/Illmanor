@@ -4983,6 +4983,18 @@ window.Sim = window.Sim || {};
       }
     }
     return out;
+  },
+
+  // v3.4.2: Cap non-exiled residential estate sprawl to keep estates within commute & A* budget range
+  isWithinResidentialSprawlCap(x, y, maxDist = 0) {
+    const cap = maxDist > 0 ? maxDist : ((Sim.CONFIG && Sim.CONFIG.MAX_RESIDENTIAL_SPRAWL_RADIUS) || 75);
+    const center = this.getVillageCenter
+      ? this.getVillageCenter()
+      : {
+          x: (this.spawnAnchorX !== undefined && this.spawnAnchorX >= 0) ? this.spawnAnchorX : (this.w >> 1),
+          y: (this.spawnAnchorY !== undefined && this.spawnAnchorY >= 0) ? this.spawnAnchorY : (this.h >> 1)
+        };
+    return (Math.abs(x - center.x) + Math.abs(y - center.y)) <= cap;
   }
   });
 })();

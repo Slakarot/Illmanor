@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Illmanor — v3.4.1</title>
-  <link rel="stylesheet" href="style.css?v=352" />
+  <title>Illmanor — v3.4.2</title>
+  <link rel="stylesheet" href="style.css?v=355" />
   <style>
     .rename-inline-btn { background:transparent; border:1px solid #334155; color:#94a3b8; border-radius:4px; font-size:10px; padding:1px 5px; cursor:pointer; line-height:1.2; margin-left:4px; }
     .rename-inline-btn:hover { color:#fde68a; border-color:#f59e0b; background:#1e293b; }
@@ -240,7 +240,7 @@
           </div>
         </div>
         <div id="chronicle-filters" class="chronicle-filters" role="group" aria-label="Chronicle category filters">
-          <button type="button" id="btn-chronicle-all" class="filter-chip cat-all" title="All Events: Show 100% of Chronicle entries with zero category filtering">
+          <button type="button" id="btn-chronicle-all" class="filter-chip cat-all" title="Toggle All Categories: Check all categories if any is unchecked, or uncheck all when all are checked">
             <span>All</span>
           </button>
           <label class="filter-chip cat-crime" title="Crime &amp; Justice: Murders, trials, exiles, thefts &amp; arson">
@@ -258,6 +258,10 @@
           <label class="filter-chip cat-season" title="Seasons &amp; Weather: Seasonal shifts, blizzards, rain &amp; droughts">
             <input type="checkbox" data-chronicle-cat="season" checked />
             <span class="cat-dot"></span><span>Seasons</span>
+          </label>
+          <label class="filter-chip cat-build" title="Build &amp; Craft: Construction, cottages, manors, civic halls, workshops, bridges, piers &amp; tools">
+            <input type="checkbox" data-chronicle-cat="build" checked />
+            <span class="cat-dot"></span><span>Build</span>
           </label>
           <label class="filter-chip cat-blockers is-off" title="Blockers: Throttled NPC task failures (blocked tiles, missing materials, invalid sites, unreachable targets)">
             <input type="checkbox" data-chronicle-cat="blockers" />
@@ -580,37 +584,37 @@
     </div>
   </div>
 
-  <script src="src/config.js?v=352"></script>
-  <script src="src/meta.js?v=352"></script>
-  <script src="src/logger.js?v=352"></script>
-  <script src="src/audio.js?v=352"></script>
-  <script src="src/traits.js?v=352"></script>
-  <script src="src/appearances.js?v=352"></script>
-  <script src="src/stage_renderer.js?v=352"></script>
-  <script src="src/world.js?v=352"></script>
-  <script src="src/world_path.js?v=352"></script>
-  <script src="src/world_env.js?v=352"></script>
-  <script src="src/world_estates.js?v=352"></script>
-  <script src="src/world_civic.js?v=352"></script>
-  <script src="src/world_sandbox.js?v=352"></script>
-  <script src="src/world_politics.js?v=352"></script>
-  <script src="src/world_crime.js?v=352"></script>
-  <script src="src/npc.js?v=352"></script>
-  <script src="src/npc_movement.js?v=352"></script>
-  <script src="src/npc_survival.js?v=352"></script>
-  <script src="src/npc_estates.js?v=352"></script>
-  <script src="src/npc_civic_build.js?v=352"></script>
-  <script src="src/npc_burial_and_morgue.js?v=352"></script>
-  <script src="src/npc_specialists.js?v=352"></script>
-  <script src="src/npc_social.js?v=352"></script>
-  <script src="src/npc_crime.js?v=352"></script>
-  <script src="src/save.js?v=352"></script>
-  <script src="src/dvr.js?v=352"></script>
-  <script src="src/renderer_sprites.js?v=352"></script>
-  <script src="src/renderer.js?v=352"></script>
-  <script src="src/renderer_overlays.js?v=352"></script>
-  <script src="src/ui_tips.js?v=352"></script>
-  <script src="src/ui.js?v=352"></script>
-  <script src="src/main.js?v=352"></script>
+  <script src="src/config.js?v=355"></script>
+  <script src="src/meta.js?v=355"></script>
+  <script src="src/logger.js?v=355"></script>
+  <script src="src/audio.js?v=355"></script>
+  <script src="src/traits.js?v=355"></script>
+  <script src="src/appearances.js?v=355"></script>
+  <script src="src/stage_renderer.js?v=355"></script>
+  <script src="src/world.js?v=355"></script>
+  <script src="src/world_path.js?v=355"></script>
+  <script src="src/world_env.js?v=355"></script>
+  <script src="src/world_estates.js?v=355"></script>
+  <script src="src/world_civic.js?v=355"></script>
+  <script src="src/world_sandbox.js?v=355"></script>
+  <script src="src/world_politics.js?v=355"></script>
+  <script src="src/world_crime.js?v=355"></script>
+  <script src="src/npc.js?v=355"></script>
+  <script src="src/npc_movement.js?v=355"></script>
+  <script src="src/npc_survival.js?v=355"></script>
+  <script src="src/npc_estates.js?v=355"></script>
+  <script src="src/npc_civic_build.js?v=355"></script>
+  <script src="src/npc_burial_and_morgue.js?v=355"></script>
+  <script src="src/npc_specialists.js?v=355"></script>
+  <script src="src/npc_social.js?v=355"></script>
+  <script src="src/npc_crime.js?v=355"></script>
+  <script src="src/save.js?v=355"></script>
+  <script src="src/dvr.js?v=355"></script>
+  <script src="src/renderer_sprites.js?v=355"></script>
+  <script src="src/renderer.js?v=355"></script>
+  <script src="src/renderer_overlays.js?v=355"></script>
+  <script src="src/ui_tips.js?v=355"></script>
+  <script src="src/ui.js?v=355"></script>
+  <script src="src/main.js?v=355"></script>
 </body>
 </html>

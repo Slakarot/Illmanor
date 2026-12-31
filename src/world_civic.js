@@ -374,6 +374,7 @@ window.Sim = window.Sim || {};
         const idx = rOff + x;
         if (this.isTileUnlocked && !this.isTileUnlocked(x, y)) return false;
         const gt = this.grid[y][x];
+        if (!gt || gt.frontierLocked) return false;
         const tp = gt.type;
         if (allowOwnEstateId > 0) {
           const stEst = this.structureEstateGrid ? this.structureEstateGrid[idx] : 0;
@@ -1408,13 +1409,18 @@ window.Sim = window.Sim || {};
       candTreeCost = 0;
       candYardOverlap = 0;
       candDirtRoad = 0;
-      // Check footprint + 1-tile consecrated border
+      // Check footprint + 1-tile consecrated border (strictly inside unlocked frontier bounds)
+      if (this.unlockedBounds) {
+        const ub = this.unlockedBounds;
+        if (x0 - 1 < ub.minX || y0 - 1 < ub.minY || x0 + cw >= ub.maxX || y0 + ch >= ub.maxY) return false;
+      }
       for (let y = y0 - 1; y <= y0 + ch; y++) {
         const rOff = y * this.w;
         for (let x = x0 - 1; x <= x0 + cw; x++) {
+          if (this.isTileUnlocked && !this.isTileUnlocked(x, y)) return false;
           const t = this.grid[y][x];
+          if (!t || t.frontierLocked || t.isIndoors || t.onFire) return false;
           const tp = t.type;
-          if (t.isIndoors || t.onFire) return false;
           if (this.isPlayerPlacedPropTile(t) || t.arenaId > 0 || (tp && tp.isArenaFloor)) {
             return false;
           }

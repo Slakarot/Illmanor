@@ -1,5 +1,5 @@
 window.Sim = window.Sim || {};
-Sim.BUILD_VERSION = 'v3.4.1';
+Sim.BUILD_VERSION = 'v3.4.2';
 
 // v2.8.10: Module-level frozen bark pools (zero hot-loop allocations, zero Math.random())
 const NPC_BARKS_COLD = Object.freeze([
@@ -4091,6 +4091,13 @@ Sim.NPC = class NPC {
       this._eveningDestKind = '';
       this._eveningDestUntil = 0;
     }
+    // v3.4.2: Emergency survival/freezing/combat/fire clears any active food delivery lock before early returns
+    if (this._foodDeliveryTargetId > 0 &&
+        (this.hp < 35 || this.hunger < 25 || this.warmth < 20 || this.combatTargetId > 0 || (sit && sit.dangerNearby))) {
+      this._foodDeliveryTargetId = 0;
+      if (this.clearTaskCommit) this.clearTaskCommit('food_delivery');
+      if (this._errandDomain === 'family_care' && this.clearWorkErrand) this.clearWorkErrand('family_care');
+    }
     if (this.warmingUpIndoors && (this.warmth >= 65 || hasWarmupEmergency)) {
       this.warmingUpIndoors = false;
     } else if (!this.warmingUpIndoors && this.warmth <= 25 && !hasWarmupEmergency) {
@@ -4458,12 +4465,30 @@ Sim.NPC = class NPC {
     }
 
     // 2b. Caretaker / Healer Orphan Adoption & Active Family/Elder Caregiving (do not hijack arrival tick or active build errand!)
+    // v3.4.2: Honor active food delivery lock ahead of fish traps / piers / chores unless emergency overrides
+    if (this._foodDeliveryTargetId > 0) {
+      const foodDelivEmerg = this.hp < 35 || this.hunger < 25 || this.warmth < 20 || this.combatTargetId > 0 || (sit && sit.dangerNearby);
+      if (foodDelivEmerg) {
+        this._foodDeliveryTargetId = 0;
+        if (this.clearTaskCommit) this.clearTaskCommit('food_delivery');
+        if (this._errandDomain === 'family_care' && this.clearWorkErrand) this.clearWorkErrand('family_care');
+      } else {
+        if ((this.tryCaregiveFamily && this.tryCaregiveFamily(world, npcs, log)) ||
+            (this.tryGiftFood && this.tryGiftFood(world, npcs, log))) {
+          if (!this._didStationaryWork && this.commitWorkErrand) this.commitWorkErrand(world, 'family_care', 90);
+          return;
+        }
+        this._foodDeliveryTargetId = 0;
+        if (this.clearTaskCommit) this.clearTaskCommit('food_delivery');
+        if (this._errandDomain === 'family_care' && this.clearWorkErrand) this.clearWorkErrand('family_care');
+      }
+    }
     const personalFood = countEdibleFood(this.inventory);
     const isCaregiver = this.hasTrait('caretaker') || this.calling === 'Healer' || this.dna.empathy > 0.40 || (this.bondStage === 3 && this.partnerId > 0);
     if (stage === 'Adult' && (this.hasTrait('caretaker') || this.calling === 'Healer') && !this._justArrivedAction && this.homeRoomId > 0 && world.tickCount % 25 === this.id % 25) {
       if (this.tryAdoptOrphan(world, npcs, log)) return;
     }
-    if (stage === 'Adult' && isCaregiver && !this._justArrivedAction && !this.hasActiveWorkErrand(world) &&
+    if (stage === 'Adult' && isCaregiver && !this._justArrivedAction && (!this.hasActiveWorkErrand(world) || this._errandDomain === 'family_care') &&
         !this.isSleepHour(world) && this.hunger > 55 && this.warmth > 48) {
       if (this.tryCaregiveFamily(world, npcs, log)) {
         if (!this._didStationaryWork) this.commitWorkErrand(world, 'family_care', 90);
@@ -4556,7 +4581,7 @@ Sim.NPC = class NPC {
       if (this.stepBridgeMaintenanceAndConstruction && this.stepBridgeMaintenanceAndConstruction(world, npcs, log)) return;
       this.clearTaskCommit('bridge_repair');
     } else if (activeTaskCommit === 'forage_berry') {
-      if (this.freeCarrySpace() > 0 && world.season !== 'Winter' && this.seekAndHarvest &&
+      if (this.freeCarrySpace() > 0 && (this.inventory.berries || 0) < 5 && world.season !== 'Winter' && this.seekAndHarvest &&
           this.seekAndHarvest(world, T.BERRY_BUSH, this._taskCommitLabel || 'Foraging berries', log, false, this.isCommonfolk ? 14 : 24)) {
         return;
       }
@@ -6502,9 +6527,11 @@ Sim.NPC = class NPC {
         }
       }
       livingPopProv = Math.max(1, livingPopProv);
+      const dryStoredProv = (stProv.storedRations || 0) + (stProv.storedSmokedMeat || 0) + (stProv.storedSmokedFish || 0);
+      const rawBacklogToCure = (stProv.storedBerries || 0) >= 18 && dryStoredProv < Math.max(30, livingPopProv * 2);
       const lowWinterReserves = (storedFoodProv / livingPopProv) < 10.0;
       const provCutoffHour = lowWinterReserves ? 18.5 : 17.0;
-      if (world.season !== 'Winter' && world.hour < provCutoffHour &&
+      if (!rawBacklogToCure && world.season !== 'Winter' && world.hour < provCutoffHour &&
           !(this.hasActiveEveningLeisureLock && this.hasActiveEveningLeisureLock(world)) &&
           this.canStartOutdoorResourceTrek(world) &&
           (lowWinterReserves || !this.onCd(Sim.CD.PROVISION_RACK, world.tickCount)) &&

@@ -75,7 +75,7 @@ window.Sim = window.Sim || {};
     drama:    '#a855f7',
     life:     '#10b981',
     season:   '#f59e0b',
-    build:    '#94a3b8',
+    build:    '#38bdf8',
     blockers: '#f97316'
   };
   const chronicleFilters = {
@@ -83,6 +83,7 @@ window.Sim = window.Sim || {};
     drama:    true,
     life:     true,
     season:   true,
+    build:    true,
     blockers: false // OFF by default in story feed; toggle via Blockers chip or All!
   };
 

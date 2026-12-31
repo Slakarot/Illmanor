@@ -713,11 +713,55 @@ Object.assign(Sim.NPC.prototype, {
         }
       }
     }
-    if (this.inventory.berries >= 2) {
-      // 1. Load a friendly Drying Rack or Smokehouse with open capacity (surplus raw food > 100 unlocks all adults to pitch in!)
-      const stAllPre = world.stats || {};
-      const rawSurplusPre = (stAllPre.storedBerries || 0) + (stAllPre.storedRawMeat || 0) + (stAllPre.storedRawFish || 0);
-      const highRawBacklog = rawSurplusPre > 100;
+    // v3.4.2: Compute curing backlog & Quartermaster CURE_SURPLUS directive early
+    const stCure = world.stats || {};
+    const cureDirMult = world.getDirectivePriorityMult ? world.getDirectivePriorityMult('food', 'CURE_SURPLUS') : 1.0;
+    const rawSurplusPre = (stCure.storedBerries || 0) + (stCure.storedRawMeat || 0) + (stCure.storedRawFish || 0);
+    const dryStoredPre = (stCure.storedRations || 0) + (stCure.storedSmokedMeat || 0) + (stCure.storedSmokedFish || 0);
+    const dryTargetPre = Math.max(30, ((this._npcs && this._npcs.length) || 12) * 2);
+    const highRawBacklog = rawSurplusPre >= 24 ||
+      (cureDirMult > 1.5 && rawSurplusPre >= 12) ||
+      (rawSurplusPre >= 16 && dryStoredPre < dryTargetPre);
+
+    // v3.4.2: Proactive raw-berry fetch from storage -> drying rack when raw surplus piles up
+    if (highRawBacklog && (this.inventory.berries || 0) < 2 && this.freeCarrySpace() >= 2 &&
+        (this.calling === 'Provisioner' || this.hasTrait('smokemaster') || this.calling === 'Villager' || cureDirMult > 1.5) &&
+        world.tickCount >= (this._rackCooldownUntil || 0) &&
+        !(this.shouldStaySheltered && this.shouldStaySheltered(world))) {
+      const openRack = this.findHomeAnchoredStorage(world, (tile, sx, sy) => {
+        if ((tile.type !== T.DRYING_RACK && tile.type !== T.SMOKEHOUSE) || !this.isFriendlyStorage(world, tile, sx, sy)) return false;
+        return (tile.storage.berries + tile.storage.rations) < tile.type.cap;
+      }, 48);
+      if (openRack) {
+        const rawStore = this.findHomeAnchoredStorage(world, (tile, sx, sy) => {
+          if (!tile.storage || (tile.storage.berries || 0) < 4) return false;
+          if (tile.type !== T.WOOD_CRATE && tile.type !== T.STONE_GRANARY && tile.type !== T.STOREHOUSE) return false;
+          return tile.type === T.STOREHOUSE || !tile.isIndoors || this.isFriendlyStorage(world, tile, sx, sy);
+        }, 48);
+        if (rawStore) {
+          const rsd = Math.abs(rawStore.x - this.x) + Math.abs(rawStore.y - this.y);
+          if (rsd <= 1) {
+            const rst = world.grid[rawStore.y][rawStore.x].storage;
+            const takeB = Math.min(4, rst.berries || 0, this.freeCarrySpace());
+            if (takeB > 0) {
+              rst.berries -= takeB;
+              this.inventory.berries = (this.inventory.berries || 0) + takeB;
+              this.action = 'Fetching surplus berries to cure';
+              this._didStationaryWork = true;
+              this.moveCooldown = 2;
+              return true;
+            }
+          } else if (this.moveAdjacentTo(world, rawStore.x, rawStore.y)) {
+            this.action = 'Fetching surplus berries to cure';
+            return true;
+          }
+        }
+      }
+    }
+
+    const minRackLoadCarry = (highRawBacklog && (this.calling === 'Provisioner' || this.hasTrait('smokemaster') || cureDirMult > 1.5)) ? 1 : 2;
+    if (this.inventory.berries >= minRackLoadCarry) {
+      // 1. Load a friendly Drying Rack or Smokehouse with open capacity
       const allowRackLoad = this.isCommonfolk || this.calling === 'Provisioner' ||
         highRawBacklog ||
         (this.memory.spoilAwareness >= 0.35 && this.inventory.berries > 2);
@@ -737,7 +781,8 @@ Object.assign(Sim.NPC.prototype, {
             const st = rTile.storage;
             if (!st.ownerId) st.ownerId = this.id;
             const space = rTile.type.cap - (st.berries + st.rations);
-            const give = Math.min(space, this.inventory.berries - 1);
+            const keepForSelf = (this.inventory.berries <= 1 && (this.calling === 'Provisioner' || this.hasTrait('smokemaster'))) ? 0 : 1;
+            const give = Math.min(space, this.inventory.berries - keepForSelf);
             if (give > 0) {
               this.inventory.berries = Math.max(0, (this.inventory.berries || 0) - give);
               st.berries += give;
@@ -746,10 +791,10 @@ Object.assign(Sim.NPC.prototype, {
               const edibleAll = (stAll.storedBerries || 0) + (stAll.storedRations || 0) + (stAll.storedGrain || 0) + (stAll.storedSmokedMeat || 0);
               const popEst = Math.max(1, (this._npcs && this._npcs.length) || 1);
               const lowWinterReserves = (edibleAll / popEst) < 10.0;
-              this._rackCooldownUntil = world.tickCount + ((highRawBacklog || (lowWinterReserves && (this.hasTrait('smokemaster') || this.calling === 'Provisioner'))) ? 24 : 150);
+              this._rackCooldownUntil = world.tickCount + ((highRawBacklog || cureDirMult > 1.5 || (lowWinterReserves && (this.hasTrait('smokemaster') || this.calling === 'Provisioner'))) ? 24 : 150);
               if (this.hasTrait('smokemaster') || this.calling === 'Provisioner') {
                 st.smokemasterUntil = world.tickCount + 300;
-                if (!lowWinterReserves) {
+                if (!lowWinterReserves && !highRawBacklog && cureDirMult <= 1.5) {
                   this.extendCd(Sim.CD.PROVISION_RACK, world.tickCount + 90);
                 }
               }
@@ -3765,7 +3810,7 @@ Object.assign(Sim.NPC.prototype, {
       return false;
     }
     if (targetType === T.BERRY_BUSH && this.commitTaskHysteresis) {
-      this.commitTaskHysteresis(world, 'forage_berry', 34, label || 'Foraging berries');
+      this.commitTaskHysteresis(world, 'forage_berry', 75, label || 'Foraging berries');
     }
     if (this.isCommonfolk && targetType === T.BERRY_BUSH) {
       this.setActivityLock('forage_trip', world.tickCount + 60);
@@ -3841,6 +3886,36 @@ Object.assign(Sim.NPC.prototype, {
     return false;
   },
 
+  // v3.4.2: Resolve nearest cool walkable stand tile around a burning or solid water/fire tile (avoids goal_solid)
+  findFireStandTileNear(world, tx, ty, maxStandDist = 2) {
+    if (!world || !world.inBounds(tx, ty)) return null;
+    const T = Sim.CONFIG.TILES;
+    let bestX = -1;
+    let bestY = -1;
+    let bestD = 999999;
+    const maxR = Math.max(1, maxStandDist | 0);
+    for (let dy = -maxR; dy <= maxR; dy++) {
+      const ny = ty + dy;
+      if (ny < 0 || ny >= world.h) continue;
+      for (let dx = -maxR; dx <= maxR; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = tx + dx;
+        if (nx < 0 || nx >= world.w) continue;
+        const nt = world.grid[ny][nx];
+        if (!nt || nt.onFire || nt.temp >= 85 || nt.type === T.CAMPFIRE) continue;
+        if (nt.frontierLocked || (world.isTileUnlocked && !world.isTileUnlocked(nx, ny))) continue;
+        if (!world.isTileWalkable(nt) || !this.isPassableForPath(nt)) continue;
+        const d = Math.abs(nx - this.x) + Math.abs(ny - this.y);
+        if (d < bestD) {
+          bestD = d;
+          bestX = nx;
+          bestY = ny;
+        }
+      }
+    }
+    return bestX >= 0 ? { x: bestX, y: bestY } : null;
+  },
+
   tryDouseNearbyFire(world, npcs = null, log = null) {
     if (!world || this.isExiled) return false;
     if (!world.activeBlazes || world.activeBlazes.length === 0) {
@@ -3893,9 +3968,9 @@ Object.assign(Sim.NPC.prototype, {
           this.moveCooldown = 3;
           return doused > 0 || true;
         }
-        // Sprint toward a cool stand-off tile within throwing range (adjacentOk for solid burning walls/crates)
-        const tPass = world.inBounds(target.x, target.y) && this.isPassableForPath(world.grid[target.y][target.x]);
-        if (this.moveAdjacentTo(world, target.x, target.y) || (tPass && this.moveToward(world, target.x, target.y))) {
+        // Sprint toward a cool walkable stand-off tile within throwing range (never path into burning solid crates/walls!)
+        const stand = this.findFireStandTileNear(world, target.x, target.y, 2) || this.findFireStandTileNear(world, target.x, target.y, 3);
+        if (stand && this.moveToward(world, stand.x, stand.y)) {
           this.action = 'Sprinting to quench fire!';
           return true;
         }
@@ -3930,7 +4005,8 @@ Object.assign(Sim.NPC.prototype, {
               this.moveCooldown = 2;
               return true;
             }
-            if (this.moveAdjacentTo(world, water.x, water.y)) {
+            const wStand = this.findFireStandTileNear(world, water.x, water.y, 1);
+            if (wStand && this.moveToward(world, wStand.x, wStand.y)) {
               this.action = usingWell ? 'Hauling bucket to Town Well for fire' : 'Hauling bucket to river for fire';
               return true;
             }
@@ -3945,8 +4021,8 @@ Object.assign(Sim.NPC.prototype, {
             this.moveCooldown = 4;
             return true;
           }
-          const tPass = world.inBounds(target.x, target.y) && this.isPassableForPath(world.grid[target.y][target.x]);
-          if (this.moveAdjacentTo(world, target.x, target.y) || (tPass && this.moveToward(world, target.x, target.y))) {
+          const bStand = this.findFireStandTileNear(world, target.x, target.y, 2);
+          if (bStand && this.moveToward(world, bStand.x, bStand.y)) {
             this.action = 'Rushing water bucket to fire!';
             return true;
           }
@@ -5908,17 +5984,24 @@ Object.assign(Sim.NPC.prototype, {
       this._cfHaulUntil = 0;
     };
 
-    // v3.0.1: Honor active Commonfolk gather commitment (55t) so villagers don't ping-pong between timber, stone, and berries
+    // v3.0.1 / v3.4.2: Honor active gather/haul commitment (75–80t) so villagers don't ping-pong between timber, stone, and berries
     if (this._cfHaulDomain && world.tickCount < (this._cfHaulUntil || 0)) {
-      if ((this._cfHaulDomain === 'site_gather_stone' || this._cfHaulDomain === 'site_gather_wood') &&
+      if ((this._cfHaulDomain === 'site_gather_stone' || this._cfHaulDomain === 'site_gather_wood' ||
+           this._cfHaulDomain === 'depot_gather_stone' || this._cfHaulDomain === 'depot_gather_wood') &&
           this._cfHaulMat && this.freeCarrySpace() >= 1 && (this.inventory[this._cfHaulMat] || 0) < 5) {
         const gMat = this._cfHaulMat;
+        const isSite = this._cfHaulDomain.startsWith('site_');
         if (gMat === 'stone' && this.tool !== 'none' &&
-            this.seekAndHarvest(world, T.STONE_NODE, 'Quarrying stone for construction site', log, false, 40)) {
+            this.seekAndHarvest(world, T.STONE_NODE, isSite ? 'Quarrying stone for construction site' : 'Quarrying stone for village depot', log, false, 40)) {
           return true;
         }
         if (gMat === 'wood' &&
-            this.seekAndHarvest(world, T.TREE, 'Cutting timber for construction site', log, true, 32)) {
+            this.seekAndHarvest(world, T.TREE, isSite ? 'Cutting timber for construction site' : 'Cutting timber for village depot', log, true, 32)) {
+          return true;
+        }
+      } else if (this._cfHaulDomain === 'depot_gather_berry' && world.season !== 'Winter' &&
+                 this.freeCarrySpace() >= 1 && (this.inventory.berries || 0) < 5) {
+        if (this.seekAndHarvest(world, T.BERRY_BUSH, 'Foraging berries for village depot', log, false, 18)) {
           return true;
         }
       } else if (this._cfHaulDomain === 'site_delivery' && this._cfHaulMat &&
@@ -6037,7 +6120,7 @@ Object.assign(Sim.NPC.prototype, {
           this._cfHaulMat = 'wood';
           this._cfHaulTargetX = tx;
           this._cfHaulTargetY = ty;
-          this._cfHaulUntil = world.tickCount + 55;
+          this._cfHaulUntil = world.tickCount + 80;
           return true;
         }
         if (targetMat === 'stone') {
@@ -6047,7 +6130,7 @@ Object.assign(Sim.NPC.prototype, {
             this._cfHaulMat = 'stone';
             this._cfHaulTargetX = tx;
             this._cfHaulTargetY = ty;
-            this._cfHaulUntil = world.tickCount + 55;
+            this._cfHaulUntil = world.tickCount + 80;
             return true;
           }
         }
@@ -6257,20 +6340,40 @@ Object.assign(Sim.NPC.prototype, {
     }
     const foodTight = !berrySurplusHigh && storedFood < Math.max(18, alivePop * 1.6);
     if (foodTight && world.season !== 'Winter' && this.freeCarrySpace() >= 2) {
-      if (this.seekAndHarvest(world, T.BERRY_BUSH, 'Foraging berries for village depot', log, false, 18)) return true;
+      if (this.seekAndHarvest(world, T.BERRY_BUSH, 'Foraging berries for village depot', log, false, 18)) {
+        this._cfHaulDomain = 'depot_gather_berry';
+        this._cfHaulMat = 'berries';
+        this._cfHaulUntil = world.tickCount + 75;
+        return true;
+      }
     }
     const stoneTarget = berrySurplusHigh ? (hasStoneSite ? 36 : 24) : (hasStoneSite ? 28 : 20);
     if (storedStoneEarly < stoneTarget && this.freeCarrySpace() >= 2) {
       if (this.tool === 'none' && storedStoneEarly < 16 && !this.hasTrait('pacifist') && this.tryCraftTool && this.tryCraftTool(world, log)) return true;
-      if (this.tool !== 'none' && this.seekAndHarvest(world, T.STONE_NODE, 'Quarrying stone for village depot', log, false, 40)) return true;
+      if (this.tool !== 'none' && this.seekAndHarvest(world, T.STONE_NODE, 'Quarrying stone for village depot', log, false, 40)) {
+        this._cfHaulDomain = 'depot_gather_stone';
+        this._cfHaulMat = 'stone';
+        this._cfHaulUntil = world.tickCount + 75;
+        return true;
+      }
     }
     const storedWood = world.getVillageStoredWood ? world.getVillageStoredWood() : ((world.stats && world.stats.storedWood) || 0);
     const woodTarget = berrySurplusHigh ? 24 : 18;
     if (storedWood < woodTarget && this.freeCarrySpace() >= 2) {
-      if (this.seekAndHarvest(world, T.TREE, 'Cutting timber for village depot', log, true, 32)) return true;
+      if (this.seekAndHarvest(world, T.TREE, 'Cutting timber for village depot', log, true, 32)) {
+        this._cfHaulDomain = 'depot_gather_wood';
+        this._cfHaulMat = 'wood';
+        this._cfHaulUntil = world.tickCount + 75;
+        return true;
+      }
     }
     if (!berrySurplusHigh && storedFood < Math.max(24, alivePop * 2.5) && world.season !== 'Winter' && this.freeCarrySpace() >= 2) {
-      if (this.seekAndHarvest(world, T.BERRY_BUSH, 'Foraging berries for village depot', log, false, 18)) return true;
+      if (this.seekAndHarvest(world, T.BERRY_BUSH, 'Foraging berries for village depot', log, false, 18)) {
+        this._cfHaulDomain = 'depot_gather_berry';
+        this._cfHaulMat = 'berries';
+        this._cfHaulUntil = world.tickCount + 75;
+        return true;
+      }
     }
     return false;
   }

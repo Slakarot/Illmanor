@@ -1191,22 +1191,29 @@ window.Sim = window.Sim || {};
       const preIgniteLit = this.getLightLevelAt(x, y) > 0;
       const darkUnlitNight = this.isNightDark() && !preIgniteLit;
       let firstWitness = null;
+      let firstWatchWitness = null;
       if (roster) {
         for (let i = 0; i < roster.length; i++) {
           const o = roster[i];
           if (!o || !o.alive || o === actor || o.isSleeping || o.getStage() === 'Child') continue;
           const d = Math.abs(o.x - x) + Math.abs(o.y - y);
-          const keen = o.calling === 'Watchman' || o.hasTrait('night_owl') || o.hasTrait('inquisitor');
-          const eyeRad = darkUnlitNight ? (keen ? 6 : 5) : (keen ? 9 : (preIgniteLit ? 8 : 7));
-          const periphRad = darkUnlitNight ? (keen ? 10 : 8) : (keen ? 13 : (preIgniteLit ? 12 : 11));
-          if (d <= eyeRad) {
+          const isWatch = o.calling === 'Watchman';
+          const keen = isWatch || o.hasTrait('night_owl') || o.hasTrait('inquisitor');
+          const eyeRad = darkUnlitNight ? (keen ? 9 : 5) : (keen ? 12 : (preIgniteLit ? 8 : 7));
+          const periphRad = darkUnlitNight ? (keen ? 13 : 8) : (keen ? 16 : (preIgniteLit ? 12 : 11));
+          const hasLos = d <= 4 || !this.hasLineOfSight || this.hasLineOfSight(o.x, o.y, x, y);
+          if (d <= eyeRad && hasLos) {
             blaze.witnessIds.push(o.id);
             if (!firstWitness) firstWitness = o;
-          } else if (d <= periphRad) {
+            if (isWatch && !firstWatchWitness) firstWatchWitness = o;
+          } else if (d <= periphRad && hasLos) {
             blaze.nearbyIds.push(o.id);
           }
         }
       }
+      if (firstWatchWitness) firstWitness = firstWatchWitness;
+      const nearGaol = Boolean(this.isTileInGaolZone && this.isTileInGaolZone(x, y, 4));
+      const nearCivic = nearGaol || Boolean(this.isTileInAnyCivicZone && this.isTileInAnyCivicZone(x, y, '', 2, 2, 2, 2, 2, true));
 
       const impact = this.getEstateImpactAt(x, y);
       const ownerInfo = impact ? this.getEstateOwnerInfo(impact.estateId, roster) : null;
@@ -1292,10 +1299,31 @@ window.Sim = window.Sim || {};
 
       this.handleBlazeTileImpact(blaze, x, y, true);
 
+      const caseLabel = (nearGaol && !ownerInfo) ? 'Town Jail yard' : targetLabel;
+      const shouldOpenCase = cause === 'arson' &&
+        (Boolean(firstWitness) || blaze.nearbyIds.length > 0 || nearGaol || nearCivic || isWall || isRack);
+      let arsonCase = blaze.arsonCaseId > 0 && this.getCaseById ? this.getCaseById(blaze.arsonCaseId) : null;
+      if (shouldOpenCase && !arsonCase && this.openArsonCase) {
+        arsonCase = this.openArsonCase(blaze, x, y, caseLabel, ownerInfo ? ownerInfo.ownerId : 0, !firstWitness);
+      }
+
       if (firstWitness) {
-        firstWitness.say(`FIRE!! ${actor.name} just torched ${targetLabel}!!`, 'danger', true, 'Witnessed an arsonist red-handed!');
-        if (!blaze.arsonCaseId) {
-          this.openArsonCase(blaze, x, y, targetLabel, ownerInfo ? ownerInfo.ownerId : 0, false);
+        firstWitness.say(`FIRE!! ${actor.name} just torched ${caseLabel}!!`, 'danger', true, 'Witnessed an arsonist red-handed!');
+        if (arsonCase && firstWitness.setDirectSuspicion) {
+          firstWitness.setDirectSuspicion(arsonCase.id, actor.id, 1.0, 'eyewitness');
+        }
+        if (this.reportToWatch) {
+          this.reportToWatch(firstWitness, actor, 'arson', x, y, roster, emitLog);
+        }
+      } else if (nearGaol && arsonCase && roster) {
+        for (let wi = 0; wi < roster.length; wi++) {
+          const wm = roster[wi];
+          if (!wm || wm === actor || !wm.alive || wm.isSleeping || wm.isImprisoned || wm.calling !== 'Watchman') continue;
+          if ((Math.abs(wm.x - x) + Math.abs(wm.y - y)) <= 16) {
+            if (wm.addSuspicion) wm.addSuspicion(arsonCase.id, actor.id, 0.72, 'spotted_near_crime_scene');
+            if (this.reportToWatch) this.reportToWatch(wm, actor, 'arson', x, y, roster, emitLog);
+            break;
+          }
         }
       }
       return blaze;

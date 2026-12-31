@@ -1977,7 +1977,7 @@
       return false;
     }
     this._foodDeliveryTargetId = needy.id;
-    if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'food_delivery', 40);
+    if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'food_delivery', 90);
     this.action = `Bringing food to ${needy.name}`;
     return true;
   },
@@ -1996,12 +1996,13 @@
       const locked = npcs[this._foodDeliveryTargetId - 1];
       const lockedFood = locked ? Sim.NPCHelpers.countEdibleFood(locked.inventory) : 1;
       if (locked && locked !== this && locked.alive && !locked.isOffMapOrOut(world) && !locked.isImprisoned &&
-          world.tickCount >= (locked._charityCooldownUntil || 0) && locked.hunger < 50 && lockedFood === 0 &&
-          (Math.abs(locked.x - this.x) + Math.abs(locked.y - this.y)) <= 32) {
+          world.tickCount >= (locked._charityCooldownUntil || 0) && locked.hunger < 55 && lockedFood === 0 &&
+          (Math.abs(locked.x - this.x) + Math.abs(locked.y - this.y)) <= 40) {
         target = locked;
         needType = 'food';
       } else {
         this._foodDeliveryTargetId = 0;
+        if (this.clearTaskCommit) this.clearTaskCommit('food_delivery');
       }
     }
 
@@ -2052,6 +2053,8 @@
             return true;
           }
         }
+        this._foodDeliveryTargetId = 0;
+        if (this.clearTaskCommit) this.clearTaskCommit('food_delivery');
         return false;
       }
 
@@ -2086,7 +2089,7 @@
         return false;
       }
       this._foodDeliveryTargetId = target.id;
-      if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'food_delivery', 40);
+      if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'food_delivery', 90);
       this.action = `Bringing food to ${target.name}`;
       return true;
     }
@@ -4031,7 +4034,15 @@
       }
       if (this.clearActivityLock) this.clearActivityLock('tavern');
       else this._tavernVisitUntil = 0;
-      this._tavernCooldownUntil = world.tickCount + 100;
+      const failBudget = this._lastFailReason === 'budget_exceeded' ||
+        Boolean(world._lastPathFail && world._lastPathFail.npcId === this.id && world._lastPathFail.failReason === 'budget_exceeded');
+      if (failBudget) {
+        this._tavernCooldownUntil = world.tickCount + 200;
+        this._eveningDestKind = 'home_hearth';
+        this._eveningDestUntil = Math.max(this._eveningDestUntil || 0, world.tickCount + 140);
+      } else {
+        this._tavernCooldownUntil = world.tickCount + 100;
+      }
       return false;
     }
 

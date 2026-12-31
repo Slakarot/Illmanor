@@ -1838,7 +1838,7 @@ window.Sim = window.Sim || {};
           wasRepair
             ? `MEAD HALL REPAIRED! ${this.name} sealed the breach at (${tp.x0},${tp.y0}) — the tavern is open for business again!`
             : `CIVIC MEAD HALL OPENED! ${this.name} hung the lanterns at (${tp.doorX},${tp.doorY}) — safe brewing & evening fellowship begin!`,
-          wasRepair ? 'build' : 'life',
+          'build',
           { pos: [tp.doorX, tp.doorY], npcId: this.id }
         );
       }
@@ -2328,7 +2328,7 @@ window.Sim = window.Sim || {};
       }
       if (Sim.Meta) Sim.Meta.discover('wonder_moot_hall', { world });
       if (typeof log === 'function') {
-        log(`GRAND TOWN HALL COMPLETED! ${this.name} hung the civic doors & braziers at (${mp.doorX},${mp.doorY}) — ${mp.w}x${mp.h} stone chamber ready!`, 'life', { pos: [mp.doorX, mp.doorY], npcId: this.id });
+        log(`GRAND TOWN HALL COMPLETED! ${this.name} hung the civic doors & braziers at (${mp.doorX},${mp.doorY}) — ${mp.w}x${mp.h} stone chamber ready!`, 'build', { pos: [mp.doorX, mp.doorY], npcId: this.id });
       }
       if (world.evaluateCouncilElections && !world.activeVoteSession &&
           world.day >= ((Sim.CONFIG && Sim.CONFIG.COUNCIL_MIN_DAY) || 6)) {

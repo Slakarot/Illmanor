@@ -68,9 +68,9 @@ function main() {
 
   const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.ok(indexHtml.includes('<title>Illmanor — v3.4.1</title>'), 'index.html title must be v3.4.1');
-  assert.ok(!indexHtml.includes('?v=351'), 'index.html must not contain stale ?v=351 query strings');
-  const v352Matches = indexHtml.match(/\?v=352/g) || [];
-  assert.ok(v352Matches.length >= 33, `Expected >= 33 ?v=352 tags, got ${v352Matches.length}`);
+  assert.ok(!indexHtml.includes('?v=353'), 'index.html must not contain stale ?v=353 query strings');
+  const v354Matches = indexHtml.match(/\?v=354/g) || [];
+  assert.ok(v354Matches.length >= 33, `Expected >= 33 ?v=354 tags, got ${v354Matches.length}`);
 
   const inspIdx = indexHtml.indexOf('class="panel inspector-panel"');
   const splitIdx = indexHtml.indexOf('id="sidebar-splitter"');

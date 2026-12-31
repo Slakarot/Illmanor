@@ -41,6 +41,7 @@ window.Sim = window.Sim || {};
   if (!App.commonfolkRowCache) App.commonfolkRowCache = Object.create(null);
   if (App.commonfolkDrawerOpen === undefined) App.commonfolkDrawerOpen = false;
   let npcInspectorTab = 'overview';
+  let worldStatsTab = 'civic';
   let expandedTraitNpcId = 0;
   let expandedTraitId = '';
   const eurekaToastEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('eureka-toast') : null;
@@ -159,12 +160,13 @@ window.Sim = window.Sim || {};
       '#inspector-content .hotspot-row, #inspector-content .deed-feud-btn, #inspector-content .pin-btn, ' +
       '#inspector-content .rename-inline-btn, #inspector-content .clickable, ' +
       '#stats-content button, #stats-content [data-npc-id], #stats-content [data-estate-id], ' +
+      '#stats-content [data-stats-subtab], ' +
       '#stats-content [data-pos], #stats-content .npc-link { transition: none !important; }';
     document.head.appendChild(hoverStyle);
   }
 
-  const HOVER_INTERACTIVE_SEL = '[data-npc-id]:hover, [data-estate-id]:hover, [data-jump-npc]:hover, [data-jump-estate]:hover, [data-toggle-pin]:hover, [data-toggle-follow]:hover, [data-npc-subtab]:hover, [data-trait-pill]:hover, [data-pos]:hover, [data-action]:hover, button:hover, .clickable:hover';
-  const INTERACTIVE_TARGET_SEL = '[data-npc-id], [data-estate-id], [data-jump-npc], [data-jump-estate], [data-toggle-pin], [data-toggle-follow], [data-npc-subtab], [data-trait-pill], [data-pos], [data-action], button, .clickable';
+  const HOVER_INTERACTIVE_SEL = '[data-npc-id]:hover, [data-estate-id]:hover, [data-jump-npc]:hover, [data-jump-estate]:hover, [data-toggle-pin]:hover, [data-toggle-follow]:hover, [data-npc-subtab]:hover, [data-stats-subtab]:hover, [data-trait-pill]:hover, [data-pos]:hover, [data-action]:hover, button:hover, .clickable:hover';
+  const INTERACTIVE_TARGET_SEL = '[data-npc-id], [data-estate-id], [data-jump-npc], [data-jump-estate], [data-toggle-pin], [data-toggle-follow], [data-npc-subtab], [data-stats-subtab], [data-trait-pill], [data-pos], [data-action], button, .clickable';
 
   function isPanelInteractionLocked(panel) {
     if (!panel) return false;
@@ -422,6 +424,17 @@ window.Sim = window.Sim || {};
     };
   }
 
+  const CHRONICLE_CATS = (Sim.CHRONICLE_CATEGORIES && Sim.CHRONICLE_CATEGORIES.length)
+    ? Sim.CHRONICLE_CATEGORIES
+    : ['crime', 'drama', 'life', 'season', 'build', 'blockers'];
+
+  function areAllChronicleCategoriesChecked() {
+    for (let i = 0; i < CHRONICLE_CATS.length; i++) {
+      if (!chronicleFilters[CHRONICLE_CATS[i]]) return false;
+    }
+    return true;
+  }
+
   function isChronicleEntryVisible(entry) {
     if (!entry) return false;
     if (App.chronicleShowAll) return true;
@@ -434,12 +447,8 @@ window.Sim = window.Sim || {};
   }
 
   function syncChronicleAllBtn() {
-    const allChecked = Boolean(
-      chronicleFilters.crime && chronicleFilters.drama &&
-      chronicleFilters.life && chronicleFilters.season && chronicleFilters.blockers
-    );
     if (chronicleAllBtn) {
-      chronicleAllBtn.classList.toggle('is-active', Boolean(App.chronicleShowAll || allChecked));
+      chronicleAllBtn.classList.toggle('is-active', areAllChronicleCategoriesChecked());
     }
   }
 
@@ -450,12 +459,13 @@ window.Sim = window.Sim || {};
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed && typeof parsed === 'object') {
-            for (const k of ['crime', 'drama', 'life', 'season', 'blockers']) {
+            for (const k of CHRONICLE_CATS) {
               if (typeof parsed[k] === 'boolean') chronicleFilters[k] = parsed[k];
             }
-            if (typeof parsed._showAll === 'boolean') {
-              App.chronicleShowAll = parsed._showAll;
+            if (parsed._showAll === true) {
+              for (const k of CHRONICLE_CATS) chronicleFilters[k] = true;
             }
+            App.chronicleShowAll = areAllChronicleCategoriesChecked();
           }
         }
       }
@@ -3493,10 +3503,12 @@ window.Sim = window.Sim || {};
       'Watchman': 0,
       'Healer': 0,
       'Mason': 0,
+      'Foreman': 0,
       'Provisioner': 0,
       'Grove Tender': 0,
       'Hunter': 0,
       'Tavernkeep': 0,
+      'Entertainer': 0,
       'Gravetender': 0,
       'Sleuth': 0,
       'Cultivator': 0,
@@ -3606,11 +3618,13 @@ window.Sim = window.Sim || {};
     if (callingCounts['Watchman'] > 0) callingsParts.push(`<b style="color:#93c5fd">${callingCounts['Watchman']}</b> Guard${callingCounts['Watchman'] > 1 ? 's' : ''}`);
     if (callingCounts['Healer'] > 0) callingsParts.push(`<b style="color:#6ee7b7">${callingCounts['Healer']}</b> Healer${callingCounts['Healer'] > 1 ? 's' : ''}`);
     if (callingCounts['Mason'] > 0) callingsParts.push(`<b style="color:#cbd5e1">${callingCounts['Mason']}</b> Mason${callingCounts['Mason'] > 1 ? 's' : ''}`);
+    if (callingCounts['Foreman'] > 0) callingsParts.push(`<b style="color:#fde68a">${callingCounts['Foreman']}</b> Foreman`);
     if (callingCounts['Provisioner'] > 0) callingsParts.push(`<b style="color:#fdba74">${callingCounts['Provisioner']}</b> Provisioner${callingCounts['Provisioner'] > 1 ? 's' : ''}`);
     if (callingCounts['Grove Tender'] > 0) callingsParts.push(`<b style="color:#86efac">${callingCounts['Grove Tender']}</b> Grove`);
     if (callingCounts['Hunter'] > 0) callingsParts.push(`<b style="color:#ea580c">${callingCounts['Hunter']}</b> Hunter${callingCounts['Hunter'] > 1 ? 's' : ''}`);
     if (callingCounts['Gravetender'] > 0) callingsParts.push(`<b style="color:#a78bfa">${callingCounts['Gravetender']}</b> Undertaker${callingCounts['Gravetender'] > 1 ? 's' : ''}`);
     if (callingCounts['Tavernkeep'] > 0) callingsParts.push(`<b style="color:#f59e0b">${callingCounts['Tavernkeep']}</b> Bartender${callingCounts['Tavernkeep'] > 1 ? 's' : ''}`);
+    if (callingCounts['Entertainer'] > 0) callingsParts.push(`<b style="color:#f472b6">${callingCounts['Entertainer']}</b> Entertainer${callingCounts['Entertainer'] > 1 ? 's' : ''}`);
     if (callingCounts['Sleuth'] > 0) callingsParts.push(`<b style="color:#38bdf8">${callingCounts['Sleuth']}</b> \u2726 Sleuth`);
     if (callingCounts['Cultivator'] > 0) callingsParts.push(`<b style="color:#10b981">${callingCounts['Cultivator']}</b> \u2726 Cultivator${callingCounts['Cultivator'] > 1 ? 's' : ''}`);
     if (callingCounts['Blacksmith'] > 0) callingsParts.push(`<b style="color:#f59e0b">${callingCounts['Blacksmith']}</b> \u2726 Blacksmith`);
@@ -3626,97 +3640,179 @@ window.Sim = window.Sim || {};
     if (activeCult) socParts.push(`<b style="color:#c084fc">${escapeLogHtml(activeCult.name)}</b> (${activeCult.memberIds.length}, Vig:${activeCult.ritualCount || 0})`);
     const societiesSummaryHtml = socParts.length > 0 ? socParts.join(' • ') : '<span style="color:#64748b">None active</span>';
 
+    const avgFun = alivePop > 0 ? Math.round(sumFun / alivePop) : 65;
+    const marksVal = App.world.civicMarks || 0;
+    const mapArchetypeLabel = escapeLogHtml(Sim.getMapArchetypeLabel ? Sim.getMapArchetypeLabel(App.world.mapArchetype) : 'Classic River Valley');
+    const councilPulseHtml = (cn && cn.formed)
+      ? `<b style="color:${cn.regime === 'Iron Law' ? '#f87171' : (cn.regime === 'Self-Serving' ? '#fbbf24' : (cn.regime === 'Merciful Order' ? '#34d399' : '#60a5fa'))}">Term ${cn.termNumber} • ${escapeLogHtml(cn.regime)}</b> <span style="color:#94a3b8">(D${cn.nextElectionDay})</span>`
+      : `<span style="color:#94a3b8">Unseated (D${cfg.COUNCIL_MIN_DAY || 6}+)</span>`;
+
+    const activeStatsTab = (worldStatsTab === 'economy' || worldStatsTab === 'town' || worldStatsTab === 'law') ? worldStatsTab : 'civic';
+    let statsTabBodyHtml = '';
+    if (activeStatsTab === 'economy') {
+      statsTabBodyHtml = `
+        <div class="world-stats-pane">
+          <div class="stats-section">
+            <div class="stats-title">Ecosystem &amp; Carrying Capacity</div>
+            <div class="meta-grid" style="margin-top:4px;">
+              <div class="meta-box">Bushes: <b>${s.bushCount}</b> <span style="color:#ec4899">(${s.ripeBerries} ripe)</span></div>
+              <div class="meta-box">Trees: <b style="color:#86efac">${s.treeCount || 0}</b>${s.saplingsPlanted > 0 ? ` <span style="color:#4ade80">(+${s.saplingsPlanted})</span>` : ''}</div>
+              <div class="meta-box">Need vs Yield: <b style="color:${ecoColor}">${dailyBerryNeed.toFixed(1)} / ${estBushDailyYield.toFixed(1)} d</b></div>
+              <div class="meta-box">Stored: <b>${s.storedBerries} Raw, ${s.storedRations} Dry${(s.storedGrain || s.storedSmokedMeat) ? `, ${s.storedGrain || 0}Gr, ${s.storedSmokedMeat || 0}Mt` : ''}</b></div>
+              <div class="meta-box" style="grid-column: span 2;">Cured / Rot: <b style="color:#fbbf24">${s.lifetimeCured}</b> / <b style="color:#a855f7">${s.lifetimeRotted}</b> • Leather: <b style="color:#d6b88d">${s.storedLeather || 0}</b> • Depots: <b style="color:#cbd5e1">${s.storedWood || 0}W / ${s.storedStone || 0}S</b></div>
+            </div>
+          </div>
+
+          <div class="stats-section">
+            <div class="stats-title">Food &amp; Harvest</div>
+            <div class="meta-grid" style="margin-top:4px;">
+              <div class="meta-box" style="grid-column: span 2;">Wild Game: <b style="color:#86efac">${s.wildGame || 0} Roaming</b> • Hunts: <b style="color:#fdba74">${s.hunts || 0}</b> • Smoked Meat: <b style="color:#fde68a">${s.storedSmokedMeat || 0}</b>${(s.storedRawMeat || s.storedRawHide) ? ` <span style="color:#94a3b8">(${s.storedRawMeat || 0}Rm/${s.storedRawHide || 0}Hd curing)</span>` : ''}${s.poachings > 0 ? ` • Poached: <b style="color:#f87171">${s.poachings}</b>` : ''}</div>
+              <div class="meta-box" style="grid-column: span 2;">Fishing: <b style="color:#7dd3fc">${s.fishShoals || 0} Shoals</b> • Catches: <b style="color:#38bdf8">${s.fishCatches || 0}</b> • Smoked Fish: <b style="color:#fde68a">${s.storedSmokedFish || 0}</b>${s.storedRawFish > 0 ? ` <span style="color:#94a3b8">(${s.storedRawFish}Rf curing)</span>` : ''} • Piers/Traps: <b>${s.fishingDocks || 0}/${s.fishTraps || 0}</b>${s.fishTrapRaids > 0 ? ` • Raided: <b style="color:#f87171">${s.fishTrapRaids}</b>` : ''}</div>
+            </div>
+          </div>
+
+          <div class="stats-section" style="margin-bottom:0;">
+            <div class="stats-title">Crafts &amp; Science</div>
+            <div class="meta-grid" style="margin-top:4px;">
+              <div class="meta-box" style="grid-column: span 2;">Metallurgy: <b style="color:#f59e0b">${s.storedOre || 0} Ore</b> • <b style="color:#e2e8f0">${s.storedIngots || 0} Ingot</b> • <b style="color:#94a3b8">${s.storedHardwood || 0} Hw / ${s.storedAshlar || 0} Ash</b> • Arms: <b>${s.ironArmsCrafted || 0}</b></div>
+              <div class="meta-box" style="grid-column: span 2;">Alchemy: <b style="color:#5eead4">${s.storedHerbs || 0} Herbs</b> (${s.herbPatches || 0} patches) • <b style="color:#4ade80">${s.storedPoultices || 0} Poultice</b> • <b style="color:#38bdf8">${s.storedFrostTonics || 0} Tonic</b> • <b style="color:#c084fc">${s.storedCalmingDraughts || 0} Draught</b> • Distilled: <b>${s.remediesDistilled || 0}</b></div>
+              <div class="meta-box" style="grid-column: span 2; border-left: 2px solid #10b981;">\u2726 Ingenuity: <b>${s.eurekaAwakenings || 0}</b> Awaken • Plots: <b style="color:#facc15">${s.cropPlots || 0}</b> • Paddocks: <b style="color:#86efac">${s.paddocks || 0}</b> • Ledgers: <b>${s.seedLedgers || 0}</b></div>
+              <div class="meta-box" style="grid-column: span 2;">Lost Knowledge: <b style="color:#fb923c">${s.knowledgeLost || 0}</b> • Psyche Snaps: <b style="color:#e879f9">${s.psycheSnaps || 0}</b></div>
+            </div>
+          </div>
+        </div>`;
+    } else if (activeStatsTab === 'town') {
+      statsTabBodyHtml = `
+        <div class="world-stats-pane">
+          <div class="stats-section">
+            <div class="stats-title">Homesteads &amp; Estates (${adultCount} Adults)</div>
+            <div class="meta-grid" style="margin-top:4px;">
+              <div class="meta-box" style="grid-column: span 2;">Estates: <b style="color:#fbbf24">${s.enclosedHomes || 0}</b> <span style="color:#94a3b8">(${s.totalRooms || s.enclosedHomes || 0} rms • Multi-Rm: <b style="color:#38bdf8">${s.multiRoomEstates || 0}</b> • Stone Manors: <b style="color:#fde68a">${s.stoneManors || 0}</b>)</span></div>
+              <div class="meta-box">Housed / Beds: <b>${housedPop}/${alivePop}</b> <span style="color:#fbbf24">(${s.bedsBuilt || 0} beds)</span></div>
+              <div class="meta-box">Turf Feuds: <b style="color:#f43f5e">${s.turfFeuds || 0}</b></div>
+            </div>
+          </div>
+
+          <div class="stats-section">
+            <div class="stats-title">Infrastructure &amp; Safety</div>
+            <div class="meta-grid" style="margin-top:4px;">
+              <div class="meta-box" style="grid-column: span 2;">Night Lamps: <b style="color:#fde047">${s.porchLanterns || 0} Porch</b> • <b style="color:#fb923c">${s.streetLamps || 0} Street/Bridge</b> <span style="color:#94a3b8">(${s.litLamps || 0} lit${s.snuffedLamps > 0 ? ` • ${s.snuffedLamps} snuffed` : ''})</span></div>
+              <div class="meta-box" style="grid-column: span 2;">Trade Roads: <b style="color:#cbd5e1">${s.cobbleRoads || 0} Cobble</b> • <b style="color:#d6b88d">${s.dirtPaths || 0} Dirt Paths</b></div>
+              <div class="meta-box">Fire Safety: <b>${pct(knowFire, adultCount)}</b></div>
+              <div class="meta-box">Preservation: <b>${pct(knowSpoil, adultCount)}</b></div>
+              <div class="meta-box">Stone Mason: <b>${pct(knowStone, adultCount)}</b></div>
+              <div class="meta-box">Gifts Shared: <b style="color:#10b981">${s.giftsShared}</b></div>
+            </div>
+          </div>
+
+          <div class="stats-section" style="margin-bottom:0;">
+            <div class="stats-title">Civic Venues</div>
+            <div class="meta-grid" style="margin-top:4px;">
+              <div class="meta-box" style="grid-column: span 2;">Civic Tavern: <b style="color:${App.world.tavernEstateId > 0 ? '#f59e0b' : (App.world.tavernCharterPassed ? '#38bdf8' : '#64748b')}">${App.world.tavernEstateId > 0 ? `Open (Ale: ${App.world.tavernAle || 0}/${App.world.tavernAleCap || 60})` : (App.world.tavernCharterPassed ? 'Charter Passed (Building)' : (App.world.lastTavernVote && !App.world.lastTavernVote.approved ? 'Charter Voted Down' : 'Unbuilt'))}</b> • Brawls: <b style="color:#fb923c">${s.tavernBrawls || 0}</b> • Pours: <b>${s.tavernMugsServed || 0}</b></div>
+              <div class="meta-box" style="grid-column: span 2;">Stocks Terms: <b>${s.pillorySentences || 0}</b> • Tomatoes: <b style="color:#f87171">${s.tomatoThrows || 0}</b> • Arena Bouts: <b style="color:#fbbf24">${s.arenaBouts || 0}</b></div>
+            </div>
+          </div>
+        </div>`;
+    } else if (activeStatsTab === 'law') {
+      statsTabBodyHtml = `
+        <div class="world-stats-pane">
+          <div class="stats-section">
+            <div class="stats-title">Intrigue &amp; Threats</div>
+            <div class="meta-grid" style="margin-top:4px;">
+              <div class="meta-box" style="grid-column: span 2; border-left: 2px solid #a855f7;">Secret Societies: ${societiesSummaryHtml}</div>
+              <div class="meta-box" style="grid-column: span 2; border-left: 2px solid #dc2626;">Hidden Threats Alive: <b style="color:#fca5a5">${darkCatalystsAlive} Dark Catalyst${darkCatalystsAlive === 1 ? '' : 's'}</b>${bloodthirstyAlive > 0 ? ` <span style="color:#f87171">(${bloodthirstyAlive} Bloodthirsty)</span>` : ''}</div>
+              <div class="meta-box">Thefts / Raids: <b style="color:#f97316">${s.thefts}</b></div>
+              <div class="meta-box">Skirmishes: <b style="color:#ef4444">${s.skirmishes}</b></div>
+            </div>
+          </div>
+
+          <div class="stats-section">
+            <div class="stats-title">Crime, Town Jail &amp; Outlands Exiles</div>
+            <div class="meta-grid" style="margin-top:4px;">
+              <div class="meta-box">Murders: <b style="color:#ef4444">${s.murders || 0}</b> • Exiles: <b style="color:#fda4af">${s.exiles || 0}</b></div>
+              <div class="meta-box">Trials: <b>${s.tribunals || 0}</b> <span style="color:#94a3b8">(G:<b style="color:#4ade80">${s.tribunalGuilty || 0}</b> / Inn:<b style="color:#f87171">${s.tribunalInnocent || 0}</b>)</span></div>
+              <div class="meta-box" style="grid-column: span 2;">Town Jail: <b style="color:${App.world.gaolEstateId > 0 ? '#38bdf8' : '#64748b'}">${App.world.gaolEstateId > 0 ? `Built (${App.world.getActiveInmates ? App.world.getActiveInmates(App.npcs).length : 0}/2 Inmates)` : 'Unbuilt'}</b> • Sentenced: <b>${s.imprisonments || 0}</b> • Reformed: <b style="color:#4ade80">${s.rehabilitated || 0}</b></div>
+              <div class="meta-box" style="grid-column: span 2;">Outlands Exiles: <b style="color:#fb923c">${App.world.outlands ? App.world.outlands.length : 0}</b> • Sneak-In Raids: <b>${s.exileIncursions || 0}</b> • Town Alerts: <b style="color:#f87171">${s.exileAlerts || 0}</b></div>
+              <div class="meta-box" style="grid-column: span 2;">Burial Custom: <b style="color:${App.world.cemetery ? '#86efac' : (App.world.lastCemeteryVote && !App.world.lastCemeteryVote.approved ? '#fbbf24' : '#94a3b8')}">${App.world.cemetery ? `Consecrated Cemetery (${s.consecratedCairns || 0} Hallowed, ${s.reinterredCairns || 0} Re-interred)` : (App.world.lastCemeteryVote && !App.world.lastCemeteryVote.approved ? 'Scattered / Homestead (Cemetery Voted Down)' : 'Wayside &amp; Homestead Cairns')}</b>${(s.homesteadCairns || s.pariahCairns) ? ` • Home: <b>${s.homesteadCairns || 0}</b> • Pariah: <b style="color:#f87171">${s.pariahCairns || 0}</b>` : ''}</div>
+              ${activeCaseHtml}
+            </div>
+          </div>
+
+          <div class="stats-section">
+            <div class="stats-title">Mortality (${s.totalDeaths} Deaths • Avg Life: ${avgLife})</div>
+            <div class="meta-grid" style="margin-top:4px;">
+              <div class="meta-box">Starved: <b>${d.starvation}</b> • Cold: <b>${d.cold}</b></div>
+              <div class="meta-box">Fire: <b>${d.fire}</b> • Old Age: <b>${d.oldAge}</b></div>
+              <div class="meta-box">Slain in Combat: <b style="color:#ef4444">${d.combat || 0}</b></div>
+              <div class="meta-box">Executed: <b style="color:#fda4af">${d.execution || 0}</b></div>
+            </div>
+          </div>
+
+          <div class="stats-section" style="margin-bottom:0;">
+            <div class="stats-title">Top 6 Thought &amp; Speech Bubbles</div>
+            <div class="bubble-board">${bubbleHtml}</div>
+          </div>
+        </div>`;
+    } else {
+      statsTabBodyHtml = `
+        <div class="world-stats-pane">
+          ${councilSectionHtml}
+          <div class="stats-section">
+            <div class="stats-title">Village Callings (${adultCount} Adults)</div>
+            <div class="meta-grid" style="margin-top:4px;">
+              <div class="meta-box" style="grid-column: span 2; line-height:1.45;">Callings: ${callingsSummaryHtml}</div>
+            </div>
+          </div>
+
+          <div class="stats-section">
+            <div class="stats-title">Community Mood &amp; Spirit (${sleepingPop} Sleeping • ${s.memorials || 0} Cairns)</div>
+            <div class="meta-grid" style="margin-top:4px;">
+              <div class="meta-box">Content: <b style="color:#4ade80">${moodCounts.Content}</b> • Proud: <b style="color:#fbbf24">${moodCounts.Proud}</b></div>
+              <div class="meta-box">Grieving: <b style="color:#93c5fd">${moodCounts.Grieving}</b> • Lonely: <b style="color:#38bdf8">${moodCounts.Lonely}</b></div>
+              <div class="meta-box">Crowded: <b style="color:#c084fc">${moodCounts.Crowded}</b> • Anxious: <b style="color:#fb923c">${moodCounts.Anxious}</b></div>
+              <div class="meta-box">Desperate: <b style="color:#f87171">${moodCounts.Desperate}</b></div>
+              <div class="meta-box" style="grid-column: span 2; border-left: 2px solid #f472b6;">Avg Fun: <b style="color:#f9a8d4">${avgFun}/100</b> • Marks: <b style="color:#fbbf24">${marksVal}</b> • Civic Props: <b>${(App.world.playerProps && App.world.playerProps.length) || 0}</b></div>
+            </div>
+          </div>
+
+          <div class="stats-section" style="margin-bottom:0;">
+            <div class="stats-title">Holidays, Market &amp; Gate</div>
+            <div class="meta-grid" style="margin-top:4px;">
+              <div class="meta-box" style="grid-column: span 2;">Holiday: ${(() => { const festOn = App.world.isCurrentSeasonFestival ? App.world.isCurrentSeasonFestival() : true; const theme = escapeLogHtml(((cfg.SEASONAL_THEMES || {})[App.world.season]) || App.world.season); return festOn ? `<b style="color:#fde68a">${theme}</b> <span style="color:#4ade80">(Festival)</span>` : `<b style="color:#94a3b8">Off-Season</b>`; })()} • Decor: <b>${(App.world.seasonalDecor && App.world.seasonalDecor.length) || 0}/${App.world.getSeasonalDecorCap ? App.world.getSeasonalDecorCap() : 16}</b> • Y${App.world.year || 1}: <b>${App.world.formatFestivalMask ? App.world.formatFestivalMask(App.world.yearFestivalMask, true) : 'None'}</b> • [Festive]: <b>${App.npcs.filter((x) => x && x.alive && !x.isOffMap && x.hasTrait && x.hasTrait('festive')).length}</b></div>
+              <div class="meta-box" style="grid-column: span 2;">Market Days: <b style="color:#fde68a">${s.marketVisits || 0}</b> • Trades: <b style="color:#4ade80">${s.marketTrades || 0}</b> • Exports: <b style="color:#38bdf8">${s.marketExports || 0}</b>${App.world.marketDay && App.world.marketDay.active ? ' <span style="color:#fbbf24">(Open Now!)</span>' : ''}</div>
+              <div class="meta-box" style="grid-column: span 2;">Valley Gate: <b style="color:#fde68a">${s.crossroadsEvents || 0}</b> Waves • Admitted: <b style="color:#4ade80">${s.crossroadsAdmitted || 0}</b> • Barred: <b style="color:#94a3b8">${s.crossroadsBarred || 0}</b>${App.world.crossroads && App.world.crossroads.active ? ' <span style="color:#fbbf24">(Waiting!)</span>' : ''}</div>
+              <div class="meta-box" style="grid-column: span 2;">${(() => { const zc = App.world.getZoneCounts ? App.world.getZoneCounts() : { plaza: 0, estates: 0, craft: 0, commons: 0, municipal: 0, clear: 0 }; const law = App.world.zoningOrdinanceActive; return `Zoning: <b style="color:${law ? '#4ade80' : '#94a3b8'}">${law ? 'Law Active' : 'Advisory'}</b> • P:${zc.plaza} E:${zc.estates} C:${zc.craft} G:${zc.commons} M:${zc.municipal || 0}${zc.clear > 0 ? ` • Clear: <b style="color:#fca5a5">${zc.clear}</b>` : ''}${s.zoningViolations > 0 ? ` • Viol: <b style="color:#f87171">${s.zoningViolations}</b>` : ''}`; })()}</div>
+            </div>
+          </div>
+        </div>`;
+    }
+
     const nextStatsHtml = `
-      ${councilSectionHtml}
-      <div class="stats-section">
-        <div class="stats-title">Village Callings &amp; Secret Intrigue (${adultCount} Adults)</div>
-        <div class="meta-grid" style="margin-top:4px;">
-          <div class="meta-box" style="grid-column: span 2;">Map Archetype: <b style="color:#fde68a">${escapeLogHtml(Sim.getMapArchetypeLabel ? Sim.getMapArchetypeLabel(App.world.mapArchetype) : 'Classic River Valley')}</b></div>
-          <div class="meta-box" style="grid-column: span 2; line-height:1.45;">Callings: ${callingsSummaryHtml}</div>
-          <div class="meta-box" style="grid-column: span 2; border-left: 2px solid #a855f7;">Secret Societies: ${societiesSummaryHtml}</div>
-          <div class="meta-box" style="grid-column: span 2; border-left: 2px solid #dc2626;">Hidden Threats Alive: <b style="color:#fca5a5">${darkCatalystsAlive} Dark Catalyst${darkCatalystsAlive === 1 ? '' : 's'}</b>${bloodthirstyAlive > 0 ? ` <span style="color:#f87171">(${bloodthirstyAlive} Bloodthirsty)</span>` : ''}</div>
+      <div class="world-stats-summary">
+        <div class="wss-row">
+          <b style="color:#fde68a">${mapArchetypeLabel}</b>
+          <span class="wss-sep">•</span>
+          <span><b>${adultCount}</b> Adults</span>
+          <span class="wss-sep">•</span>
+          <span><b>${housedPop}/${alivePop}</b> Housed</span>
+        </div>
+        <div class="wss-row">
+          <span>Avg Fun <b style="color:#f9a8d4">${avgFun}</b></span>
+          <span class="wss-sep">•</span>
+          <span>Marks <b style="color:#fbbf24">${marksVal}</b></span>
+          <span class="wss-sep">•</span>
+          <span>Council: ${councilPulseHtml}</span>
         </div>
       </div>
-
-      <div class="stats-section">
-        <div class="stats-title">Community Mood & Spirit (${sleepingPop} Sleeping • ${s.memorials || 0} Cairns)</div>
-        <div class="meta-grid" style="margin-top:4px;">
-          <div class="meta-box">Content: <b style="color:#4ade80">${moodCounts.Content}</b> • Proud: <b style="color:#fbbf24">${moodCounts.Proud}</b></div>
-          <div class="meta-box">Grieving: <b style="color:#93c5fd">${moodCounts.Grieving}</b> • Lonely: <b style="color:#38bdf8">${moodCounts.Lonely}</b></div>
-          <div class="meta-box">Crowded: <b style="color:#c084fc">${moodCounts.Crowded}</b> • Anxious: <b style="color:#fb923c">${moodCounts.Anxious}</b></div>
-          <div class="meta-box">Desperate: <b style="color:#f87171">${moodCounts.Desperate}</b></div>
-          <div class="meta-box" style="grid-column: span 2; border-left: 2px solid #f472b6;">Avg Fun: <b style="color:#f9a8d4">${alivePop > 0 ? Math.round(sumFun / alivePop) : 65}/100</b> • Marks: <b style="color:#fbbf24">${App.world.civicMarks || 0}</b> • Civic Props: <b>${(App.world.playerProps && App.world.playerProps.length) || 0}</b></div>
-          <div class="meta-box" style="grid-column: span 2;">Stocks Terms: <b>${s.pillorySentences || 0}</b> • Tomatoes: <b style="color:#f87171">${s.tomatoThrows || 0}</b> • Arena Bouts: <b style="color:#fbbf24">${s.arenaBouts || 0}</b></div>
-          <div class="meta-box" style="grid-column: span 2;">Market Days: <b style="color:#fde68a">${s.marketVisits || 0}</b> • Trades: <b style="color:#4ade80">${s.marketTrades || 0}</b> • Exports: <b style="color:#38bdf8">${s.marketExports || 0}</b>${App.world.marketDay && App.world.marketDay.active ? ' <span style="color:#fbbf24">(Open Now!)</span>' : ''}</div>
-          <div class="meta-box" style="grid-column: span 2;">Valley Gate: <b style="color:#fde68a">${s.crossroadsEvents || 0}</b> Waves • Admitted: <b style="color:#4ade80">${s.crossroadsAdmitted || 0}</b> • Barred: <b style="color:#94a3b8">${s.crossroadsBarred || 0}</b>${App.world.crossroads && App.world.crossroads.active ? ' <span style="color:#fbbf24">(Waiting!)</span>' : ''}</div>
-          <div class="meta-box" style="grid-column: span 2;">${(() => { const zc = App.world.getZoneCounts ? App.world.getZoneCounts() : { plaza: 0, estates: 0, craft: 0, commons: 0, municipal: 0, clear: 0 }; const law = App.world.zoningOrdinanceActive; return `Zoning: <b style="color:${law ? '#4ade80' : '#94a3b8'}">${law ? 'Law Active' : 'Advisory'}</b> • P:${zc.plaza} E:${zc.estates} C:${zc.craft} G:${zc.commons} M:${zc.municipal || 0}${zc.clear > 0 ? ` • Clear: <b style="color:#fca5a5">${zc.clear}</b>` : ''}${s.zoningViolations > 0 ? ` • Viol: <b style="color:#f87171">${s.zoningViolations}</b>` : ''}`; })()}</div>
-          <div class="meta-box" style="grid-column: span 2;">Holiday: ${(() => { const festOn = App.world.isCurrentSeasonFestival ? App.world.isCurrentSeasonFestival() : true; const theme = escapeLogHtml(((cfg.SEASONAL_THEMES || {})[App.world.season]) || App.world.season); const fCal = App.world.formatFestivalMask ? App.world.formatFestivalMask(App.world.yearFestivalMask, true) : ''; return festOn ? `<b style="color:#fde68a">${theme}</b> <span style="color:#4ade80">(Festival)</span>` : `<b style="color:#94a3b8">Off-Season</b>`; })()} • Decor: <b>${(App.world.seasonalDecor && App.world.seasonalDecor.length) || 0}/${App.world.getSeasonalDecorCap ? App.world.getSeasonalDecorCap() : 16}</b> • Y${App.world.year || 1}: <b>${App.world.formatFestivalMask ? App.world.formatFestivalMask(App.world.yearFestivalMask, true) : 'None'}</b> • [Festive]: <b>${App.npcs.filter((x) => x && x.alive && !x.isOffMap && x.hasTrait && x.hasTrait('festive')).length}</b></div>
-        </div>
+      <div class="npc-subtabs world-stats-subtabs" role="tablist" aria-label="World Stats sections">
+        <button type="button" role="tab" aria-selected="${activeStatsTab === 'civic'}" class="npc-subtab-btn${activeStatsTab === 'civic' ? ' active' : ''}" data-stats-subtab="civic">Civic</button>
+        <button type="button" role="tab" aria-selected="${activeStatsTab === 'economy'}" class="npc-subtab-btn${activeStatsTab === 'economy' ? ' active' : ''}" data-stats-subtab="economy">Economy</button>
+        <button type="button" role="tab" aria-selected="${activeStatsTab === 'town'}" class="npc-subtab-btn${activeStatsTab === 'town' ? ' active' : ''}" data-stats-subtab="town">Town</button>
+        <button type="button" role="tab" aria-selected="${activeStatsTab === 'law'}" class="npc-subtab-btn${activeStatsTab === 'law' ? ' active' : ''}" data-stats-subtab="law">Law &amp; Lore</button>
       </div>
-
-      <div class="stats-section">
-        <div class="stats-title">Ecosystem & Carrying Capacity</div>
-        <div class="meta-grid" style="margin-top:4px;">
-          <div class="meta-box">Bushes: <b>${s.bushCount}</b> <span style="color:#ec4899">(${s.ripeBerries} ripe)</span></div>
-          <div class="meta-box">Trees: <b style="color:#86efac">${s.treeCount || 0}</b>${s.saplingsPlanted > 0 ? ` <span style="color:#4ade80">(+${s.saplingsPlanted})</span>` : ''}</div>
-          <div class="meta-box">Need vs Yield: <b style="color:${ecoColor}">${dailyBerryNeed.toFixed(1)} / ${estBushDailyYield.toFixed(1)} d</b></div>
-          <div class="meta-box">Stored: <b>${s.storedBerries} Raw, ${s.storedRations} Dry${(s.storedGrain || s.storedSmokedMeat) ? `, ${s.storedGrain || 0}Gr, ${s.storedSmokedMeat || 0}Mt` : ''}</b></div>
-          <div class="meta-box" style="grid-column: span 2;">Cured / Rot: <b style="color:#fbbf24">${s.lifetimeCured}</b> / <b style="color:#a855f7">${s.lifetimeRotted}</b> • Leather: <b style="color:#d6b88d">${s.storedLeather || 0}</b> • Depots: <b style="color:#cbd5e1">${s.storedWood || 0}W / ${s.storedStone || 0}S</b></div>
-          <div class="meta-box" style="grid-column: span 2;">Wild Game: <b style="color:#86efac">${s.wildGame || 0} Roaming</b> • Hunts: <b style="color:#fdba74">${s.hunts || 0}</b> • Smoked Meat: <b style="color:#fde68a">${s.storedSmokedMeat || 0}</b>${(s.storedRawMeat || s.storedRawHide) ? ` <span style="color:#94a3b8">(${s.storedRawMeat || 0}Rm/${s.storedRawHide || 0}Hd curing)</span>` : ''}${s.poachings > 0 ? ` • Poached: <b style="color:#f87171">${s.poachings}</b>` : ''}</div>
-          <div class="meta-box" style="grid-column: span 2;">Fishing: <b style="color:#7dd3fc">${s.fishShoals || 0} Shoals</b> • Catches: <b style="color:#38bdf8">${s.fishCatches || 0}</b> • Smoked Fish: <b style="color:#fde68a">${s.storedSmokedFish || 0}</b>${s.storedRawFish > 0 ? ` <span style="color:#94a3b8">(${s.storedRawFish}Rf curing)</span>` : ''} • Piers/Traps: <b>${s.fishingDocks || 0}/${s.fishTraps || 0}</b>${s.fishTrapRaids > 0 ? ` • Raided: <b style="color:#f87171">${s.fishTrapRaids}</b>` : ''}</div>
-          <div class="meta-box" style="grid-column: span 2;">Metallurgy: <b style="color:#f59e0b">${s.storedOre || 0} Ore</b> • <b style="color:#e2e8f0">${s.storedIngots || 0} Ingot</b> • <b style="color:#94a3b8">${s.storedHardwood || 0} Hw / ${s.storedAshlar || 0} Ash</b> • Arms: <b>${s.ironArmsCrafted || 0}</b></div>
-          <div class="meta-box" style="grid-column: span 2;">Alchemy: <b style="color:#5eead4">${s.storedHerbs || 0} Herbs</b> (${s.herbPatches || 0} patches) • <b style="color:#4ade80">${s.storedPoultices || 0} Poultice</b> • <b style="color:#38bdf8">${s.storedFrostTonics || 0} Tonic</b> • <b style="color:#c084fc">${s.storedCalmingDraughts || 0} Draught</b> • Distilled: <b>${s.remediesDistilled || 0}</b></div>
-          <div class="meta-box" style="grid-column: span 2; border-left: 2px solid #10b981;">\u2726 Ingenuity: <b>${s.eurekaAwakenings || 0}</b> Awaken • Plots: <b style="color:#facc15">${s.cropPlots || 0}</b> • Paddocks: <b style="color:#86efac">${s.paddocks || 0}</b> • Ledgers: <b>${s.seedLedgers || 0}</b></div>
-          <div class="meta-box" style="grid-column: span 2;">Lost Knowledge: <b style="color:#fb923c">${s.knowledgeLost || 0}</b> • Psyche Snaps: <b style="color:#e879f9">${s.psycheSnaps || 0}</b></div>
-        </div>
-      </div>
-
-      <div class="stats-section">
-        <div class="stats-title">Homesteads, Estates (${adultCount} Adults) &amp; Turf Wars</div>
-        <div class="meta-grid" style="margin-top:4px;">
-          <div class="meta-box" style="grid-column: span 2;">Estates: <b style="color:#fbbf24">${s.enclosedHomes || 0}</b> <span style="color:#94a3b8">(${s.totalRooms || s.enclosedHomes || 0} rms • Multi-Rm: <b style="color:#38bdf8">${s.multiRoomEstates || 0}</b> • Stone Manors: <b style="color:#fde68a">${s.stoneManors || 0}</b>)</span></div>
-          <div class="meta-box">Housed / Beds: <b>${housedPop}/${alivePop}</b> <span style="color:#fbbf24">(${s.bedsBuilt || 0} beds)</span></div>
-          <div class="meta-box">Turf Feuds: <b style="color:#f43f5e">${s.turfFeuds || 0}</b></div>
-          <div class="meta-box" style="grid-column: span 2;">Night Lamps: <b style="color:#fde047">${s.porchLanterns || 0} Porch</b> • <b style="color:#fb923c">${s.streetLamps || 0} Street/Bridge</b> <span style="color:#94a3b8">(${s.litLamps || 0} lit${s.snuffedLamps > 0 ? ` • ${s.snuffedLamps} snuffed` : ''})</span></div>
-          <div class="meta-box" style="grid-column: span 2;">Trade Roads: <b style="color:#cbd5e1">${s.cobbleRoads || 0} Cobble</b> • <b style="color:#d6b88d">${s.dirtPaths || 0} Dirt Paths</b></div>
-          <div class="meta-box">Fire Safety: <b>${pct(knowFire, adultCount)}</b></div>
-          <div class="meta-box">Preservation: <b>${pct(knowSpoil, adultCount)}</b></div>
-          <div class="meta-box">Stone Mason: <b>${pct(knowStone, adultCount)}</b></div>
-          <div class="meta-box">Gifts Shared: <b style="color:#10b981">${s.giftsShared}</b></div>
-          <div class="meta-box">Thefts / Raids: <b style="color:#f97316">${s.thefts}</b></div>
-          <div class="meta-box">Skirmishes: <b style="color:#ef4444">${s.skirmishes}</b></div>
-        </div>
-      </div>
-
-      <div class="stats-section">
-        <div class="stats-title">Crime, Town Jail &amp; Outlands Exiles</div>
-        <div class="meta-grid" style="margin-top:4px;">
-          <div class="meta-box">Murders: <b style="color:#ef4444">${s.murders || 0}</b> • Exiles: <b style="color:#fda4af">${s.exiles || 0}</b></div>
-          <div class="meta-box">Trials: <b>${s.tribunals || 0}</b> <span style="color:#94a3b8">(G:<b style="color:#4ade80">${s.tribunalGuilty || 0}</b> / Inn:<b style="color:#f87171">${s.tribunalInnocent || 0}</b>)</span></div>
-          <div class="meta-box" style="grid-column: span 2;">Town Jail: <b style="color:${App.world.gaolEstateId > 0 ? '#38bdf8' : '#64748b'}">${App.world.gaolEstateId > 0 ? `Built (${App.world.getActiveInmates ? App.world.getActiveInmates(App.npcs).length : 0}/2 Inmates)` : 'Unbuilt'}</b> • Sentenced: <b>${s.imprisonments || 0}</b> • Reformed: <b style="color:#4ade80">${s.rehabilitated || 0}</b></div>
-          <div class="meta-box" style="grid-column: span 2;">Civic Tavern: <b style="color:${App.world.tavernEstateId > 0 ? '#f59e0b' : (App.world.tavernCharterPassed ? '#38bdf8' : '#64748b')}">${App.world.tavernEstateId > 0 ? `Open (Ale: ${App.world.tavernAle || 0}/${App.world.tavernAleCap || 60})` : (App.world.tavernCharterPassed ? 'Charter Passed (Building)' : (App.world.lastTavernVote && !App.world.lastTavernVote.approved ? 'Charter Voted Down' : 'Unbuilt'))}</b> • Brawls: <b style="color:#fb923c">${s.tavernBrawls || 0}</b> • Pours: <b>${s.tavernMugsServed || 0}</b></div>
-          <div class="meta-box" style="grid-column: span 2;">Outlands Exiles: <b style="color:#fb923c">${App.world.outlands ? App.world.outlands.length : 0}</b> • Sneak-In Raids: <b>${s.exileIncursions || 0}</b> • Town Alerts: <b style="color:#f87171">${s.exileAlerts || 0}</b></div>
-          <div class="meta-box" style="grid-column: span 2;">Burial Custom: <b style="color:${App.world.cemetery ? '#86efac' : (App.world.lastCemeteryVote && !App.world.lastCemeteryVote.approved ? '#fbbf24' : '#94a3b8')}">${App.world.cemetery ? `Consecrated Cemetery (${s.consecratedCairns || 0} Hallowed, ${s.reinterredCairns || 0} Re-interred)` : (App.world.lastCemeteryVote && !App.world.lastCemeteryVote.approved ? 'Scattered / Homestead (Cemetery Voted Down)' : 'Wayside &amp; Homestead Cairns')}</b>${(s.homesteadCairns || s.pariahCairns) ? ` • Home: <b>${s.homesteadCairns || 0}</b> • Pariah: <b style="color:#f87171">${s.pariahCairns || 0}</b>` : ''}</div>
-          ${activeCaseHtml}
-        </div>
-      </div>
-
-      <div class="stats-section">
-        <div class="stats-title">Mortality (${s.totalDeaths} Deaths • Avg Life: ${avgLife})</div>
-        <div class="meta-grid" style="margin-top:4px;">
-          <div class="meta-box">Starved: <b>${d.starvation}</b> • Cold: <b>${d.cold}</b></div>
-          <div class="meta-box">Fire: <b>${d.fire}</b> • Old Age: <b>${d.oldAge}</b></div>
-          <div class="meta-box">Slain in Combat: <b style="color:#ef4444">${d.combat || 0}</b></div>
-          <div class="meta-box">Executed: <b style="color:#fda4af">${d.execution || 0}</b></div>
-        </div>
-      </div>
-
-      <div class="stats-section" style="margin-bottom:0;">
-        <div class="stats-title">Top 6 Thought & Speech Bubbles</div>
-        <div class="bubble-board">${bubbleHtml}</div>
-      </div>
+      ${statsTabBodyHtml}
     `;
-    setPanelHtml(statsEl, nextStatsHtml);
+    setPanelHtml(statsEl, nextStatsHtml, undefined, { entityKey: `stats:${activeStatsTab}` });
   }
 
   function formatNpcLink(npcObj, suffix = '', isGrudge = false) {
@@ -3905,8 +4001,21 @@ window.Sim = window.Sim || {};
 
   function handleDelegatedPanelClick(e) {
     if (!e.target || !e.target.closest) return;
-    const target = e.target.closest('[data-npc-subtab], [data-trait-pill], [data-action], [data-toggle-pin], [data-toggle-follow], [data-open-prop], [data-npc-id], [data-jump-npc], [data-estate-id], [data-jump-estate], [data-pos], button');
+    const target = e.target.closest('[data-npc-subtab], [data-stats-subtab], [data-trait-pill], [data-action], [data-toggle-pin], [data-toggle-follow], [data-open-prop], [data-npc-id], [data-jump-npc], [data-estate-id], [data-jump-estate], [data-pos], button');
     if (!target) return;
+
+    if (target.dataset && target.dataset.statsSubtab) {
+      const nextTab = target.dataset.statsSubtab;
+      if (nextTab === 'civic' || nextTab === 'economy' || nextTab === 'town' || nextTab === 'law') {
+        worldStatsTab = nextTab;
+        if (statsEl) {
+          statsEl._structKey = '';
+          statsEl._forceRebuild = true;
+        }
+        renderWorldStats();
+      }
+      return;
+    }
 
     if (target.dataset && target.dataset.npcSubtab) {
       const nextTab = target.dataset.npcSubtab;
@@ -5538,7 +5647,7 @@ window.Sim = window.Sim || {};
     ((typeof document !== 'undefined' && document.querySelectorAll) ? document.querySelectorAll('[data-chronicle-cat]') : []).forEach(cb => {
       const cat = cb.dataset.chronicleCat;
       if (!cat) return;
-      cb.checked = Boolean(App.chronicleShowAll || chronicleFilters[cat]);
+      cb.checked = Boolean(chronicleFilters[cat]);
       if (cb.parentElement && cb.parentElement.classList) {
         cb.parentElement.classList.toggle('is-off', !cb.checked);
       }
@@ -5548,18 +5657,10 @@ window.Sim = window.Sim || {};
 
   if (chronicleAllBtn) {
     chronicleAllBtn.addEventListener('click', () => {
-      if (!App.chronicleShowAll) {
-        App.chronicleShowAll = true;
-        for (const k of ['crime', 'drama', 'life', 'season', 'blockers']) {
-          chronicleFilters[k] = true;
-        }
-      } else {
-        App.chronicleShowAll = false;
-        chronicleFilters.crime = true;
-        chronicleFilters.drama = true;
-        chronicleFilters.life = true;
-        chronicleFilters.season = true;
-        chronicleFilters.blockers = false;
+      const nextChecked = !areAllChronicleCategoriesChecked();
+      App.chronicleShowAll = nextChecked;
+      for (const k of CHRONICLE_CATS) {
+        chronicleFilters[k] = nextChecked;
       }
       syncAllCategoryCheckboxNodes();
       saveChronicleFilters();
@@ -5570,18 +5671,13 @@ window.Sim = window.Sim || {};
   ((typeof document !== 'undefined' && document.querySelectorAll) ? document.querySelectorAll('[data-chronicle-cat]') : []).forEach(cb => {
     const cat = cb.dataset.chronicleCat;
     if (!cat) return;
-    cb.checked = Boolean(App.chronicleShowAll || chronicleFilters[cat]);
+    cb.checked = Boolean(chronicleFilters[cat]);
     if (cb.parentElement && cb.parentElement.classList) {
       cb.parentElement.classList.toggle('is-off', !cb.checked);
     }
     cb.addEventListener('change', () => {
       chronicleFilters[cat] = Boolean(cb.checked);
-      if (!cb.checked) {
-        App.chronicleShowAll = false;
-      } else if (chronicleFilters.crime && chronicleFilters.drama &&
-                 chronicleFilters.life && chronicleFilters.season && chronicleFilters.blockers) {
-        App.chronicleShowAll = true;
-      }
+      App.chronicleShowAll = areAllChronicleCategoriesChecked();
       if (cb.parentElement && cb.parentElement.classList) {
         cb.parentElement.classList.toggle('is-off', !cb.checked);
       }
@@ -7741,6 +7837,18 @@ window.Sim = window.Sim || {};
           renderInspector();
         }
         return npcInspectorTab;
+      },
+      getWorldStatsTab: () => worldStatsTab,
+      setWorldStatsTab: (tab) => {
+        if (tab === 'civic' || tab === 'economy' || tab === 'town' || tab === 'law') {
+          worldStatsTab = tab;
+          if (statsEl) {
+            statsEl._structKey = '';
+            statsEl._forceRebuild = true;
+          }
+          renderWorldStats();
+        }
+        return worldStatsTab;
       }
     };
     Object.assign(App, Sim.UI);

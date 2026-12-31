@@ -16,32 +16,32 @@ function test(name, fn) {
   console.log(`PASS: ${name}`);
 }
 
-test('1. index.html, style.css, main.js, and ui.js replace Build/Rot with Blockers', () => {
+test('1. index.html, style.css, main.js, and ui.js include Build and Blockers (replacing Build/Rot)', () => {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.ok(html.includes('data-chronicle-cat="blockers"'), 'index.html must include blockers filter chip');
   assert.ok(html.includes('<span>Blockers</span>'), 'index.html must label tab Blockers');
-  assert.strictEqual(html.includes('data-chronicle-cat="build"'), false, 'no stale build filter chip should remain');
+  assert.ok(html.includes('data-chronicle-cat="build"'), 'index.html must include restored build filter chip');
   assert.strictEqual(html.includes('Build/Rot'), false, 'Build/Rot label must be replaced');
 
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
   assert.ok(css.includes('.log-entry.blockers'), 'style.css must style .log-entry.blockers');
   assert.ok(css.includes('.cat-blockers .cat-dot'), 'style.css must style .cat-blockers .cat-dot');
 
-  const v345 = html.match(/\?v=345/g) || [];
-  assert.ok(v345.length >= 33, `expected >= 33 ?v=345 tags, got ${v345.length}`);
+  const v354 = html.match(/\?v=354/g) || [];
+  assert.ok(v354.length >= 33, `expected >= 33 ?v=354 tags, got ${v354.length}`);
   assert.strictEqual((html.match(/\?v=341/g) || []).length, 0, 'no stale ?v=341 tags should remain');
 });
 
-test('2. Routine rot spam is suppressed while major completions route to life and blockers stay on blockers', () => {
+test('2. Routine rot spam is suppressed while build completions route to build and blockers stay on blockers', () => {
   const { Sim } = loadSim.createSimContext(1201, { headless: true });
   const world = new Sim.World(null, { mapArchetype: 'classic_valley' });
-  assert.deepStrictEqual(Array.from(Sim.CHRONICLE_CATEGORIES), ['crime', 'drama', 'life', 'season', 'blockers']);
-  assert.strictEqual(Sim.classifyChronicleCategory('Completed Grand Town Hall!', 'build'), 'life');
+  assert.deepStrictEqual(Array.from(Sim.CHRONICLE_CATEGORIES), ['crime', 'drama', 'life', 'season', 'build', 'blockers']);
+  assert.strictEqual(Sim.classifyChronicleCategory('Completed Grand Town Hall!', 'build'), 'build');
   assert.strictEqual(Sim.classifyChronicleCategory('Bram blocked', 'blockers'), 'blockers');
   assert.strictEqual(world.addLog('Fresh berries rotted inside a wood crate at (12,14)!', 'build', { pos: [12, 14] }), null, 'routine berry rot spam must be suppressed');
   assert.strictEqual(world.addLog('Wood wall rotted apart at (10,10)', 'build', { pos: [10, 10] }), null, 'routine wall rot spam must be suppressed');
   const major = world.addLog('Town Hall built at (50,50)', 'build', { pos: [50, 50] });
-  assert.ok(major && major.category === 'life', 'major completions must stay visible under life category');
+  assert.ok(major && major.category === 'build', 'construction completions must route to build category');
 });
 
 test('3. world.logTaskBlocked dual-emits Chronicle + TASK_BLOCKED and throttles within 420 ticks', () => {

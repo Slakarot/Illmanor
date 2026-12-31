@@ -1,6 +1,6 @@
 window.Sim = window.Sim || {};
 
-Sim.CHRONICLE_CATEGORIES = ['crime', 'drama', 'life', 'season', 'blockers'];
+Sim.CHRONICLE_CATEGORIES = ['crime', 'drama', 'life', 'season', 'build', 'blockers'];
 
 Sim.isRoutineRotSpam = function isRoutineRotSpam(text) {
   if (!text) return false;
@@ -14,11 +14,8 @@ Sim.classifyChronicleCategory = function classifyChronicleCategory(text, rawCate
   }
   if (rawCategory === 'blockers') return 'blockers';
   if (rawCategory === 'crime' || rawCategory === 'drama' || rawCategory === 'life' ||
-      rawCategory === 'season') {
+      rawCategory === 'season' || rawCategory === 'build') {
     return rawCategory;
-  }
-  if (rawCategory === 'build') {
-    return 'life';
   }
   if (/\b(DISGRACED|SENTENCE CARRIED OUT|JUSTICE DROPPED|WRONGFUL EXECUTION|TYRANT OVERTHROWN|REEVE'S PARDON|MAYOR'S PARDON|CORRUPT COMMUTATION|CORRUPT PARDON|CORRUPT SENTENCING|MURDER|CRIME SCENE|EYEWITNESS|TRIBUNAL|TRIAL|JUSTICE|SALEM TRAGEDY|COLD CASE|ARSON|IMPRISONED|GAOL|TOWN JAIL|JAIL|PILLORY|STOCKS|ALERT|EXILE SPOTTED|Outcast|Outlands|raided|mugged|burgling|pilfer|drive off)\b/i.test(s)) {
     return 'crime';
@@ -31,6 +28,9 @@ Sim.classifyChronicleCategory = function classifyChronicleCategory(text, rawCate
   }
   if (/\b(Spring thaw|Summer heat|Autumn winds|DEEP WINTER|BLIZZARD|steady rain|heavy snow|dry heatwave|skies clear|strangers awaken)\b/i.test(s)) {
     return 'season';
+  }
+  if (/\b(storage crate|drying rack|stone granary|wooden club|stone axe|iron axe|fishing rod|fishing pier|fish trap|cottage|stone manor|gilded manor|homestead renovated|renovated|annexed|cobble road|town hall|mead hall|town jail|boarding hall|smokehouse|storehouse|grain silo|mason's yard|works office|tally house|watchhouse|smithy|stone hearth|stone brazier|porch lantern|bridge)\b/i.test(s)) {
+    return 'build';
   }
   return 'life';
 };

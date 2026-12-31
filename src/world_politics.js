@@ -3603,9 +3603,12 @@ window.Sim = window.Sim || {};
     if (!onlySector || onlySector === 'food') {
       const mgr = this.getSectorManagerNpc('food', roster);
       if (mgr) {
+        const rawBerries = st.storedBerries || 0;
+        const dryStored = (st.storedRations || 0) + (st.storedSmokedMeat || 0) + (st.storedSmokedFish || 0);
+        const dryTarget = Math.max(30, (st.alive || 12) * 2);
         let task = '';
-        if (this.season === 'Autumn') task = 'WINTER_STOCK';
-        else if ((st.storedBerries || 0) >= 25 && (st.storedRations || 0) < 20) task = 'CURE_SURPLUS';
+        if (rawBerries >= 12 && (dryStored < dryTarget || rawBerries >= dryStored * 1.25)) task = 'CURE_SURPLUS';
+        else if (this.season === 'Autumn') task = 'WINTER_STOCK';
         else if ((st.storedMeat || 0) < 8 || (this.hunterComplaints && this.hunterComplaints.length > 0)) task = 'HUNT_GAME';
         setDir('food', task, mgr);
       }

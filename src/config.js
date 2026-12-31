@@ -37,6 +37,7 @@ Sim.CONFIG = {
   CHARITY_COOLDOWN_TICKS: 240,
   RAID_COOLDOWN_TICKS: 200,
   ROUTINE_CHORE_LOCK_TICKS: 26,
+  MAX_RESIDENTIAL_SPRAWL_RADIUS: 75,
   FALLOW_DECAY_TICKS: 2940,
   DAYS_PER_SEASON: 7,
   SEASONS: ['Spring', 'Summer', 'Autumn', 'Winter'],
@@ -1082,6 +1083,17 @@ Sim.getBresenhamLineTiles = function getBresenhamLineTiles(x0, y0, x1, y1, out =
 
 // v2.9.6g: Structured "What's New" patch notes for Main Menu & HUD modal
 Sim.PATCH_NOTES = Object.freeze([
+  Object.freeze({
+    version: 'v3.4.2',
+    title: 'Pathing, Frontier, Loop & Fire/Crime Stability Fixes',
+    highlights: Object.freeze([
+      'Residential Sprawl Cap & Leisure Cooldown: Capped non-exiled home staking to <= 75 tiles from the village core so estates stay within A* commute range, and added a 200-tick Mead Hall cooldown + home_hearth commitment when tavern pathing hits budget_exceeded.',
+      'Frontier-Safe Civic Cemetery: consecrateCivicCemetery() and isFootprintClear() now strictly reject any footprint or 1-tile entry perimeter overlapping locked frontier chunks.',
+      'LOOP_WARN Commit Locks: Fixed food-delivery self-blocking so "Bringing food to [NPC]" stays locked through delivery (breaking only on emergencies or completion/invalidity), and raised Gatherer berry/timber/stone commit windows to 75–80 ticks (with depot gather commitments).',
+      'Firefighting & Fleeing goal_solid Fix: Added findFireStandTileNear() and findSafeFleeDestination() so Quench Flask/bucket firefighting and "Fleeing Fire!" / panic flee always target walkable non-burning, non-campfire tiles.',
+      'Arson Detection & Curing Priority: Expanded Watchman arson sightlines and civic/Town Jail-yard arson case opening + Watchman suspicion alerts, lowered CURE_SURPLUS thresholds, added proactive curing berry fetches, and paused Provisioner foraging during raw-berry curing backlogs.'
+    ])
+  }),
   Object.freeze({
     version: 'v3.4.1',
     title: 'Compact Tabbed NPC Inspector, Docked Chronicle Splitter, Sector Lead Badges & Clean Caucus Copy',

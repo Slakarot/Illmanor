@@ -124,7 +124,8 @@ window.Sim = window.Sim || {};
     'mootQuenchFlasks',
     'smiteCooldownUntil', 'darkSmiteCooldownUntil', 'coinTossCooldownUntil', '_nextDroppedCoinId', '_activeDroppedCoinCount',
     '_nextIndustrialWorkshopId', 'frontierPurchasedCount', '_nextConstructionJobId', '_nextHunterComplaintId',
-    'lowPopCaravanNextDay', 'unlockedBowlingProp', '_nextPetId', 'lightningProsthetics'
+    'lowPopCaravanNextDay', 'unlockedBowlingProp', '_nextPetId', 'lightningProsthetics',
+    'isCustomSeed', 'suppressEarlyGuestRoll', 'crossroadsWavesWithoutGuest'
   ];
 
   const WORLD_STRUCTS = [
@@ -429,21 +430,33 @@ window.Sim = window.Sim || {};
     if (world.rebuildUnlockedTileGrid) world.rebuildUnlockedTileGrid();
     world.lowPopCaravanNextDay = wData.lowPopCaravanNextDay ?? 0;
     if (!world.sectorManagers || typeof world.sectorManagers !== 'object') {
-      world.sectorManagers = { industry: 0, food: 0, security: 0 };
+      world.sectorManagers = { industry: 0, food: 0, security: 0, culture: 0 };
+    } else if (world.sectorManagers.culture === undefined) {
+      world.sectorManagers.culture = 0;
     }
     if (!world.sectorUnlocked || typeof world.sectorUnlocked !== 'object') {
-      world.sectorUnlocked = { industry: false, food: false, security: false };
+      world.sectorUnlocked = { industry: false, food: false, security: false, culture: false };
+    } else if (world.sectorUnlocked.culture === undefined) {
+      world.sectorUnlocked.culture = false;
     }
     if (!world.directives || typeof world.directives !== 'object') {
       world.directives = {
         industry: { task: '', expiresAt: 0, issuedBy: 0 },
         food: { task: '', expiresAt: 0, issuedBy: 0 },
-        security: { task: '', expiresAt: 0, issuedBy: 0 }
+        security: { task: '', expiresAt: 0, issuedBy: 0 },
+        culture: { task: '', expiresAt: 0, issuedBy: 0 }
       };
+    } else if (!world.directives.culture) {
+      world.directives.culture = { task: '', expiresAt: 0, issuedBy: 0 };
     }
     if (!world.sectorCaucuses || typeof world.sectorCaucuses !== 'object') {
-      world.sectorCaucuses = { industry: null, food: null, security: null };
+      world.sectorCaucuses = { industry: null, food: null, security: null, culture: null };
+    } else if (world.sectorCaucuses.culture === undefined) {
+      world.sectorCaucuses.culture = null;
     }
+    world.isCustomSeed = Boolean(wData.isCustomSeed);
+    world.suppressEarlyGuestRoll = Boolean(wData.suppressEarlyGuestRoll);
+    world.crossroadsWavesWithoutGuest = wData.crossroadsWavesWithoutGuest ?? 0;
     world.unlockedBowlingProp = Boolean(wData.unlockedBowlingProp);
     world.darkSmiteCooldownUntil = wData.darkSmiteCooldownUntil ?? 0;
     world._nextPetId = wData._nextPetId ?? 1;

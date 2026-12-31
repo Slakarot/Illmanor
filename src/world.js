@@ -109,6 +109,11 @@ Sim.World = class World {
     this.riverY.fill(-1);
     this.mapArchetype = 'classic_valley';
     this.worldSeed = (opts && opts.seed != null) ? String(opts.seed).trim() : '';
+    this.isCustomSeed = Boolean(
+      opts && (opts.isCustomSeed !== undefined ? opts.isCustomSeed : (typeof opts.seed === 'string' && opts.seed.trim().length > 0))
+    );
+    this.suppressEarlyGuestRoll = Boolean(opts && opts.suppressEarlyGuestRoll);
+    this.crossroadsWavesWithoutGuest = 0;
     this.startingVibe = (opts && opts.vibe === 'high_drama') ? 'high_drama' : 'standard';
     this.spawnAnchorX = this.w >> 1;
     this.spawnAnchorY = this.h >> 1;
@@ -333,15 +338,16 @@ Sim.World = class World {
     // v2.9.0: Tier 2 Industrial Quarter multi-tile workshops
     this.industrialWorkshops = [];
     this._nextIndustrialWorkshopId = 1;
-    // v3.4.0: Milestone-gated Sector Managers, Directives, Office Caucuses & Low-Pop Caravan
-    this.sectorManagers = { industry: 0, food: 0, security: 0 };
-    this.sectorUnlocked = { industry: false, food: false, security: false };
+    // v3.4.0 / v3.5.1: Milestone-gated Sector Managers, Directives, Office Caucuses & Low-Pop Caravan
+    this.sectorManagers = { industry: 0, food: 0, security: 0, culture: 0 };
+    this.sectorUnlocked = { industry: false, food: false, security: false, culture: false };
     this.directives = {
       industry: { task: '', expiresAt: 0, issuedBy: 0 },
       food: { task: '', expiresAt: 0, issuedBy: 0 },
-      security: { task: '', expiresAt: 0, issuedBy: 0 }
+      security: { task: '', expiresAt: 0, issuedBy: 0 },
+      culture: { task: '', expiresAt: 0, issuedBy: 0 }
     };
-    this.sectorCaucuses = { industry: null, food: null, security: null };
+    this.sectorCaucuses = { industry: null, food: null, security: null, culture: null };
     this.lowPopCaravanNextDay = 0;
     this.seasonalDecor = [];
     this._nextSeasonalDecorId = 1;
@@ -367,8 +373,9 @@ Sim.World = class World {
     this._vipCacheTick = -1;
     this._lastBlacksmithEurekaDay = -99;
     this._lastAlchemistEurekaDay = -99;
-    // v3.5.0: Special Guests, Pet Companions, Cult Dark Smite & Secret Codex tracking
+    // v3.5.0 / v3.5.1: Special Guests, Pet Companions, Cult Dark Smite & Secret Codex tracking
     this.seenSpecialGuests = Object.create(null);
+    this.crossroadsWavesWithoutGuest = 0;
     this.unlockedBowlingProp = false;
     this.darkSmiteCooldownUntil = 0;
     this.pets = [];
@@ -1575,8 +1582,9 @@ Sim.World = class World {
     this._vipCacheTick = -1;
     this._lastBlacksmithEurekaDay = -99;
     this._lastAlchemistEurekaDay = -99;
-    // v3.5.0: Special Guests, Pet Companions, Cult Dark Smite & Secret Codex tracking
+    // v3.5.0 / v3.5.1: Special Guests, Pet Companions, Cult Dark Smite & Secret Codex tracking
     this.seenSpecialGuests = Object.create(null);
+    this.crossroadsWavesWithoutGuest = 0;
     this.unlockedBowlingProp = false;
     this.darkSmiteCooldownUntil = 0;
     this.pets = [];
@@ -3561,6 +3569,12 @@ Sim.World = class World {
     }
 
     if (rolledMidnight) {
+      if (!this.surveyMode && this.crossroadsUiAttached && !this.isCustomSeed && Sim.Meta && Sim.Meta.recordRunPeakDay) {
+        Sim.Meta.recordRunPeakDay(this.day || 1);
+      }
+      if (this.checkSettledSpecialGuestCodexUnlocks) {
+        this.checkSettledSpecialGuestCodexUnlocks(this._npcsRef, this.log);
+      }
       this.stepDailyRoadDecay();
       this.stepOutlandsDaily(this.log);
       this.evaluateCrossroadsArrival(this._npcsRef, this.log);
@@ -4153,6 +4167,32 @@ Sim.World = class World {
     };
   }
 
+  getSpecialGuestRollChance() {
+    const d = this.day || 1;
+    const base = d <= 24 ? 0.05 : (d <= 48 ? 0.10 : 0.15);
+    const pity = Math.max(0, this.crossroadsWavesWithoutGuest | 0) * 0.025;
+    return Math.min(0.25, base + pity);
+  }
+
+  checkSettledSpecialGuestCodexUnlocks(npcs = null, log = null) {
+    if (this.isCustomSeed || !Sim.Meta || !Sim.Meta.unlockDiscoveredGuest) return 0;
+    const roster = npcs || this._npcsRef || [];
+    const curDay = this.day || 1;
+    const emitLog = (typeof log === 'function') ? log : this.log;
+    let unlocked = 0;
+    for (let i = 0; i < roster.length; i++) {
+      const n = roster[i];
+      if (!n || !n.alive || n.isOffMap || n.isExiled || !n.isSpecialGuest || !n.specialGuestId) continue;
+      if (!n.guestAdmittedByPlayer || n.guestCodexUnlocked) continue;
+      if (curDay - (n.guestAdmittedDay || curDay) >= 3) {
+        n.guestCodexUnlocked = true;
+        Sim.Meta.unlockDiscoveredGuest(n.specialGuestId, { world: this, log: emitLog });
+        unlocked++;
+      }
+    }
+    return unlocked;
+  }
+
   generateCrossroadsBands(npcs = null, scoutInfo = null) {
     const roster = npcs || this._npcsRef || [];
     const scout = scoutInfo || this.getCrossroadsScoutInfo(roster);
@@ -4162,15 +4202,26 @@ Sim.World = class World {
     for (let bi = 0; bi < bandCount; bi++) {
       bands.push(this._rollSingleCrossroadsBand(roster, takenNames, scout));
     }
-    // v3.5.0: 7% chance to replace one band with an unseen Special Guest (once per save)
-    if (bands.length > 0 && Sim.SpecialAbilities && Sim.SpecialAbilities.pickUnseenSpecialGuest && Math.random() < 0.07) {
-      const guest = Sim.SpecialAbilities.pickUnseenSpecialGuest(this, roster);
-      if (guest) {
-        const sBand = this.createSpecialGuestBand(guest, roster, scout);
-        if (sBand) {
-          const repIdx = Math.floor(Math.random() * bands.length);
-          bands[repIdx] = sBand;
+    // v3.5.1: Long-run scaling (5%/10%/15%) + 2.5% pity bump (cap 25%) + early-abandon suppression (< D12)
+    const earlyLocked = Boolean(this.suppressEarlyGuestRoll && (this.day || 1) < 12);
+    if (!earlyLocked && bands.length > 0 && Sim.SpecialAbilities && Sim.SpecialAbilities.pickUnseenSpecialGuest) {
+      const rollChance = this.getSpecialGuestRollChance();
+      if (Math.random() < rollChance) {
+        const guest = Sim.SpecialAbilities.pickUnseenSpecialGuest(this, roster);
+        if (guest) {
+          const sBand = this.createSpecialGuestBand(guest, roster, scout);
+          if (sBand) {
+            const repIdx = Math.floor(Math.random() * bands.length);
+            bands[repIdx] = sBand;
+            this.crossroadsWavesWithoutGuest = 0;
+          } else {
+            this.crossroadsWavesWithoutGuest = (this.crossroadsWavesWithoutGuest || 0) + 1;
+          }
+        } else {
+          this.crossroadsWavesWithoutGuest = (this.crossroadsWavesWithoutGuest || 0) + 1;
         }
+      } else {
+        this.crossroadsWavesWithoutGuest = (this.crossroadsWavesWithoutGuest || 0) + 1;
       }
     }
     return bands;
@@ -4362,9 +4413,10 @@ Sim.World = class World {
         }
         if (!this.seenSpecialGuests) this.seenSpecialGuests = Object.create(null);
         this.seenSpecialGuests[tr.specialGuestId] = true;
-        if (!isAuto && Sim.Meta && Sim.Meta.unlockDiscoveredGuest) {
-          Sim.Meta.unlockDiscoveredGuest(tr.specialGuestId, { world: this, log: emitLog });
-        }
+        // v3.5.1: Require player admission + 3 full days lived before unlocking blind Codex entry
+        npc.guestAdmittedDay = this.day || 1;
+        npc.guestAdmittedByPlayer = !isAuto;
+        npc.guestCodexUnlocked = false;
         if (Sim.SpecialAbilities && Sim.SpecialAbilities.onGuestSpawned) {
           Sim.SpecialAbilities.onGuestSpawned(this, npc, roster, emitLog);
         }

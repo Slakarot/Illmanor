@@ -1568,7 +1568,19 @@ window.Sim = window.Sim || {};
     App.spawnValleyFounders = spawnValleyFounders;
 
     const createValley = () => {
-      App.world = new Sim.World(null, { mapArchetype: requestedArch, seed: requestedSeed, vibe: requestedVibe });
+      const prevPeak = (!attractMode && Sim.Meta && Sim.Meta.getLastRunPeakDay) ? Sim.Meta.getLastRunPeakDay() : 0;
+      const suppressEarlyGuestRoll = prevPeak > 0 && prevPeak < 10;
+      const isCustomSeed = requestedSeed.length > 0;
+      if (!attractMode && Sim.Meta && Sim.Meta.setLastRunPeakDay) {
+        Sim.Meta.setLastRunPeakDay(1);
+      }
+      App.world = new Sim.World(null, {
+        mapArchetype: requestedArch,
+        seed: requestedSeed,
+        isCustomSeed,
+        suppressEarlyGuestRoll,
+        vibe: requestedVibe
+      });
       App.world.setChronicleListener(onChronicleEvent);
       App.world.onEurekaEvent = (a, b, c) => {
         if (a && typeof a === 'object') {
@@ -2972,6 +2984,9 @@ window.Sim = window.Sim || {};
     if (App.inMainMenu) return false;
     if (Sim.Audio && Sim.Audio.resetAmbience) Sim.Audio.resetAmbience();
     if (App.world && !App.isAttractWorld && Sim.Save) {
+      if (!App.world.isCustomSeed && Sim.Meta && Sim.Meta.recordRunPeakDay) {
+        Sim.Meta.recordRunPeakDay(App.world.day || 1);
+      }
       let alivePop = 0;
       const roster = App.npcs || [];
       for (let i = 0; i < roster.length; i++) {

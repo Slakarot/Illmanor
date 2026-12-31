@@ -1,5 +1,5 @@
 window.Sim = window.Sim || {};
-Sim.BUILD_VERSION = 'v3.5.0';
+Sim.BUILD_VERSION = 'v3.5.1';
 
 // v2.8.10: Module-level frozen bark pools (zero hot-loop allocations, zero Math.random())
 const NPC_BARKS_COLD = Object.freeze([
@@ -4682,6 +4682,13 @@ Sim.NPC = class NPC {
     } else if (activeTaskCommit === 'bridge_repair') {
       if (this.stepBridgeMaintenanceAndConstruction && this.stepBridgeMaintenanceAndConstruction(world, npcs, log)) return;
       this.clearTaskCommit('bridge_repair');
+    } else if (activeTaskCommit === 'stash_berries') {
+      if ((this.inventory.berries || 0) >= 2 && this.hp >= 35 && this.hunger >= 25 && this.warmth >= 20 &&
+          this.combatTargetId === 0 && !(this.situation && this.situation.dangerNearby) &&
+          this.handleStorageAndPreservation && this.handleStorageAndPreservation(world, log)) {
+        return;
+      }
+      this.clearTaskCommit('stash_berries');
     } else if (activeTaskCommit === 'forage_berry') {
       if (this.freeCarrySpace() > 0 && (this.inventory.berries || 0) < 5 && world.season !== 'Winter' && this.seekAndHarvest &&
           this.seekAndHarvest(world, T.BERRY_BUSH, this._taskCommitLabel || 'Foraging berries', log, false, this.isCommonfolk ? 14 : 24)) {

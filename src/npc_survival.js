@@ -861,12 +861,14 @@ Object.assign(Sim.NPC.prototype, {
                   this.inventory.berries = Math.max(0, (this.inventory.berries || 0) - give);
                   st.berries += give;
                   this.action = 'Stored berries at home';
+                  if (this.clearTaskCommit) this.clearTaskCommit('stash_berries');
                   this._didStationaryWork = true;
                   this.moveCooldown = 3;
                   return true;
                 }
               } else if (this.moveAdjacentTo(world, homeStore.x, homeStore.y)) {
                 this.action = 'Stashing berries at home';
+                if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'stash_berries', 45, 'Stashing berries at home');
                 return true;
               }
             }
@@ -889,6 +891,7 @@ Object.assign(Sim.NPC.prototype, {
               this.inventory.berries = Math.max(0, (this.inventory.berries || 0) - give);
               st.berries += give;
               this.action = `Stored berries in ${tile.type.name}`;
+              if (this.clearTaskCommit) this.clearTaskCommit('stash_berries');
               this._didStationaryWork = true;
               this.moveCooldown = 3;
               return true;
@@ -896,8 +899,10 @@ Object.assign(Sim.NPC.prototype, {
           } else if (this.moveAdjacentTo(world, store.x, store.y)) {
             this._activeIntentTag = 'stash_berries';
             this.action = 'Stashing berries in camp';
+            if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'stash_berries', 45, 'Stashing berries in camp');
             return true;
           } else {
+            if (this.clearTaskCommit) this.clearTaskCommit('stash_berries');
             this.blacklistTarget(world, store.x, store.y, 150);
           }
         }

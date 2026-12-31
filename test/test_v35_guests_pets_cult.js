@@ -41,20 +41,21 @@ function makeMemoryStorage() {
 function main() {
   verifyAllScriptsParse();
 
-  // Check 1: Version, ?v=359 tags, PATCH_NOTES[0]
+  // Check 1: Version, ?v=360 tags, PATCH_NOTES
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-  assert.ok(html.includes('<title>Illmanor — v3.5.0</title>'), 'Expected v3.5.0 title in index.html');
-  assert.ok(html.includes('v3.5.0</span>'), 'Expected v3.5.0 menu badge in index.html');
-  const v359 = html.match(/\?v=359/g) || [];
-  assert.strictEqual(v359.length, 35, `Expected 35 ?v=359 tags (css + 34 scripts), got ${v359.length}`);
-  assert.strictEqual((html.match(/\?v=358/g) || []).length, 0, 'No stale ?v=358 tags should remain');
+  assert.ok(html.includes('<title>Illmanor — v3.5.1</title>'), 'Expected v3.5.1 title in index.html');
+  assert.ok(html.includes('v3.5.1</span>'), 'Expected v3.5.1 menu badge in index.html');
+  const v360 = html.match(/\?v=360/g) || [];
+  assert.strictEqual(v360.length, 35, `Expected 35 ?v=360 tags (css + 34 scripts), got ${v360.length}`);
+  assert.strictEqual((html.match(/\?v=359/g) || []).length, 0, 'No stale ?v=359 tags should remain');
 
   const memStore = makeMemoryStorage();
   const { ctx, Sim } = createSimContext(3500, { headless: false, localStorage: memStore, exclude: [/^src\/(audio|renderer.*|ui.*|main)\.js$/] });
-  assert.strictEqual(Sim.BUILD_VERSION, 'v3.5.0');
-  assert.strictEqual(Sim.PATCH_NOTES[0].version, 'v3.5.0');
+  assert.strictEqual(Sim.BUILD_VERSION, 'v3.5.1');
+  assert.strictEqual(Sim.PATCH_NOTES[0].version, 'v3.5.1');
+  assert.strictEqual(Sim.PATCH_NOTES[1].version, 'v3.5.0');
   assert.strictEqual(Sim.Meta.getTotalCount(), 39, 'Expected 39 total Codex entries (36 + 3 secrets)');
-  console.log('[PASS] Check 1: All scripts parse, BUILD_VERSION=v3.5.0, 35x ?v=359 & PATCH_NOTES[0]');
+  console.log('[PASS] Check 1: All scripts parse, BUILD_VERSION=v3.5.1, 35x ?v=360 & PATCH_NOTES');
 
   const T = Sim.CONFIG.TILES;
 
@@ -593,13 +594,19 @@ function main() {
       if (prevOnDiscover) prevOnDiscover(entry);
     };
     uWorld.seenSpecialGuests = Object.create(null);
+    uWorld.day = 5;
     uWorld.crossroads = { active: true, eventId: 3, entryX: 60, entryY: 50, bands: [gBand], remainingSec: 20, totalSec: 20, nextWaveDay: 4 };
     uWorld.resolveCrossroads(0, uRoster, null, false);
-    assert.strictEqual(uSim.Meta.isGuestDiscovered(testGuest.id), true, 'Player Admit MUST unlock guest in Codex');
-    assert.strictEqual(uSim.Meta.getDiscoveredGuestCount(), 1, 'Discovered count must increment to 1');
     assert.strictEqual(uWorld.seenSpecialGuests[testGuest.id], true, 'Admitted guest must be stamped in seenSpecialGuests');
+    assert.strictEqual(uSim.Meta.isGuestDiscovered(testGuest.id), false, 'v3.5.1: Must NOT unlock immediately on Day 0 of admission');
+    uWorld.day = 7;
+    assert.strictEqual(uWorld.checkSettledSpecialGuestCodexUnlocks(uRoster, null), 0, 'Only 2 days lived — must stay locked');
+    uWorld.day = 8;
+    assert.strictEqual(uWorld.checkSettledSpecialGuestCodexUnlocks(uRoster, null), 1, 'After 3 full days lived — must unlock');
+    assert.strictEqual(uSim.Meta.isGuestDiscovered(testGuest.id), true, 'Player Admit + 3d lived MUST unlock guest in Codex');
+    assert.strictEqual(uSim.Meta.getDiscoveredGuestCount(), 1, 'Discovered count must increment to 1');
     assert.ok(toasts.some(t => t.isSpecialGuestToast && t.title.includes(testGuest.name) && t.badge === '1/50'),
-      'Admit must fire Codex achievement toast with guest name and 1/50');
+      'Unlock must fire Codex achievement toast with guest name and 1/50');
     assert.ok(elMap['codex-toast'].innerHTML.includes('CODEX UNLOCKED:') && elMap['codex-toast'].innerHTML.includes('1/50'),
       'Toast DOM must show CODEX UNLOCKED: ... (1/50)');
 

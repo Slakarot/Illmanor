@@ -1088,6 +1088,16 @@ Sim.getBresenhamLineTiles = function getBresenhamLineTiles(x0, y0, x1, y1, out =
 // v2.9.6g: Structured "What's New" patch notes for Main Menu & HUD modal
 Sim.PATCH_NOTES = Object.freeze([
   Object.freeze({
+    version: 'v3.5.1',
+    title: 'Ringleader Sector Lead, Sector Lead Visibility, Special Guest Anti-Scum & Day-120 Fixes',
+    highlights: Object.freeze([
+      'Ringleader Sector Lead & Council Visibility: Added Ringleader as the 4th milestone-gated Sector Lead (Culture / Entertainment) with dark top-hat + crimson coat trim sprite flourish, crimson Inspector pill, and a compact Sector Leads strip inside the Illmanor Council card showing Foreman, Quartermaster, Watch Capt, and Ringleader with clickable links.',
+      'Special Guest Long-Run Scaling & Pity Bump: Scaled base Crossroads Special Guest arrival odds by village age (5% Year 1, 10% Year 2, 15% Year 3+) plus a +2.5% pity bump per consecutive guest-less wave (capped at 25%, resetting on arrival).',
+      'Special Guest Anti-Scum Guardrails: Custom seeds disable Codex & 50/50 guest unlocks (with a subtle menu note); abandoning a run before Day 10 suppresses the Day 5 guest roll on the next save (resuming Day 12+); blind Codex guest unlocks now require explicit Valley Gate Admission plus 3 full days lived.',
+      'Day-120 Log Bugfixes: Filtered water/unwalkable tiles out of exile & yield flee destinations, added a 45-tick commit window for berry stashing to end 9-tick ping-pongs, and tightened interior doorway clearance across Sim.isAnyDoorTile, solid indoor storage, Tavern props, and wing-annex shared doors.'
+    ])
+  }),
+  Object.freeze({
     version: 'v3.5.0',
     title: 'Special Guests, Signature Abilities, Pet Companions, Cult Dark Smite & Secret Codex',
     highlights: Object.freeze([

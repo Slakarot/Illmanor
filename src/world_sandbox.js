@@ -350,6 +350,7 @@ window.Sim = window.Sim || {};
           const ownHere = ignorePropId > 0 && t && t.playerPropId === ignorePropId;
           if (!t || t.onFire || (!ownHere && t.playerPropId > 0)) return 'Blocked (tile occupied)';
           if (!ownHere && t.type !== T.WOOD_FLOOR && t.type !== T.STONE_FLOOR) return 'Blocked (needs Tavern floor)';
+          if (this.isDoorwayThresholdTile && this.isDoorwayThresholdTile(x0 + dx, y0 + dy)) return 'Blocked (doorway entrance)';
         }
       }
       if (kind === 'dice_table') {

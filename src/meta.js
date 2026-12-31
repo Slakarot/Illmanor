@@ -8,6 +8,7 @@ window.Sim = window.Sim || {};
   const STORAGE_KEY = 'emergent_sim_meta_v1';
   const META_UNLOCKS_KEY = 'illmanor_meta_unlocks_v1';
   const DISCOVERED_GUESTS_KEY = 'illmanor_discovered_guests_v1';
+  const LAST_RUN_PEAK_DAY_KEY = 'illmanor_last_run_peak_day_v1';
   const SCHEMA_VERSION = 1;
 
   const CODEX_TABS = Object.freeze([
@@ -176,6 +177,32 @@ window.Sim = window.Sim || {};
   let _memoryFallback = null;
   let _metaUnlocksMemFallback = null;
   let _discoveredGuestsMemFallback = null;
+  let _lastRunPeakDayMem = 0;
+
+  function getLastRunPeakDay() {
+    if (canUseStorage()) {
+      try {
+        const raw = localStorage.getItem(LAST_RUN_PEAK_DAY_KEY);
+        if (raw !== null) return Math.max(0, Number(raw) | 0);
+      } catch (_) {}
+    }
+    return _lastRunPeakDayMem | 0;
+  }
+
+  function setLastRunPeakDay(day) {
+    const val = Math.max(0, Number(day) | 0);
+    _lastRunPeakDayMem = val;
+    if (canUseStorage()) {
+      try { localStorage.setItem(LAST_RUN_PEAK_DAY_KEY, String(val)); } catch (_) {}
+    }
+    return val;
+  }
+
+  function recordRunPeakDay(day) {
+    const d = Math.max(0, Number(day) | 0);
+    if (d > getLastRunPeakDay()) return setLastRunPeakDay(d);
+    return getLastRunPeakDay();
+  }
 
   function canUseStorage() {
     try {
@@ -356,6 +383,7 @@ window.Sim = window.Sim || {};
   }
 
   function discover(entryId, opts = null) {
+    if (opts && opts.world && opts.world.isCustomSeed) return false;
     const entry = ENTRY_MAP[entryId];
     if (!entry) return false;
     const existing = _state.discovered[entryId];
@@ -377,6 +405,7 @@ window.Sim = window.Sim || {};
   }
 
   function unlockMeta(unlockId, opts = null) {
+    if (opts && opts.world && opts.world.isCustomSeed) return false;
     const entry = ENTRY_MAP[unlockId];
     if (!entry || !entry.isSecretUnlock) return false;
     if (!_state.metaUnlocks) _state.metaUnlocks = createEmptyMetaUnlocks();
@@ -434,6 +463,7 @@ window.Sim = window.Sim || {};
   }
 
   function unlockDiscoveredGuest(guestId, opts = null) {
+    if (opts && opts.world && opts.world.isCustomSeed) return false;
     if (!guestId || typeof guestId !== 'string') return false;
     const gMap = Sim.SPECIAL_GUEST_MAP || null;
     const gDef = gMap ? gMap[guestId] : null;
@@ -531,6 +561,10 @@ window.Sim = window.Sim || {};
     STORAGE_KEY,
     META_UNLOCKS_KEY,
     DISCOVERED_GUESTS_KEY,
+    LAST_RUN_PEAK_DAY_KEY,
+    getLastRunPeakDay,
+    setLastRunPeakDay,
+    recordRunPeakDay,
     SCHEMA_VERSION,
     CODEX_TABS,
     CODEX_ENTRIES,

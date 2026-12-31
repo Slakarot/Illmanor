@@ -3138,20 +3138,29 @@ window.Sim = window.Sim || {};
 
   _ensureSectorState() {
     if (!this.sectorManagers || typeof this.sectorManagers !== 'object') {
-      this.sectorManagers = { industry: 0, food: 0, security: 0 };
+      this.sectorManagers = { industry: 0, food: 0, security: 0, culture: 0 };
+    } else if (this.sectorManagers.culture === undefined) {
+      this.sectorManagers.culture = 0;
     }
     if (!this.sectorUnlocked || typeof this.sectorUnlocked !== 'object') {
-      this.sectorUnlocked = { industry: false, food: false, security: false };
+      this.sectorUnlocked = { industry: false, food: false, security: false, culture: false };
+    } else if (this.sectorUnlocked.culture === undefined) {
+      this.sectorUnlocked.culture = false;
     }
     if (!this.directives || typeof this.directives !== 'object') {
       this.directives = {
         industry: { task: '', expiresAt: 0, issuedBy: 0 },
         food: { task: '', expiresAt: 0, issuedBy: 0 },
-        security: { task: '', expiresAt: 0, issuedBy: 0 }
+        security: { task: '', expiresAt: 0, issuedBy: 0 },
+        culture: { task: '', expiresAt: 0, issuedBy: 0 }
       };
+    } else if (!this.directives.culture) {
+      this.directives.culture = { task: '', expiresAt: 0, issuedBy: 0 };
     }
     if (!this.sectorCaucuses || typeof this.sectorCaucuses !== 'object') {
-      this.sectorCaucuses = { industry: null, food: null, security: null };
+      this.sectorCaucuses = { industry: null, food: null, security: null, culture: null };
+    } else if (this.sectorCaucuses.culture === undefined) {
+      this.sectorCaucuses.culture = null;
     }
   },
 
@@ -3159,6 +3168,7 @@ window.Sim = window.Sim || {};
     if (sector === 'industry') return 'Foreman';
     if (sector === 'food') return 'Quartermaster';
     if (sector === 'security') return 'Captain of the Watch';
+    if (sector === 'culture') return 'Ringleader';
     return 'Sector Lead';
   },
 
@@ -3166,6 +3176,7 @@ window.Sim = window.Sim || {};
     if (sector === 'industry') return 'works_office';
     if (sector === 'food') return 'tally_house';
     if (sector === 'security') return 'watchhouse';
+    if (sector === 'culture') return 'mead_hall';
     return '';
   },
 
@@ -3182,6 +3193,10 @@ window.Sim = window.Sim || {};
     }
     if (sector === 'security') {
       return n.calling === 'Watchman';
+    }
+    if (sector === 'culture') {
+      return n.calling === 'Entertainer' || n.calling === 'Tavernkeep' ||
+        Boolean(n.hasTrait && (n.hasTrait('festive') || n.hasTrait('silver_tongued')));
     }
     return false;
   },
@@ -3206,6 +3221,7 @@ window.Sim = window.Sim || {};
     if (sector === 'industry' && n.calling !== 'Foreman') return null;
     if (sector === 'food' && !(n.calling === 'Provisioner' || n.calling === 'Hunter' || n.calling === 'Grove Tender' || n.geniusRole === 'Cultivator')) return null;
     if (sector === 'security' && n.calling !== 'Watchman') return null;
+    if (sector === 'culture' && !(n.calling === 'Entertainer' || n.calling === 'Tavernkeep' || (n.hasTrait && (n.hasTrait('festive') || n.hasTrait('silver_tongued'))))) return null;
     return n;
   },
 
@@ -3214,6 +3230,8 @@ window.Sim = window.Sim || {};
     let alive = 0;
     let foodWorkers = 0;
     let watchmen = 0;
+    let entertainers = 0;
+    let cultureEligible = 0;
     for (let i = 0; i < roster.length; i++) {
       const n = roster[i];
       if (!n || !n.alive || n.isOffMap || n.isExiled || n.isCondemned) continue;
@@ -3221,6 +3239,8 @@ window.Sim = window.Sim || {};
       if (n.getStage && n.getStage() === 'Child') continue;
       if (n.calling === 'Provisioner' || n.calling === 'Hunter' || n.calling === 'Grove Tender' || n.geniusRole === 'Cultivator') foodWorkers++;
       if (n.calling === 'Watchman') watchmen++;
+      if (n.calling === 'Entertainer') entertainers++;
+      if (this.isNpcEligibleForSector('culture', n)) cultureEligible++;
     }
     if (sector === 'industry') {
       return Boolean((this.mootHall && this.mootEstateId > 0) || alive >= 20);
@@ -3231,10 +3251,28 @@ window.Sim = window.Sim || {};
     if (sector === 'security') {
       return Boolean(this.gaol && this.gaolEstateId > 0 && watchmen >= 2);
     }
+    if (sector === 'culture') {
+      if (cultureEligible === 0) return false;
+      let entProps = 0;
+      if (Array.isArray(this.playerProps)) {
+        for (let pi = 0; pi < this.playerProps.length; pi++) {
+          const pp = this.playerProps[pi];
+          if (pp && (pp.kind === 'bard_stage' || pp.kind === 'dice_table' || pp.kind === 'archery_butt' ||
+                     pp.kind === 'hnefatafl_table' || pp.kind === 'story_firepit' || pp.kind === 'sparring_dummy' ||
+                     pp.kind === 'quoits_pit' || pp.kind === 'maypole' || pp.kind === 'bowling_lane' || pp.kind === 'arena')) {
+            entProps++;
+          }
+        }
+      }
+      return Boolean((this.tavern && this.tavernEstateId > 0) || entertainers >= 1 || entProps >= 2);
+    }
     return false;
   },
 
   resolveSectorCaucusVenue(sector) {
+    if (sector === 'culture' && this.tavern && this.tavernEstateId > 0 && this.tavern.doorX >= 0 && this.inBounds(this.tavern.doorX, this.tavern.doorY) && !this.grid[this.tavern.doorY][this.tavern.doorX].onFire) {
+      return { venueKind: 'mead_hall', x: this.tavern.doorX, y: this.tavern.doorY };
+    }
     const officeKind = this.getSectorOfficeKind(sector);
     if (officeKind && Array.isArray(this.industrialWorkshops)) {
       for (let i = 0; i < this.industrialWorkshops.length; i++) {
@@ -3274,6 +3312,12 @@ window.Sim = window.Sim || {};
     if (sector === 'food' && n.geniusRole === 'Cultivator') sc += 15;
     if (sector === 'food' && n.calling === 'Provisioner') sc += 10;
     if (sector === 'security' && this.council && this.council.wardenId === n.id) sc += 25;
+    if (sector === 'culture') {
+      if (n.calling === 'Entertainer') sc += 24;
+      if (n.calling === 'Tavernkeep') sc += 16;
+      if (n.hasTrait && n.hasTrait('festive')) sc += 14;
+      if (n.hasTrait && n.hasTrait('silver_tongued')) sc += 10;
+    }
     if (n.isCommonfolk) sc -= 8;
     return sc;
   },
@@ -3292,6 +3336,7 @@ window.Sim = window.Sim || {};
     if (venueKind === 'works_office') return 'Works Office';
     if (venueKind === 'tally_house') return 'Tally House';
     if (venueKind === 'watchhouse') return 'Watchhouse';
+    if (venueKind === 'mead_hall') return 'Mead Hall';
     return String(venueKind || 'Town Square')
       .replace(/_/g, ' ')
       .replace(/\b\w/g, (ch) => ch.toUpperCase());
@@ -3511,7 +3556,7 @@ window.Sim = window.Sim || {};
 
   stepSectorCaucuses(npcs = null, log = null) {
     if (!this.sectorCaucuses) return;
-    const sectors = ['industry', 'food', 'security'];
+    const sectors = ['industry', 'food', 'security', 'culture'];
     for (let i = 0; i < sectors.length; i++) {
       const sec = sectors[i];
       const cauc = this.sectorCaucuses[sec];
@@ -3525,7 +3570,7 @@ window.Sim = window.Sim || {};
   onSectorManagerLost(npcId, npcs = null, log = null) {
     if (!npcId || !this.sectorManagers) return false;
     let triggered = false;
-    const sectors = ['industry', 'food', 'security'];
+    const sectors = ['industry', 'food', 'security', 'culture'];
     for (let i = 0; i < sectors.length; i++) {
       const sec = sectors[i];
       if (this.sectorManagers[sec] === npcId) {
@@ -3548,7 +3593,7 @@ window.Sim = window.Sim || {};
     this._ensureSectorState();
     const roster = npcs || this._npcsRef || [];
     if (roster.length === 0) return;
-    const sectors = ['industry', 'food', 'security'];
+    const sectors = ['industry', 'food', 'security', 'culture'];
     for (let i = 0; i < sectors.length; i++) {
       const sec = sectors[i];
       const curMgr = this.getSectorManagerNpc(sec, roster);
@@ -3636,6 +3681,20 @@ window.Sim = window.Sim || {};
         else if (this.hunterComplaints && this.hunterComplaints.length > 0) task = 'PROTECT_CROPS';
         else if (this.hour >= 19.0 || this.hour < 5.0 || (this.activeCases && this.activeCases.length > 0)) task = 'NIGHT_PATROL';
         setDir('security', task, mgr);
+      }
+    }
+
+    if (!onlySector || onlySector === 'culture') {
+      const mgr = this.getSectorManagerNpc('culture', roster);
+      if (mgr) {
+        const festActive = Boolean(this.isCurrentSeasonFestival && this.isCurrentSeasonFestival());
+        const avgFun = st.avgFun !== undefined ? st.avgFun : 65;
+        const hasArena = Boolean(this.arenas && this.arenas.length > 0);
+        let task = '';
+        if (festActive || avgFun < 58) task = 'FESTIVAL_SPIRIT';
+        else if (this.tavern && this.tavernEstateId > 0 && (this.hour >= 17.5 || this.hour < 1.0)) task = 'MEAD_HALL_CHEER';
+        else if (hasArena) task = 'ARENA_SPECTACLE';
+        setDir('culture', task, mgr);
       }
     }
   },

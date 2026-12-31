@@ -4913,6 +4913,7 @@ window.Sim = window.Sim || {};
       const headY = torsoTop - headR * 0.68;
       const facingNorth = (npc.facingY || 0) < 0;
       const isPresiding = Boolean(npc.isPresidingOnDais);
+      const isRingleader = Boolean(App.world && App.world.sectorManagers && App.world.sectorManagers.culture === npc.id);
 
       if (isPresiding && !isChild) {
         // Presiding Council gold collar/stole trim on upper torso facing South toward the assembly
@@ -4920,6 +4921,11 @@ window.Sim = window.Sim || {};
         ctx.fillRect(cx - 2.3, torsoTop + 0.3, 4.6, 1.3);
         ctx.fillStyle = '#fde68a';
         ctx.fillRect(cx - 0.8, torsoTop + 1.5, 1.6, 2.3);
+      } else if (isRingleader && !isChild) {
+        // Subtle crimson coat lapel trim for seated Ringleader
+        ctx.fillStyle = '#dc2626';
+        ctx.fillRect(cx - 2.6, torsoTop + 0.3, 1.2, 3.6);
+        ctx.fillRect(cx + 1.4, torsoTop + 0.3, 1.2, 3.6);
       }
 
       ctx.fillStyle = skinTone;
@@ -4965,6 +4971,16 @@ window.Sim = window.Sim || {};
             ctx.fillRect(headX - 0.9, headY + 1.15, 1.8, 1.1);
           }
         }
+      }
+      if (isRingleader && !isChild) {
+        // Small dark top-hat with crimson hatband perched on seated Ringleader
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(headX - 3.6, headY - headR - 0.5, 7.2, 1.3);
+        ctx.fillRect(headX - 2.2, headY - headR - 3.8, 4.4, 3.4);
+        ctx.fillStyle = '#dc2626';
+        ctx.fillRect(headX - 2.2, headY - headR - 1.5, 4.4, 1.0);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(headX - 2.0, headY - headR - 3.6, 1.2, 2.0);
       }
       if (!cullMicroDetail && !facingNorth && ((npc.facingY || 0) > 0 || isPresiding)) {
         // Crisp southward gaze specks facing the assembled townsfolk

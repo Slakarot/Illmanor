@@ -1334,6 +1334,44 @@
     return false;
   },
 
+  findWalkableFleeTile(world, idealX, idealY, dirX = 0, dirY = 0) {
+    if (!world) return { x: this.x, y: this.y };
+    const T = Sim.CONFIG.TILES;
+    const isValid = (cx, cy) => {
+      if (!world.inBounds(cx, cy)) return false;
+      if (world.isTileUnlocked && !world.isTileUnlocked(cx, cy)) return false;
+      const t = world.grid[cy][cx];
+      if (!t || t.onFire || t.frontierLocked || t.type === T.WATER) return false;
+      return world.isTileWalkable(t) && (!this.isPassableForPath || this.isPassableForPath(t));
+    };
+    const ix = Math.max(1, Math.min(world.w - 2, idealX | 0));
+    const iy = Math.max(1, Math.min(world.h - 2, idealY | 0));
+    if (isValid(ix, iy)) return { x: ix, y: iy };
+    for (let r = 1; r <= 8; r++) {
+      let bestX = -1, bestY = -1, bestAlign = -999;
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const cx = ix + dx, cy = iy + dy;
+          if (!isValid(cx, cy)) continue;
+          const align = (cx - this.x) * dirX + (cy - this.y) * dirY;
+          if (align > bestAlign) { bestAlign = align; bestX = cx; bestY = cy; }
+        }
+      }
+      if (bestX >= 0) return { x: bestX, y: bestY };
+    }
+    for (let r = 1; r <= 6; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const cx = this.x + dx, cy = this.y + dy;
+          if (isValid(cx, cy)) return { x: cx, y: cy };
+        }
+      }
+    }
+    return { x: this.x, y: this.y };
+  },
+
   startExileRetreat(world, enemy) {
     this.combatTargetId = 0;
     this.combatTimer = 0;
@@ -1343,21 +1381,24 @@
     const awayDy = enemy ? Math.sign(this.y - enemy.y) : Math.sign(this.y - anchorY);
     const dirX = (awayDx || (Math.random() < 0.5 ? -1 : 1));
     const dirY = (awayDy || (Math.random() < 0.5 ? -1 : 1));
-    let targetX;
-    let targetY;
+    let rawX;
+    let rawY;
     if (this.isExiled && this.findNearestMapEdgeExit) {
       const edge = this.findNearestMapEdgeExit(world);
-      targetX = edge.x;
-      targetY = edge.y;
+      rawX = edge.x;
+      rawY = edge.y;
     } else {
       const ub = world.unlockedBounds || { minX: 0, maxX: world.w - 1, minY: 0, maxY: world.h - 1 };
       const minX = Math.max(2, (ub.minX | 0) + 2);
       const maxX = Math.min(world.w - 3, (ub.maxX | 0) - 2);
       const minY = Math.max(2, (ub.minY | 0) + 2);
       const maxY = Math.min(world.h - 3, (ub.maxY | 0) - 2);
-      targetX = Math.max(minX, Math.min(maxX, this.x + dirX * 12));
-      targetY = Math.max(minY, Math.min(maxY, this.y + dirY * 10));
+      rawX = Math.max(minX, Math.min(maxX, this.x + dirX * 12));
+      rawY = Math.max(minY, Math.min(maxY, this.y + dirY * 10));
     }
+    const safe = this.findWalkableFleeTile(world, rawX, rawY, dirX, dirY);
+    const targetX = safe.x;
+    const targetY = safe.y;
     this.fleeTarget = { x: targetX, y: targetY, ticks: 26 };
     this.homeX = targetX;
     this.homeY = targetY;
@@ -2396,7 +2437,9 @@
     }
     if (this.fleeTarget) {
       this.fleeTarget.ticks--;
-      if (this.fleeTarget.ticks <= 0 || (Math.abs(this.x - this.fleeTarget.x) + Math.abs(this.y - this.fleeTarget.y) <= 2)) {
+      const ftTile = world.inBounds(this.fleeTarget.x, this.fleeTarget.y) ? world.grid[this.fleeTarget.y][this.fleeTarget.x] : null;
+      if (this.fleeTarget.ticks <= 0 || !ftTile || ftTile.type === Sim.CONFIG.TILES.WATER || !world.isTileWalkable(ftTile) ||
+          (Math.abs(this.x - this.fleeTarget.x) + Math.abs(this.y - this.fleeTarget.y) <= 2)) {
         this.fleeTarget = null;
         return false;
       }

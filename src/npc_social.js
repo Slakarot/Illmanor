@@ -5846,7 +5846,7 @@
     const props = world.playerProps;
     if (!props || props.length === 0) return false;
     const activeCommit = this.getActiveTaskCommit ? this.getActiveTaskCommit(world) : '';
-    if (activeCommit === 'build_hearth' || activeCommit === 'install_formulary_desk') return false;
+    if (activeCommit === 'build_hearth' || activeCommit === 'install_formulary_desk' || activeCommit === 'stash_berries') return false;
     if (this.hasActiveWorkErrand && this.hasActiveWorkErrand(world) &&
         (this._errandDomain === 'home_furnish' || this._errandDomain === 'eureka_ledger')) {
       return false;

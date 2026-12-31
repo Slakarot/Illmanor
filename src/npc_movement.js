@@ -930,7 +930,7 @@
     for (let i = 0; i < 4; i++) {
       const nx = tx + DIRS_4[i][0];
       const ny = ty + DIRS_4[i][1];
-      if (world.inBounds(nx, ny) && world.grid[ny][nx].type.isDoor) return true;
+      if (world.inBounds(nx, ny) && Sim.isAnyDoorTile(world.grid[ny][nx].type)) return true;
     }
     return false;
   },

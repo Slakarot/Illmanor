@@ -3200,7 +3200,8 @@
                   const tBase = world.grid[inBaseY][tx];
                   const tWing = world.grid[inWingY][tx];
                   if (tWing.isIndoors) continue;
-                  if (!tBase.isIndoors || tBase.roomId !== baseRm.id || tBase.type === T.HEARTH || tBase.type === T.BED || tBase.type.isStorage) continue;
+                  if (!tBase.isIndoors || tBase.roomId !== baseRm.id || tBase.type === T.HEARTH || tBase.type === T.BED || tBase.type.isStorage ||
+                      !tBase.type.walkable || tBase.type.blocksMovement || (world.isSpecialistPropTile && world.isSpecialistPropTile(tBase.type))) continue;
                   if (this.blocksAnyDoorway(world, tx, sharedY)) continue;
                   const wingHardObs = world.isHardNaturalObstacle ? world.isHardNaturalObstacle(tWing.type) : (tWing.type === T.STONE_NODE);
                   if (tWing.type === T.WATER || (wingHardObs && !(allowChippableFallback && tWing.type !== T.STONE_NODE && world.canNpcPhysicallyClearNode && world.canNpcPhysicallyClearNode(this, tWing.type)))) continue;
@@ -3230,7 +3231,8 @@
                   const tBase = world.grid[ty][inBaseX];
                   const tWing = world.grid[ty][inWingX];
                   if (tWing.isIndoors) continue;
-                  if (!tBase.isIndoors || tBase.roomId !== baseRm.id || tBase.type === T.HEARTH || tBase.type === T.BED || tBase.type.isStorage) continue;
+                  if (!tBase.isIndoors || tBase.roomId !== baseRm.id || tBase.type === T.HEARTH || tBase.type === T.BED || tBase.type.isStorage ||
+                      !tBase.type.walkable || tBase.type.blocksMovement || (world.isSpecialistPropTile && world.isSpecialistPropTile(tBase.type))) continue;
                   if (this.blocksAnyDoorway(world, sharedX, ty)) continue;
                   const wingHardObs = world.isHardNaturalObstacle ? world.isHardNaturalObstacle(tWing.type) : (tWing.type === T.STONE_NODE);
                   if (tWing.type === T.WATER || (wingHardObs && !(allowChippableFallback && tWing.type !== T.STONE_NODE && world.canNpcPhysicallyClearNode && world.canNpcPhysicallyClearNode(this, tWing.type)))) continue;
@@ -4318,7 +4320,7 @@
                     }
                   }
                   if ((rm.role === 'larder' || (!est || est.larderRoomId === 0 || roomIds.length > 1)) &&
-                      this.canPlaceInteriorPropAt(world, x, y, false)) {
+                      this.canPlaceInteriorPropAt(world, x, y, true)) {
                     const sSc = (rm.role === 'larder' ? 35 : (roomIds.length > 1 && rmHasFrontDoor ? -8 : 5)) +
                       (adjWalls >= 2 ? 16 : (adjWalls === 1 ? 12 : -6)) +
                       (nearHearthOrStation ? -14 : 10) - rmProps * 8 + furnSpread;
@@ -4782,7 +4784,7 @@
 
       const d = Math.abs(storeSpot.x - this.x) + Math.abs(storeSpot.y - this.y);
       if (d <= 1 && !(this.x === storeSpot.x && this.y === storeSpot.y)) {
-        if (!this.canPlaceInteriorPropAt(world, storeSpot.x, storeSpot.y, false)) {
+        if (!this.canPlaceInteriorPropAt(world, storeSpot.x, storeSpot.y, true)) {
           this.blacklistTarget(world, storeSpot.x, storeSpot.y, 120);
           this.clearWorkErrand('home_furnish');
           return false;

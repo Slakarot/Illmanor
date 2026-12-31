@@ -3560,6 +3560,18 @@ window.Sim = window.Sim || {};
     const estBushDailyYield = s.bushCount * (seasonRate * 24 * cfg.TICKS_PER_HOUR * 0.68);
     const ecoColor = estBushDailyYield >= dailyBerryNeed ? '#10b981' : (App.world.season === 'Winter' ? '#38bdf8' : '#f59e0b');
 
+    const buildSectorLeadsStripHtml = () => {
+      const fMgr = App.world.getSectorManagerNpc ? App.world.getSectorManagerNpc('industry', App.npcs) : null;
+      const qMgr = App.world.getSectorManagerNpc ? App.world.getSectorManagerNpc('food', App.npcs) : null;
+      const wcMgr = App.world.getSectorManagerNpc ? App.world.getSectorManagerNpc('security', App.npcs) : null;
+      const rlMgr = App.world.getSectorManagerNpc ? App.world.getSectorManagerNpc('culture', App.npcs) : null;
+      const slot = (label, npcObj) => `${label}: ${npcObj ? formatNpcLink(npcObj) : '<span class="npc-dead-ref">Vacant</span>'}`;
+      return `<div class="meta-box sector-leads-strip" style="grid-column: span 2;">` +
+        `${slot('<b>[FOREMAN]</b>', fMgr)} &bull; ${slot('<b>[QUARTERMASTER]</b>', qMgr)} &bull; ${slot('<b>[WATCH CAPT]</b>', wcMgr)} &bull; ${slot('<b>[RINGLEADER]</b>', rlMgr)}` +
+      `</div>`;
+    };
+    const sectorLeadsStripHtml = buildSectorLeadsStripHtml();
+
     const cn = App.world.council;
     let councilSectionHtml = '';
     if (cn && cn.formed) {
@@ -3578,6 +3590,7 @@ window.Sim = window.Sim || {};
           <div class="meta-box">[SHERIFF]: ${wNpc ? formatNpcLink(wNpc) : '<span class="npc-dead-ref">Vacant</span>'}</div>
           <div class="meta-box">[TREASURER]: ${stNpc ? formatNpcLink(stNpc) : '<span class="npc-dead-ref">Vacant</span>'}</div>
           <div class="meta-box">Lobbying / Bribes: <b>${s.councilLobbyActs || 0}</b> / <b style="color:#fbbf24">${s.councilBribes || 0}</b></div>
+          ${sectorLeadsStripHtml}
           ${(s.councilPardons || s.councilTithes || s.tyrantOverthrows) ? `<div class="meta-box" style="grid-column: span 2;">Pardons: <b style="color:#fbbf24">${s.councilPardons || 0}</b> • Tithes: <b>${s.councilTithes || 0}</b> • Overthrows: <b style="color:#f87171">${s.tyrantOverthrows || 0}</b></div>` : ''}
         </div>
       </div>`;
@@ -3587,6 +3600,7 @@ window.Sim = window.Sim || {};
         <div class="stats-title">Illmanor Council (Unseated)</div>
         <div class="meta-grid" style="margin-top:4px;">
           <div class="meta-box" style="grid-column: span 2; color:#94a3b8;">Hearth Elections convene on Day ${cfg.COUNCIL_MIN_DAY || 6}+ once ${cfg.COUNCIL_MIN_ADULTS || 7}+ free Adults are alive (currently ${adultCount}).</div>
+          ${sectorLeadsStripHtml}
         </div>
       </div>`;
     }
@@ -4941,13 +4955,13 @@ window.Sim = window.Sim || {};
     let sectorLeadKey = '';
     let sectorLeadTitle = '';
     if (App.world && App.world.getSectorManagerNpc) {
-      const secList = ['security', 'food', 'industry'];
+      const secList = ['security', 'food', 'industry', 'culture'];
       for (let si = 0; si < secList.length; si++) {
         const sk = secList[si];
         const mgr = App.world.getSectorManagerNpc(sk, App.npcs);
         if (mgr && mgr.id === n.id) {
           sectorLeadKey = sk;
-          sectorLeadTitle = sk === 'security' ? 'Watch Captain' : (sk === 'food' ? 'Quartermaster' : 'Foreman');
+          sectorLeadTitle = sk === 'security' ? 'Watch Captain' : (sk === 'food' ? 'Quartermaster' : (sk === 'culture' ? 'Ringleader' : 'Foreman'));
           break;
         }
       }

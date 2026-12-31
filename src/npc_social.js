@@ -3409,7 +3409,7 @@
 
       this.setCd(Sim.CD.PEACEMAKER_LOCK, world.tickCount + 120);
       this._brawlsBroken = (this._brawlsBroken || 0) + 1;
-      if (this._brawlsBroken >= 2 && !this.hasTrait('peacemaker') && this.getStage() !== 'Child' && this.awakenTraumaTrait) {
+      if (this._brawlsBroken >= 5 && !this.hasTrait('peacemaker') && this.getStage() !== 'Child' && this.awakenTraumaTrait) {
         this.awakenTraumaTrait('peacemaker', world, 'Earned a reputation as a peacemaker after breaking up repeated brawls', { triggerType: 'brawls_broken', count: this._brawlsBroken });
       }
       if (Sim.Meta) Sim.Meta.discover('milestone_peacemaker_truce', { world });
@@ -3912,7 +3912,7 @@
       this.clearWorkErrand('feud_mediation');
       this._mediateCooldownUntil = world.tickCount + (Sim.CONFIG.TICKS_PER_DAY || 840);
       this._brawlsBroken = (this._brawlsBroken || 0) + 1;
-      if (this._brawlsBroken >= 2 && !this.hasTrait('peacemaker') && this.getStage() !== 'Child' && this.awakenTraumaTrait) {
+      if (this._brawlsBroken >= 5 && !this.hasTrait('peacemaker') && this.getStage() !== 'Child' && this.awakenTraumaTrait) {
         this.awakenTraumaTrait('peacemaker', world, 'Earned a reputation as a peacemaker after mediating feuds', { triggerType: 'feud_mediated', count: this._brawlsBroken });
       }
       this.action = 'Mediated neighbor turf feud!';

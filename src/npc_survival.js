@@ -713,6 +713,18 @@ Object.assign(Sim.NPC.prototype, {
         }
       }
     }
+    // v3.4.3: Suppress camp berry-stashing & curing fetches while retreating home from snow/cold or tending hearth
+    const curTileHsp = world.inBounds(this.x, this.y) ? world.grid[this.y][this.x] : null;
+    const inColdOrHomeRetreat = Boolean(
+      this._warmthRetreatLock || this.warmingUpIndoors ||
+      (this.shouldStaySheltered && this.shouldStaySheltered(world)) ||
+      (world.weather === 'Snow' && this.warmth < 65) ||
+      (world.season === 'Winter' && this.warmth < 55) ||
+      this._errandDomain === 'home_furnish' ||
+      this._activeIntentTag === 'home_hearth' ||
+      /^(Heading home out of the snow|Retreating home for warmth|Tending indoor|Heading to tend indoor hearth|Adding home storage)/i.test(this.action || '')
+    );
+
     // v3.4.2: Compute curing backlog & Quartermaster CURE_SURPLUS directive early
     const stCure = world.stats || {};
     const cureDirMult = world.getDirectivePriorityMult ? world.getDirectivePriorityMult('food', 'CURE_SURPLUS') : 1.0;
@@ -724,7 +736,7 @@ Object.assign(Sim.NPC.prototype, {
       (rawSurplusPre >= 16 && dryStoredPre < dryTargetPre);
 
     // v3.4.2: Proactive raw-berry fetch from storage -> drying rack when raw surplus piles up
-    if (highRawBacklog && (this.inventory.berries || 0) < 2 && this.freeCarrySpace() >= 2 &&
+    if (!inColdOrHomeRetreat && highRawBacklog && (this.inventory.berries || 0) < 2 && this.freeCarrySpace() >= 2 &&
         (this.calling === 'Provisioner' || this.hasTrait('smokemaster') || this.calling === 'Villager' || cureDirMult > 1.5) &&
         world.tickCount >= (this._rackCooldownUntil || 0) &&
         !(this.shouldStaySheltered && this.shouldStaySheltered(world))) {
@@ -815,8 +827,43 @@ Object.assign(Sim.NPC.prototype, {
         }
       }
 
-      // 2. Otherwise stash in friendly Stone Granary (preferred) or Wood Crate
+      // 2. Otherwise stash in friendly Stone Granary (preferred) or Wood Crate (suppressed during cold/snow retreat!)
       if (!this.isIntentBlocked(world, 'stash_berries')) {
+        if (inColdOrHomeRetreat) {
+          // Only allow stashing into own indoor home storage once warm indoors — never pull retreating NPCs back outside!
+          const warmInsideHome = Boolean(
+            curTileHsp && curTileHsp.isIndoors && this.isInMyEstate && this.isInMyEstate(world, curTileHsp.roomId) &&
+            this.warmth >= 55 && !this.warmingUpIndoors
+          );
+          if (warmInsideHome) {
+            const homeStore = this.findHomeAnchoredStorage(world, (tile) => {
+              if (!tile.isIndoors || !this.isInMyEstate(world, tile.roomId)) return false;
+              if (tile.type !== T.STONE_GRANARY && tile.type !== T.WOOD_CRATE) return false;
+              return world.getStorageUsed(tile.storage) < tile.type.cap;
+            }, 14);
+            if (homeStore) {
+              const hd = Math.abs(homeStore.x - this.x) + Math.abs(homeStore.y - this.y);
+              if (hd <= 1) {
+                const tile = world.grid[homeStore.y][homeStore.x];
+                const st = tile.storage;
+                if (!st.ownerId) st.ownerId = this.id;
+                const space = tile.type.cap - world.getStorageUsed(st);
+                const give = Math.min(space, this.inventory.berries - 1);
+                if (give > 0) {
+                  this.inventory.berries = Math.max(0, (this.inventory.berries || 0) - give);
+                  st.berries += give;
+                  this.action = 'Stored berries at home';
+                  this._didStationaryWork = true;
+                  this.moveCooldown = 3;
+                  return true;
+                }
+              } else if (this.moveAdjacentTo(world, homeStore.x, homeStore.y)) {
+                this.action = 'Stashing berries at home';
+                return true;
+              }
+            }
+          }
+        } else {
         const store = this.findHomeAnchoredStorage(world, (tile, sx, sy) => {
           if (tile.type !== T.STONE_GRANARY && tile.type !== T.WOOD_CRATE) return false;
           if (!this.isFriendlyStorage(world, tile, sx, sy)) return false;
@@ -845,6 +892,7 @@ Object.assign(Sim.NPC.prototype, {
           } else {
             this.blacklistTarget(world, store.x, store.y, 150);
           }
+        }
         }
       }
     }
@@ -3485,6 +3533,37 @@ Object.assign(Sim.NPC.prototype, {
     const maxH = this.maxHp || 100;
     const curTile = world.inBounds(this.x, this.y) ? world.grid[this.y][this.x] : null;
     const drawFromShelf = (itemKey, label, maxRad) => {
+      const findShelfStandTile = (shelf) => {
+        if (!shelf || !world.inBounds(shelf.x, shelf.y)) return null;
+        const sRmId = (shelf.tile && shelf.tile.isIndoors && shelf.tile.roomId > 0) ? shelf.tile.roomId : 0;
+        let best = null;
+        let bestSameRm = false;
+        let bestD = 999999;
+        for (let r = 1; r <= 2; r++) {
+          for (let dy = -r; dy <= r; dy++) {
+            for (let dx = -r; dx <= r; dx++) {
+              if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+              const ax = shelf.x + dx;
+              const ay = shelf.y + dy;
+              if (!world.inBounds(ax, ay)) continue;
+              const at = world.grid[ay][ax];
+              if (!at || at.onFire || at.frontierLocked || (world.isTileUnlocked && !world.isTileUnlocked(ax, ay))) continue;
+              if (!world.isTileWalkable(at) || !this.isPassableForPath(at)) continue;
+              const sameRm = Boolean(sRmId > 0 && at.isIndoors && at.roomId === sRmId);
+              if (r === 2 && !sameRm && sRmId > 0) continue;
+              const d = Math.abs(ax - this.x) + Math.abs(ay - this.y);
+              if ((sameRm && !bestSameRm) || (sameRm === bestSameRm && d < bestD)) {
+                bestSameRm = sameRm;
+                bestD = d;
+                best = { x: ax, y: ay };
+              }
+            }
+          }
+          if (best) return best;
+        }
+        return best;
+      };
+
       const inThisFetch = this._actLockDomain === 'remedy_fetch' && world.tickCount < (this._actLockUntil || 0) && this._remedyFetchItem === itemKey;
       if (!inThisFetch) {
         if (this.onCd(Sim.CD.REMEDY_FETCH, world.tickCount)) return false;
@@ -3498,7 +3577,7 @@ Object.assign(Sim.NPC.prototype, {
         } else {
           this.clearActivityLock('remedy_fetch');
           this._remedyFetchItem = '';
-          this.setCd(Sim.CD.REMEDY_FETCH, world.tickCount + 320);
+          this.setCd(Sim.CD.REMEDY_FETCH, world.tickCount + 180);
           return false;
         }
       }
@@ -3506,26 +3585,41 @@ Object.assign(Sim.NPC.prototype, {
       if (!sh || !sh.tile || !sh.tile.apothecary || (sh.tile.apothecary[itemKey] || 0) <= 0) {
         if (inThisFetch) this.clearActivityLock('remedy_fetch');
         this._remedyFetchItem = '';
-        this.setCd(Sim.CD.REMEDY_FETCH, world.tickCount + 320);
+        this.setCd(Sim.CD.REMEDY_FETCH, world.tickCount + 180);
         return false;
       }
       if (inThisFetch && (this._oscCount || 0) >= 2) {
         this.clearActivityLock('remedy_fetch');
         this._remedyFetchItem = '';
-        this.setCd(Sim.CD.REMEDY_FETCH, world.tickCount + 90);
+        this.setCd(Sim.CD.REMEDY_FETCH, world.tickCount + 180);
         return false;
       }
       const chebD = Math.max(Math.abs(sh.x - this.x), Math.abs(sh.y - this.y));
       const sameRoom = Boolean(curTile && curTile.isIndoors && sh.tile.isIndoors && curTile.roomId > 0 && curTile.roomId === sh.tile.roomId);
       const onDoorThreshold = Boolean(curTile && curTile.type && curTile.type.isDoor);
-      if (chebD <= 1 || ((sameRoom || onDoorThreshold) && chebD <= 2)) {
+      const hasShelfLos = !world.hasLineOfSight || world.hasLineOfSight(this.x, this.y, sh.x, sh.y);
+      if (chebD <= 1 || (chebD <= 2 && (sameRoom || onDoorThreshold || hasShelfLos))) {
+        if (itemKey === 'frostTonic') {
+          sh.tile.apothecary.frostTonic = Math.max(0, (sh.tile.apothecary.frostTonic || 0) - 1);
+          if (world.stats && world.stats.storedFrostTonics > 0) world.stats.storedFrostTonics--;
+          if (world.stats) world.stats.remediesUsed = (world.stats.remediesUsed || 0) + 1;
+          this._frostwardUntil = world.tickCount + 600;
+          this.warmth = Math.min(100, this.warmth + 14);
+          this.clearActivityLock('remedy_fetch');
+          this._remedyFetchItem = '';
+          this.setCd(Sim.CD.REMEDY_FETCH, world.tickCount + 320);
+          this.action = 'Drinking Frostward Tonic';
+          this._didStationaryWork = true;
+          this.moveCooldown = 3;
+          return true;
+        }
         if (this.freeCarrySpace() <= 0) {
           if (this.inventory.wood > 0) this.inventory.wood--;
           else if (this.inventory.stone > 0) this.inventory.stone--;
           else {
             this.clearActivityLock('remedy_fetch');
             this._remedyFetchItem = '';
-            this.setCd(Sim.CD.REMEDY_FETCH, world.tickCount + 320);
+            this.setCd(Sim.CD.REMEDY_FETCH, world.tickCount + 180);
             return false;
           }
         }
@@ -3539,25 +3633,8 @@ Object.assign(Sim.NPC.prototype, {
         this.moveCooldown = 2;
         return true;
       }
-      let movedShelf = this.moveAdjacentTo(world, sh.x, sh.y) || this.moveToward(world, sh.x, sh.y);
-      if (!movedShelf) {
-        // Fallback: route to any walkable diagonal/same-room access tile within Chebyshev <= 2 when orthogonal tiles hold props
-        const sRmId = (sh.tile.isIndoors && sh.tile.roomId > 0) ? sh.tile.roomId : 0;
-        for (let dy = -2; dy <= 2 && !movedShelf; dy++) {
-          for (let dx = -2; dx <= 2 && !movedShelf; dx++) {
-            const c = Math.max(Math.abs(dx), Math.abs(dy));
-            if (c === 0 || c > 2) continue;
-            const ax = sh.x + dx;
-            const ay = sh.y + dy;
-            if (!world.inBounds(ax, ay)) continue;
-            const at = world.grid[ay][ax];
-            if (!at || !this.isPassableForPath(at)) continue;
-            if (c === 2 && !(sRmId > 0 && at.isIndoors && at.roomId === sRmId)) continue;
-            if (this.moveToward(world, ax, ay)) movedShelf = true;
-          }
-        }
-      }
-      if (movedShelf) {
+      const shelfStand = findShelfStandTile(sh);
+      if (shelfStand && this.moveToward(world, shelfStand.x, shelfStand.y)) {
         this.setActivityLock('remedy_fetch', world.tickCount + 95, sh.x, sh.y, 'remedy_fetch');
         this._remedyFetchItem = itemKey;
         this.action = `Heading to apothecary for ${label}`;
@@ -3566,7 +3643,7 @@ Object.assign(Sim.NPC.prototype, {
       this.blacklistTarget(world, sh.x, sh.y, 180);
       this.clearActivityLock('remedy_fetch');
       this._remedyFetchItem = '';
-      this.setCd(Sim.CD.REMEDY_FETCH, world.tickCount + 320);
+      this.setCd(Sim.CD.REMEDY_FETCH, world.tickCount + 180);
       return false;
     };
 
@@ -4546,6 +4623,29 @@ Object.assign(Sim.NPC.prototype, {
 
   // --- v1.5.0: TAVERNKEEP BREWING (SAFE RAW SURPLUS ONLY) & EVENING BAR TENDING ---
 
+  // v3.4.3: Resolve a walkable interior Mead Hall floor tile beside solid fixtures (brewing_vat, hearth)
+  findTavernStandTileNear(world, tv, tx, ty, maxDist = 2) {
+    if (!world || !tv || !world.inBounds(tx, ty)) return null;
+    let bestX = -1, bestY = -1, bestD = 999999;
+    const maxR = Math.max(1, maxDist | 0);
+    for (let dy = -maxR; dy <= maxR; dy++) {
+      const ny = ty + dy;
+      if (ny < 0 || ny >= world.h) continue;
+      for (let dx = -maxR; dx <= maxR; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = tx + dx;
+        if (nx < 0 || nx >= world.w) continue;
+        const nt = world.grid[ny][nx];
+        if (!nt || !nt.isIndoors || (tv.roomId > 0 && nt.roomId !== tv.roomId)) continue;
+        if (Sim.isAnyDoorTile(nt.type)) continue;
+        if (!world.isTileWalkable(nt) || !this.isPassableForPath(nt)) continue;
+        const d = Math.abs(nx - this.x) + Math.abs(ny - this.y);
+        if (d < bestD) { bestD = d; bestX = nx; bestY = ny; }
+      }
+    }
+    return bestX >= 0 ? { x: bestX, y: bestY } : null;
+  },
+
   stepTavernkeepDuty(world, npcs, log) {
     if (this.isOffMapOrOut(world) || !world || !world.tavern || world.tavernEstateId <= 0) return false;
     if (this.isExiled || this.isCondemned || this.isImprisoned || this.getStage() === 'Child') return false;
@@ -4656,7 +4756,8 @@ Object.assign(Sim.NPC.prototype, {
       }
 
       if (tv.vatX >= 0 && (Math.abs(this.x - tv.vatX) + Math.abs(this.y - tv.vatY) > 2)) {
-        if (this.moveToward(world, tv.vatX, tv.vatY)) {
+        const vStand = this.findTavernStandTileNear(world, tv, tv.vatX, tv.vatY, 2);
+        if (vStand && this.moveToward(world, vStand.x, vStand.y)) {
           this.action = 'Serving mugs at the Tavern';
           return true;
         }
@@ -4721,9 +4822,12 @@ Object.assign(Sim.NPC.prototype, {
             return true;
           }
           this._brewCooldownUntil = world.tickCount + 120;
-        } else if (this.moveAdjacentTo(world, tvLive.vatX, tvLive.vatY) || this.moveToward(world, tvLive.vatX, tvLive.vatY)) {
-          this.action = canBrewGrain ? 'Heading to brew mead at the Tavern' : 'Heading to brew berry mead at the Tavern';
-          return true;
+        } else {
+          const bStand = this.findTavernStandTileNear(world, tv, tvLive.vatX, tvLive.vatY, 1);
+          if (bStand && this.moveToward(world, bStand.x, bStand.y)) {
+            this.action = canBrewGrain ? 'Heading to brew mead at the Tavern' : 'Heading to brew berry mead at the Tavern';
+            return true;
+          }
         }
       }
     }
@@ -4797,7 +4901,8 @@ Object.assign(Sim.NPC.prototype, {
               this.moveCooldown = 3;
               return true;
             }
-            if (this.moveAdjacentTo(world, tv.hearthX, tv.hearthY)) {
+            const hStand = this.findTavernStandTileNear(world, tv, tv.hearthX, tv.hearthY, 1);
+            if (hStand && this.moveToward(world, hStand.x, hStand.y)) {
               this.action = 'Heading to stoke Mead Hall hearth';
               return true;
             }

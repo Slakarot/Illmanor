@@ -1055,31 +1055,53 @@ window.Sim = window.Sim || {};
     if (tv.seatSpots && tv._seatSpotsRev === rev) {
       return tv.seatSpots;
     }
+    const T = Sim.CONFIG.TILES;
     const spots = [];
+    const seen = [];
+    const pushIfWalkable = (sx, sy) => {
+      if (!this.inBounds(sx, sy) || !this.isInsideTavern(sx, sy)) return;
+      const key = sy * this.w + sx;
+      if (seen.indexOf(key) !== -1) return;
+      const st = this.grid[sy][sx];
+      if (!st || !st.isIndoors || (tv.roomId > 0 && st.roomId !== tv.roomId)) return;
+      if (Sim.isAnyDoorTile(st.type) || st.type === T.BREWING_VAT || st.type === T.HEARTH || st.type === T.BAR_COUNTER) return;
+      if (!this.isTileWalkable(st)) return;
+      seen.push(key);
+      spots.push([sx, sy]);
+    };
     if (tv.tables && tv.tables.length > 0) {
       for (let i = 0; i < tv.tables.length; i++) {
-        spots.push(tv.tables[i]);
-        const sx = tv.tables[i][0];
-        const sy = tv.tables[i][1] + 1;
-        if (this.inBounds(sx, sy) && this.isInsideTavern(sx, sy)) {
-          spots.push([sx, sy]);
-        }
+        const tx = tv.tables[i][0];
+        const ty = tv.tables[i][1];
+        pushIfWalkable(tx, ty);
+        pushIfWalkable(tx, ty + 1);
+        pushIfWalkable(tx, ty - 1);
+        pushIfWalkable(tx + 1, ty);
+        pushIfWalkable(tx - 1, ty);
       }
     }
     if (tv.bars && tv.bars.length > 0) {
       for (let i = 0; i < tv.bars.length; i++) {
         const bx = tv.bars[i][0];
-        const by = tv.bars[i][1] + 1;
-        if (this.inBounds(bx, by) && this.isInsideTavern(bx, by)) {
-          spots.push([bx, by]);
-        }
+        const by = tv.bars[i][1];
+        pushIfWalkable(bx, by + 1);
+        pushIfWalkable(bx, by - 1);
+        pushIfWalkable(bx + 1, by);
+        pushIfWalkable(bx - 1, by);
       }
     }
-    if (tv.hearthX >= 0 && this.inBounds(tv.hearthX + 1, tv.hearthY) && this.isInsideTavern(tv.hearthX + 1, tv.hearthY)) {
-      spots.push([tv.hearthX + 1, tv.hearthY]);
+    if (tv.hearthX >= 0) {
+      pushIfWalkable(tv.hearthX + 1, tv.hearthY);
+      pushIfWalkable(tv.hearthX - 1, tv.hearthY);
+      pushIfWalkable(tv.hearthX, tv.hearthY + 1);
+      pushIfWalkable(tv.hearthX, tv.hearthY - 1);
     }
-    if (tv.hearthX >= 0 && this.inBounds(tv.hearthX, tv.hearthY + 1) && this.isInsideTavern(tv.hearthX, tv.hearthY + 1)) {
-      spots.push([tv.hearthX, tv.hearthY + 1]);
+    if (spots.length === 0 && tv.x0 >= 0 && tv.w > 2 && tv.h > 2) {
+      for (let y = tv.y0 + 1; y < tv.y0 + tv.h - 1; y++) {
+        for (let x = tv.x0 + 1; x < tv.x0 + tv.w - 1; x++) {
+          pushIfWalkable(x, y);
+        }
+      }
     }
     tv.seatSpots = spots;
     tv._seatSpotsRev = rev;

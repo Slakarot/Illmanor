@@ -4544,6 +4544,43 @@
     return best;
   },
 
+  // v3.4.3: Pick a valid walkable interior cell floor tile, strictly excluding barPos & wall/bar tiles
+  findWalkableGaolCellTile(world, gaol, npcs, nearBar = false) {
+    if (!world || !gaol) return null;
+    const T = Sim.CONFIG.TILES;
+    const isOk = (tx, ty) => {
+      if (!world.inBounds(tx, ty)) return false;
+      if (tx === gaol.barX && ty === gaol.barY) return false;
+      const nt = world.grid[ty][tx];
+      if (!nt || !nt.isIndoors || nt.roomId !== gaol.roomId) return false;
+      if (nt.type.isDoor || nt.type === T.IRON_BAR_WALL || Sim.isWallTile(nt.type)) return false;
+      if (!world.isTileWalkable(nt) || !this.isPassableForPath(nt)) return false;
+      if (npcs && this.isTileOccupiedByOther && this.isTileOccupiedByOther(npcs, tx, ty, false)) return false;
+      return true;
+    };
+    if (nearBar && world.inBounds(gaol.barX, gaol.barY)) {
+      let bestX = -1, bestY = -1, bestD = 999999;
+      for (let i = 0; i < 4; i++) {
+        const nx = gaol.barX + DIRS_4[i][0];
+        const ny = gaol.barY + DIRS_4[i][1];
+        if (!isOk(nx, ny)) continue;
+        const d = Math.abs(nx - this.x) + Math.abs(ny - this.y);
+        if (d < bestD) { bestD = d; bestX = nx; bestY = ny; }
+      }
+      if (bestX >= 0) return { x: bestX, y: bestY };
+    }
+    const startDir = Math.floor(Math.random() * 4);
+    for (let k = 0; k < 4; k++) {
+      const d = DIRS_4[(startDir + k) & 3];
+      const nx = this.x + d[0];
+      const ny = this.y + d[1];
+      if (!isOk(nx, ny)) continue;
+      if (this.canStepBetween && !this.canStepBetween(world, this.x, this.y, nx, ny)) continue;
+      return { x: nx, y: ny };
+    }
+    return null;
+  },
+
   stepImprisonedInmate(world, npcs, log) {
     const T = Sim.CONFIG.TILES;
     this._canTraverseCellDoor = false;
@@ -4636,10 +4673,10 @@
 
     this.isSleeping = false;
 
-    // 3. Daytime cell routine: pace inside cell & peer out through IRON_BAR_WALL window!
+    // 3. Daytime cell routine: pace inside cell & peer out through IRON_BAR_WALL window (never target barPos!)
     if (world.inBounds(gaol.barX, gaol.barY) && Math.random() < 0.48) {
       const bd = Math.abs(this.x - gaol.barX) + Math.abs(this.y - gaol.barY);
-      if (bd === 1) {
+      if (bd === 1 && !(this.x === gaol.barX && this.y === gaol.barY)) {
         this.action = 'Peering through jail bars';
         this._didStationaryWork = true;
         if (this.thoughtCooldown <= 0 && Math.random() < 0.14) {
@@ -4654,25 +4691,18 @@
         this.moveCooldown = 5;
         return true;
       }
-      if (this.moveAdjacentTo(world, gaol.barX, gaol.barY)) {
+      const barStand = this.findWalkableGaolCellTile(world, gaol, npcs, true);
+      if (barStand && this.moveToward(world, barStand.x, barStand.y)) {
         this.action = 'Pacing in Town Jail';
         this.moveCooldown = 4;
         return true;
       }
     }
 
-    // Step to an adjacent interior cell tile
-    const startDir = Math.floor(Math.random() * 4);
-    for (let k = 0; k < 4; k++) {
-      const d = DIRS_4[(startDir + k) & 3];
-      const nx = this.x + d[0];
-      const ny = this.y + d[1];
-      if (!world.inBounds(nx, ny)) continue;
-      const nt = world.grid[ny][nx];
-      if (!nt.isIndoors || nt.roomId !== gaol.roomId || nt.type.isDoor) continue;
-      if (!this.canStepBetween(world, this.x, this.y, nx, ny)) continue;
-      if (this.isTileOccupiedByOther(npcs, nx, ny, false)) continue;
-      this.commitFootstep(world, nx, ny, 4);
+    // Step to an adjacent walkable interior cell tile (strictly excluding barPos, walls & bars)
+    const paceTile = this.findWalkableGaolCellTile(world, gaol, npcs, false);
+    if (paceTile) {
+      this.commitFootstep(world, paceTile.x, paceTile.y, 4);
       this.action = 'Pacing in Town Jail';
       return true;
     }
@@ -7494,6 +7524,65 @@
     return false;
   };
 
+  // v3.4.3: Clamp Syndicate contraband-fencing targets strictly inside unlocked frontier bounds
+  Sim.NPC.prototype.findSyndicateFenceBorderTile = function findSyndicateFenceBorderTile(world, soc = null) {
+    if (!world || !world.grid) return null;
+    const ub = world.unlockedBounds || { minX: 2, minY: 2, maxX: world.w - 2, maxY: world.h - 2 };
+    const minX = Math.max(1, ub.minX | 0);
+    const minY = Math.max(1, ub.minY | 0);
+    const maxX = Math.min(world.w - 1, ub.maxX | 0);
+    const maxY = Math.min(world.h - 1, ub.maxY | 0);
+    if (minX >= maxX - 2 || minY >= maxY - 2) return null;
+
+    const isValidFenceTile = (cx, cy) => {
+      if (!world.inBounds(cx, cy)) return false;
+      if (cx < minX || cx >= maxX || cy < minY || cy >= maxY) return false;
+      if (world.isTileUnlocked && !world.isTileUnlocked(cx, cy)) return false;
+      const t = world.grid[cy][cx];
+      if (!t || t.frontierLocked || t.onFire || t.isIndoors) return false;
+      return world.isTileWalkable(t) && (!this.isPassableForPath || this.isPassableForPath(t));
+    };
+
+    if (soc && world.inBounds(soc.hqX, soc.hqY)) {
+      const hqNearBorder =
+        soc.hqX <= minX + 4 || soc.hqX >= maxX - 5 ||
+        soc.hqY <= minY + 4 || soc.hqY >= maxY - 5;
+      if (hqNearBorder && isValidFenceTile(soc.hqX, soc.hqY)) {
+        return { x: soc.hqX, y: soc.hqY };
+      }
+    }
+
+    const clampX = Math.max(minX + 1, Math.min(maxX - 2, this.x | 0));
+    const clampY = Math.max(minY + 1, Math.min(maxY - 2, this.y | 0));
+    const edges = [
+      { id: 0, d: clampX - (minX + 1) },
+      { id: 1, d: (maxX - 2) - clampX },
+      { id: 2, d: clampY - (minY + 1) },
+      { id: 3, d: (maxY - 2) - clampY }
+    ];
+    edges.sort((a, b) => a.d - b.d);
+
+    for (let ei = 0; ei < 4; ei++) {
+      const edge = edges[ei].id;
+      for (let inward = 0; inward <= 3; inward++) {
+        for (let off = 0; off <= 4; off++) {
+          const signs = off === 0 ? 1 : 2;
+          for (let si = 0; si < signs; si++) {
+            const delta = si === 0 ? off : -off;
+            let cx = clampX;
+            let cy = clampY;
+            if (edge === 0) { cx = minX + 1 + inward; cy = clampY + delta; }
+            else if (edge === 1) { cx = maxX - 2 - inward; cy = clampY + delta; }
+            else if (edge === 2) { cx = clampX + delta; cy = minY + 1 + inward; }
+            else { cx = clampX + delta; cy = maxY - 2 - inward; }
+            if (isValidFenceTile(cx, cy)) return { x: cx, y: cy };
+          }
+        }
+      }
+    }
+    return null;
+  };
+
   Sim.NPC.prototype.stepSyndicateDuty = function stepSyndicateDuty(world, npcs, log) {
     if (!world || !npcs || this.societyId <= 0 || this.societyType !== 'syndicate' || this.isExiled || this.isImprisoned) return false;
     if (this.hunger < 38 || this.warmth < 38) return false;
@@ -7516,21 +7605,29 @@
     };
 
     // A. Outlands Contraband Fencing (stash >= 8 -> smuggle iron_blade / leather_jerkin / Outlands poisonVial)
-    const canSmuggleStash = (soc.stash || 0) >= 8 && (world.day - (soc.lastFenceDay || -99)) >= 1;
+    const canSmuggleStash = (soc.stash || 0) >= 8 &&
+                            (world.day - (soc.lastFenceDay || -99)) >= 1 &&
+                            world.tickCount >= (this._syndFenceCooldownUntil || 0);
     const canTruceDeal = !canSmuggleStash && this.societyRank === 'leader' && world.outlands && world.outlands.length > 0 &&
                          (world.day - (soc.lastFenceDay || -99)) >= 2;
     if (canSmuggleStash && world.inBounds(soc.hqX, soc.hqY)) {
-      const bx = this.x < world.w / 2 ? 2 : world.w - 3;
-      const by = Math.max(3, Math.min(world.h - 4, this.y));
-      const hqNearEdge = soc.hqX <= 6 || soc.hqX >= world.w - 7 || soc.hqY <= 6 || soc.hqY >= world.h - 7;
-      const destX = hqNearEdge ? soc.hqX : bx;
-      const destY = hqNearEdge ? soc.hqY : by;
+      const fenceDest = this.findSyndicateFenceBorderTile(world, soc);
+      if (!fenceDest) {
+        this._syndFenceCooldownUntil = world.tickCount + 300;
+        this.setCd(Sim.CD.SOCIETY, world.tickCount + 300);
+        return false;
+      }
+      const destX = fenceDest.x;
+      const destY = fenceDest.y;
       const d = Math.abs(this.x - destX) + Math.abs(this.y - destY);
       if (d > 3) {
         if (this.moveToward(world, destX, destY)) {
           this.action = `Smuggling contraband (${soc.name})`;
           return true;
         }
+        this._syndFenceCooldownUntil = world.tickCount + 300;
+        this.setCd(Sim.CD.SOCIETY, world.tickCount + 300);
+        return false;
       } else {
         soc.stash -= 8;
         soc.lastFenceDay = world.day;

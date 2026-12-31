@@ -93,7 +93,13 @@ Earlier iterations suffered main-thread freezes from recursive functions and gar
 
 ---
 
-## 4. Current Baseline Capabilities (`v3.4.2` / `?v=355`)
+## 4. Current Baseline Capabilities (`v3.4.3` / `?v=356`)
+* **Syndicate Frontier Clamping, Winter Berry Loops, Frostward Tonic & Jail/Tavern Pathing (`v3.4.3` / `?v=356` — `src/npc_crime.js`, `src/npc_survival.js`, `src/world_civic.js`, `src/npc_social.js`, `src/npc.js`, `src/config.js`, `index.html`, `test/test_v343_loop_path_fixes.js`):**
+  * **Syndicate Frontier Clamping:** Added `findSyndicateFenceBorderTile()` inside `stepSyndicateDuty()` clamping contraband-fencing targets strictly inside unlocked frontier bounds (never hardcoded `x=2`/`x=173` when locked), with a `300`-tick cooldown (`_syndFenceCooldownUntil`) if unreachable.
+  * **Winter Berry-Stash Suppression:** Suppressed `"Stashing berries in camp"` and proactive raw-berry curing fetches during snow/cold retreats, hearth tending, and home-storage errands; warm indoor villagers may still stash carried berries into their own estate storage.
+  * **Frostward Tonic Apothecary Fix:** Routed Apothecary Shelf trips to an adjacent walkable interior tile (`findShelfStandTile`), immediately consumed `1` Frostward Tonic on arrival within Chebyshev `1–2` (decrementing `storedFrostTonics` + applying `_frostwardUntil`), and applied a `180`-tick cooldown if empty or unreachable.
+  * **Town Jail `barPos` Exclusion:** Added `findWalkableGaolCellTile()` so prisoner pacing strictly excludes `barPos`, `IRON_BAR_WALL`, and walls.
+  * **Mead Hall Interior Pathing & `[Peacemaker]` Threshold:** Filtered `getTavernSeatSpots()` to walkable interior floor tiles only, added `findTavernStandTileNear()` for Tavernkeep `BREWING_VAT`/`HEARTH` pathing, and raised `[Peacemaker]` awakening from `2` to `5` brawls/feuds.
 * **Pathing, Frontier, Loop & Fire/Crime Stability Fixes (`v3.4.2` / `?v=355` — `src/config.js`, `src/world_estates.js`, `src/npc_estates.js`, `src/world_civic.js`, `src/npc.js`, `src/npc_social.js`, `src/npc_survival.js`, `src/npc_movement.js`, `src/world_env.js`, `src/world_politics.js`, `src/world.js`, `src/ui.js`, `style.css`, `index.html`, `test/test_v342_stability_fixes.js`):**
   * **Residential Sprawl Cap & Leisure Cooldown:** Added `MAX_RESIDENTIAL_SPRAWL_RADIUS: 75` and `world.isWithinResidentialSprawlCap()` gating both zoned & unzoned `planHomeProject()` candidates for non-exiled villagers. `stepTavernPatronage()` now sets a `200`-tick cooldown + `home_hearth` commit when tavern pathing fails with `budget_exceeded`.
   * **Frontier-Safe Civic Cemetery & Site Planners:** `consecrateCivicCemetery()` and `isFootprintClear()` strictly reject any candidate footprint or 1-tile entry perimeter overlapping `unlockedBounds` edges, `!isTileUnlocked(x, y)`, or `frontierLocked` tiles.

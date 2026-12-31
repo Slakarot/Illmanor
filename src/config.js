@@ -1084,6 +1084,17 @@ Sim.getBresenhamLineTiles = function getBresenhamLineTiles(x0, y0, x1, y1, out =
 // v2.9.6g: Structured "What's New" patch notes for Main Menu & HUD modal
 Sim.PATCH_NOTES = Object.freeze([
   Object.freeze({
+    version: 'v3.4.3',
+    title: 'Syndicate Frontier Clamping, Winter Berry Loops, Frostward Tonic & Jail/Tavern Pathing',
+    highlights: Object.freeze([
+      'Syndicate Contraband Frontier Clamping: Added findSyndicateFenceBorderTile() so smuggling targets clamp strictly inside unlocked frontier bounds (never hardcoded x=2/x=173 when locked), with a 300-tick cooldown when no border tile is reachable.',
+      'Winter Berry-Stash Suppression: Suppressed "Stashing berries in camp" during snow/cold retreats, hearth tending, or home-storage errands; warm indoor villagers may still stash carried berries into their own estate storage.',
+      'Frostward Tonic Apothecary Fix: Villagers path to an adjacent walkable tile beside the Apothecary Shelf, immediately consume 1 Frostward Tonic on arrival within Chebyshev 1–2 (decrementing storedFrostTonics and applying the buff), and apply a 180-tick cooldown if empty or unreachable.',
+      'Town Jail barPos Exclusion: Prisoners pacing in Town Jail strictly skip barPos and wall/bar tiles via findWalkableGaolCellTile(), removing bar-tile path blocks.',
+      'Mead Hall Interior Pathing & Peacemaker Threshold: Filtered getTavernSeatSpots() to walkable interior floor tiles only, routed Tavernkeep fixture trips (Brewing Vat, Hearth) to adjacent walkable interior tiles, and raised the [Peacemaker] awakening requirement from 2 to 5 brawls/feuds.'
+    ])
+  }),
+  Object.freeze({
     version: 'v3.4.2',
     title: 'Pathing, Frontier, Loop & Fire/Crime Stability Fixes',
     highlights: Object.freeze([

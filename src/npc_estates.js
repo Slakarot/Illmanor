@@ -3269,9 +3269,11 @@
                   if (inOurExisting) continue;
 
                   const inNewWing = (cx >= wx0 && cx < wx0 + ww && cy >= wy0 && cy < wy0 + wh);
+                  const inWingPerim = (cx >= wx0 - 1 && cx <= wx0 + ww && cy >= wy0 - 1 && cy <= wy0 + wh);
                   const stEstAt = world.structureEstateGrid ? world.structureEstateGrid[cy * world.w + cx] : 0;
                   if (stEstAt > 0 && stEstAt !== est.id) { valid = false; break; }
-                  if (tt.frontierLocked || tt.onFire || tt.isIndoors || (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(cx, cy))) { valid = false; break; }
+                  if (tt.frontierLocked || (inWingPerim && world.isTileUnlocked && !world.isTileUnlocked(cx, cy)) ||
+                      tt.onFire || tt.isIndoors || (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(cx, cy))) { valid = false; break; }
                   if (world.isTileInAnyCivicZone
                     ? world.isTileInAnyCivicZone(cx, cy, '', inNewWing ? 1 : 0, inNewWing ? 1 : 0, inNewWing ? 1 : 0, inNewWing ? 3 : 1, 3, true)
                     : ((world.isTileInGaolZone && world.isTileInGaolZone(cx, cy, inNewWing ? 1 : 0)) ||
@@ -4132,6 +4134,13 @@
     }
 
     if (!this.moveAdjacentTo(world, targetX, targetY)) {
+      const tgtT = world.inBounds(targetX, targetY) ? world.grid[targetY][targetX] : null;
+      if (!tgtT || tgtT.frontierLocked || (world.isTileUnlocked && !world.isTileUnlocked(targetX, targetY))) {
+        if (world.removeConstructionJob && p.jobId) world.removeConstructionJob(p.jobId);
+        this.homeProject = null;
+        this.clearWorkErrand && this.clearWorkErrand('home_build');
+        return false;
+      }
       p._unreachableHits = (p._unreachableHits || 0) + 1;
       if (p._unreachableHits >= 2) {
         if (world.logTaskBlocked) world.logTaskBlocked(this, `build ${p.styleName} wall`, 'unreachable', 'cannot reach blueprint tile', [targetX, targetY]);

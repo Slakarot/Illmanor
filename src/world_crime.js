@@ -4435,6 +4435,7 @@ window.Sim = window.Sim || {};
     }
     const heldCalling = (culprit.calling && CIVIC_CALLINGS[culprit.calling]) ? culprit.calling : '';
     if (!heldSeatKey && !heldCalling) return false;
+    const emitLog = typeof log === 'function' ? log : this.log;
 
     const roleDisplay = heldSeatKey
       ? (Sim.getCouncilTitleDisplayName ? Sim.getCouncilTitleDisplayName(heldSeatKey) : heldSeatKey)
@@ -4465,7 +4466,6 @@ window.Sim = window.Sim || {};
       culprit.addJournal(this, `Disgraced and stripped of post as ${roleDisplay} after repeated stints in the stocks.`);
     }
 
-    const emitLog = typeof log === 'function' ? log : this.log;
     if (emitLog) {
       emitLog(`DISGRACED! ${culprit.name} was stripped of their post as ${roleDisplay} after repeated stints in the stocks.`, 'crime', { pos: [culprit.x, culprit.y], npcId: culprit.id });
     }

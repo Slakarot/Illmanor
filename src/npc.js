@@ -4628,7 +4628,13 @@ Sim.NPC = class NPC {
         const skipMainCastBerryFallback = !this.isCommonfolk && this.hunger > 42 &&
           !(world.season === 'Winter' && ((world.stats && world.stats.storedRations) || 0) <= 0) &&
           (this.inventory.berries || 0) >= 1 && !this.hasAccessibleHighTierFood(world);
-        if (!skipMainCastBerryFallback && (!duskFieldBlocked || this.hunger < (sleepingWindowNow ? 30 : 45))) {
+        const skipForSnowOrFunWalk = this.hunger >= 20 && (
+          this.warmingUpIndoors || this._warmthRetreatLock ||
+          (this.shouldStaySheltered && this.shouldStaySheltered(world)) ||
+          (world.weather === 'Snow' && this.warmth < 60) ||
+          (this.hunger >= 25 && (this._funPropTargetId || 0) > 0 && world.tickCount < (this._funPropWalkUntil || 0))
+        );
+        if (!skipMainCastBerryFallback && !skipForSnowOrFunWalk && (!duskFieldBlocked || this.hunger < (sleepingWindowNow ? 30 : 45))) {
           if (this.seekAndHarvest(world, T.BERRY_BUSH, 'Foraging berries', log, stage === 'Child', forageSearchRad)) return;
         }
         if (stage === 'Adult' && canKill && this.hunger < 25 && (this.hasTrait('covetous') || (this.dna.aggression - this.dna.empathy > 0.15))) {
@@ -6034,8 +6040,8 @@ Sim.NPC = class NPC {
         } else if (world.tavern && world.tavern.doorX >= 0 && world.inBounds(world.tavern.doorX, world.tavern.doorY + 1)) {
           posts.push({ x: world.tavern.doorX, y: world.tavern.doorY + 1, label: 'Posting watch outside Mead Hall' });
         }
-        const hubFire = this.findNearestReachableTile(world, T.HEARTH, 18, (t) => t.fuel > 0) ||
-                        this.findNearestReachableTile(world, T.CAMPFIRE, 18);
+        const hubFire = this.findNearestReachableTile(world, T.HEARTH, 18, (t, hx, hy) => t.fuel > 0 && !t.frontierLocked && (!world.isTileUnlocked || world.isTileUnlocked(hx, hy))) ||
+                        this.findNearestReachableTile(world, T.CAMPFIRE, 18, (t, cx2, cy2) => !t.frontierLocked && (!world.isTileUnlocked || world.isTileUnlocked(cx2, cy2)));
         if (hubFire) posts.push({ x: hubFire.x, y: hubFire.y, label: 'Watching the crossroads' });
         if (posts.length > 0 && (world.tickCount < (this._workPostUntil || 0) || Math.random() < 0.65)) {
           const post = posts[Math.floor((world.tickCount + this.id * 29) / 140) % posts.length];
@@ -6093,13 +6099,19 @@ Sim.NPC = class NPC {
           }
         }
         if (!wp) {
+          const ubW = world.unlockedBounds;
+          const minXW = ubW ? Math.max(2, ubW.minX | 0) : 2;
+          const maxXW = ubW ? Math.min(world.w - 3, (ubW.maxX | 0) - 1) : world.w - 3;
+          const minYW = ubW ? Math.max(2, ubW.minY | 0) : 2;
+          const maxYW = ubW ? Math.min(world.h - 3, (ubW.maxY | 0) - 1) : world.h - 3;
           for (let attempt = 0; attempt < 8; attempt++) {
             const ang = Math.random() * Math.PI * 2;
             const rad = 7 + Math.floor(Math.random() * 9);
-            const px = Math.max(2, Math.min(world.w - 3, Math.round(this.x + Math.cos(ang) * rad)));
-            const py = Math.max(2, Math.min(world.h - 3, Math.round(this.y + Math.sin(ang) * rad)));
+            const px = Math.max(minXW, Math.min(maxXW, Math.round(this.x + Math.cos(ang) * rad)));
+            const py = Math.max(minYW, Math.min(maxYW, Math.round(this.y + Math.sin(ang) * rad)));
             const pt = world.grid[py][px];
-            if (!pt.isIndoors && !Sim.isAnyDoorTile(pt.type) && this.isPassableForPath(pt) &&
+            if (pt && !pt.frontierLocked && (!world.isTileUnlocked || world.isTileUnlocked(px, py)) &&
+                !pt.isIndoors && !Sim.isAnyDoorTile(pt.type) && this.isPassableForPath(pt) &&
                 (Math.abs(px - this.x) + Math.abs(py - this.y)) >= 4) {
               wp = { x: px, y: py, ticks: 26 };
               break;
@@ -6851,17 +6863,23 @@ Sim.NPC = class NPC {
             (Math.abs(this._hunterPatrolTarget.x - this.x) + Math.abs(this._hunterPatrolTarget.y - this.y) <= 2)) {
           let wp = null;
           const hasBridge = world.hasAnyRiverBridge ? world.hasAnyRiverBridge() : true;
+          const ubH = world.unlockedBounds;
+          const minXH = ubH ? Math.max(2, ubH.minX | 0) : 2;
+          const maxXH = ubH ? Math.min(world.w - 3, (ubH.maxX | 0) - 1) : world.w - 3;
+          const minYH = ubH ? Math.max(2, ubH.minY | 0) : 2;
+          const maxYH = ubH ? Math.min(world.h - 3, (ubH.maxY | 0) - 1) : world.h - 3;
           for (let attempt = 0; attempt < 12; attempt++) {
             const ang = Math.random() * Math.PI * 2;
             const rad = 10 + Math.floor(Math.random() * 9);
-            const px = Math.max(2, Math.min(world.w - 3, Math.round(hub.x + Math.cos(ang) * rad)));
-            const py = Math.max(2, Math.min(world.h - 3, Math.round(hub.y + Math.sin(ang) * rad)));
+            const px = Math.max(minXH, Math.min(maxXH, Math.round(hub.x + Math.cos(ang) * rad)));
+            const py = Math.max(minYH, Math.min(maxYH, Math.round(hub.y + Math.sin(ang) * rad)));
             if (!world.inBounds(px, py)) continue;
             if (!hasBridge && world.isSameRiverBank && !world.isSameRiverBank(this.x, this.y, px, py)) continue;
             const idx = py * world.w + px;
             if (world.structureEstateGrid[idx] > 0 || world.lotEstateGrid[idx] > 0) continue;
             const pt = world.grid[py][px];
-            if (!pt || pt.isIndoors || Sim.isAnyDoorTile(pt.type) || !this.isPassableForPath(pt)) continue;
+            if (!pt || pt.frontierLocked || (world.isTileUnlocked && !world.isTileUnlocked(px, py)) ||
+                pt.isIndoors || Sim.isAnyDoorTile(pt.type) || !this.isPassableForPath(pt)) continue;
             wp = { x: px, y: py, ticks: 28 };
             break;
           }

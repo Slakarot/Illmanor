@@ -717,8 +717,12 @@ Object.assign(Sim.NPC.prototype, {
         }
       }
     }
-    // v3.4.3: Suppress camp berry-stashing & curing fetches while retreating home from snow/cold or tending hearth
+    // v3.4.3: Suppress camp berry-stashing & curing fetches while retreating home from snow/cold, tending hearth, or building curing fire
     const curTileHsp = world.inBounds(this.x, this.y) ? world.grid[this.y][this.x] : null;
+    const buildingCuringFire = Boolean(
+      (this._actLockDomain === 'curing_wood' && world.tickCount < (this._actLockUntil || 0)) ||
+      (this.getActiveTaskCommit && this.getActiveTaskCommit(world) === 'curing_fire_build')
+    );
     const inColdOrHomeRetreat = Boolean(
       this._warmthRetreatLock || this.warmingUpIndoors ||
       (this.shouldStaySheltered && this.shouldStaySheltered(world)) ||
@@ -740,7 +744,7 @@ Object.assign(Sim.NPC.prototype, {
       (rawSurplusPre >= 16 && dryStoredPre < dryTargetPre);
 
     // v3.4.2: Proactive raw-berry fetch from storage -> drying rack when raw surplus piles up
-    if (!inColdOrHomeRetreat && highRawBacklog && (this.inventory.berries || 0) < 2 && this.freeCarrySpace() >= 2 &&
+    if (!inColdOrHomeRetreat && !buildingCuringFire && highRawBacklog && (this.inventory.berries || 0) < 2 && this.freeCarrySpace() >= 2 &&
         (this.calling === 'Provisioner' || this.hasTrait('smokemaster') || this.calling === 'Villager' || cureDirMult > 1.5) &&
         world.tickCount >= (this._rackCooldownUntil || 0) &&
         !(this.shouldStaySheltered && this.shouldStaySheltered(world))) {
@@ -781,7 +785,7 @@ Object.assign(Sim.NPC.prototype, {
       const allowRackLoad = this.isCommonfolk || this.calling === 'Provisioner' ||
         highRawBacklog ||
         (this.memory.spoilAwareness >= 0.35 && this.inventory.berries > 2);
-      if (allowRackLoad &&
+      if (!buildingCuringFire && allowRackLoad &&
           world.tickCount >= (this._rackCooldownUntil || 0) &&
           !this.isIntentBlocked(world, 'hang_rack') &&
           !this.isActionBlocked(world, 'Taking berries to drying rack')) {
@@ -831,8 +835,8 @@ Object.assign(Sim.NPC.prototype, {
         }
       }
 
-      // 2. Otherwise stash in friendly Stone Granary (preferred) or Wood Crate (suppressed during cold/snow retreat!)
-      if (!this.isIntentBlocked(world, 'stash_berries')) {
+      // 2. Otherwise stash in friendly Stone Granary (preferred) or Wood Crate (suppressed during cold/snow retreat or curing-fire build!)
+      if (!buildingCuringFire && !this.isIntentBlocked(world, 'stash_berries')) {
         if (inColdOrHomeRetreat) {
           // Only allow stashing into own indoor home storage once warm indoors — never pull retreating NPCs back outside!
           const warmInsideHome = Boolean(
@@ -6148,6 +6152,7 @@ Object.assign(Sim.NPC.prototype, {
   // v3.0.0 / v3.1.2: Unspecialized Villager (Commonfolk & graduated Main Cast) labor & logistics pool
   stepCommonfolkLaborPool(world, npcs, log = null) {
     if (!world || this.calling !== 'Villager' || this.geniusRole) return false;
+    if ((this._foodDeliveryTargetId || 0) > 0 && this._errandDomain === 'family_care' && world.tickCount < (this._errandUntil || 0)) return false;
     if (this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned || this.isCondemned || this.inPillory) return false;
     if (this.inArenaBoutId > 0 || this.entPropId > 0) return false;
     if (this.getStage && this.getStage() === 'Child') return false;

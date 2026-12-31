@@ -2584,7 +2584,8 @@
         const angle = Math.random() * Math.PI * 2;
         const qx = Math.max(2, Math.min(world.w - 3, Math.round(this.x + Math.cos(angle) * 11)));
         const qy = Math.max(2, Math.min(world.h - 3, Math.round(this.y + Math.sin(angle) * 8)));
-        if (world.grid[qy][qx].type.walkable && !world.grid[qy][qx].isIndoors) {
+        const qt = world.inBounds(qx, qy) ? world.grid[qy][qx] : null;
+        if (qt && qt.type.walkable && !qt.isIndoors && !qt.frontierLocked && (!world.isTileUnlocked || world.isTileUnlocked(qx, qy))) {
           this.quietWalkTarget = { x: qx, y: qy, ticks: 20 };
           if (this.thoughtCooldown <= 0 && Math.random() < 0.35) {
             this.say('Too noisy around here... taking a quiet walk.', 'thought', false);

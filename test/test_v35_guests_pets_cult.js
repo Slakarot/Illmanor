@@ -41,20 +41,20 @@ function makeMemoryStorage() {
 function main() {
   verifyAllScriptsParse();
 
-  // Check 1: Version, ?v=358 tags, PATCH_NOTES[0]
+  // Check 1: Version, ?v=359 tags, PATCH_NOTES[0]
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.ok(html.includes('<title>Illmanor — v3.5.0</title>'), 'Expected v3.5.0 title in index.html');
   assert.ok(html.includes('v3.5.0</span>'), 'Expected v3.5.0 menu badge in index.html');
-  const v358 = html.match(/\?v=358/g) || [];
-  assert.strictEqual(v358.length, 35, `Expected 35 ?v=358 tags (css + 34 scripts), got ${v358.length}`);
-  assert.strictEqual((html.match(/\?v=357/g) || []).length, 0, 'No stale ?v=357 tags should remain');
+  const v359 = html.match(/\?v=359/g) || [];
+  assert.strictEqual(v359.length, 35, `Expected 35 ?v=359 tags (css + 34 scripts), got ${v359.length}`);
+  assert.strictEqual((html.match(/\?v=358/g) || []).length, 0, 'No stale ?v=358 tags should remain');
 
   const memStore = makeMemoryStorage();
   const { ctx, Sim } = createSimContext(3500, { headless: false, localStorage: memStore, exclude: [/^src\/(audio|renderer.*|ui.*|main)\.js$/] });
   assert.strictEqual(Sim.BUILD_VERSION, 'v3.5.0');
   assert.strictEqual(Sim.PATCH_NOTES[0].version, 'v3.5.0');
   assert.strictEqual(Sim.Meta.getTotalCount(), 39, 'Expected 39 total Codex entries (36 + 3 secrets)');
-  console.log('[PASS] Check 1: All scripts parse, BUILD_VERSION=v3.5.0, 35x ?v=358 & PATCH_NOTES[0]');
+  console.log('[PASS] Check 1: All scripts parse, BUILD_VERSION=v3.5.0, 35x ?v=359 & PATCH_NOTES[0]');
 
   const T = Sim.CONFIG.TILES;
 
@@ -629,6 +629,61 @@ function main() {
     assert.strictEqual(uiCtx.Sim.Meta.getTotalCount(), 39, 'Base archetype count must remain 39');
 
     console.log('[PASS] Check 8: 50-Guest Blind Codex tracker (0/50 zero-spoiler, Admit-only unlock, turn-away eligible, toast, persistence & reset)');
+  }
+
+  // Check 9: Day 61 log fixes (emitLog TDZ in applyCivicDisgraceIfEligible, curing-fire vs berry-stash, frontier-protruding annex cancel)
+  {
+    const world = new Sim.World();
+    const cx = 60, cy = 50;
+    clearArea(world, T, cx - 10, cy - 10, cx + 10, cy + 10, true);
+    world.tickCount = 5000;
+    world.day = 15;
+
+    // 9a: 2nd Stocks stint disgrace on civic-calling villager must NOT throw ReferenceError on emitLog
+    const culprit = new Sim.NPC(1, 'Faelan', cx, cy, { ageDays: 30, calling: 'Watchman' });
+    culprit._world = world;
+    culprit.pilloryCount = 2;
+    let sectorLostLogCalled = false;
+    world.onSectorManagerLost = (_id, _npcs, logFn) => {
+      assert.strictEqual(typeof logFn, 'function', 'onSectorManagerLost must receive initialized emitLog function');
+      sectorLostLogCalled = true;
+    };
+    const logs = [];
+    const disgraced = world.applyCivicDisgraceIfEligible(culprit, [culprit], (m) => logs.push(m));
+    assert.strictEqual(disgraced, true, 'applyCivicDisgraceIfEligible should disgrace 2nd-stint civic officer');
+    assert.strictEqual(sectorLostLogCalled, true, 'onSectorManagerLost should run cleanly without TDZ error');
+    assert.strictEqual(culprit.calling, 'Villager', 'Disgraced officer must revert to Villager');
+    assert.ok(logs.some(m => m.includes('DISGRACED!')), 'Disgrace log must be emitted');
+
+    // 9b: handleStorageAndPreservation must skip berry stashing while committed to curing_fire_build
+    const prov = new Sim.NPC(2, 'Josh', cx, cy, { ageDays: 28, calling: 'Provisioner' });
+    prov._world = world;
+    prov.inventory.berries = 5;
+    prov._actLockDomain = 'curing_wood';
+    prov._actLockUntil = world.tickCount + 60;
+    prov.hunger = 80; prov.warmth = 80;
+    world.setTile(cx + 1, cy, T.CAMPFIRE);
+    world.grid[cy][cx + 1].fuel = 100;
+    world.setTile(cx + 2, cy, T.WOOD_CRATE);
+    world.grid[cy][cx + 2].storage = { berries: 0, rations: 0, wood: 0, stone: 0, smokedMeat: 0, smokedFish: 0, grain: 0, rawMeat: 0, rawFish: 0, rawHide: 0, curedLeather: 0, ore: 0, ingot: 0, hardwood: 0, ashlar: 0, herbs: 0, ownerId: 0 };
+    prov.handleStorageAndPreservation(world, [prov], null);
+    assert.notStrictEqual(prov.action, 'Stashing berries in camp', 'Must NOT stash berries in camp while building curing fire');
+
+    // 9c: workOnHomeProject cancels frontier_locked protruding blueprint immediately
+    const mason = new Sim.NPC(3, 'Bertram', cx, cy, { ageDays: 32, calling: 'Mason' });
+    mason._world = world;
+    mason.inventory.stone = 5;
+    const lockX = cx + 8, lockY = cy;
+    world.grid[lockY][lockX].frontierLocked = true;
+    mason.homeProject = {
+      x0: lockX, y0: lockY, w: 3, h: 3, useStone: true, isAnnex: true, styleName: 'Stone Bedroom Wing',
+      doorX: lockX + 1, doorY: lockY, stagedStone: 0, stagedWood: 0, jobId: 0
+    };
+    mason.moveAdjacentTo = () => false;
+    mason.workOnHomeProject(world, [mason], null);
+    assert.strictEqual(mason.homeProject, null, 'workOnHomeProject must cancel a blueprint stuck on frontier_locked tile');
+
+    console.log('[PASS] Check 9: Day 61 fixes verified (emitLog TDZ, curing-fire berry stash guard & frontier annex cancel)');
   }
 
   console.log('ALL v3.5.0 SPECIAL GUESTS, PETS, DARK SMITE & CODEX CHECKS PASSED');

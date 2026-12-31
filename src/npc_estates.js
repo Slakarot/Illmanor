@@ -492,7 +492,7 @@
     }
 
     const T = Sim.CONFIG.TILES;
-    const partner = (this.partnerId > 0 && npcs[this.partnerId - 1] && !npcs[this.partnerId - 1].isOffMapOrOut(world) && !npcs[this.partnerId - 1].isImprisoned && !npcs[this.partnerId - 1].isExiled)
+    const partner = (!this.isSpecialGuest && this.partnerId > 0 && npcs[this.partnerId - 1] && !npcs[this.partnerId - 1].isOffMapOrOut(world) && !npcs[this.partnerId - 1].isImprisoned && !npcs[this.partnerId - 1].isExiled)
       ? npcs[this.partnerId - 1]
       : null;
 
@@ -2400,7 +2400,7 @@
       this.clearWorkErrand('light_repair');
       this.action = `Touched up worn ${wt.type.name.toLowerCase()}`;
       this._didStationaryWork = true;
-      this.moveCooldown = 4;
+      this.moveCooldown = this.specialGuestId === 'bill_bobber' ? 2 : 4;
       return true;
     }
 
@@ -4122,6 +4122,9 @@
       }
       this._didStationaryWork = true;
       this.moveCooldown = p.useStone ? 4 : ((world.day <= 3 && !p.isAnnex) ? 1 : 3);
+      if (this.specialGuestId === 'bill_bobber' && this.moveCooldown > 1) {
+        this.moveCooldown = Math.max(1, this.moveCooldown >> 1);
+      }
       if (world.tickCount < (this.whetstoneBoostUntil || 0) && this.moveCooldown > 1) {
         this.moveCooldown = Math.max(1, this.moveCooldown - 1);
       }

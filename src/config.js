@@ -87,7 +87,8 @@ Sim.CONFIG = {
     fishing_rod: { id: 'fishing_rod', name: 'Fishing Rod', rank: 1, dmg: 8,  chopCd: 4, quarryCd: 7, isFishingRod: true, woundType: 'blunt' },
     stone_axe:   { id: 'stone_axe',   name: 'Stone Axe',   rank: 2, dmg: 18, chopCd: 2, quarryCd: 4, woundType: 'slash' },
     iron_axe:   { id: 'iron_axe',   name: 'Iron Axe',   rank: 3, dmg: 22, chopCd: 1, quarryCd: 2, canHarvestTier2: true, woundType: 'iron_cleave' },
-    iron_blade: { id: 'iron_blade', name: 'Iron Blade', rank: 4, dmg: 29, chopCd: 3, quarryCd: 6, woundType: 'iron_blade' }
+    iron_blade: { id: 'iron_blade', name: 'Iron Blade', rank: 4, dmg: 29, chopCd: 3, quarryCd: 6, woundType: 'iron_blade' },
+    lightning_prosthetic: { id: 'lightning_prosthetic', name: 'Lightning Prosthetic', rank: 4, dmg: 26, chopCd: 3, quarryCd: 5, stunsCriminals: true, isGuestInvention: true, woundType: 'blunt' }
   },
 
   ARMOR: {
@@ -196,7 +197,9 @@ Sim.CONFIG = {
     // v3.4.0: Compact Municipal Offices (staked inside Municipal zone once each sector lead is active)
     WORKS_OFFICE:         { id: 92, name: 'Works Office',           color: '#64748b', ignition: Infinity, fuel: 0,   cooling: 0.12,  maxIntegrity: 420, walkable: true,  isMunicipalOffice: true, officeKind: 'works_office', isIndustrialCore: true, industrialKind: 'works_office', propKind: 'municipal_office' },
     TALLY_HOUSE:          { id: 93, name: 'Tally House',            color: '#b45309', ignition: Infinity, fuel: 0,   cooling: 0.12,  maxIntegrity: 420, walkable: true,  isMunicipalOffice: true, officeKind: 'tally_house',  isIndustrialCore: true, industrialKind: 'tally_house',  propKind: 'municipal_office' },
-    WATCHHOUSE:           { id: 94, name: 'Watchhouse',             color: '#3b82f6', ignition: Infinity, fuel: 0,   cooling: 0.12,  maxIntegrity: 440, walkable: true,  isMunicipalOffice: true, officeKind: 'watchhouse',   isIndustrialCore: true, industrialKind: 'watchhouse',   propKind: 'municipal_office' }
+    WATCHHOUSE:           { id: 94, name: 'Watchhouse',             color: '#3b82f6', ignition: Infinity, fuel: 0,   cooling: 0.12,  maxIntegrity: 440, walkable: true,  isMunicipalOffice: true, officeKind: 'watchhouse',   isIndustrialCore: true, industrialKind: 'watchhouse',   propKind: 'municipal_office' },
+    // v3.5.0: Guest-unlocked Bowling Lane
+    BOWLING_LANE:         { id: 95, name: 'Bowling Lane',           color: '#8b5a2b', ignition: 205,      fuel: 75,  cooling: 0.07,  maxIntegrity: 210, walkable: true,  isFunProp: true, isPlayerPlaceable: true, propKind: 'fun_prop', funAura: 10, funRadius: 4, placeKey: 'bowling_lane', cost: 30 }
   },
 
   INDUSTRIAL_WORKSHOPS: {
@@ -228,6 +231,7 @@ Sim.CONFIG = {
     { id: 'sparring_dummy',  name: 'Sparring Dummy',       shortName: 'Dummy',    icon: '\uD83E\uDD3A', w: 1, h: 1, cost: 20,  maxCount: 0, tileKey: 'SPARRING_DUMMY',  funAura: 6,  funRadius: 4, allowTavernIndoor: false, desc: 'Cheap solo practice post favored by Watchmen, Hunters & Brawlers.' },
     { id: 'quoits_pit',      name: 'Quoits Pit',           shortName: 'Quoits',   icon: '\u2B55',       w: 1, h: 1, cost: 25,  maxCount: 0, tileKey: 'QUOITS_PIT',      funAura: 8,  funRadius: 4, allowTavernIndoor: false, desc: 'Casual 2-player ring-toss yard game favored by Commonfolk & Elders.' },
     { id: 'maypole',         name: 'Maypole',              shortName: 'Maypole',  icon: '\uD83C\uDF80', w: 1, h: 1, cost: 45,  maxCount: 0, tileKey: 'MAYPOLE',         funAura: 14, funRadius: 6, allowTavernIndoor: false, desc: 'Ribboned plaza centerpiece favored by Festive villagers, Youths & Entertainers.' },
+    { id: 'bowling_lane',    name: 'Timber Bowling Lane',  shortName: 'Bowling',  icon: '\uD83C\uDFB3', w: 1, h: 1, cost: 30,  maxCount: 0, tileKey: 'BOWLING_LANE',    funAura: 10, funRadius: 4, allowTavernIndoor: true, requiresUnlockFlag: 'unlockedBowlingProp', desc: '1x1 hardwood skittles alley unlocked by Nicole Bellis (+16 Fun).' },
     { id: 'pillory',         name: 'Stocks',               shortName: 'Stocks',   icon: '\uD83C\uDF45', w: 1, h: 1, cost: 60,  maxCount: 0, tileKey: 'PILLORY',         funAura: 4,  funRadius: 4, allowTavernIndoor: false, desc: 'Public wooden stocks for petty offenders (crowds toss tomatoes!).' },
     { id: 'arena',           name: 'Dueling Arena',        shortName: 'Arena',    icon: '\u2694\uFE0F', w: 5, h: 5, cost: 100, maxCount: 0, tileKey: 'ARENA_SAND',      funAura: 8,  funRadius: 5, allowTavernIndoor: false, desc: '5x5 sanded ring for non-lethal bouts, spectators (+20 Fun) & +5 Marks.' },
     // v2.8.17: Town Decor Pack (strictly cosmetic, unlimited count, free)
@@ -1083,6 +1087,17 @@ Sim.getBresenhamLineTiles = function getBresenhamLineTiles(x0, y0, x1, y1, out =
 
 // v2.9.6g: Structured "What's New" patch notes for Main Menu & HUD modal
 Sim.PATCH_NOTES = Object.freeze([
+  Object.freeze({
+    version: 'v3.5.0',
+    title: 'Special Guests, Signature Abilities, Pet Companions, Cult Dark Smite & Secret Codex',
+    highlights: Object.freeze([
+      '50 Valley Gate Special Guests & Signature Abilities: Added a 50-guest registry (once per save, 6–8% Crossroads arrival chance) with solitary housing/marriage rules, lethal-to-incapacitated murder immunity ("The Anvil Kills All"), and a modular zero-overhead hook engine (src/npc_special_abilities.js) surfacing gold-bordered ability pills in the Inspector.',
+      'Cash Etchem Pet Companion System: While Cash Etchem lives in the valley, villagers can tame roaming wildlife (1 per NPC, 8 village-wide) with zero-A* breadcrumb following, snap-back across walls/water, 6 elemental traits (Ember, Thundershock, Absorb, Water Gun, Quick Attack, Intimidate), friendly Plaza/Tavern spars, and mourning despawn.',
+      'Cult "Dark Smite" Ritual: 4+ free cultists gathering at a night vigil with >= 75% negative trust against a non-cultist open a 120-tick Dark Judgment omen with Watch/Sleuth disruption fizzle (3d retry cooldown), crimson lightning VFX, lower-pitched thunder audio, paranoia spike, and 15–20d global cooldown.',
+      'Persistent Codex Secret Archetypes: Added 3 localStorage-backed Secret Meta-Unlocks (Necromancer, Apothecary Botanist, Heretic Prophet) with locked silhouettes, cryptic hints, Chronicle toasts, and a new Secret Archetypes Codex tab.',
+      'Firefighting Bucket-Haul Stall Guard: Active bucket hauls abort immediately whenever no active blaze remains or after 150 ticks with zero movement progress, plus diagonal riverbank fill support.'
+    ])
+  }),
   Object.freeze({
     version: 'v3.4.3',
     title: 'Syndicate Frontier Clamping, Winter Berry Loops, Frostward Tonic & Jail/Tavern Pathing',

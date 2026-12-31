@@ -1443,10 +1443,12 @@ window.Sim = window.Sim || {};
         world.lightDirty = true;
         const wsMult = this.getHomeWorkshopMult ? this.getHomeWorkshopMult(world, bloomery.x, bloomery.y) : 1.0;
         const whetMult = world.tickCount < (this.whetstoneBoostUntil || 0) ? 1.25 : 1.0;
-        bt.smeltProgress = (bt.smeltProgress || 0) + 4 * wsMult * whetMult;
+        bt.smeltProgress = (bt.smeltProgress || 0) + (4 * wsMult * whetMult) + (this.specialGuestId === 'stony_tark' ? 4 : 0);
         if (bt.smeltProgress >= smeltReq) {
           bt.smeltProgress = 0;
-          consumeForgeRes(bloomStock, null, 'ore', 2);
+          if (!(this.specialGuestId === 'andrew_bonfire' && Math.random() < 0.50)) {
+            consumeForgeRes(bloomStock, null, 'ore', 2);
+          }
           consumeForgeRes(bloomStock, null, 'wood', woodCost);
           if (this.freeCarrySpace() >= 1) {
             this.inventory.ingot = (this.inventory.ingot || 0) + 1;
@@ -1498,10 +1500,13 @@ window.Sim = window.Sim || {};
           }
           const isCorrupt = Boolean(this.geniusRole === 'Blacksmith' && this.isBornCorruptGenius && this.isBornCorruptGenius());
           if (canForgeAxe) {
-            consumeForgeRes(anvilStock, bloomStock, 'ingot', 1);
+            if (!(this.specialGuestId === 'andrew_bonfire' && Math.random() < 0.50)) {
+              consumeForgeRes(anvilStock, bloomStock, 'ingot', 1);
+            }
             consumeForgeRes(anvilStock, bloomStock, 'wood', 1);
             if (myToolRank < 3) {
               this.tool = 'iron_axe';
+              if (this.specialGuestId === 'andrew_bonfire') this.hasMasterworkTool = true;
               this.action = 'Forged own Iron Axe!';
             } else {
               ar.ironAxes = (ar.ironAxes || 0) + 1;
@@ -1520,8 +1525,11 @@ window.Sim = window.Sim || {};
             if (world.stats) world.stats.ironArmsCrafted = (world.stats.ironArmsCrafted || 0) + 1;
             if (world.awardCivicMarks) world.awardCivicMarks(1, 'craft', true);
           } else if (canForgeBlade) {
-            consumeForgeRes(anvilStock, bloomStock, 'ingot', 2);
+            if (!(this.specialGuestId === 'andrew_bonfire' && Math.random() < 0.50)) {
+              consumeForgeRes(anvilStock, bloomStock, 'ingot', 2);
+            }
             consumeForgeRes(anvilStock, bloomStock, 'wood', 1);
+            if (this.specialGuestId === 'andrew_bonfire') this.hasMasterworkTool = true;
             if (isCorrupt && Math.random() < 0.45) ar.sabBlades = (ar.sabBlades || 0) + 1;
             else ar.ironBlades = (ar.ironBlades || 0) + 1;
             this.action = 'Forged Iron Blade!';
@@ -2915,6 +2923,16 @@ window.Sim = window.Sim || {};
                 ab.progress = 0;
                 ab.distillingKind = '';
                 let doseGain = 2;
+                if (this.specialGuestId === 'perry_celsius' && targetKind !== 'quenchFlask') {
+                  doseGain += 1;
+                }
+                if (this.specialGuestId === 'veruses_panes' && targetKind !== 'quenchFlask') {
+                  world._halfBloodPotencyUntil = world.tickCount + 2520;
+                  if (Math.random() < 0.30) this.inventory.herbs = (this.inventory.herbs || 0) + 1;
+                }
+                if (this.specialGuestId === 'wilt_blanco' && targetKind !== 'quenchFlask') {
+                  world._blueSkyPotencyUntil = world.tickCount + 2520;
+                }
                 if (targetKind !== 'quenchFlask' && alchWsMult > 1.0) {
                   this._wsDoseBonus = (this._wsDoseBonus || 0) + (alchWsMult - 1.0) * doseGain;
                   if (this._wsDoseBonus >= 1.0) {

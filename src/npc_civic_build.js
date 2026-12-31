@@ -844,7 +844,7 @@ window.Sim = window.Sim || {};
         this.commitWorkErrand(world, 'civic_gaol', 90);
         this.action = 'Clearing site for Town Jail';
         this._didStationaryWork = true;
-        this.moveCooldown = 3;
+        this.moveCooldown = this.specialGuestId === 'bill_bobber' ? 1 : 3;
         return true;
       }
       const clearStand = this.findGaolWorkStandTile(world, gp, nextClear.x, nextClear.y, false);

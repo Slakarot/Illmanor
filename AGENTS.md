@@ -18,7 +18,7 @@ emergent-sim/
 ├── index.html          # Topbar telemetry, speed/view controls, Canvas, & 3-tab Sidebar (Inspector | Roster | World Stats)
 ├── style.css           # Dark-mode telemetry UI, responsive ultrawide container-query canvas, & tab styling
 ├── test/               # Node.js verification suites (test_*.js), load_sim.js & regression_baseline.json
-└── src/                # 32 Modular Vanilla JS files (global window.Sim namespace)
+└── src/                # 34 Modular Vanilla JS files (global window.Sim namespace)
     ├── config.js               # Sim.CONFIG (1,045 L): Palette, 28d seasons & ages, tools, tiles, PATCH_NOTES, Sim.isCivicEstate
     ├── meta.js                 # Sim.Meta (337 L): Persistent Archetypal Codex (36 entries), lifetime stats & 4 opt-in perks
     ├── logger.js               # Sim.Logger (380 L): 6000-slot Black Box flight recorder (LOOP_WARN, FIRE_ORIGIN, ESTATE_EXPAND)
@@ -43,6 +43,8 @@ emergent-sim/
     ├── npc_specialists.js      # Sim.NPC.prototype (2,803 L): Renovations, ledger desks, Blacksmith, Bodyguard, Cultivator, Sleuth & Alchemist
     ├── npc_social.js           # Sim.NPC.prototype (5,774 L): Courtship, kinship, childhood, gossip/rumors, park life, leisure & cairns
     ├── npc_crime.js            # Sim.NPC.prototype (8,002 L): Dark urges, murder, arson, theft, combat, forensics, societies & exile
+    ├── npc_special_abilities.js # Sim.SpecialAbilities: 50 Valley Gate Special Guests, solitary/murder immunity & modular hooks
+    ├── npc_pets.js             # Sim.Pets: Cash Etchem pet companions, zero-A* breadcrumb follow, 6 elemental traits & spars
     ├── save.js                 # Sim.Save (1,078 L): Base64 TypedArray serialization, IndexedDB (autosave + 3 slots) & .json export/import
     ├── dvr.js                  # Sim.DVR (758 L): Zero-tick-overhead 160-slot Chronicle Stage vignette event ring buffer
     ├── renderer_sprites.js     # Sim.initRendererSprites (963 L): Pre-baked 16x16 pixel-art prop & auto-tiling fence sprite cache
@@ -54,7 +56,7 @@ emergent-sim/
 ```
 
 ### 8-File `Sim.World`, 9-File `Sim.NPC`, 3-File `Sim.Renderer` & UI Ownership Map
-* **Load Order in `index.html` (`?v=312`):** `config` -> `meta` -> `logger` -> `audio` -> `traits` -> `appearances` -> `stage_renderer` -> `world` -> `world_path` -> `world_env` -> `world_estates` -> `world_civic` -> `world_sandbox` -> `world_politics` -> `world_crime` -> `npc` -> `npc_movement` -> `npc_survival` -> `npc_estates` -> `npc_civic_build` -> `npc_burial_and_morgue` -> `npc_specialists` -> `npc_social` -> `npc_crime` -> `save` -> `dvr` -> `renderer_sprites` -> `renderer` -> `renderer_overlays` -> `ui_tips` -> `ui` -> `main`.
+* **Load Order in `index.html` (`?v=357`):** `config` -> `meta` -> `logger` -> `audio` -> `traits` -> `appearances` -> `stage_renderer` -> `world` -> `world_path` -> `world_env` -> `world_estates` -> `world_civic` -> `world_sandbox` -> `world_politics` -> `world_crime` -> `npc` -> `npc_movement` -> `npc_survival` -> `npc_estates` -> `npc_civic_build` -> `npc_burial_and_morgue` -> `npc_specialists` -> `npc_social` -> `npc_crime` -> `npc_special_abilities` -> `npc_pets` -> `save` -> `dvr` -> `renderer_sprites` -> `renderer` -> `renderer_overlays` -> `ui_tips` -> `ui` -> `main`.
 * **Load-Order Dependencies:** `npc_burial_and_morgue.js` wraps `Sim.NPC.prototype.die` (`dieV120`) and `stepCallingDuty` (`stepCallingDutyV120`), so it **must** load after `npc.js`. `npc_crime.js` wraps `tryHealWounded` and `stepGriefAndMemorial`, so it **must** load after `npc_survival.js` and `npc_social.js`. `renderer_sprites.js` and `renderer_overlays.js` register `Sim.initRendererSprites` / `Sim.initRendererOverlays` before `renderer.js` invokes them inside `Sim.initRenderer(App)` (sharing `Sim.Renderer._state`).
 * **`Sim.World` Modules (8 files, 25,596 lines total):**
   1. **`src/world.js` (4,314 L):** Core constructor, map/tile gen, pins, Chronicle, `step()`, spawning, civic calling vacancies & specialist coverage.
@@ -93,7 +95,13 @@ Earlier iterations suffered main-thread freezes from recursive functions and gar
 
 ---
 
-## 4. Current Baseline Capabilities (`v3.4.3` / `?v=356`)
+## 4. Current Baseline Capabilities (`v3.5.0` / `?v=357`)
+* **Special Guests, Signature Abilities, Pets, Cult Dark Smite & Secret Codex (`v3.5.0` / `?v=357` — `src/npc_special_abilities.js`, `src/npc_pets.js`, `src/config.js`, `src/meta.js`, `src/world.js`, `src/world_crime.js`, `src/world_politics.js`, `src/world_estates.js`, `src/world_civic.js`, `src/world_sandbox.js`, `src/npc.js`, `src/npc_crime.js`, `src/npc_social.js`, `src/npc_estates.js`, `src/npc_burial_and_morgue.js`, `src/save.js`, `src/audio.js`, `src/renderer_sprites.js`, `src/renderer.js`, `src/renderer_overlays.js`, `src/ui.js`, `style.css`, `index.html`, `test/test_v35_guests_pets_cult.js`):**
+  * **50 Special Guests & Modular Hook Engine:** Added `Sim.SPECIAL_GUESTS` (50 unique guests, 7% Crossroads chance, `seenSpecialGuests` `oncePerSave`, solitary marriage/housing rules, lethal-to-incapacitated murder immunity bypassed solely by Tribunal Anvil Execution, zero-overhead `world._activeGuestCount` cache, and gold-bordered Inspector ability pills).
+  * **Cash Etchem Pet Companion System:** While Cash Etchem lives in the valley, villagers can tame roaming wildlife (1/villager, 8 village-wide) with zero-A* breadcrumb follow, silent snap-back (`dist > 10`), 6 elemental traits (`Ember`, `Thundershock`, `Absorb`, `Water Gun`, `Quick Attack`, `Intimidate`), friendly Plaza/Tavern spars, and mourning despawn.
+  * **Cult "Dark Smite" Ritual:** 4+ free cultists at a night vigil with `>= 75%` negative trust open a 120-tick Dark Judgment omen with Watch/Sleuth disruption fizzle (`3d` retry CD), crimson lightning VFX, lower-pitched `smite_decree.ogg`, paranoia spike, and `15–20d` global cooldown.
+  * **Persistent Codex Meta-Unlocks & Blind 50-Guest Tracker:** Added `localStorage`-backed `metaUnlocks` (`necromancer`, `apothecary_botanist`, `heretic_prophet`) with locked silhouettes, cryptic hints, Chronicle toasts, and a `Secret Archetypes` Codex tab, plus `illmanor_discovered_guests_v1` tracking all 50 Special Guests in a spoiler-free `Special Guests` Codex sub-tab unlocked strictly on player Valley Gate `Admit` clicks (turned-away guests remain `???` and eligible to return).
+  * **Firefighting Bucket-Haul Stall Guard:** Aborts bucket hauls immediately when no active fire remains or after `150` stationary ticks, with diagonal riverbank fill support.
 * **Syndicate Frontier Clamping, Winter Berry Loops, Frostward Tonic & Jail/Tavern Pathing (`v3.4.3` / `?v=356` — `src/npc_crime.js`, `src/npc_survival.js`, `src/world_civic.js`, `src/npc_social.js`, `src/npc.js`, `src/config.js`, `index.html`, `test/test_v343_loop_path_fixes.js`):**
   * **Syndicate Frontier Clamping:** Added `findSyndicateFenceBorderTile()` inside `stepSyndicateDuty()` clamping contraband-fencing targets strictly inside unlocked frontier bounds (never hardcoded `x=2`/`x=173` when locked), with a `300`-tick cooldown (`_syndFenceCooldownUntil`) if unreachable.
   * **Winter Berry-Stash Suppression:** Suppressed `"Stashing berries in camp"` and proactive raw-berry curing fetches during snow/cold retreats, hearth tending, and home-storage errands; warm indoor villagers may still stash carried berries into their own estate storage.

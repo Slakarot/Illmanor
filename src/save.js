@@ -122,9 +122,9 @@ window.Sim = window.Sim || {};
     '_nextAbandonedSiteId',
     'zoningOrdinanceActive', 'zoningOrdinanceCooldownUntilDay', 'surveyMode',
     'mootQuenchFlasks',
-    'smiteCooldownUntil', 'coinTossCooldownUntil', '_nextDroppedCoinId', '_activeDroppedCoinCount',
+    'smiteCooldownUntil', 'darkSmiteCooldownUntil', 'coinTossCooldownUntil', '_nextDroppedCoinId', '_activeDroppedCoinCount',
     '_nextIndustrialWorkshopId', 'frontierPurchasedCount', '_nextConstructionJobId', '_nextHunterComplaintId',
-    'lowPopCaravanNextDay'
+    'lowPopCaravanNextDay', 'unlockedBowlingProp', '_nextPetId', 'lightningProsthetics'
   ];
 
   const WORLD_STRUCTS = [
@@ -142,7 +142,8 @@ window.Sim = window.Sim || {};
     'smiteStrikes', 'scorchMarks', 'droppedCoins', 'bushShakeCooldowns', 'playerDecrees',
     'industrialWorkshops', 'frontierChunks', 'civicMarksBreakdown', 'civicPetition', 'completedMilestones', 'establishedInstitutions',
     'hunterComplaints',
-    'sectorManagers', 'sectorUnlocked', 'directives', 'sectorCaucuses'
+    'sectorManagers', 'sectorUnlocked', 'directives', 'sectorCaucuses',
+    'seenSpecialGuests', 'pets', 'webTraps', 'relicHoles', '_awakenedDisciplines'
   ];
 
   function extractTileExtras(t) {
@@ -443,6 +444,19 @@ window.Sim = window.Sim || {};
     if (!world.sectorCaucuses || typeof world.sectorCaucuses !== 'object') {
       world.sectorCaucuses = { industry: null, food: null, security: null };
     }
+    world.unlockedBowlingProp = Boolean(wData.unlockedBowlingProp);
+    world.darkSmiteCooldownUntil = wData.darkSmiteCooldownUntil ?? 0;
+    world._nextPetId = wData._nextPetId ?? 1;
+    world.lightningProsthetics = wData.lightningProsthetics ?? 0;
+    if (!world.seenSpecialGuests || typeof world.seenSpecialGuests !== 'object') world.seenSpecialGuests = Object.create(null);
+    if (!Array.isArray(world.pets)) world.pets = [];
+    if (!Array.isArray(world.webTraps)) world.webTraps = [];
+    if (!Array.isArray(world.relicHoles)) world.relicHoles = [];
+    if (!world._awakenedDisciplines || typeof world._awakenedDisciplines !== 'object') world._awakenedDisciplines = Object.create(null);
+    world._activeGuests = [];
+    world._activeGuestById = Object.create(null);
+    world._activeGuestCount = 0;
+    world._activeGuestTick = -1;
     world.frontierGroundsVoucher = wData.frontierGroundsVoucher ?? 0;
     world._dailyCraftMarks = wData._dailyCraftMarks ?? 0;
     world._dailyCraftMarksDay = wData._dailyCraftMarksDay ?? (world.day || 1);

@@ -858,7 +858,7 @@ window.Sim = window.Sim || {};
       spawnFloatingLabel, clearFloatingLabels, spawnZoneFlash, clearZoneFlashes,
       drawEstatePerimeterEdges, drawEstateTurfHighlights, drawDangerForecastView, drawTurfStoryView,
       drawSelectionBoxes, drawEurekaRings, drawDeathMarkers, drawChroniclePings,
-      drawActivePlaceableAnims, drawMarketDay, drawTomatoThrows, drawScorchMarks,
+      drawActivePlaceableAnims, drawSpecialGuestOverlays, drawMarketDay, drawTomatoThrows, drawScorchMarks,
       drawDroppedCoins, drawPatrolSurgeOverlay, drawSmiteStrikes, drawIndustrialWorkshops,
       drawAnvilDrops, drawDistrictZonesOverlay, drawZoneFlashes, drawFloatingLabels,
       drawPlacementGhost, clearTomatoFx, clearAnvilFx, spawnAnvilFx, clearSmiteFx, spawnSmiteFx,
@@ -2856,6 +2856,8 @@ window.Sim = window.Sim || {};
           blitPropSprite(tctx, 'sparring_dummy', px, py, S);
         } else if (tp === T.QUOITS_PIT) {
           blitPropSprite(tctx, 'quoits_pit', px, py, S);
+        } else if (tp === T.BOWLING_LANE) {
+          blitPropSprite(tctx, 'bowling_lane', px, py, S);
         } else if (tp === T.MAYPOLE) {
           blitPropSprite(tctx, 'maypole', px, py, S);
         } else if (tp === T.DECOR_LANTERN) {
@@ -3778,6 +3780,7 @@ window.Sim = window.Sim || {};
     drawForestTrees(S, wx, wy, cullMicroDetail);
     drawFishShoals(S);
     drawWildlife(S, cullMicroDetail);
+    drawCompanionPets(S, cullMicroDetail);
     drawCrimeScenesAndCorpses(S);
     drawConversationLinks(S);
     drawVillagerPawns(S, isZoomedOut, cullMicroDetail);
@@ -3790,6 +3793,7 @@ window.Sim = window.Sim || {};
     drawAnvilDrops(S, frameDt);
     drawSmiteStrikes(S, frameDt);
     drawActivePlaceableAnims(S);
+    if (drawSpecialGuestOverlays) drawSpecialGuestOverlays(S);
 
     // --- PASS 3: SMOKE, TUMBLING LEAVES, SNOWFLAKES, RAIN RIPPLES & WEATHER ATMOSPHERE ---
     stepAndDrawParticles(false, frameDt, enhancedVisuals);
@@ -4463,6 +4467,44 @@ window.Sim = window.Sim || {};
     }
   }
 
+  function drawCompanionPets(S, cullMicroDetail) {
+    const w = App.world;
+    if (!w || !Array.isArray(w.pets) || w.pets.length === 0) return;
+    const traits = (Sim.Pets && Sim.Pets.PET_TRAITS) || {};
+    const list = w.pets;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (!p || !p.active) continue;
+      const cx = (p.rx + 0.5) * S;
+      const cy = (p.ry + 0.58) * S;
+      const sparBob = p.sparTicks > 0 ? Math.abs(Math.sin((App.frameCounter || 0) * 0.65 + p.id)) * 3.0 : 0;
+      const py = cy - sparBob;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.30)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 2.6, 3.0, 1.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = p.kind === 'boar' ? '#5c4033' : '#d98a4e';
+      ctx.beginPath();
+      ctx.ellipse(cx, py, 3.0, 2.0, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#090d14';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+      const tDef = traits[p.trait];
+      ctx.fillStyle = (tDef && tDef.color) ? tDef.color : '#facc15';
+      ctx.beginPath();
+      ctx.arc(cx, py - 3.6, 1.7, 0, Math.PI * 2);
+      ctx.fill();
+      if (!cullMicroDetail && p.sparTicks > 0) {
+        ctx.strokeStyle = (tDef && tDef.color) ? tDef.color : '#fde68a';
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.arc(cx, py, 4.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  }
+
   function drawConversationLinks(S) {
     ctx.save();
     ctx.setLineDash([3, 3]);
@@ -4513,6 +4555,19 @@ window.Sim = window.Sim || {};
 
       const cx = npc.rx * S + S * 0.5;
       const cy = npc.ry * S + S * 0.5;
+      // v3.5.0: Jake Firm wooden crate disguise & red ! alert
+      if (npc._crateDisguise) {
+        ctx.fillStyle = 'rgba(0,0,0,0.34)';
+        ctx.fillRect(cx - 5, cy + 3, 10, 3);
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(cx - 5, cy - 5, 10, 10);
+        ctx.strokeStyle = '#451a03';
+        ctx.lineWidth = 1.0;
+        ctx.strokeRect(cx - 5, cy - 5, 10, 10);
+        ctx.fillStyle = '#b45309';
+        ctx.fillRect(cx - 4, cy - 1, 8, 1.5);
+        continue;
+      }
       const stage = npc.getStage();
       const isChild = stage === 'Child';
       const isElder = stage === 'Elder';
@@ -4520,7 +4575,9 @@ window.Sim = window.Sim || {};
       // v2.2.0a: Zero-allocation lookBits unpacking for overworld crowd variety
       const appLib = Sim.Appearances;
       const lBits = (npc.lookBits >>> 0) || 0;
-      const skinTone = (appLib && appLib.SKIN_BASE) ? appLib.SKIN_BASE[(lBits & 0x7) % 6] : '#d4b098';
+      const skinTone = npc.isUndead
+        ? '#94a3b8'
+        : ((appLib && appLib.SKIN_BASE) ? appLib.SKIN_BASE[(lBits & 0x7) % 6] : '#d4b098');
       const hairCIdx = (lBits >>> 3) & 0x7;
       const hairStyle = ((lBits >>> 6) & 0xF) % 12;
       const facialHair = ((lBits >>> 10) & 0x7) % 6;
@@ -5045,6 +5102,15 @@ window.Sim = window.Sim || {};
           ctx.arc(handX + 2.6, handY - 3.6, 1.5, 0, Math.PI * 2);
           ctx.fill();
         }
+      }
+      if (npc._crateAlertTicks > 0) {
+        ctx.fillStyle = '#ef4444';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText('!', cx - 2, cy - 10);
+      } else if (npc._moonwalkAnim && ((App.frameCounter || 0) % 24) < 12) {
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(cx - 6, cy + 4, 2, 2);
+        ctx.fillRect(cx + 4, cy - 6, 2, 2);
       }
       if (npc.entMode === 'archery') {
         const fc = App.frameCounter || 0;

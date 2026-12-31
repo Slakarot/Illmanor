@@ -73,7 +73,7 @@ window.Sim = window.Sim || {};
       if (scenes && lock.targetId > 0) {
         for (let i = 0; i < scenes.length; i++) {
           const cs = scenes[i];
-          if (!cs || cs.bodyRemoved || cs.custodyStage === 'buried') continue;
+          if (!cs || cs.bodyRemoved || cs.hiddenByGuest || cs.custodyStage === 'buried') continue;
           if (world.honoredNames && world.honoredNames[cs.victimName]) continue;
           if (cs.id === lock.targetId || cs.victimId === lock.targetId) {
             return lock;
@@ -125,7 +125,7 @@ window.Sim = window.Sim || {};
     if (!scenes || scenes.length === 0) return false;
     for (let i = 0; i < scenes.length; i++) {
       const cs = scenes[i];
-      if (!cs || cs.bodyRemoved || cs.carrierId > 0 || cs.custodyStage === 'buried') continue;
+      if (!cs || cs.bodyRemoved || cs.hiddenByGuest || cs.carrierId > 0 || cs.custodyStage === 'buried') continue;
       if (world.isCorpseClaimedByOtherGravetender && world.isCorpseClaimedByOtherGravetender(cs, this.id, npcs)) continue;
       if (world.honoredNames && world.honoredNames[cs.victimName]) continue;
       if (!world.inBounds(cs.x, cs.y)) continue;

@@ -1886,7 +1886,7 @@ window.Sim = window.Sim || {};
     if (!roomId || roomId <= 0 || !this.crimeScenes || this.crimeScenes.length === 0) return null;
     for (let i = 0; i < this.crimeScenes.length; i++) {
       const cs = this.crimeScenes[i];
-      if (!cs || cs.bodyRemoved) continue;
+      if (!cs || cs.bodyRemoved || cs.hiddenByGuest) continue;
       if (this.honoredNames && this.honoredNames[cs.victimName]) continue;
       if (!this.inBounds(cs.x, cs.y)) continue;
       const t = this.grid[cs.y][cs.x];
@@ -1899,7 +1899,7 @@ window.Sim = window.Sim || {};
     if (!roomId || roomId <= 0 || !this.crimeScenes || this.crimeScenes.length === 0) return null;
     for (let i = 0; i < this.crimeScenes.length; i++) {
       const cs = this.crimeScenes[i];
-      if (!cs || cs.scrubbed) continue;
+      if (!cs || cs.scrubbed || cs.hiddenByGuest) continue;
       if (cs.isNaturalCorpse || cs.woundType === 'poison') {
         if (cs.bodyRemoved || (cs.bloodLevel || 0) <= 0.05) continue;
       } else if (cs.bodyRemoved || (this.honoredNames && this.honoredNames[cs.victimName])) {

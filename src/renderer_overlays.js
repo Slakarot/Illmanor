@@ -1809,8 +1809,93 @@ window.Sim = window.Sim || {};
           ctx.fillStyle = cols[ri];
           ctx.fillRect(rx - 1.2, ry - 1.2, 2.4, 2.4);
         }
+      } else if (mode === 'bowling') {
+        // Rolling bowling ball across the lane + white pin-scatter burst on impact
+        const cyc = (fc + p.x0 * 7) % 24;
+        const laneY = py + S * 0.54;
+        const span = Math.max(S, (p.w || 3) * S - 6);
+        if (cyc <= 16) {
+          const u = cyc / 16;
+          const bx = px + 3 + u * span;
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.arc(bx, laneY, 2.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(bx - 1.1, laneY - 1.3, 1.0, 1.0);
+        } else {
+          const u = (cyc - 16) / 8;
+          const impactX = px + 3 + span;
+          ctx.fillStyle = `rgba(248, 250, 252, ${(0.9 * (1 - u)).toFixed(2)})`;
+          ctx.fillRect(impactX - 1 - u * 4, laneY - 3 - u * 3, 2, 2);
+          ctx.fillRect(impactX + u * 2, laneY - 2 - u * 4, 2, 2);
+          ctx.fillRect(impactX + u * 3, laneY + 1 + u * 2, 2, 2);
+        }
       }
     }
+  }
+
+  function drawSpecialGuestOverlays(S) {
+    const w = App.world;
+    if (!w) return;
+    const hasHoles = Boolean(w.relicHoles && w.relicHoles.length > 0);
+    const hasWebs = Boolean(w.webTraps && w.webTraps.length > 0);
+    const hasDarksign = Boolean(w.cemetery && w.cemetery.exists && w.cemetery.hasDarksign);
+    if (!hasHoles && !hasWebs && !hasDarksign) return;
+    const fc = App.frameCounter || 0;
+    ctx.save();
+    if (hasHoles) {
+      for (let i = 0; i < w.relicHoles.length; i++) {
+        const h = w.relicHoles[i];
+        if (!h) continue;
+        const cx = (h.x + 0.5) * S;
+        const cy = (h.y + 0.55) * S;
+        ctx.fillStyle = 'rgba(41, 27, 16, 0.85)';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, S * 0.36, S * 0.24, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fde047';
+        ctx.globalAlpha = 0.55 + Math.sin(fc * 0.14 + i) * 0.35;
+        ctx.fillRect(cx - 1.5, cy - 1.5, 3, 3);
+        ctx.globalAlpha = 1.0;
+      }
+    }
+    if (hasWebs) {
+      ctx.strokeStyle = 'rgba(241, 245, 249, 0.65)';
+      ctx.lineWidth = 0.9;
+      for (let i = 0; i < w.webTraps.length; i++) {
+        const wt = w.webTraps[i];
+        if (!wt) continue;
+        const x0 = wt.x * S + 2;
+        const y0 = wt.y * S + 2;
+        const x1 = (wt.x + 1) * S - 2;
+        const y1 = (wt.y + 1) * S - 2;
+        const xm = (x0 + x1) * 0.5;
+        const ym = (y0 + y1) * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+        ctx.moveTo(x1, y0); ctx.lineTo(x0, y1);
+        ctx.moveTo(xm, y0); ctx.lineTo(xm, y1);
+        ctx.moveTo(x0, ym); ctx.lineTo(x1, ym);
+        ctx.stroke();
+      }
+    }
+    if (hasDarksign) {
+      const cem = w.cemetery;
+      const cx = (((cem.x0 + cem.x1) * 0.5) || (cem.cx || 0)) * S + S * 0.5;
+      const cy = (((cem.y0 + cem.y1) * 0.5) || (cem.cy || 0)) * S + S * 0.5;
+      const pulse = 0.60 + Math.sin(fc * 0.08) * 0.25;
+      ctx.strokeStyle = `rgba(249, 115, 22, ${pulse.toFixed(2)})`;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(cx, cy, S * 0.95, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, S * 0.74, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   function drawMarketDay(S, frameDt) {
@@ -2154,7 +2239,7 @@ window.Sim = window.Sim || {};
     smiteFxHead = 0;
   }
 
-  function spawnSmiteFx(gx, gy) {
+  function spawnSmiteFx(gx, gy, isDarkSmite = false) {
     const fx = smiteFx[smiteFxHead];
     smiteFxHead = (smiteFxHead + 1) % MAX_SMITE_FX;
     fx.active = true;
@@ -2164,6 +2249,7 @@ window.Sim = window.Sim || {};
     fx.boltDur = 0.45;
     fx.flashDur = 0.18;
     fx.sparksDone = false;
+    fx.isDarkSmite = Boolean(isDarkSmite);
     return fx;
   }
 
@@ -2187,7 +2273,7 @@ window.Sim = window.Sim || {};
       _seenSmiteTick[i] = sm.startTick;
       _seenSmiteVictim[i] = vicId;
       if (nowTick - sm.startTick <= 5) {
-        spawnSmiteFx(sm.x, sm.y);
+        spawnSmiteFx(sm.x, sm.y, sm.isDarkSmite);
       }
     }
   }
@@ -2294,7 +2380,7 @@ window.Sim = window.Sim || {};
       ctx.globalAlpha = Math.max(0, 1 - u);
       ctx.lineCap = 'round';
       for (let pass = 0; pass < 2; pass++) {
-        ctx.strokeStyle = pass === 0 ? '#38bdf8' : '#ffffff';
+        ctx.strokeStyle = pass === 0 ? (fx.isDarkSmite ? '#dc2626' : '#38bdf8') : (fx.isDarkSmite ? '#ffe4e6' : '#ffffff');
         ctx.lineWidth = pass === 0 ? 5.5 : 2.2;
         ctx.beginPath();
         ctx.moveTo(cx - 4, topY);
@@ -2307,7 +2393,7 @@ window.Sim = window.Sim || {};
         ctx.stroke();
       }
       // Expanding shock ring
-      ctx.strokeStyle = '#bae6fd';
+      ctx.strokeStyle = fx.isDarkSmite ? '#f87171' : '#bae6fd';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.ellipse(cx, gy, 8 + u * 28, 4 + u * 12, 0, 0, Math.PI * 2);
@@ -3236,6 +3322,7 @@ window.Sim = window.Sim || {};
       drawDeathMarkers,
       drawChroniclePings,
       drawActivePlaceableAnims,
+      drawSpecialGuestOverlays,
       drawMarketDay,
       drawTomatoThrows,
       drawScorchMarks,

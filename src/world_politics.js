@@ -1473,9 +1473,13 @@ window.Sim = window.Sim || {};
       const keepR = (!sess.fullTermDue && curR) ? curR.id : 0;
       const keepW = (!sess.fullTermDue && curW && curW.id !== keepR) ? curW.id : 0;
       const keepS = (!sess.fullTermDue && curS && curS.id !== keepR && curS.id !== keepW) ? curS.id : 0;
-      const nextReeveId = keepR || topId(reeveVotes, keepW, keepS);
-      const nextWardenId = keepW || topId(wardenVotes, nextReeveId, keepS);
-      const nextStewardId = keepS || topId(stewardVotes, nextReeveId, nextWardenId);
+      const jorge = (Sim.SpecialAbilities && Sim.SpecialAbilities.findActiveJorgeBathless)
+        ? Sim.SpecialAbilities.findActiveJorgeBathless(this, roster)
+        : null;
+      const forceJorge = Boolean(jorge && this.isCouncilOfficialEligible(jorge));
+      const nextReeveId = forceJorge ? jorge.id : (keepR || topId(reeveVotes, keepW, keepS));
+      const nextWardenId = (keepW && keepW !== nextReeveId) ? keepW : topId(wardenVotes, nextReeveId, keepS);
+      const nextStewardId = (keepS && keepS !== nextReeveId && keepS !== nextWardenId) ? keepS : topId(stewardVotes, nextReeveId, nextWardenId);
       const nextReeve = nextReeveId > 0 ? roster[nextReeveId - 1] : null;
       const nextWarden = nextWardenId > 0 ? roster[nextWardenId - 1] : null;
       const nextSteward = nextStewardId > 0 ? roster[nextStewardId - 1] : null;
@@ -1734,7 +1738,15 @@ window.Sim = window.Sim || {};
     let nextWarden = curWarden;
     let nextSteward = curSteward;
 
-    if (fullTermDue) {
+    const jorge = (Sim.SpecialAbilities && Sim.SpecialAbilities.findActiveJorgeBathless)
+      ? Sim.SpecialAbilities.findActiveJorgeBathless(this, roster)
+      : null;
+    const forceJorge = Boolean(jorge && this.isCouncilOfficialEligible(jorge));
+    if (forceJorge) {
+      nextReeve = jorge;
+      if (nextWarden && nextWarden.id === jorge.id) nextWarden = pickWinner('warden', jorge.id, nextSteward ? nextSteward.id : 0);
+      if (nextSteward && nextSteward.id === jorge.id) nextSteward = pickWinner('steward', jorge.id, nextWarden ? nextWarden.id : 0);
+    } else if (fullTermDue) {
       nextReeve = pickWinner('reeve', 0, 0);
       nextWarden = pickWinner('warden', nextReeve ? nextReeve.id : 0, 0);
       nextSteward = pickWinner('steward', nextReeve ? nextReeve.id : 0, nextWarden ? nextWarden.id : 0);

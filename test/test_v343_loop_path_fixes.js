@@ -250,6 +250,70 @@ function main() {
     console.log('[PASS] Check 6: Mead Hall walkable seat/vat spots & Peacemaker threshold raised to 5');
   }
 
+  // Check 7: Fire-bucket haul diagonal riverbank fill, no-fire abort & 150-tick stall abort
+  {
+    const world = new Sim.World();
+    const ub = world.unlockedBounds;
+    const cx = Math.floor((ub.minX + ub.maxX) / 2);
+    const cy = Math.floor((ub.minY + ub.maxY) / 2);
+    clearArea(world, T, cx - 22, cy - 10, cx + 22, cy + 10, true);
+    world.tickCount = 2000;
+
+    // 7a: Watchman diagonally adjacent to water fills bucket instead of deadlocking (Manhattan=2, Chebyshev=1)
+    world.setTile(cx + 2, cy, T.WATER);
+    world.setTile(cx + 12, cy, T.WOOD_WALL);
+    world.grid[cy][cx + 12].onFire = true;
+    world.grid[cy][cx + 12].temp = 200;
+    world.activeBlazes = [{ originX: cx + 12, originY: cy, lastX: cx + 12, lastY: cy }];
+    world._townWells = [];
+
+    const wm = new Sim.NPC(1, 'Wystan', cx + 1, cy + 1, { ageDays: 30, isCommonfolk: false });
+    wm.calling = 'Watchman';
+    wm.hasQuenchFlask = 0;
+    wm.hasWaterBucket = 0;
+    wm.findNearestReachableTile = (w, tileType) => (tileType === T.WATER ? { x: cx + 2, y: cy } : null);
+
+    const filled = wm.tryDouseNearbyFire(world, [wm], null);
+    assert.strictEqual(filled, true, 'Watchman diagonally adjacent to water should fill bucket');
+    assert.strictEqual(wm.hasWaterBucket, 1, 'hasWaterBucket must become 1 on diagonal adjacency');
+    assert.strictEqual(wm.action, 'Filling fire bucket at river');
+
+    // 7b: Active bucket haul aborts cleanly when no active blaze exists
+    wm.action = 'Hauling bucket to river for fire';
+    world.activeBlazes = [];
+    const noFireRes = wm.tryDouseNearbyFire(world, [wm], null);
+    assert.strictEqual(noFireRes, false);
+    assert.strictEqual(wm.hasWaterBucket, 0, 'Bucket haul must reset hasWaterBucket when no active fire exists');
+    assert.strictEqual(wm.action, '', 'Bucket haul action must clear when no active fire exists');
+
+    // 7c: Stationary stall for >= 150 ticks aborts bucket haul and sets 180t cooldown
+    world.activeBlazes = [{ originX: cx + 12, originY: cy, lastX: cx + 12, lastY: cy }];
+    wm.x = cx;
+    wm.y = cy;
+    wm.hasWaterBucket = 0;
+    wm._bucketHaulCooldownUntil = 0;
+    wm.findNearestReachableTile = (w, tileType) => (tileType === T.WATER ? { x: cx + 20, y: cy } : null);
+    wm.moveToward = () => true;
+
+    let res = false;
+    for (let t = 2000; t <= 2140; t += 10) {
+      world.tickCount = t;
+      res = wm.tryDouseNearbyFire(world, [wm], null);
+      assert.strictEqual(res, true, `Should still be attempting bucket haul at t=${t}`);
+    }
+    world.tickCount = 2150;
+    res = wm.tryDouseNearbyFire(world, [wm], null);
+    assert.strictEqual(res, false, 'Bucket haul must abort after 150-tick stationary stall');
+    assert.strictEqual(wm.hasWaterBucket, 0, 'hasWaterBucket must be 0 after stall abort');
+    assert.strictEqual(wm.action, '', 'Bucket haul action must clear after stall abort');
+    assert.strictEqual(wm._bucketHaulCooldownUntil, 2330, 'Expected 180t bucket-haul cooldown (2150+180)');
+
+    world.tickCount = 2160;
+    const cdRes = wm.tryDouseNearbyFire(world, [wm], null);
+    assert.strictEqual(cdRes, false, 'Bucket haul must remain skipped during cooldown');
+    console.log('[PASS] Check 7: Fire-bucket diagonal fill, no-fire abort & 150t stall abort verified');
+  }
+
   console.log('ALL v3.4.3 LOOP & PATH CHECKS PASSED');
 }
 

@@ -1592,10 +1592,19 @@ window.Sim = window.Sim || {};
     return this._estateResCache[estateId] || null;
   },
 
-  getEstateAdultCap(estateId) {
+  getEstateAdultCap(estateId, npcs = null) {
     const est = this.getEstateById(estateId);
     if (est && est.isBoardingHall) {
       return (Sim.CONFIG && Sim.CONFIG.BOARDING_HALL_CAPACITY) || 16;
+    }
+    const roster = npcs || this._npcsRef;
+    if (roster) {
+      for (let i = 0; i < roster.length; i++) {
+        const o = roster[i];
+        if (o && o.alive && o.isSpecialGuest && !o.isExiled && o.homeRoomId > 0 && this.getEstateIdForRoom(o.homeRoomId) === estateId) {
+          return 1;
+        }
+      }
     }
     const roomCount = est ? Math.max(1, est.roomCount || 1) : 1;
     return roomCount * 2;

@@ -1136,13 +1136,16 @@
     }
   }
 
-  function playDecreeSfx(name) {
+  function playDecreeSfx(name, opts = null) {
     const key = DECREE_SFX_ALIASES[name];
     if (!key || muted || ambVol <= 0 || !unlocked) return false;
     const pool = assets.decreeSfx[key];
     if (!pool || pool.broken) return false;
     const vol = Math.min(1, quadGain(ambVol) * 0.90);
     if (vol <= 0) return false;
+    const rate = (opts && typeof opts.playbackRate === 'number' && Number.isFinite(opts.playbackRate) && opts.playbackRate > 0)
+      ? opts.playbackRate
+      : 1.0;
 
     // Path A: Web Audio one-shot buffer source (overlap-safe for rapid back-to-back clicks)
     if (pool.buffer && audioCtx && typeof audioCtx.createBufferSource === 'function') {
@@ -1151,6 +1154,9 @@
         const srcNode = audioCtx.createBufferSource();
         srcNode.buffer = pool.buffer;
         srcNode.loop = false;
+        if (srcNode.playbackRate && typeof srcNode.playbackRate.value === 'number') {
+          srcNode.playbackRate.value = rate;
+        }
         const g = audioCtx.createGain();
         g.gain.value = vol;
         srcNode.connect(g);
@@ -1171,6 +1177,7 @@
     pool.cursor = (pool.cursor + 1) % pool.els.length;
     el.loop = false;
     el.volume = vol;
+    try { el.playbackRate = rate; } catch (_) { /* ignore */ }
     try { el.currentTime = 0; } catch (_) { /* ignore */ }
     safePlayEl(el);
     lastPlayedDecree = { key, src: pool.src, playCount: lastPlayedDecree.playCount + 1 };

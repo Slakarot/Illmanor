@@ -1616,9 +1616,18 @@
     }
 
     if (this.isLawfulDefenseKill(victim)) {
+      if (victim.isSpecialGuest && !victim.isCondemned && !victim.wasCondemned &&
+          Sim.SpecialAbilities && Sim.SpecialAbilities.interceptLethalAttack(world, this, victim, motiveLabel || 'combat', npcs, log)) {
+        return;
+      }
       const vicLabel = victim.isExiled ? `${victim.name} (Outcast)` : victim.name;
       const myLabel = this.isExiled ? `${this.name} (Outcast)` : this.name;
       victim.die(`${vicLabel} was slain in combat by ${myLabel} wielding ${toolDef.name}!`, log, world, 'combat');
+      return;
+    }
+
+    if (victim.isSpecialGuest && !victim.isCondemned && !victim.wasCondemned &&
+        Sim.SpecialAbilities && Sim.SpecialAbilities.interceptLethalAttack(world, this, victim, motiveLabel || 'skirmish', npcs, log)) {
       return;
     }
 
@@ -1651,6 +1660,10 @@
       const sInfo = this.getCrimeSightRanges(world, mx, my, w);
       const sight = sInfo.eyeSight + 1; // Open street brawl shouts carry +1 tile further than stealth ambushes
       if (wd <= sight) {
+        // v3.5.0: Theodore Mundy witnesses are 50% less likely to report him
+        if (this.specialGuestId === 'theodore_mundy' && Math.random() < 0.50) {
+          continue;
+        }
         witnessCount++;
         if (!firstWitness) firstWitness = w;
         w.adjustTrust(this.id, -0.98);
@@ -2525,7 +2538,11 @@
         ? Sim.CONFIG.TOOLS.none
         : (Sim.CONFIG.TOOLS[this.tool] || Sim.CONFIG.TOOLS.none);
       const armorDef = (Sim.CONFIG.ARMOR && Sim.CONFIG.ARMOR[enemy.armor]) || { dmgMult: 1.0 };
-      let dmg = Math.round(toolDef.dmg * (this.hasTrait('brawler') ? 1.25 : 1.0));
+      const baseToolDmg = (this.specialGuestId === 'charles_ironsr' && toolDef.dmg < 29) ? 29 : toolDef.dmg;
+      let dmg = Math.round(baseToolDmg * (this.hasTrait('brawler') ? 1.25 : 1.0));
+      if (Sim.SpecialAbilities && Sim.SpecialAbilities.getCombatDamageMult) {
+        dmg = Math.round(dmg * Sim.SpecialAbilities.getCombatDamageMult(this, enemy, inTavernBrawl));
+      }
       if (!inTavernBrawl) {
         dmg = Math.max(2, Math.round(dmg * (enemy.armorSabotaged ? 0.96 : (armorDef.dmgMult || 1.0))));
         // v1.7.0 Sabotaged Blacksmith gear shatter forensics!
@@ -2637,7 +2654,29 @@
       }
 
       if (dmg > 0) {
-        enemy.hp -= dmg;
+        // v3.5.0: Mick Taisin first-hit Knockout Punch & Monsieur G Lightning Prosthetic stun & Thundershock Pet defense
+        if (this.specialGuestId === 'mick_taisin' && !this._mickKoUsedOnId && Math.random() < 0.65) {
+          this._mickKoUsedOnId = enemy.id;
+          enemy.yieldTimer = 110;
+          enemy.stunTimer = Math.max(enemy.stunTimer || 0, 18);
+          if (enemy.startExileRetreat) enemy.startExileRetreat(world, this);
+          if (this.say) this.say('KNOCKOUT!', 'danger', true);
+          this.combatTargetId = 0;
+          this.isNonLethalBrawl = false;
+          return true;
+        }
+        if (this.tool === 'lightning_prosthetic' && !inTavernBrawl) {
+          enemy.stunTimer = Math.max(enemy.stunTimer || 0, 16);
+        }
+        if (Sim.Pets && Sim.Pets.triggerThundershockDefense) {
+          Sim.Pets.triggerThundershockDefense(world, enemy, this);
+        }
+        // v3.5.0: Charles Ironsr cannot be knocked out in a 1v1 tavern fight
+        if (inTavernBrawl && enemy.specialGuestId === 'charles_ironsr') {
+          enemy.hp = Math.max(25, enemy.hp - Math.round(dmg * 0.5));
+        } else {
+          enemy.hp -= dmg;
+        }
         enemy.lastDamageSource = 'combat';
         enemy.hitFlash = 14;
         if (enemy.adjustPsyche) enemy.adjustPsyche(-3.5, (this.isExiled || this.isCondemned || this.caughtTheftTimer > 0) ? 'duty' : 'general');
@@ -2853,6 +2892,33 @@
     if (this.isOffMapOrOut(world) || !target || target.isOffMapOrOut(world) || target.isImprisoned || !world.inBounds(target.x, target.y)) {
       return false;
     }
+    // v3.5.0: Special Guest targeting filters (Theodore Mundy -> female only; Morgan Deckstur -> confirmed criminals only)
+    if (this.specialGuestId === 'theodore_mundy' && !target.isFemale) {
+      this._stalkingMurderActive = false;
+      return false;
+    }
+    if (this.specialGuestId === 'morgan_deckstur') {
+      const isConfirmedCrim = Boolean((target.serialKillCount || 0) > 0 || target.societyType === 'syndicate' || target.convictedCriminal || target.isCondemned);
+      if (!isConfirmedCrim) {
+        this._stalkingMurderActive = false;
+        return false;
+      }
+    }
+    // v3.5.0: Pete Driver Danger Sense (dodges first ambush per day)
+    if (target.specialGuestId === 'pete_driver' && target._dangerSenseDodgedDay !== world.day) {
+      target._dangerSenseDodgedDay = world.day;
+      if (target.say) target.say('Danger sense tingling!', 'warn', true);
+      this._stalkingMurderActive = false;
+      this.murderCooldown = 480;
+      return false;
+    }
+    // v3.5.0: Global Special Guest murder immunity ("The Anvil Kills All")
+    if (target.isSpecialGuest && !target.isCondemned && !target.wasCondemned &&
+        Sim.SpecialAbilities && Sim.SpecialAbilities.interceptLethalAttack(world, this, target, motive || 'ambush', npcs, log)) {
+      this._stalkingMurderActive = false;
+      this.murderCooldown = 900;
+      return true;
+    }
     const curPsyche = this.psyche !== undefined ? this.psyche : 80;
     const isCoverOfDarkNow = world.hour >= 19.5 || world.hour < 5.8 || world.weather === 'Snow' || world.weather === 'Rain';
     const strictWitnessClear = !snappedLowPsyche && curPsyche >= 25;
@@ -2921,6 +2987,9 @@
     const preTrust = +this.getTrust(target.id).toFixed(2);
 
     const murderHpBefore = Math.max(1, Math.round(target.hp || 100));
+    const isSilentFirst = Boolean(this.specialGuestId === 'gent_a_forth_vii' && !this._silentAssassinFirstUsed);
+    if (isSilentFirst) this._silentAssassinFirstUsed = true;
+    const isMorganClean = Boolean(this.specialGuestId === 'morgan_deckstur');
     const hom = this.registerUnlawfulHomicideScene(world, npcs, target, {
       subtype: 'secret_murder',
       motive,
@@ -2929,10 +2998,16 @@
       snappedLowPsyche,
       occultSigil: Boolean(extraOpts && extraOpts.occultSigil),
       societyId: (extraOpts && extraOpts.societyId) || 0,
-      bloodiedTicks: 420,
+      bloodless: isSilentFirst,
+      bloodiedTicks: (isSilentFirst || isMorganClean) ? 0 : 420,
       log
     });
     const { cs, mx, my, activateScene } = hom;
+    if (isSilentFirst && cs) {
+      cs.scrubbed = true;
+      cs.bloodLevel = 0;
+      this.bloodiedTimer = 0;
+    }
     let murderVigId = 0;
     if (Sim.DVR && Sim.DVR.recordVignette) {
       const mv = Sim.DVR.recordVignette(world, {
@@ -2983,6 +3058,10 @@
       const sight = sInfo.eyeSight;
       const periphRadius = sInfo.periphSight;
       if (wd <= sight) {
+        // v3.5.0: Theodore Mundy witnesses are 50% less likely to report him
+        if (this.specialGuestId === 'theodore_mundy' && Math.random() < 0.50) {
+          continue;
+        }
         witnessCount++;
         activateScene(w);
         world.recordCaseAnchor(cs.id, this.id, 'eyewitness');
@@ -3036,6 +3115,14 @@
     if (Sim.Audio && Sim.Audio.playStinger) Sim.Audio.playStinger('slash');
 
     target.dieMurdered(world);
+    // v3.5.0: Persistent Codex Meta-Unlock — Necromancer (Bloodthirsty Gravetender commits 3+ uncaught murders in one run)
+    if (witnessCount === 0 && this.calling === 'Gravetender' && this.hasTrait && this.hasTrait('bloodthirsty') &&
+        !this.convictedCriminal && !this.isImprisoned && !this.isCondemned) {
+      this._uncaughtGravetenderMurders = (this._uncaughtGravetenderMurders || 0) + 1;
+      if (this._uncaughtGravetenderMurders >= 3 && Sim.Meta && Sim.Meta.unlockMeta) {
+        Sim.Meta.unlockMeta('necromancer', { world, log });
+      }
+    }
     if (world.recordSevereFeudEscalation) {
       const kEst = this.homeRoomId > 0 ? world.getEstateIdForRoom(this.homeRoomId) : 0;
       const vEst = target.homeRoomId > 0 ? world.getEstateIdForRoom(target.homeRoomId) : 0;
@@ -3383,10 +3470,14 @@
   checkCrimeSceneDiscovery(world, npcs, log) {
     if (!this._world) this._world = world;
     if (this.isOffMapOrOut(world)) return false;
+    if (Sim.SpecialAbilities && Sim.SpecialAbilities.tryUncoverHiddenCorpse &&
+        Sim.SpecialAbilities.tryUncoverHiddenCorpse(world, this, npcs, log)) {
+      return true;
+    }
     const discRad = (this.calling === 'Watchman' || this.hasTrait('inquisitor') || this.hasTrait('pathfinder')) ? 9 : 7;
     for (let i = 0; i < world.crimeScenes.length; i++) {
       const cs = world.crimeScenes[i];
-      if (cs.discovered || cs.killerId === this.id || (this.myMurderCases && this.myMurderCases[cs.id])) continue;
+      if (cs.hiddenByGuest || cs.discovered || cs.killerId === this.id || (this.myMurderCases && this.myMurderCases[cs.id])) continue;
       const d = Math.abs(cs.x - this.x) + Math.abs(cs.y - this.y);
       if (d <= discRad) {
         if (cs.bodyRemoved || (world.honoredNames && world.honoredNames[cs.victimName])) continue;
@@ -4041,11 +4132,27 @@
     }
     if (!targetStore) return false;
 
+    // v3.5.0: Intimidate pet & Pete Driver Danger Sense deterrence
+    const storeTile0 = world.grid[targetStore.y][targetStore.x];
+    const storeOwnerId = (storeTile0 && storeTile0.storage && storeTile0.storage.ownerId) || 0;
+    const storeOwner = storeOwnerId > 0 && npcs ? npcs[storeOwnerId - 1] : null;
+    if (storeOwner && (storeOwner.petId || 0) > 0 && Sim.Pets && Sim.Pets.isProtectedByIntimidate(world, storeOwner, npcs)) {
+      this._crimeDeferUntil = world.tickCount + 90;
+      return false;
+    }
+    if (storeOwner && storeOwner.specialGuestId === 'pete_driver' && storeOwner._dangerSenseDodgedDay !== world.day) {
+      storeOwner._dangerSenseDodgedDay = world.day;
+      if (storeOwner.say) storeOwner.say('Danger sense tingling!', 'warn', true);
+      this._crimeDeferUntil = world.tickCount + 120;
+      return false;
+    }
+
     // v1.2.1 + v3.1.0: Witness- & Watchman-aware thief caution (Inquisitor Watchmen deter at wider range!)
     const cautionRad = this.dna.caution > 0.68 ? 3 : 2;
     const pilferRisk = this.scanCrimeWitnessRisk(world, npcs, targetStore.x, targetStore.y, 0, cautionRad + 2, 7, _crimeRiskBuf);
+    const cooperBold = this.specialGuestId === 'cooper_sky' && pilferRisk.watchmen === 0 && Math.random() < 0.60;
     if (pilferRisk.watchmen > 0 ||
-        (pilferRisk.witnesses > 0 && (this.dna.caution > 0.30 || (world.hour >= 6 && world.hour < 19.5) || Math.random() < 0.80))) {
+        (!cooperBold && pilferRisk.witnesses > 0 && (this.dna.caution > 0.30 || (world.hour >= 6 && world.hour < 19.5) || Math.random() < 0.80))) {
       const deferTicks = pilferRisk.inquisitors > 0 ? 110 : (pilferRisk.watchmen > 0 ? 75 : 50);
       this._crimeDeferUntil = world.tickCount + deferTicks;
       this._specialCd = Math.max(this._specialCd || 0, Math.min(deferTicks, 90));
@@ -4135,8 +4242,15 @@
       if (log && this.isExiled) {
         log(`Outcast ${this.name}${pilferTag} snuck back into town and pilfered ${took} goods at (${targetStore.x},${targetStore.y})!`, 'crime', { pos: [targetStore.x, targetStore.y], npcId: this.id, vignetteId: thVigId });
       }
-      // Still check if a 6-tile homeowner spotted the theft!
-      this.alertWitnessesAndDefenders(world, npcs, st.ownerId || 0, targetStore.x, targetStore.y, true, log, thVigId);
+      // v3.5.0: Cooper Sky slips away unseen 60% of the time
+      const cooperSlipped = this.specialGuestId === 'cooper_sky' && Math.random() < 0.60;
+      if (cooperSlipped) {
+        this.combatTargetId = 0;
+        if (this.say) this.say('Gone with the wind...', 'thought', false);
+      } else {
+        // Still check if a 6-tile homeowner spotted the theft!
+        this.alertWitnessesAndDefenders(world, npcs, st.ownerId || 0, targetStore.x, targetStore.y, true, log, thVigId);
+      }
       this.moveCooldown = 3;
       return true;
     }
@@ -4310,6 +4424,23 @@
       world.igniteTile(spot.x, spot.y, 'arson', this, npcs, log);
     } else if (world.igniteArsonFire) {
       world.igniteArsonFire(this, spot.x, spot.y, npcs, log);
+    }
+    // v3.5.0: Lady Azul "Blue Flame" accelerates blaze intensity & spread
+    if (this.specialGuestId === 'lady_azul' && world.inBounds(spot.x, spot.y)) {
+      const bt = world.grid[spot.y][spot.x];
+      bt.temp = Math.max(bt.temp || 0, 520);
+      const dirsA = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (let ai = 0; ai < 4; ai++) {
+        const ax = spot.x + dirsA[ai][0];
+        const ay = spot.y + dirsA[ai][1];
+        if (!world.inBounds(ax, ay)) continue;
+        const at = world.grid[ay][ax];
+        if (at && !at.onFire && at.fuel > 0 && at.type !== T.WATER) {
+          at.onFire = true;
+          at.temp = Math.max(at.temp || 0, 420);
+          break;
+        }
+      }
     }
     if (((this.exposedDarkTraits && this.exposedDarkTraits.length > 0) || world.tickCount < (this._watchedByWatchmanUntil || 0)) &&
         world.activeCases && world.activeCases.length > 0) {
@@ -6171,6 +6302,12 @@
 
   completeFatalPoisonCollapse(world, npcs, log = null) {
     const emitLog = typeof log === 'function' ? log : (world.log || null);
+    if (this.isSpecialGuest && !this.isCondemned && !this.wasCondemned && Sim.SpecialAbilities) {
+      const killerNpc = (this.poisonerId > 0 && npcs) ? npcs[this.poisonerId - 1] : null;
+      if (Sim.SpecialAbilities.interceptLethalAttack(world, killerNpc, this, 'poisoning', npcs, emitLog)) {
+        return null;
+      }
+    }
     const killer = (this.poisonerId > 0 && npcs) ? npcs[this.poisonerId - 1] : null;
     const invoker = killer || this;
     const hom = invoker.registerUnlawfulHomicideScene(world, npcs, this, {
@@ -7382,6 +7519,7 @@
         }
       }
     }
+    if (this.isSpecialGuest && Sim.SpecialAbilities && Sim.SpecialAbilities.isCorpseTraumaImmune(this)) return false;
     const cs = world.getBloodiedCorpseInRoom(cur.roomId);
     if (!cs) return false;
     if (this.hasTrait('bloodthirsty') || this.hasTrait('cold_blooded')) return false;
@@ -7468,7 +7606,8 @@
     if (this.onCd(Sim.CD.SOCIETY, world.tickCount)) return false;
     const soc = world.getSocietyById ? world.getSocietyById(this.societyId) : null;
     if (!soc || !soc.active || soc.memberIds.length >= 6) return false;
-    if (this.societyRank !== 'leader' && Math.random() >= 0.35) return false;
+    const isCultCharisma = soc.type === 'cult' && (this.specialGuestId === 'james_jonah' || this.specialGuestId === 'chuck_mason');
+    if (!isCultCharisma && this.societyRank !== 'leader' && Math.random() >= 0.35) return false;
 
     let bestTarget = null;
     let bestScore = -1;
@@ -7507,6 +7646,7 @@
         if (o.isCommonfolk) sc += 10;
       }
       sc += Math.round((this.getTrust ? this.getTrust(o.id) : 0) * 10);
+      if (isCultCharisma) sc += 14;
       if (sc >= 10 && sc > bestScore) {
         bestScore = sc;
         bestTarget = o;
@@ -7514,7 +7654,7 @@
     }
     if (!bestTarget) return false;
     if (world.inductSocietyMember && world.inductSocietyMember(soc, bestTarget, this, npcs, log)) {
-      this.setCd(Sim.CD.SOCIETY, world.tickCount + 360);
+      this.setCd(Sim.CD.SOCIETY, world.tickCount + (isCultCharisma ? 180 : 360));
       if (!this.isCommonfolk) {
         this.say(soc.type === 'syndicate' ? 'Keep quiet and you share the take.' : 'Walk with us under the dark sky.', 'thought', false);
       }
@@ -7754,6 +7894,7 @@
           const oRenTier = (oEst && !Sim.isCivicEstate(oEst)) ? (oEst.renovationTier || 1) : 1;
           const isStdTarget = o.calling === 'Provisioner' || o.calling === 'Tavernkeep' || o.isCommonfolk;
           if (!isStdTarget && oRenTier < 2) continue;
+          if ((o.petId || 0) > 0 && Sim.Pets && Sim.Pets.isProtectedByIntimidate(world, o, npcs)) continue;
           const d = Math.abs(o.x - this.x) + Math.abs(o.y - this.y);
           if (d > (oRenTier >= 2 ? 7 : 5)) continue;
           const sc = (oRenTier >= 3 ? 30 : (oRenTier >= 2 ? 15 : 0)) - d;
@@ -7767,6 +7908,7 @@
           if (o.onCd(Sim.CD.EXTORTED, world.tickCount)) continue;
           if (o.societyId === soc.id || o.getStage() === 'Child') continue;
           if (o.calling !== 'Provisioner' && o.calling !== 'Tavernkeep' && !o.isCommonfolk) continue;
+          if ((o.petId || 0) > 0 && Sim.Pets && Sim.Pets.isProtectedByIntimidate(world, o, npcs)) continue;
           const d = Math.abs(o.x - this.x) + Math.abs(o.y - this.y);
           if (d <= 5) { victim = o; break; }
         }
@@ -8134,8 +8276,14 @@
 
     const d = Math.abs(this.x - soc.hqX) + Math.abs(this.y - soc.hqY);
     const holdingVigilLock = this._actLockDomain === 'cult_vigil' && world.tickCount < (this._actLockUntil || 0);
-    // v2.2.3: Deterministic per-cultist night-hash attendance roll (1-2 attendees on ordinary nights instead of entire cell)
-    if (d > 2 && !holdingVigilLock && Array.isArray(soc.memberIds) && soc.memberIds.length > 2) {
+    const ritualActiveOrReady = Boolean(
+      (soc.darkSmiteOmen && soc.darkSmiteOmen.active) ||
+      (Array.isArray(soc.memberIds) && soc.memberIds.length >= 4 &&
+       world.tickCount >= (world.darkSmiteCooldownUntil || 0) &&
+       world.tickCount >= (soc.darkSmiteRetryUntil || 0))
+    );
+    // v2.2.3: Deterministic per-cultist night-hash attendance roll (full quorum when Dark Smite is ready/active)
+    if (d > 2 && !holdingVigilLock && !ritualActiveOrReady && Array.isArray(soc.memberIds) && soc.memberIds.length > 2) {
       const daySeed = (world.day | 0) * 2654435761;
       const socSeed = (soc.id | 0) * 3266489917;
       const myHash = ((daySeed ^ ((this.id | 0) * 2246822519) ^ socSeed) >>> 0);
@@ -8163,10 +8311,19 @@
         return true;
       }
       if (this.moveToward(world, soc.hqX, soc.hqY)) {
-        this.action = `Slipping to shrine vigil (${soc.name})`;
+        this.action = (soc.darkSmiteOmen && soc.darkSmiteOmen.active)
+          ? `Rushing to Dark Judgment (${soc.name})`
+          : `Slipping to shrine vigil (${soc.name})`;
         return true;
       }
       return false;
+    }
+
+    if (soc.darkSmiteOmen && soc.darkSmiteOmen.active && d <= 3) {
+      this.action = `Chanting Dark Judgment (${soc.name})`;
+      this._didStationaryWork = true;
+      this.moveCooldown = 4;
+      return true;
     }
 
     // At the Occult Shrine
@@ -8293,6 +8450,14 @@
       }
     }
     if (flipTarget) {
+      // v3.5.0: James Jonah cult charisma halves informant-flip probability
+      if (soc.type === 'cult' && (world._activeGuestCount || 0) > 0 && Sim.SpecialAbilities) {
+        const jj = Sim.SpecialAbilities.getActiveGuest(world, 'james_jonah', npcs);
+        if (jj && jj.societyId === soc.id && Math.random() < 0.50) {
+          this.setCd(Sim.CD.SOCIETY, world.tickCount + 120);
+          return false;
+        }
+      }
       const useLedger = Boolean(flipTarget.isImprisoned && hasCaseLedger && caseLedgerPos);
       const tx = useLedger ? caseLedgerPos.x : flipTarget.x;
       const ty = useLedger ? caseLedgerPos.y : flipTarget.y;

@@ -81,6 +81,7 @@
   ]);
   Object.assign(Sim.NPC.prototype, {
   isMarriageEligible() {
+    if (this.isSpecialGuest || this.isUndead) return false;
     return this.getStage() === 'Adult' &&
            this.ageDays >= (Sim.CONFIG.AGE_MARRIAGE || 14) &&
            !this.isCondemned;
@@ -1150,7 +1151,11 @@
 
     this._courtingUntil = 0;
     this._courtTargetId = 0;
-    const swayMult = this.hasTrait('silver_tongued') ? 2.0 : 1.0;
+    let swayMult = this.hasTrait('silver_tongued') ? 2.0 : 1.0;
+    if ((world._activeGuestCount || 0) > 0 && Sim.SpecialAbilities) {
+      const sivle = Sim.SpecialAbilities.getActiveGuest(world, 'sivle_peselry', npcs);
+      if (sivle && Math.abs(sivle.x - this.x) + Math.abs(sivle.y - this.y) <= 8) swayMult *= 2.0;
+    }
     this.action = `Courting ${bestMatch.name}`;
     this._didStationaryWork = true;
     this.adjustTrust(bestMatch.id, 0.16 * swayMult);
@@ -2372,6 +2377,17 @@
         }
       }
 
+      // v3.5.0: Friendly Pet Spars in Plaza / Mead Hall & Veruses Panes abrasive trust drift
+      if ((this.petId || 0) > 0 && (other.petId || 0) > 0 && Sim.Pets &&
+          ((world.isInsideTavern && world.isInsideTavern(this.x, this.y)) ||
+           (world.townMootPoint && Math.abs(this.x - world.townMootPoint.x) + Math.abs(this.y - world.townMootPoint.y) <= 10))) {
+        if (Sim.Pets.tryFriendlyPetSpar(this, other, world, world.log)) return true;
+      }
+      if ((this.specialGuestId === 'veruses_panes' || other.specialGuestId === 'veruses_panes') && this.adjustTrust) {
+        this.adjustTrust(other.id, -0.03);
+        if (other.adjustTrust) other.adjustTrust(this.id, -0.03);
+      }
+
       // 3. Partner warmth
       if (this.partnerId === other.id) {
         this.say(`Good life we built here, ${other.name}.`, 'social', true, 'Shared a quiet moment with partner.');
@@ -2541,7 +2557,8 @@
          (world._storyFirepits && world._storyFirepits.length > 0) ||
          (world._sparringDummies && world._sparringDummies.length > 0) ||
          (world._quoitsPits && world._quoitsPits.length > 0) ||
-         (world._maypoles && world._maypoles.length > 0)) &&
+         (world._maypoles && world._maypoles.length > 0) ||
+         (world.unlockedBowlingProp && world.playerProps && world.playerProps.length > 0)) &&
         !this.isExiled && !this.isImprisoned && !this.inPillory && !this.isCondemned &&
         this.inArenaBoutId === 0 && !this.hasActiveWorkErrand(world) &&
         this.hunger >= 40 && this.warmth >= 38 && !this.warmingUpIndoors &&
@@ -2710,6 +2727,14 @@
           return true;
         }
       }
+    }
+
+    // v3.5.0: Autonomous wildlife taming (enabled village-wide while Cash Etchem lives in valley)
+    if ((world._activeGuestCount || 0) > 0 && !this.isExiled && !this.isImprisoned &&
+        this.getStage() !== 'Child' && !this.hasActiveWorkErrand(world) &&
+        this.hunger >= 45 && this.warmth >= 45 &&
+        Sim.Pets && Sim.Pets.tryTameNearbyWildlife(this, world, npcs, log)) {
+      return true;
     }
 
     // 7. Gentle peaceful leisure stroll around home or town square (only when idle & outside 40-tick outdoor dwell commitment!)
@@ -4088,7 +4113,12 @@
       this.action = 'Drinking mead at the Tavern';
       this._didStationaryWork = true;
       if (this.thoughtCooldown <= 0 && Math.random() < 0.45) {
-        this.say(Sim.pickBark(SOCIAL_BARKS_TAVERN_DRINK, this, world, 31), 'social', false);
+        if ((world.tavernLemonade || 0) > 0 && this.specialGuestId !== 'cub_stoves' && Math.random() < 0.30) {
+          world.tavernLemonade = Math.max(0, world.tavernLemonade - 1);
+          this.say('Wait... why is this mead yellow and tangy?!', 'thought', false);
+        } else {
+          this.say(Sim.pickBark(SOCIAL_BARKS_TAVERN_DRINK, this, world, 31), 'social', false);
+        }
       }
       this.moveCooldown = 6;
       return true;
@@ -5356,6 +5386,10 @@
       this.facingX = Math.sign(prop.x0 - this.x);
       this.facingY = Math.sign(prop.y0 - this.y);
       this.action = 'Dancing round the Maypole';
+    } else if (mode === 'bowling') {
+      this.facingX = Math.sign(prop.x0 - this.x);
+      this.facingY = Math.sign(prop.y0 - this.y);
+      this.action = 'Bowling a frame at the lane';
     } else if (mode === 'bard') {
       this.facingX = 0; this.facingY = 1;
       this.action = 'Performing on Bard Stage';
@@ -5435,6 +5469,10 @@
       this.action = 'Sparring with training dummy';
     } else if (mode === 'maypole') {
       this.action = 'Dancing round the Maypole';
+    } else if (mode === 'bowling') {
+      this.facingX = Math.sign(prop.x0 - this.x);
+      this.facingY = Math.sign(prop.y0 - this.y);
+      this.action = 'Bowling a frame at the lane';
     } else if (mode === 'bard') {
       this.facingX = 0; this.facingY = 1;
       this.action = 'Performing on Bard Stage';
@@ -5463,7 +5501,7 @@
       this._entRewardGranted = true;
       const bonus = mode === 'bard_listen'
         ? 14
-        : (mode === 'bard' || mode === 'maypole'
+        : (mode === 'bard' || mode === 'maypole' || mode === 'bowling'
           ? 16
           : (mode === 'firepit'
             ? 15
@@ -5672,7 +5710,7 @@
     }
 
     if (kind === 'dice' || kind === 'hnefatafl' || kind === 'quoits' ||
-        kind === 'firepit' || kind === 'sparring' || kind === 'maypole') {
+        kind === 'firepit' || kind === 'sparring' || kind === 'maypole' || kind === 'bowling') {
       let spotX = -1;
       let spotY = -1;
       let bestSD = 999;
@@ -5706,7 +5744,8 @@
           : (kind === 'firepit' ? 'Heading to Storyteller Firepit'
             : (kind === 'sparring' ? 'Heading to Sparring Dummy'
               : (kind === 'quoits' ? 'Heading to Quoits Pit'
-                : (kind === 'maypole' ? 'Heading to Maypole' : 'Heading to dice table'))));
+                : (kind === 'maypole' ? 'Heading to Maypole'
+                  : (kind === 'bowling' ? 'Heading to Bowling Lane' : 'Heading to dice table')))));
         return true;
       }
       clearWalk();
@@ -5839,7 +5878,7 @@
       const pk = p.kind;
       if (pk !== 'bard_stage' && pk !== 'dice_table' && pk !== 'archery_butt' &&
           pk !== 'hnefatafl_table' && pk !== 'story_firepit' && pk !== 'sparring_dummy' &&
-          pk !== 'quoits_pit' && pk !== 'maypole') continue;
+          pk !== 'quoits_pit' && pk !== 'maypole' && pk !== 'bowling_lane') continue;
       if (tavernOnly && !(world.isInsideTavern && world.isInsideTavern(p.x0, p.y0))) continue;
       if (!this.canUseEntertainmentPropNow(world, p)) continue;
       const pcx = p.cx !== undefined ? p.cx : p.x0;
@@ -5885,6 +5924,7 @@
       else if (p.kind === 'sparring_dummy') kind = 'sparring';
       else if (p.kind === 'quoits_pit') kind = 'quoits';
       else if (p.kind === 'maypole') kind = 'maypole';
+      else if (p.kind === 'bowling_lane') kind = 'bowling';
       else continue;
 
       const pcx = p.cx !== undefined ? p.cx : p.x0;
@@ -5894,7 +5934,7 @@
       let hasPerformer = false;
       let hasGameActive = false;
       const isTwoPlayerBoard = kind === 'dice' || kind === 'hnefatafl' || kind === 'quoits';
-      if (isTwoPlayerBoard || kind === 'firepit' || kind === 'sparring' || kind === 'maypole') {
+      if (isTwoPlayerBoard || kind === 'firepit' || kind === 'sparring' || kind === 'maypole' || kind === 'bowling') {
         if (kind === 'sparring' && this.hasTrait('pacifist')) continue;
         let openSeat = false;
         for (let sd = 0; sd < 4; sd++) {
@@ -5968,7 +6008,7 @@
         }
       }
 
-      let score = p.funAura || (kind === 'maypole' ? 14 : (kind === 'bard' ? 12 : (kind === 'firepit' ? 11 : (kind === 'hnefatafl' ? 9 : (kind === 'dice' || kind === 'quoits' ? 8 : 6)))));
+      let score = p.funAura || (kind === 'bowling' ? 16 : (kind === 'maypole' ? 14 : (kind === 'bard' ? 12 : (kind === 'firepit' ? 11 : (kind === 'hnefatafl' ? 9 : (kind === 'dice' || kind === 'quoits' ? 8 : 6))))));
       score -= d * 0.45;
       if (d <= 1 && this._lastFunPropId !== p.id) score += 12;
       if (kind === 'bard' && hasPerformer) score += 12;
@@ -6024,6 +6064,9 @@
         if (isYouth) score += 10;
         if (isEntertainer) score += 14;
         if (world.season === 'Spring' || world.season === 'Summer') score += 5;
+      } else if (kind === 'bowling') {
+        if (this.specialGuestId === 'nicole_bellis') score += 16;
+        if (isBrawler || this.calling === 'Tavernkeep' || this.isCommonfolk) score += 8;
       } else {
         if (isPrimaryShooter) score += 12;
         else if (isArcheryKeen) score += 6;

@@ -23,6 +23,10 @@ const SURV_BARKS_CRATE = Object.freeze([
 Object.assign(Sim.NPC.prototype, {
   // Warm body heat + damp weather rots raw berries carried in pockets!
   stepPocketSpoilage(world, log) {
+    if (this.isSpecialGuest && Sim.SpecialAbilities && Sim.SpecialAbilities.isSpoilImmune(this)) {
+      this.pocketSpoilTimer = 0;
+      return;
+    }
     if (this.inventory.berries <= 0) {
       this.pocketSpoilTimer = 0;
       return;
@@ -3648,10 +3652,14 @@ Object.assign(Sim.NPC.prototype, {
     };
 
     // A. Healing Poultice (+40 HP when injured <= 65% HP)
+    const potencyMult = world.tickCount < (world._blueSkyPotencyUntil || 0)
+      ? 2.0
+      : (world.tickCount < (world._halfBloodPotencyUntil || 0) ? 1.5 : 1.0);
     if (this.hp <= maxH * 0.65 && !this.onCd(Sim.CD.POULTICE, world.tickCount)) {
       if ((this.inventory.poultice || 0) > 0) {
         this.inventory.poultice--;
-        this.hp = Math.min(maxH, this.hp + 40);
+        this.hp = Math.min(maxH, this.hp + 40 * potencyMult);
+        if (potencyMult >= 2.0) this.anxiousTimer = Math.max(this.anxiousTimer || 0, 40);
         this.setCd(Sim.CD.POULTICE, world.tickCount + 160);
         if (world.stats) world.stats.remediesUsed = (world.stats.remediesUsed || 0) + 1;
         this.recordAlchemyLedgerOutcome(world, 'livesMended');
@@ -3667,7 +3675,8 @@ Object.assign(Sim.NPC.prototype, {
     if ((this.psyche !== undefined ? this.psyche : 80) <= 32 && !this.onCd(Sim.CD.DRAUGHT, world.tickCount)) {
       if ((this.inventory.calmingDraught || 0) > 0) {
         this.inventory.calmingDraught--;
-        this.adjustPsyche(28, 'remedy');
+        this.adjustPsyche(28 * potencyMult, 'remedy');
+        if (potencyMult >= 2.0) this.anxiousTimer = Math.max(this.anxiousTimer || 0, 40);
         this.setCd(Sim.CD.DRAUGHT, world.tickCount + 360);
         if (world.stats) world.stats.remediesUsed = (world.stats.remediesUsed || 0) + 1;
         this.recordAlchemyLedgerOutcome(world, 'psychesStabilized');
@@ -3684,7 +3693,8 @@ Object.assign(Sim.NPC.prototype, {
         ((world.ambientTemp < 0 && curTile && !curTile.isIndoors) || (this.warmth < 52 && world.ambientTemp < 4))) {
       if ((this.inventory.frostTonic || 0) > 0) {
         this.inventory.frostTonic--;
-        this._frostwardUntil = world.tickCount + 600;
+        this._frostwardUntil = world.tickCount + Math.round(600 * potencyMult);
+        if (potencyMult >= 2.0) this.anxiousTimer = Math.max(this.anxiousTimer || 0, 40);
         this.warmth = Math.min(100, this.warmth + 14);
         if (world.stats) world.stats.remediesUsed = (world.stats.remediesUsed || 0) + 1;
         this.action = 'Drinking Frostward Tonic';
@@ -3808,11 +3818,23 @@ Object.assign(Sim.NPC.prototype, {
       if (targetType === T.BERRY_BUSH && tile.berries > 0) {
         tile.berries--;
         this.inventory.berries += Math.min(2, space);
+        if ((this.petId || 0) > 0 && world.pets && this.freeCarrySpace() > 0 && Sim.Pets) {
+          const pet = Sim.Pets.getPetForNpc(world, this);
+          if (pet && pet.trait === 'Absorb' && Math.abs(pet.x - this.x) + Math.abs(pet.y - this.y) <= 6 && Math.random() < 0.35) {
+            this.inventory.berries = (this.inventory.berries || 0) + 1;
+          }
+        }
         this.moveCooldown = 3;
       } else if (targetType === T.HERB_PATCH && tile.type === T.HERB_PATCH && (tile.charges || 0) > 0) {
         tile.charges--;
         const gainedHerbs = Math.min(2, space);
         this.inventory.herbs = (this.inventory.herbs || 0) + gainedHerbs;
+        if ((this.petId || 0) > 0 && world.pets && this.freeCarrySpace() > 0 && Sim.Pets) {
+          const pet = Sim.Pets.getPetForNpc(world, this);
+          if (pet && pet.trait === 'Absorb' && Math.abs(pet.x - this.x) + Math.abs(pet.y - this.y) <= 6 && Math.random() < 0.35) {
+            this.inventory.herbs = (this.inventory.herbs || 0) + 1;
+          }
+        }
         if (this.freeCarrySpace() > 0) {
           const nsChance = this.geniusRole === 'Alchemist' ? 0.34 : 0.08;
           if (Math.random() < nsChance) {
@@ -3821,10 +3843,11 @@ Object.assign(Sim.NPC.prototype, {
         }
         this.moveCooldown = 3;
       } else if (targetType === T.TREE && tile.type === T.TREE) {
-        const woodGain = this.calling === 'Villager' ? 3 : 2;
+        const isRaul = this.specialGuestId === 'raul_bunion';
+        const woodGain = (this.calling === 'Villager' ? 3 : 2) * (isRaul ? 2 : 1);
         this.inventory.wood += Math.min(woodGain, space);
         world.setTile(pos.x, pos.y, T.GRASS);
-        this.moveCooldown = toolDef.chopCd;
+        this.moveCooldown = isRaul ? 1 : toolDef.chopCd;
       } else if (targetType === T.STONE_NODE && tile.type === T.STONE_NODE) {
         const stoneGain = (this.calling === 'Villager' || this.calling === 'Mason') ? 2 : 1;
         this.inventory.stone += Math.min(stoneGain, space);
@@ -3846,9 +3869,10 @@ Object.assign(Sim.NPC.prototype, {
           if (label && this.action === label) this.action = '';
           return false;
         }
-        this.inventory.hardwood = (this.inventory.hardwood || 0) + Math.min(2, space);
+        const isRaul = this.specialGuestId === 'raul_bunion';
+        this.inventory.hardwood = (this.inventory.hardwood || 0) + Math.min(isRaul ? 4 : 2, space);
         world.setTile(pos.x, pos.y, T.GRASS);
-        this.moveCooldown = 2;
+        this.moveCooldown = isRaul ? 1 : 2;
       } else if (targetType === T.GRANITE_NODE && tile.type === T.GRANITE_NODE) {
         if (!toolDef.canHarvestTier2) {
           if (this._errandDomain === 'harvest_haul') this.clearWorkErrand('harvest_haul');
@@ -3995,8 +4019,43 @@ Object.assign(Sim.NPC.prototype, {
 
   tryDouseNearbyFire(world, npcs = null, log = null) {
     if (!world || this.isExiled) return false;
+    const nowTick = world.tickCount || 0;
+    const clearBucketHaul = (setCooldown) => {
+      this.hasWaterBucket = 0;
+      this._bucketHaulStallStartTick = 0;
+      this._bucketHaulLastTick = 0;
+      this._bucketHaulLastX = -1;
+      this._bucketHaulLastY = -1;
+      if (this.action === 'Hauling bucket to river for fire' ||
+          this.action === 'Hauling bucket to Town Well for fire' ||
+          this.action === 'Rushing water bucket to fire!') {
+        this.action = '';
+      }
+      if (setCooldown) {
+        this._bucketHaulCooldownUntil = nowTick + 180;
+      }
+    };
+    const checkBucketHaulStall = () => {
+      const continuing = (nowTick - (this._bucketHaulLastTick || -999)) <= 20;
+      if (!continuing || this.x !== this._bucketHaulLastX || this.y !== this._bucketHaulLastY) {
+        this._bucketHaulLastX = this.x;
+        this._bucketHaulLastY = this.y;
+        this._bucketHaulStallStartTick = nowTick;
+      }
+      this._bucketHaulLastTick = nowTick;
+      if (nowTick - (this._bucketHaulStallStartTick || nowTick) >= 150) {
+        clearBucketHaul(true);
+        return true;
+      }
+      return false;
+    };
     if (!world.activeBlazes || world.activeBlazes.length === 0) {
-      if (this.hasWaterBucket) this.hasWaterBucket = 0;
+      if (this.hasWaterBucket ||
+          this.action === 'Hauling bucket to river for fire' ||
+          this.action === 'Hauling bucket to Town Well for fire' ||
+          this.action === 'Rushing water bucket to fire!') {
+        clearBucketHaul(false);
+      }
       return false;
     }
     const cur = world.grid[this.y] && world.grid[this.y][this.x];
@@ -4055,9 +4114,17 @@ Object.assign(Sim.NPC.prototype, {
     }
 
     // v2.8.2 Mode 2: Watchman low-tech bucket fallback (river water -> 1 tile at a time)
-    if (this.calling === 'Watchman' && this.hasQuenchFlask === 0 && world.douseTileWithBucket) {
+    if ((this.calling === 'Watchman' || this.specialGuestId === 'lark_dent') && this.hasQuenchFlask === 0 && world.douseTileWithBucket &&
+        nowTick >= (this._bucketHaulCooldownUntil || 0)) {
       const target = findNearestBurningTile(44);
-      if (target) {
+      if (!target) {
+        if (this.hasWaterBucket ||
+            this.action === 'Hauling bucket to river for fire' ||
+            this.action === 'Hauling bucket to Town Well for fire' ||
+            this.action === 'Rushing water bucket to fire!') {
+          clearBucketHaul(false);
+        }
+      } else {
         if (this.hasWaterBucket === 0) {
           if (world.getStoredQuenchFlaskCount && world.getStoredQuenchFlaskCount() > 0 &&
               this.tryPocketQuenchFlask && this.tryPocketQuenchFlask(world, npcs)) {
@@ -4074,14 +4141,19 @@ Object.assign(Sim.NPC.prototype, {
             usingWell = true;
           }
           if (water) {
-            const wd = Math.abs(water.x - this.x) + Math.abs(water.y - this.y);
+            const wd = Math.max(Math.abs(water.x - this.x), Math.abs(water.y - this.y));
             if (wd <= 1) {
               this.hasWaterBucket = 1;
+              this._bucketHaulStallStartTick = nowTick;
+              this._bucketHaulLastTick = nowTick;
+              this._bucketHaulLastX = this.x;
+              this._bucketHaulLastY = this.y;
               this.action = usingWell ? 'Filling fire bucket at Town Well' : 'Filling fire bucket at river';
               this._didStationaryWork = true;
               this.moveCooldown = 2;
               return true;
             }
+            if (checkBucketHaulStall()) return false;
             const wStand = this.findFireStandTileNear(world, water.x, water.y, 1);
             if (wStand && this.moveToward(world, wStand.x, wStand.y)) {
               this.action = usingWell ? 'Hauling bucket to Town Well for fire' : 'Hauling bucket to river for fire';
@@ -4093,11 +4165,16 @@ Object.assign(Sim.NPC.prototype, {
           if (chebD <= 2) {
             world.douseTileWithBucket(target.x, target.y, this, log);
             this.hasWaterBucket = 0;
+            this._bucketHaulStallStartTick = 0;
+            this._bucketHaulLastTick = 0;
+            this._bucketHaulLastX = -1;
+            this._bucketHaulLastY = -1;
             this.action = 'Dousing fire with water bucket!';
             this._didStationaryWork = true;
             this.moveCooldown = 4;
             return true;
           }
+          if (checkBucketHaulStall()) return false;
           const bStand = this.findFireStandTileNear(world, target.x, target.y, 2);
           if (bStand && this.moveToward(world, bStand.x, bStand.y)) {
             this.action = 'Rushing water bucket to fire!';
@@ -5350,7 +5427,10 @@ Object.assign(Sim.NPC.prototype, {
   tryHuntWildGame(world, npcs, log = null) {
     if (!world || !world.wildlife || this.isOffMapOrOut(world) || this.isImprisoned) return false;
     if (this.getStage() === 'Child' || this.hasTrait('pacifist') || this.geniusRole) return false;
-    const isPrimaryHunter = this.calling === 'Hunter';
+    const isPrimaryHunter = this.calling === 'Hunter' ||
+      this.specialGuestId === 'gerald_rivera' ||
+      this.specialGuestId === 'clay_tonne' ||
+      this.specialGuestId === 'elver_spud';
     const minHuntSpace = isPrimaryHunter ? 1 : 2;
     if (this.freeCarrySpace() < minHuntSpace) {
       this._huntTargetId = 0;
@@ -5430,7 +5510,16 @@ Object.assign(Sim.NPC.prototype, {
     const reachDist = (toolDef.rank || 0) >= 1 ? 2 : 1;
 
     if (chebD <= reachDist) {
-      const strikeDmg = 12 + (toolDef.dmg || 6) + (isPrimaryHunter ? 8 : 0) + (this.hasTrait('pathfinder') ? 6 : 0);
+      if (this.specialGuestId === 'elver_spud' && Math.random() < 0.22) {
+        target.fleeTicks = 40;
+        this.hp = Math.max(15, this.hp - 3);
+        if (this.say) this.say('Be vewy quiet—BLAM! Blast it!', 'warn', true);
+        this.action = 'Comical hunting misfire!';
+        this.moveCooldown = 4;
+        return true;
+      }
+      let strikeDmg = 12 + (toolDef.dmg || 6) + (isPrimaryHunter ? 8 : 0) + (this.hasTrait('pathfinder') ? 6 : 0);
+      if (this.specialGuestId === 'gerald_rivera' || this.specialGuestId === 'clay_tonne') strikeDmg *= 2;
       target.hp -= strikeDmg;
       if (target.kind === 'boar' && target.hp > 0 && (toolDef.rank || 0) === 0 && this.hp > 25) {
         this.hp = Math.max(15, this.hp - 3); // Tusk graze when hunting boar bare-handed
@@ -5457,7 +5546,7 @@ Object.assign(Sim.NPC.prototype, {
       target.bountyById = 0;
       this._huntTargetId = 0;
       this.clearActivityLock('wild_hunt');
-      this.setCd(Sim.CD.HUNT, world.tickCount + (isPrimaryHunter ? 65 : (this.calling === 'Provisioner' ? 110 : 170)));
+      this.setCd(Sim.CD.HUNT, world.tickCount + (this.specialGuestId === 'clay_tonne' ? 25 : (this.specialGuestId === 'elver_spud' ? 30 : (isPrimaryHunter ? 65 : (this.calling === 'Provisioner' ? 110 : 170)))));
       if (isPrimaryHunter && world.resolveHunterComplaintsForAnimal) {
         world.resolveHunterComplaintsForAnimal(killedId, this, npcs || this._npcs || world._npcsRef);
       }
@@ -5476,9 +5565,21 @@ Object.assign(Sim.NPC.prototype, {
       this._bloodlustSatedUntil = world.tickCount + 1400;
 
       let space = this.freeCarrySpace();
-      const baseMeat = isPrimaryHunter
+      let baseMeat = isPrimaryHunter
         ? (killedKind === 'boar' ? 3 : 2)
         : ((killedKind === 'boar' || (toolDef.rank || 0) >= 2 || this.hasTrait('pathfinder')) ? 2 : 1);
+      if (this.specialGuestId === 'clay_tonne') {
+        baseMeat *= 2;
+        if (npcs) {
+          for (let gi = 0; gi < npcs.length; gi++) {
+            const gn = npcs[gi];
+            if (gn && gn !== this && gn.alive && gn.calling === 'Grove Tender' &&
+                Math.abs(gn.x - killX) + Math.abs(gn.y - killY) <= 12 && gn.adjustTrust) {
+              gn.adjustTrust(this.id, -0.20);
+            }
+          }
+        }
+      }
       const meatGain = Math.min(space, baseMeat);
       this.inventory.rawMeat = (this.inventory.rawMeat || 0) + meatGain;
       space -= meatGain;

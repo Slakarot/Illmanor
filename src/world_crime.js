@@ -2143,7 +2143,9 @@ window.Sim = window.Sim || {};
         }
 
         if (voters === 0) continue;
-        const conf = Math.min(1.0, (sumTop / Math.max(2, Math.min(4, clanAdults))) * 0.82 + peak * 0.25);
+        let conf = Math.min(1.0, (sumTop / Math.max(2, Math.min(4, clanAdults))) * 0.82 + peak * 0.25);
+        // v3.5.0: Theodore Mundy charming alibi deflects non-forensic suspicion
+        if (s.specialGuestId === 'theodore_mundy' && !hasSleuthAnchor) conf *= 0.72;
 
         if ((hasSleuthAnchor && !displayHasSleuth) || (hasSleuthAnchor === displayHasSleuth && conf > displayConf)) {
           displayConf = Math.max(conf, peak * 0.85);
@@ -3957,6 +3959,185 @@ window.Sim = window.Sim || {};
     npc.societyExposed = false;
   },
 
+  stepCultDarkSmite(soc, npcs, log = null) {
+    if (!soc || !soc.active || soc.dismantled || soc.type !== 'cult') return false;
+    const roster = npcs || this._npcsRef || [];
+    const now = this.tickCount || 0;
+    const TICKS_PER_DAY = (Sim.CONFIG && Sim.CONFIG.TICKS_PER_DAY) || 840;
+    const emitLog = (typeof log === 'function') ? log : this.log;
+
+    const getFreeAttendeesNearHq = (rad) => {
+      const out = [];
+      for (let i = 0; i < soc.memberIds.length; i++) {
+        const m = roster[soc.memberIds[i] - 1];
+        if (!m || !m.alive || m.isOffMap || m.isExiled || m.isImprisoned || m.inPillory || m.detainedById > 0) continue;
+        if (now < (m.incapacitatedUntil || 0)) continue;
+        if ((Math.abs(m.x - soc.hqX) + Math.abs(m.y - soc.hqY)) <= rad) out.push(m);
+      }
+      return out;
+    };
+
+    const hasLawDisruptor = (rad) => {
+      for (let i = 0; i < roster.length; i++) {
+        const o = roster[i];
+        if (!o || !o.alive || o.isOffMap || o.isExiled || o.isImprisoned || o.isSleeping) continue;
+        if (o.societyId === soc.id) continue;
+        if (o.calling !== 'Watchman' && o.geniusRole !== 'Sleuth') continue;
+        if ((Math.abs(o.x - soc.hqX) + Math.abs(o.y - soc.hqY)) <= rad) return o;
+      }
+      return null;
+    };
+
+    // Active Omen Countdown
+    const omen = soc.darkSmiteOmen;
+    if (omen && omen.active) {
+      const target = omen.targetId > 0 ? roster[omen.targetId - 1] : null;
+      if (!target || !target.alive || target.isOffMap) {
+        soc.darkSmiteOmen = null;
+        if (emitLog) emitLog(`DARK OMEN FADED: ${soc.name}'s intended target vanished before the ritual finished.`, 'crime', { pos: [soc.hqX, soc.hqY] });
+        return false;
+      }
+      const leader = soc.leaderId > 0 ? roster[soc.leaderId - 1] : null;
+      const leaderFree = Boolean(leader && leader.alive && !leader.isOffMap && !leader.isExiled && !leader.isImprisoned && !leader.inPillory && !(leader.detainedById > 0) && now >= (leader.incapacitatedUntil || 0));
+      const disruptor = hasLawDisruptor(5);
+      const attendees = getFreeAttendeesNearHq(5);
+      if (!leaderFree || disruptor || attendees.length < 3) {
+        soc.darkSmiteOmen = null;
+        soc.darkSmiteRetryUntil = now + 3 * TICKS_PER_DAY;
+        for (let ai = 0; ai < attendees.length; ai++) {
+          const att = attendees[ai];
+          if (att && att.startExileRetreat) att.startExileRetreat(this, disruptor || att);
+          else if (att) att.fleeTarget = { x: soc.hqX, y: soc.hqY, ticks: 24 };
+        }
+        if (emitLog) {
+          emitLog(`DARK RITUAL FIZZLED! ${soc.name}'s Dark Judgment against ${target.name} was disrupted${disruptor ? ` by ${disruptor.name}` : ''} (3d retry cooldown).`, 'crime', { pos: [soc.hqX, soc.hqY] });
+        }
+        if (Sim.Logger) {
+          Sim.Logger.record('SOCIETY', `Dark Smite fizzled for "${soc.name}"`, {
+            subtype: 'dark_smite_fizzled', societyId: soc.id, leaderFree, disruptedBy: disruptor ? disruptor.name : '', attendeeCount: attendees.length
+          }, this);
+        }
+        return false;
+      }
+
+      if (now < omen.executeTick) {
+        return true;
+      }
+
+      // Execute Dark Smite!
+      soc.darkSmiteOmen = null;
+      this.darkSmiteCooldownUntil = now + (15 + Math.floor(Math.random() * 6)) * TICKS_PER_DAY;
+      const tx = target.x | 0;
+      const ty = target.y | 0;
+      if (this.smiteStrikes && this.smiteStrikes.length > 0) {
+        const sh = (this._smiteStrikeHead | 0) % this.smiteStrikes.length;
+        const slot = this.smiteStrikes[sh];
+        this._smiteStrikeHead = (sh + 1) % this.smiteStrikes.length;
+        slot.active = true;
+        slot.x = tx;
+        slot.y = ty;
+        slot.startTick = now;
+        slot.victimId = target.id;
+        slot.isDarkSmite = true;
+      }
+      if (this.scorchMarks && this.scorchMarks.length > 0) {
+        const mh = (this._scorchMarkHead | 0) % this.scorchMarks.length;
+        const mSlot = this.scorchMarks[mh];
+        this._scorchMarkHead = (mh + 1) % this.scorchMarks.length;
+        mSlot.active = true;
+        mSlot.x = tx;
+        mSlot.y = ty;
+        mSlot.startTick = now;
+        mSlot.endTick = now + 4 * TICKS_PER_DAY;
+      }
+      if (Sim.Audio && Sim.Audio.playDecreeSfx) {
+        Sim.Audio.playDecreeSfx('smite_decree', { playbackRate: 0.72 });
+      }
+      if (target.specialGuestId === 'tosark') {
+        if (target.say) target.say('YOUR DARK GODS HIT LIKE KITTENS!', 'danger', true);
+        if (emitLog) emitLog(`SPARTAN RAGE! Crimson lightning struck Tosark—and shattered harmlessly against him!`, 'drama', { pos: [tx, ty], npcId: target.id });
+      } else {
+        target.inPillory = false;
+        target.die(`DARK SMITE! Crimson lightning summoned by ${soc.name} struck down ${target.name}!`, emitLog, this, 'dark_smite');
+      }
+      for (let i = 0; i < roster.length; i++) {
+        const o = roster[i];
+        if (!o || !o.alive || o.isOffMap || o.societyId === soc.id) continue;
+        if (o.adjustPsyche) o.adjustPsyche(-14, 'witness');
+        o.anxiousTimer = Math.max(o.anxiousTimer || 0, 140);
+      }
+      if (this.reportToWatch) {
+        this.reportToWatch(null, null, 'cult_shrine', soc.hqX, soc.hqY, roster, emitLog, 0);
+      }
+      if (this.advanceSocietyInvestigation) {
+        this.advanceSocietyInvestigation(soc, null, 0.35, 'dark_smite_executed', 'Crimson bolt traced toward occult shrine', roster, emitLog);
+      }
+      if (Sim.Meta && Sim.Meta.unlockMeta) {
+        Sim.Meta.unlockMeta('heretic_prophet', { world: this, log: emitLog });
+      }
+      if (Sim.Logger) {
+        Sim.Logger.record('SOCIETY', `DARK SMITE executed by "${soc.name}" on ${target.name} at (${tx},${ty})`, {
+          subtype: 'dark_smite_executed', societyId: soc.id, targetId: target.id, pos: [tx, ty], cooldownUntil: this.darkSmiteCooldownUntil
+        }, this);
+      }
+      return true;
+    }
+
+    // Attempt to initiate Dark Judgment omen
+    const isNight = (this.hour >= 22 || this.hour < 4);
+    if (!isNight || now < (this.darkSmiteCooldownUntil || 0) || now < (soc.darkSmiteRetryUntil || 0)) return false;
+    const leader = soc.leaderId > 0 ? roster[soc.leaderId - 1] : null;
+    if (!leader || !leader.alive || leader.isOffMap || leader.isExiled || leader.isImprisoned || leader.inPillory || now < (leader.incapacitatedUntil || 0)) return false;
+    const attendees = getFreeAttendeesNearHq(4);
+    if (attendees.length < 4) return false;
+
+    let bestTarget = null;
+    let lowestTrustSum = Infinity;
+    for (let i = 0; i < roster.length; i++) {
+      const cand = roster[i];
+      if (!cand || !cand.alive || cand.isOffMap || cand.isExiled || cand.isUndead) continue;
+      if (cand.societyId === soc.id) continue;
+      if (cand.getStage && cand.getStage() === 'Child') continue;
+      let negCount = 0;
+      let sumTrust = 0;
+      for (let ai = 0; ai < attendees.length; ai++) {
+        const tr = attendees[ai].getTrust ? attendees[ai].getTrust(cand.id) : 0;
+        if (tr < 0) negCount++;
+        sumTrust += tr;
+      }
+      if (negCount / attendees.length >= 0.75 && sumTrust < lowestTrustSum) {
+        lowestTrustSum = sumTrust;
+        bestTarget = cand;
+      }
+    }
+    if (!bestTarget) return false;
+
+    soc.darkSmiteOmen = {
+      active: true,
+      targetId: bestTarget.id,
+      targetName: bestTarget.name,
+      startTick: now,
+      executeTick: now + 120,
+      hqX: soc.hqX,
+      hqY: soc.hqY
+    };
+    if (leader.say) leader.say(`Dark Judgment upon ${bestTarget.name}...`, 'danger', true);
+    if (emitLog) {
+      emitLog(`DARK OMEN! Crimson static coils above a hidden shrine as ${soc.name} chants a Dark Judgment against ${bestTarget.name}!`, 'crime', { pos: [soc.hqX, soc.hqY], npcId: bestTarget.id });
+    }
+    if (soc.hqDiscovered || hasLawDisruptor(20)) {
+      if (this.reportToWatch) {
+        this.reportToWatch(null, null, 'cult_shrine', soc.hqX, soc.hqY, roster, emitLog, 0);
+      }
+    }
+    if (Sim.Logger) {
+      Sim.Logger.record('SOCIETY', `DARK OMEN opened by "${soc.name}" against ${bestTarget.name} (120t)`, {
+        subtype: 'dark_smite_omen', societyId: soc.id, targetId: bestTarget.id, attendees: attendees.length, pos: [soc.hqX, soc.hqY]
+      }, this);
+    }
+    return true;
+  },
+
   stepSocieties(npcs, log) {
     if (!npcs || npcs.length === 0) return;
 
@@ -3994,6 +4175,14 @@ window.Sim = window.Sim || {};
       }
     }
 
+    // v3.5.0: Check Cult Dark Smite ritual initiation/countdown inside society tick
+    for (let si = 0; si < this.societies.length; si++) {
+      const soc = this.societies[si];
+      if (soc && soc.active && !soc.dismantled && soc.type === 'cult') {
+        this.stepCultDarkSmite(soc, npcs, log);
+      }
+    }
+
     // 2. Shadow Syndicate founding gate (Day 8+ & post-collapse cooldown, max 1)
     if (this.day >= Math.max(8, this._syndicateReformCdUntilDay || 0) && !this.getActiveSocietyByType('syndicate')) {
       let bestFounder = null;
@@ -4021,7 +4210,8 @@ window.Sim = window.Sim || {};
           bestFounder = n;
         }
       }
-      if (bestFounder && Math.random() < 0.28) {
+      const quizzleMult = ((this._activeGuestCount || 0) > 0 && Sim.SpecialAbilities && Sim.SpecialAbilities.getActiveGuest(this, 'thomas_quizzle', npcs)) ? 2.0 : 1.0;
+      if (bestFounder && Math.random() < 0.28 * quizzleMult) {
         this.createSociety('syndicate', bestFounder, npcs, log);
       }
     }
@@ -4068,7 +4258,8 @@ window.Sim = window.Sim || {};
             bestFounder = n;
           }
         }
-        if (bestFounder && Math.random() < 0.28) {
+        const quizzleMultC = ((this._activeGuestCount || 0) > 0 && Sim.SpecialAbilities && Sim.SpecialAbilities.getActiveGuest(this, 'thomas_quizzle', npcs)) ? 2.0 : 1.0;
+        if (bestFounder && Math.random() < 0.28 * quizzleMultC) {
           this.createSociety('cult', bestFounder, npcs, log);
         }
       }
@@ -4448,6 +4639,7 @@ window.Sim = window.Sim || {};
       slot.y = ty;
       slot.startTick = now;
       slot.victimId = tId;
+      slot.isDarkSmite = false;
     }
     if (this.scorchMarks && this.scorchMarks.length > 0) {
       const mh = (this._scorchMarkHead | 0) % this.scorchMarks.length;
@@ -4458,6 +4650,12 @@ window.Sim = window.Sim || {};
       mSlot.y = ty;
       mSlot.startTick = now;
       mSlot.endTick = now + 3 * TICKS_PER_DAY;
+    }
+
+    if (targetNpc.specialGuestId === 'tosark') {
+      if (targetNpc.say) targetNpc.say('Is that all the sky has?!', 'danger', true);
+      if (emitLog) emitLog(`SPARTAN RAGE! Divine lightning struck Tosark—and shattered harmlessly against him!`, 'drama', { pos: [tx, ty], npcId: tId });
+      return { ok: true, immune: true, victimId: tId, x: tx, y: ty, cooldownUntil: this.smiteCooldownUntil };
     }
 
     let smVigId = 0;

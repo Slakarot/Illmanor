@@ -2727,6 +2727,7 @@ window.Sim = window.Sim || {};
       if (d > maxCropDist) continue;
       const t = this.grid[cp.y][cp.x];
       if (!t || t.type !== T.CROP_PLOT || t.frontierLocked || t.onFire) continue;
+      if (this.pets && this.pets.length > 0 && Sim.Pets && Sim.Pets.isAreaIntimidated(this, cp.x, cp.y, this._npcsRef)) continue;
       const stage = t.cropStage || 0;
       if (stage < 0.25) continue;
       const sc = 160 + Math.round(stage * 55) - d * 2;

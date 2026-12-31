@@ -541,6 +541,10 @@
           (this.getStage() !== 'Child' && !this.isExiled && !this.isImprisoned && !this.isCondemned);
         if (!allowBhEntry) return false;
       }
+      // v3.5.0: Greg Shelter's clinic fellows may enter residential doors during diagnostic break-ins
+      if ((this._diagnosticBreakInUntil || 0) > (world.tickCount || 0) && !this.isExiled && !this.isImprisoned) {
+        // bypass lock check cleanly
+      }
     }
 
     if (!this.isPassableForPath(dest)) return false;

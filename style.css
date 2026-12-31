@@ -4198,3 +4198,148 @@ body.in-main-menu #sim-canvas {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+/* === v3.5.0: Special Guests, Secret Codex Silhouettes & Gold Ability Pills === */
+.guest-ability-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #fef08a;
+  background: rgba(120, 53, 15, 0.55);
+  border: 1px solid #f59e0b;
+  letter-spacing: 0.2px;
+  cursor: help;
+}
+.guest-incap-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 99px;
+  font-size: 9px;
+  font-weight: 700;
+  color: #fecaca;
+  background: rgba(127, 29, 29, 0.65);
+  border: 1px solid #ef4444;
+}
+.cr-card.is-special-guest {
+  border: 1px solid #f59e0b;
+  border-top: 3px solid #facc15;
+  background: linear-gradient(180deg, rgba(120, 53, 15, 0.28), rgba(15, 23, 42, 0.94));
+}
+.cr-card.is-special-guest .cr-risk-pill {
+  color: #fef08a;
+  background: rgba(120, 53, 15, 0.65);
+  border: 1px solid #f59e0b;
+}
+.codex-silhouette {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #0f172a;
+  border: 1px dashed #475569;
+  color: #64748b;
+  font-weight: 800;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.codex-silhouette.is-lit {
+  border-style: solid;
+  background: rgba(15, 23, 42, 0.92);
+  box-shadow: 0 0 8px rgba(250, 204, 21, 0.28);
+}
+.codex-card.is-secret-locked {
+  background: rgba(15, 23, 42, 0.82);
+  border-color: #334155;
+}
+.codex-card.is-secret-unlocked {
+  border-left-width: 3px;
+  box-shadow: inset 0 0 18px rgba(250, 204, 21, 0.08);
+}
+
+/* Special Guests blind Codex grid */
+.codex-guest-progress {
+  grid-column: 1 / -1;
+  background: rgba(15, 23, 42, 0.90);
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 7px 10px;
+}
+.codex-guest-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #cbd5e1;
+  margin-bottom: 5px;
+}
+.codex-guest-progress-head b { color: #fde68a; }
+.codex-guest-progress-bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 99px;
+  background: #0f172a;
+  border: 1px solid #1e293b;
+  overflow: hidden;
+}
+.codex-guest-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #d97706, #facc15);
+  transition: width 0.25s ease;
+}
+.codex-card.is-guest-locked {
+  background: rgba(10, 14, 23, 0.88);
+  border-color: #1e293b;
+  border-style: dashed;
+  opacity: 0.68;
+}
+.codex-guest-silhouette {
+  font-size: 11px;
+  color: #475569;
+  background: #020617;
+  border-color: #334155;
+  filter: grayscale(1) brightness(0.75);
+}
+.codex-card.is-guest-unlocked {
+  border-left: 3px solid #f59e0b;
+  background: linear-gradient(180deg, rgba(120, 53, 15, 0.20), rgba(15, 23, 42, 0.92));
+  box-shadow: inset 0 0 14px rgba(250, 204, 21, 0.06);
+}
+.codex-guest-ability {
+  font-size: 10px;
+  color: #fef08a;
+  background: rgba(120, 53, 15, 0.36);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-radius: 4px;
+  padding: 3px 6px;
+  margin: 5px 0 4px;
+  line-height: 1.3;
+}
+.codex-guest-traits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-bottom: 4px;
+}
+.codex-guest-trait-pill {
+  font-size: 9px;
+  font-weight: 700;
+  color: #cbd5e1;
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 3px;
+  padding: 1px 5px;
+}
+.codex-guest-blurb {
+  font-size: 9.8px;
+  font-style: italic;
+  color: #94a3b8;
+  margin-bottom: 3px;
+  line-height: 1.3;
+}

@@ -274,6 +274,9 @@ window.Sim = window.Sim || {};
     if (!def) return 'Unknown prop';
     const freeMove = Boolean(opts && opts.freeMove);
     const ignorePropId = (opts && opts.ignorePropId) ? (opts.ignorePropId | 0) : 0;
+    if (!freeMove && def.requiresUnlockFlag && !this[def.requiresUnlockFlag]) {
+      return 'Locked (requires Special Guest)';
+    }
     if (!freeMove) {
       if (def.maxCount) {
         const cur = this.countPlayerPropsByKind(kind);

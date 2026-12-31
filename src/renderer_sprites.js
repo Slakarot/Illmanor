@@ -49,7 +49,7 @@ window.Sim = window.Sim || {};
     'bard_stage_l', 'bard_stage_r', 'archery_butt', 'pillory', 'arena_post',
     // v3.3.0: Civic Plaza Structures & Expanded Entertainment Props
     'town_well', 'market_stall', 'notice_board',
-    'hnefatafl_table', 'story_firepit', 'sparring_dummy', 'quoits_pit', 'maypole',
+    'hnefatafl_table', 'story_firepit', 'sparring_dummy', 'quoits_pit', 'maypole', 'bowling_lane',
     'wood_gate_h', 'wood_gate_v', 'wood_gate_h_open', 'wood_gate_v_open',
     // v2.8.7 / v2.8.7a: Town Decor Pack (cosmetic, incl. 16 cardinal Timber Fence masks)
     'decor_lantern', 'decor_brazier', 'decor_banner_post',
@@ -1065,6 +1065,17 @@ window.Sim = window.Sim || {};
       p(7, 7, 2, 3, '#475569'); p(7, 6, 2, 1, '#cbd5e1');
       p(5, 8, 2, 2, '#ef4444'); p(9, 8, 2, 2, '#3b82f6');
       frame(2, 4, 12, 9, '#5c2d0e');
+      return;
+    }
+    if (kind === 'bowling_lane') {
+      p(2, 1, 12, 14, '#78350f'); p(3, 2, 10, 12, '#d6a96c');
+      p(5, 2, 1, 12, '#b48349'); p(10, 2, 1, 12, '#b48349');
+      // White skittle pins at top
+      p(5, 3, 1, 2, '#f8fafc'); p(7, 3, 1, 2, '#f8fafc'); p(9, 3, 1, 2, '#f8fafc');
+      p(6, 5, 1, 2, '#f8fafc'); p(8, 5, 1, 2, '#f8fafc');
+      // Dark maple bowling ball
+      p(6, 10, 3, 3, '#1e293b'); p(7, 10, 1, 1, '#94a3b8');
+      frame(2, 1, 12, 14, '#451a03');
       return;
     }
     if (kind === 'maypole') {

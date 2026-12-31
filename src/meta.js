@@ -6,13 +6,35 @@ window.Sim = window.Sim || {};
   'use strict';
 
   const STORAGE_KEY = 'emergent_sim_meta_v1';
+  const META_UNLOCKS_KEY = 'illmanor_meta_unlocks_v1';
+  const DISCOVERED_GUESTS_KEY = 'illmanor_discovered_guests_v1';
   const SCHEMA_VERSION = 1;
 
   const CODEX_TABS = Object.freeze([
     Object.freeze({ id: 'callings',   label: 'Callings & Breakthroughs' }),
     Object.freeze({ id: 'traits',     label: 'Traits & Catalysts' }),
     Object.freeze({ id: 'milestones', label: 'Civic & Crime Milestones' }),
-    Object.freeze({ id: 'wonders',    label: 'World Wonders' })
+    Object.freeze({ id: 'wonders',    label: 'World Wonders' }),
+    Object.freeze({ id: 'secrets',    label: 'Secret Archetypes' }),
+    Object.freeze({ id: 'guests',     label: 'Special Guests' })
+  ]);
+
+  const META_UNLOCK_ENTRIES = Object.freeze([
+    Object.freeze({
+      id: 'necromancer', tab: 'secrets', isSecretUnlock: true, title: 'Necromancer', badge: 'SECRET', accent: '#a855f7', silhouette: 'hood_spade',
+      flavor: 'A two-faced Undertaker buried three secret murders beneath hallowed soil without ever facing conviction or lightning.',
+      hint: 'A blood-stained spade buries three secrets in one lifetime, untouched by gavel or sky-bolt...'
+    }),
+    Object.freeze({
+      id: 'apothecary_botanist', tab: 'secrets', isSecretUnlock: true, title: 'Apothecary Botanist', badge: 'SECRET', accent: '#14b8a6', silhouette: 'alembic_leaf',
+      flavor: 'One valley awakened both a master Cultivator of the furrow and an Alchemist of the glass alembic.',
+      hint: 'In a single valley, root-furrow mastery and glass-alembic distillation bloom side by side...'
+    }),
+    Object.freeze({
+      id: 'heretic_prophet', tab: 'secrets', isSecretUnlock: true, title: 'Heretic Prophet', badge: 'SECRET', accent: '#dc2626', silhouette: 'crimson_bolt',
+      flavor: 'A midnight coven completed its Dark Judgment chant and called crimson lightning upon the despised.',
+      hint: 'Four hooded voices finish their midnight litany, calling crimson thunder down upon a shared enemy...'
+    })
   ]);
 
   const CODEX_ENTRIES = Object.freeze([
@@ -58,7 +80,11 @@ window.Sim = window.Sim || {};
     Object.freeze({ id: 'wonder_stone_gaol',   tab: 'wonders', title: 'Town Jail',           badge: 'WONDER', accent: '#64748b', flavor: 'Iron-barred cells built for remand and reform.', hint: 'Complete construction of the Town Jail.' }),
     Object.freeze({ id: 'wonder_cemetery',     tab: 'wonders', title: 'Consecrated Cemetery',  badge: 'WONDER', accent: '#86efac', flavor: 'Hallowed outskirts where cairns rest in peace.', hint: 'Consecrate a Civic Cemetery.' }),
     Object.freeze({ id: 'wonder_stone_manor',  tab: 'wonders', title: 'Stone Manor',           badge: 'WONDER', accent: '#fde68a', flavor: 'A multi-room stone estate immune to wildfire.', hint: 'Complete a multi-room Stone Manor.' }),
-    Object.freeze({ id: 'wonder_year1_winter', tab: 'wonders', title: 'Survived Year 1 Winter',badge: 'WONDER', accent: '#7dd3fc', flavor: 'The village endured its first deep freeze into Spring.', hint: 'Transition from Winter back into Spring.' })
+    Object.freeze({ id: 'wonder_year1_winter', tab: 'wonders', title: 'Survived Year 1 Winter',badge: 'WONDER', accent: '#7dd3fc', flavor: 'The village endured its first deep freeze into Spring.', hint: 'Transition from Winter back into Spring.' }),
+    // 5. Secret Archetypes / Persistent Meta-Unlocks (3)
+    META_UNLOCK_ENTRIES[0],
+    META_UNLOCK_ENTRIES[1],
+    META_UNLOCK_ENTRIES[2]
   ]);
 
   const ENTRY_MAP = Object.create(null);
@@ -126,10 +152,20 @@ window.Sim = window.Sim || {};
     };
   }
 
+  function createEmptyMetaUnlocks() {
+    return {
+      necromancer: null,
+      apothecary_botanist: null,
+      heretic_prophet: null
+    };
+  }
+
   function createEmptyState() {
     return {
       version: SCHEMA_VERSION,
       discovered: Object.create(null),
+      metaUnlocks: createEmptyMetaUnlocks(),
+      discoveredGuests: Object.create(null),
       stats: createEmptyStats(),
       activePerks: createEmptyPerks(),
       lastViewedCount: 0
@@ -138,6 +174,8 @@ window.Sim = window.Sim || {};
 
   let _state = createEmptyState();
   let _memoryFallback = null;
+  let _metaUnlocksMemFallback = null;
+  let _discoveredGuestsMemFallback = null;
 
   function canUseStorage() {
     try {
@@ -181,6 +219,29 @@ window.Sim = window.Sim || {};
               }
             }
           }
+          if (parsed.metaUnlocks && typeof parsed.metaUnlocks === 'object') {
+            for (const mk in fresh.metaUnlocks) {
+              const mr = parsed.metaUnlocks[mk];
+              if (mr && typeof mr === 'object') {
+                fresh.metaUnlocks[mk] = {
+                  unlockedAt: String(mr.unlockedAt || ''),
+                  count: Math.max(1, Number(mr.count) | 0)
+                };
+              }
+            }
+          }
+          if (parsed.discoveredGuests && typeof parsed.discoveredGuests === 'object') {
+            for (const gk in parsed.discoveredGuests) {
+              if (!Object.prototype.hasOwnProperty.call(parsed.discoveredGuests, gk) || !gk) continue;
+              const gr = parsed.discoveredGuests[gk];
+              if (gr && typeof gr === 'object') {
+                fresh.discoveredGuests[gk] = {
+                  discoveredAt: String(gr.discoveredAt || ''),
+                  count: Math.max(1, Number(gr.count) | 0)
+                };
+              }
+            }
+          }
           if (parsed.stats && typeof parsed.stats === 'object') {
             for (const sk in fresh.stats) {
               fresh.stats[sk] = Math.max(0, Number(parsed.stats[sk]) | 0);
@@ -192,6 +253,59 @@ window.Sim = window.Sim || {};
         // Corrupt payload resets cleanly without throwing
       }
     }
+    // Load dedicated META_UNLOCKS_KEY and merge cleanly
+    let rawMeta = null;
+    if (canUseStorage()) {
+      try { rawMeta = localStorage.getItem(META_UNLOCKS_KEY); } catch (_) { rawMeta = null; }
+    } else if (_metaUnlocksMemFallback !== null) {
+      rawMeta = _metaUnlocksMemFallback;
+    }
+    if (rawMeta) {
+      try {
+        const parsedMu = JSON.parse(rawMeta);
+        if (parsedMu && typeof parsedMu === 'object') {
+          for (const mk in fresh.metaUnlocks) {
+            const mr = parsedMu[mk];
+            if (mr && typeof mr === 'object') {
+              fresh.metaUnlocks[mk] = {
+                unlockedAt: String(mr.unlockedAt || ''),
+                count: Math.max(1, Number(mr.count) | 0)
+              };
+              if (!fresh.discovered[mk]) {
+                fresh.discovered[mk] = {
+                  firstSeenAt: String(mr.unlockedAt || ''),
+                  count: Math.max(1, Number(mr.count) | 0)
+                };
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    // Load dedicated DISCOVERED_GUESTS_KEY and merge cleanly
+    let rawGuests = null;
+    if (canUseStorage()) {
+      try { rawGuests = localStorage.getItem(DISCOVERED_GUESTS_KEY); } catch (_) { rawGuests = null; }
+    } else if (_discoveredGuestsMemFallback !== null) {
+      rawGuests = _discoveredGuestsMemFallback;
+    }
+    if (rawGuests) {
+      try {
+        const parsedG = JSON.parse(rawGuests);
+        if (parsedG && typeof parsedG === 'object') {
+          for (const gk in parsedG) {
+            if (!Object.prototype.hasOwnProperty.call(parsedG, gk) || !gk) continue;
+            const gr = parsedG[gk];
+            if (gr && typeof gr === 'object') {
+              fresh.discoveredGuests[gk] = {
+                discoveredAt: String(gr.discoveredAt || ''),
+                count: Math.max(1, Number(gr.count) | 0)
+              };
+            }
+          }
+        }
+      } catch (_) {}
+    }
     // Opt-in perks ALWAYS default to OFF on load
     fresh.activePerks = createEmptyPerks();
     _state = fresh;
@@ -202,12 +316,20 @@ window.Sim = window.Sim || {};
     const payload = JSON.stringify({
       version: SCHEMA_VERSION,
       discovered: _state.discovered,
+      metaUnlocks: _state.metaUnlocks,
+      discoveredGuests: _state.discoveredGuests || Object.create(null),
       stats: _state.stats,
       lastViewedCount: _state.lastViewedCount | 0
     });
+    const muPayload = JSON.stringify(_state.metaUnlocks || createEmptyMetaUnlocks());
+    const dgPayload = JSON.stringify(_state.discoveredGuests || Object.create(null));
     _memoryFallback = payload;
+    _metaUnlocksMemFallback = muPayload;
+    _discoveredGuestsMemFallback = dgPayload;
     if (canUseStorage()) {
       try { localStorage.setItem(STORAGE_KEY, payload); } catch (_) { /* in-memory fallback retained */ }
+      try { localStorage.setItem(META_UNLOCKS_KEY, muPayload); } catch (_) { /* in-memory fallback retained */ }
+      try { localStorage.setItem(DISCOVERED_GUESTS_KEY, dgPayload); } catch (_) { /* in-memory fallback retained */ }
     }
     return true;
   }
@@ -215,8 +337,12 @@ window.Sim = window.Sim || {};
   function reset() {
     _state = createEmptyState();
     _memoryFallback = null;
+    _metaUnlocksMemFallback = null;
+    _discoveredGuestsMemFallback = null;
     if (canUseStorage()) {
       try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+      try { localStorage.removeItem(META_UNLOCKS_KEY); } catch (_) {}
+      try { localStorage.removeItem(DISCOVERED_GUESTS_KEY); } catch (_) {}
     }
     save();
     return _state;
@@ -248,6 +374,103 @@ window.Sim = window.Sim || {};
       try { Sim.Meta.onDiscover(entry, _state.discovered[entryId]); } catch (_) {}
     }
     return isNew;
+  }
+
+  function unlockMeta(unlockId, opts = null) {
+    const entry = ENTRY_MAP[unlockId];
+    if (!entry || !entry.isSecretUnlock) return false;
+    if (!_state.metaUnlocks) _state.metaUnlocks = createEmptyMetaUnlocks();
+    const stamp = (opts && opts.stamp) ? String(opts.stamp) : formatStamp(opts && opts.world);
+    const existing = _state.metaUnlocks[unlockId];
+    let isNew = false;
+    if (existing) {
+      existing.count = (existing.count | 0) + 1;
+    } else {
+      isNew = true;
+      _state.metaUnlocks[unlockId] = { unlockedAt: stamp, count: 1 };
+    }
+    discover(unlockId, opts);
+    save();
+    if (isNew && opts && opts.world) {
+      const emit = (typeof opts.log === 'function') ? opts.log : (opts.world.log || null);
+      if (emit) {
+        emit(`CODEX SECRET UNLOCKED: [${entry.title}] — ${entry.flavor}`, 'life');
+      }
+    }
+    return isNew;
+  }
+
+  function isMetaUnlocked(unlockId) {
+    return Boolean(_state.metaUnlocks && _state.metaUnlocks[unlockId]);
+  }
+
+  function getMetaUnlocks() {
+    return _state.metaUnlocks || createEmptyMetaUnlocks();
+  }
+
+  function getTotalGuestCount() {
+    return (Sim.SPECIAL_GUESTS && Sim.SPECIAL_GUESTS.length) || 50;
+  }
+
+  function getDiscoveredGuestCount() {
+    const dg = _state.discoveredGuests;
+    if (!dg) return 0;
+    const gMap = Sim.SPECIAL_GUEST_MAP || null;
+    let n = 0;
+    for (const k in dg) {
+      if (!Object.prototype.hasOwnProperty.call(dg, k) || !dg[k] || (dg[k].count | 0) <= 0) continue;
+      if (gMap && !gMap[k]) continue;
+      n++;
+    }
+    return n;
+  }
+
+  function isGuestDiscovered(guestId) {
+    return Boolean(guestId && _state.discoveredGuests && _state.discoveredGuests[guestId] && (_state.discoveredGuests[guestId].count | 0) > 0);
+  }
+
+  function getDiscoveredGuests() {
+    return _state.discoveredGuests || Object.create(null);
+  }
+
+  function unlockDiscoveredGuest(guestId, opts = null) {
+    if (!guestId || typeof guestId !== 'string') return false;
+    const gMap = Sim.SPECIAL_GUEST_MAP || null;
+    const gDef = gMap ? gMap[guestId] : null;
+    if (gMap && !gDef) return false;
+    if (!_state.discoveredGuests) _state.discoveredGuests = Object.create(null);
+    const stamp = (opts && opts.stamp) ? String(opts.stamp) : formatStamp(opts && opts.world);
+    const existing = _state.discoveredGuests[guestId];
+    if (existing) {
+      existing.count = (existing.count | 0) + 1;
+      save();
+      return false;
+    }
+    _state.discoveredGuests[guestId] = { discoveredAt: stamp, count: 1 };
+    save();
+    const discCount = getDiscoveredGuestCount();
+    const totalGuests = getTotalGuestCount();
+    const guestName = (gDef && gDef.name) ? gDef.name : guestId;
+    if (!(opts && opts.silent) && typeof Sim.Meta.onDiscover === 'function') {
+      try {
+        Sim.Meta.onDiscover({
+          id: 'guest_' + guestId,
+          tab: 'guests',
+          isSpecialGuestToast: true,
+          title: 'Special Guest — ' + guestName,
+          badge: discCount + '/' + totalGuests,
+          guestCount: discCount,
+          guestTotal: totalGuests
+        }, _state.discoveredGuests[guestId]);
+      } catch (_) {}
+    }
+    if (opts && opts.world) {
+      const emit = (typeof opts.log === 'function') ? opts.log : (opts.world.log || null);
+      if (emit) {
+        emit(`CODEX UNLOCKED: Special Guest — ${guestName} (${discCount}/${totalGuests})`, 'life');
+      }
+    }
+    return true;
   }
 
   function discoverCalling(callingName, opts = null) {
@@ -296,19 +519,22 @@ window.Sim = window.Sim || {};
   }
 
   function hasUnseen() {
-    return getDiscoveredCount() > (_state.lastViewedCount | 0);
+    return (getDiscoveredCount() + getDiscoveredGuestCount()) > (_state.lastViewedCount | 0);
   }
 
   function markViewed() {
-    _state.lastViewedCount = getDiscoveredCount();
+    _state.lastViewedCount = getDiscoveredCount() + getDiscoveredGuestCount();
     save();
   }
 
   Sim.Meta = {
     STORAGE_KEY,
+    META_UNLOCKS_KEY,
+    DISCOVERED_GUESTS_KEY,
     SCHEMA_VERSION,
     CODEX_TABS,
     CODEX_ENTRIES,
+    META_UNLOCK_ENTRIES,
     PERKS,
     CALLING_TO_ENTRY,
     TRAIT_TO_ENTRY,
@@ -316,6 +542,14 @@ window.Sim = window.Sim || {};
     save,
     reset,
     discover,
+    unlockMeta,
+    isMetaUnlocked,
+    getMetaUnlocks,
+    getTotalGuestCount,
+    getDiscoveredGuestCount,
+    isGuestDiscovered,
+    getDiscoveredGuests,
+    unlockDiscoveredGuest,
     discoverCalling,
     discoverTrait,
     incrementStat,

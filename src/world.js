@@ -299,7 +299,7 @@ Sim.World = class World {
     this.MAX_SMITE_FX = 4;
     this.smiteStrikes = new Array(this.MAX_SMITE_FX);
     for (let si = 0; si < this.MAX_SMITE_FX; si++) {
-      this.smiteStrikes[si] = { active: false, x: 0, y: 0, startTick: 0, victimId: 0 };
+      this.smiteStrikes[si] = { active: false, x: 0, y: 0, startTick: 0, victimId: 0, isDarkSmite: false };
     }
     this._smiteStrikeHead = 0;
     this.MAX_SCORCH_MARKS = 8;
@@ -367,6 +367,20 @@ Sim.World = class World {
     this._vipCacheTick = -1;
     this._lastBlacksmithEurekaDay = -99;
     this._lastAlchemistEurekaDay = -99;
+    // v3.5.0: Special Guests, Pet Companions, Cult Dark Smite & Secret Codex tracking
+    this.seenSpecialGuests = Object.create(null);
+    this.unlockedBowlingProp = false;
+    this.darkSmiteCooldownUntil = 0;
+    this.pets = [];
+    this._nextPetId = 1;
+    this.webTraps = [];
+    this.relicHoles = [];
+    this.lightningProsthetics = 0;
+    this._awakenedDisciplines = Object.create(null);
+    this._activeGuests = [];
+    this._activeGuestById = Object.create(null);
+    this._activeGuestCount = 0;
+    this._activeGuestTick = -1;
     this.alchemyFormulas = { poultice: false, frostTonic: false, calmingDraught: false, quenchFlask: false };
     this.societies = [];
     this.nextSocietyId = 1;
@@ -1561,6 +1575,20 @@ Sim.World = class World {
     this._vipCacheTick = -1;
     this._lastBlacksmithEurekaDay = -99;
     this._lastAlchemistEurekaDay = -99;
+    // v3.5.0: Special Guests, Pet Companions, Cult Dark Smite & Secret Codex tracking
+    this.seenSpecialGuests = Object.create(null);
+    this.unlockedBowlingProp = false;
+    this.darkSmiteCooldownUntil = 0;
+    this.pets = [];
+    this._nextPetId = 1;
+    this.webTraps = [];
+    this.relicHoles = [];
+    this.lightningProsthetics = 0;
+    this._awakenedDisciplines = Object.create(null);
+    this._activeGuests = [];
+    this._activeGuestById = Object.create(null);
+    this._activeGuestCount = 0;
+    this._activeGuestTick = -1;
     this.alchemyFormulas = { poultice: false, frostTonic: false, calmingDraught: false, quenchFlask: false };
     this.societies = [];
     this.nextSocietyId = 1;
@@ -3588,6 +3616,19 @@ Sim.World = class World {
     }
     if ((this.tickCount % 90 === 0) && this._npcsRef) {
       this.stepSocieties(this._npcsRef, this.log);
+    } else if (this.societies && this.societies.length > 0 && this._npcsRef && this.stepCultDarkSmite) {
+      for (let si = 0; si < this.societies.length; si++) {
+        const sc = this.societies[si];
+        if (sc && sc.active && !sc.dismantled && sc.type === 'cult' && sc.darkSmiteOmen && sc.darkSmiteOmen.active) {
+          this.stepCultDarkSmite(sc, this._npcsRef, this.log);
+        }
+      }
+    }
+    if (Sim.SpecialAbilities && Sim.SpecialAbilities.stepWorld && this._npcsRef) {
+      Sim.SpecialAbilities.stepWorld(this, this._npcsRef, this.log);
+    }
+    if (Sim.Pets && Sim.Pets.stepPets && this._npcsRef) {
+      Sim.Pets.stepPets(this, this._npcsRef, this.log);
     }
     if (this.tickCount % 35 === 0) {
       this.decayCrimeHeat();
@@ -4058,6 +4099,60 @@ Sim.World = class World {
     };
   }
 
+  createSpecialGuestBand(guestOrId, roster = null, scout = null) {
+    const g = (typeof guestOrId === 'string')
+      ? (Sim.SPECIAL_GUEST_MAP && Sim.SPECIAL_GUEST_MAP[guestOrId])
+      : guestOrId;
+    if (!g) return null;
+    const isFem = g.isFemale ? 1 : 0;
+    const lookBits = (Sim.Appearances && Sim.Appearances.rollLookBits)
+      ? Sim.Appearances.rollLookBits(g.name, Math.random, isFem)
+      : 0;
+    const traveler = {
+      name: g.name,
+      isFemale: isFem,
+      ageDays: 24,
+      lookBits,
+      color: '#eab308',
+      isCommonfolk: false,
+      preferredCalling: g.calling || 'Villager',
+      aspiringGenius: g.aspiringGenius || '',
+      traits: Array.isArray(g.traits) ? g.traits.slice() : [],
+      maskedTraitIndex: -1,
+      revealedBy: '',
+      scoutName: '',
+      isSpecialGuest: true,
+      specialGuestId: g.id,
+      bonusItems: g.bonusItems ? Object.assign({}, g.bonusItems) : null,
+      gateBlurb: g.gateBlurb || '',
+      signatureAbility: g.signatureAbility ? { id: g.signatureAbility.id, name: g.signatureAbility.name, desc: g.signatureAbility.desc } : null
+    };
+    const supplies = { rations: 2 };
+    let supplyLabel = '2 Rations';
+    if (g.bonusItems) {
+      for (const bk in g.bonusItems) {
+        if (bk !== 'tool') supplies[bk] = g.bonusItems[bk];
+      }
+      supplyLabel = g.bonusItems.tool ? `${g.bonusItems.tool.replace(/_/g, ' ')}, rations` : 'Special Kit';
+    }
+    return {
+      id: `special_${g.id}`,
+      kind: 'special_guest',
+      isSpecialGuestBand: true,
+      specialGuestId: g.id,
+      title: `Special Guest: ${g.name}`,
+      subtitle: g.gateBlurb || '',
+      gateBlurb: g.gateBlurb || '',
+      signatureAbility: g.signatureAbility ? { id: g.signatureAbility.id, name: g.signatureAbility.name, desc: g.signatureAbility.desc } : null,
+      riskTag: 'Special Guest',
+      darkCount: 0,
+      marksPayout: 0,
+      supplies,
+      supplyLabel,
+      travelers: [traveler]
+    };
+  }
+
   generateCrossroadsBands(npcs = null, scoutInfo = null) {
     const roster = npcs || this._npcsRef || [];
     const scout = scoutInfo || this.getCrossroadsScoutInfo(roster);
@@ -4066,6 +4161,17 @@ Sim.World = class World {
     const bands = [];
     for (let bi = 0; bi < bandCount; bi++) {
       bands.push(this._rollSingleCrossroadsBand(roster, takenNames, scout));
+    }
+    // v3.5.0: 7% chance to replace one band with an unseen Special Guest (once per save)
+    if (bands.length > 0 && Sim.SpecialAbilities && Sim.SpecialAbilities.pickUnseenSpecialGuest && Math.random() < 0.07) {
+      const guest = Sim.SpecialAbilities.pickUnseenSpecialGuest(this, roster);
+      if (guest) {
+        const sBand = this.createSpecialGuestBand(guest, roster, scout);
+        if (sBand) {
+          const repIdx = Math.floor(Math.random() * bands.length);
+          bands[repIdx] = sBand;
+        }
+      }
     }
     return bands;
   }
@@ -4239,6 +4345,29 @@ Sim.World = class World {
         }
       } else {
         npc.inventory.berries = Math.max(npc.inventory.berries || 0, 2);
+      }
+      if (tr.isSpecialGuest && tr.specialGuestId) {
+        npc.isSpecialGuest = true;
+        npc.specialGuestId = tr.specialGuestId;
+        npc.incapacitatedUntil = 0;
+        npc.calling = tr.preferredCalling || npc.calling || 'Villager';
+        npc.callingLocked = true;
+        if (tr.bonusItems && typeof tr.bonusItems === 'object') {
+          for (const bk in tr.bonusItems) {
+            if (bk === 'tool') npc.tool = tr.bonusItems[bk];
+            else if (npc.inventory && npc.inventory[bk] !== undefined) {
+              npc.inventory[bk] = (npc.inventory[bk] || 0) + (tr.bonusItems[bk] | 0);
+            }
+          }
+        }
+        if (!this.seenSpecialGuests) this.seenSpecialGuests = Object.create(null);
+        this.seenSpecialGuests[tr.specialGuestId] = true;
+        if (!isAuto && Sim.Meta && Sim.Meta.unlockDiscoveredGuest) {
+          Sim.Meta.unlockDiscoveredGuest(tr.specialGuestId, { world: this, log: emitLog });
+        }
+        if (Sim.SpecialAbilities && Sim.SpecialAbilities.onGuestSpawned) {
+          Sim.SpecialAbilities.onGuestSpawned(this, npc, roster, emitLog);
+        }
       }
       if (npc.clampInventory) npc.clampInventory();
       npc.addJournal(this, `Entered the valley with the ${band.title} band at Crossroads #${cr.eventId}`);

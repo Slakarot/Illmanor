@@ -4979,6 +4979,9 @@ window.Sim = window.Sim || {};
       societySig,
       callingDef.id,
       callingDef.color,
+      n.specialGuestId || '',
+      ((n.incapacitatedUntil || 0) > (App.world.tickCount || 0)) ? '1' : '0',
+      n.petId || 0,
       councilSig,
       showHunterRow ? '1' : '0',
       isBloodlustSatedNow ? '1' : '0',
@@ -5033,6 +5036,12 @@ window.Sim = window.Sim || {};
             <div class="meta-box">Ind: <b data-stat="npc-ind">${(n.dna.industriousness * 100).toFixed(0)}%</b> • Taught: <b data-stat="npc-taught">${n.memory.lessonsShared}x</b></div>
             <div class="meta-box" style="grid-column: span 2;">Tool: <b data-stat="npc-tool" style="color:#fbbf24">${escapeLogHtml(live.texts['npc-tool'])}</b> • <span data-stat="npc-carry-hdr">${escapeLogHtml(live.texts['npc-carry-hdr'])}</span> <b data-stat="npc-carry-vals">${escapeLogHtml(live.texts['npc-carry-vals'])}</b></div>
             ${showHunterRow ? `<div class="meta-box" style="grid-column: span 2; border-left: 2px solid ${isBloodlustSatedNow ? '#22c55e' : '#ea580c'};"><b data-stat="npc-hunt-stat" style="color:${isBloodlustSatedNow ? '#86efac' : '#fdba74'}">${escapeLogHtml(huntRowText)}</b></div>` : ''}
+            ${(() => {
+              const pet = (Sim.Pets && Sim.Pets.getPetForNpc) ? Sim.Pets.getPetForNpc(App.world, n) : null;
+              if (!pet) return '';
+              const pCol = (Sim.Pets.PET_TRAITS && Sim.Pets.PET_TRAITS[pet.trait]) ? Sim.Pets.PET_TRAITS[pet.trait].color : '#facc15';
+              return `<div class="meta-box" style="grid-column: span 2; border-left: 2px solid ${pCol};">Companion: <b style="color:${pCol}">${escapeLogHtml(pet.species)} (${escapeLogHtml(pet.trait)})</b></div>`;
+            })()}
           </div>
         </div>`;
     } else {
@@ -5100,7 +5109,13 @@ window.Sim = window.Sim || {};
       ${propShortcutsHtml}
       <div class="calling-banner" style="border-left-color:${callingDef.color}">
         <div class="calling-top">
-          <span class="calling-title-group">Calling: <b style="color:${callingDef.color}">${callingDispText}</b>${sectorLeadBadgeHtml}</span>
+          <span class="calling-title-group">Calling: <b style="color:${callingDef.color}">${callingDispText}</b>${sectorLeadBadgeHtml}${(() => {
+            if (!n.isSpecialGuest || !Sim.SpecialAbilities) return '';
+            const ab = Sim.SpecialAbilities.getSignatureAbility(n);
+            if (!ab) return '';
+            const incNow = App.world && (n.incapacitatedUntil || 0) > (App.world.tickCount || 0);
+            return ` <span class="guest-ability-pill" title="${escapeLogHtml(ab.desc)}">\u2605 ${escapeLogHtml(ab.name)}</span>${incNow ? ' <span class="guest-incap-pill">Incapacitated</span>' : ''}`;
+          })()}</span>
           <span data-stat="npc-calling-cover" style="font-size:10px; color:#94a3b8;">${coverNote}</span>
         </div>
         <div class="calling-desc" data-stat="npc-calling-desc" title="${escapeLogHtml(callingDef.desc)}">${callingDef.desc}</div>
@@ -5201,6 +5216,9 @@ window.Sim = window.Sim || {};
         if (isActive && def.category === 'decor') decorToolActive = true;
         const cur = App.world.countPlayerPropsByKind ? App.world.countPlayerPropsByKind(k) : 0;
         const max = def.maxCount || 0;
+        const reqFlag = def.requiresUnlockFlag || '';
+        const flagLocked = Boolean(reqFlag && !App.world[reqFlag]);
+        if (btn.classList && reqFlag) btn.classList.toggle('hidden', flagLocked);
         const effCost = App.world.getEffectivePlaceableCost ? App.world.getEffectivePlaceableCost(k) : def.cost;
         const atCap = Boolean(max > 0 && cur >= max);
         const unaff = marks < effCost;
@@ -6195,12 +6213,55 @@ window.Sim = window.Sim || {};
   function showCodexToast(entry) {
     if (!entry || !codexToastEl) return;
     _codexToastTab = entry.tab || 'callings';
-    codexToastEl.innerHTML = `\u2726 <b>Codex Unlocked:</b> ${escapeLogHtml(entry.title)} <span style="color:#94a3b8;font-size:10px;">(${escapeLogHtml(entry.badge)})</span>`;
+    if (entry.isSpecialGuestToast) {
+      codexToastEl.innerHTML = `\u2726 <b>CODEX UNLOCKED:</b> ${escapeLogHtml(entry.title)} <span style="color:#fde68a;font-size:10px;">(${escapeLogHtml(entry.badge)})</span>`;
+    } else {
+      codexToastEl.innerHTML = `\u2726 <b>Codex Unlocked:</b> ${escapeLogHtml(entry.title)} <span style="color:#94a3b8;font-size:10px;">(${escapeLogHtml(entry.badge)})</span>`;
+    }
     codexToastEl.classList.remove('hidden');
     if (_codexToastTimer) clearTimeout(_codexToastTimer);
     if (typeof setTimeout === 'function') {
       _codexToastTimer = setTimeout(() => { codexToastEl.classList.add('hidden'); }, 5500);
     }
+  }
+
+  function buildSpecialGuestsCodexHtml() {
+    if (!Sim.Meta) return '';
+    const guests = (Sim.SPECIAL_GUESTS && Array.isArray(Sim.SPECIAL_GUESTS)) ? Sim.SPECIAL_GUESTS : [];
+    const discMap = Sim.Meta.getDiscoveredGuests ? Sim.Meta.getDiscoveredGuests() : Object.create(null);
+    const discCount = Sim.Meta.getDiscoveredGuestCount ? Sim.Meta.getDiscoveredGuestCount() : 0;
+    const totalGuests = Sim.Meta.getTotalGuestCount ? Sim.Meta.getTotalGuestCount() : (guests.length || 50);
+    const pct = totalGuests > 0 ? Math.min(100, (discCount / totalGuests) * 100) : 0;
+    const headerHtml =
+      `<div class="codex-guest-progress">` +
+        `<div class="codex-guest-progress-head"><span>Special Guests</span><span>Discovered: <b>${discCount} / ${totalGuests}</b></span></div>` +
+        `<div class="codex-guest-progress-bar"><div class="codex-guest-progress-fill" style="width:${pct.toFixed(1)}%"></div></div>` +
+      `</div>`;
+    const cardsHtml = guests.map(g => {
+      const rec = g && discMap && discMap[g.id];
+      if (rec && (rec.count | 0) > 0) {
+        const ab = g.signatureAbility || { name: 'Special Guest', desc: '' };
+        const roleLabel = g.calling ? g.calling : (g.aspiringGenius ? `Aspiring ${g.aspiringGenius}` : 'Visitor');
+        const traitPills = Array.isArray(g.traits) ? g.traits.map(tid => {
+          const td = (Sim.TRAITS && Sim.TRAITS[tid]) ? Sim.TRAITS[tid] : null;
+          const tName = td ? td.name : tid;
+          return `<span class="codex-guest-trait-pill">${escapeLogHtml(tName)}</span>`;
+        }).join('') : '';
+        return `<div class="codex-card is-guest-unlocked">` +
+          `<div class="codex-card-head"><span class="codex-silhouette is-lit" style="color:#facc15;border-color:#f59e0b">\u2726</span><span>${escapeLogHtml(g.name)}</span><span class="codex-card-badge" style="color:#fde68a">${escapeLogHtml(roleLabel)}</span></div>` +
+          `<div class="codex-guest-ability">\u2726 <b>${escapeLogHtml(ab.name)}</b> \u2014 ${escapeLogHtml(ab.desc)}</div>` +
+          (traitPills ? `<div class="codex-guest-traits">${traitPills}</div>` : '') +
+          `<div class="codex-guest-blurb">&ldquo;${escapeLogHtml(g.gateBlurb || '')}&rdquo;</div>` +
+          `<div class="codex-card-meta">First admitted: ${escapeLogHtml(rec.discoveredAt || '')} &bull; Admitted: ${rec.count}&times;</div>` +
+        `</div>`;
+      }
+      // Locked state: ZERO spoilers (no id, name, traits, ability, blurb, or tooltip)
+      return `<div class="codex-card is-locked is-guest-locked">` +
+        `<div class="codex-card-head"><span class="codex-silhouette codex-guest-silhouette" aria-hidden="true">&#128100;</span><span>???</span><span class="codex-card-badge">LOCKED</span></div>` +
+        `<div class="codex-card-desc">A rare visitor yet to cross the Valley Gate.</div>` +
+      `</div>`;
+    }).join('');
+    return headerHtml + cardsHtml;
   }
 
   function renderCodexModal(tabId) {
@@ -6209,6 +6270,8 @@ window.Sim = window.Sim || {};
     const st = Sim.Meta.getState();
     const discCount = Sim.Meta.getDiscoveredCount();
     const totalCount = Sim.Meta.getTotalCount();
+    const guestDisc = Sim.Meta.getDiscoveredGuestCount ? Sim.Meta.getDiscoveredGuestCount() : 0;
+    const guestTotal = Sim.Meta.getTotalGuestCount ? Sim.Meta.getTotalGuestCount() : 50;
     if (codexCompEl) codexCompEl.textContent = `${discCount} / ${totalCount} Discovered`;
     if (codexStatsEl) {
       const s = st.stats || {};
@@ -6220,17 +6283,36 @@ window.Sim = window.Sim || {};
         `<span>Syndicates: <b>${s.syndicatesDismantled || 0}</b></span>` +
         `<span>Reforms: <b>${s.reformsCompleted || 0}</b></span>`;
     }
-    codexTabsEl.innerHTML = Sim.Meta.CODEX_TABS.map(t => (
-      `<button type="button" class="codex-tab-btn${t.id === _codexActiveTab ? ' active' : ''}" data-codex-tab="${t.id}">${escapeLogHtml(t.label)}</button>`
-    )).join('');
+    codexTabsEl.innerHTML = Sim.Meta.CODEX_TABS.map(t => {
+      const lbl = t.id === 'guests' ? `${t.label} (${guestDisc}/${guestTotal})` : t.label;
+      return `<button type="button" class="codex-tab-btn${t.id === _codexActiveTab ? ' active' : ''}" data-codex-tab="${t.id}">${escapeLogHtml(lbl)}</button>`;
+    }).join('');
+    if (_codexActiveTab === 'guests') {
+      codexGridEl.innerHTML = buildSpecialGuestsCodexHtml();
+      return;
+    }
     const entries = Sim.Meta.CODEX_ENTRIES.filter(e => e.tab === _codexActiveTab);
     codexGridEl.innerHTML = entries.map(e => {
       const rec = st.discovered && st.discovered[e.id];
       if (rec) {
+        if (e.isSecretUnlock) {
+          return `<div class="codex-card is-secret-unlocked" style="border-left-color:${e.accent}">` +
+            `<div class="codex-card-head"><span class="codex-silhouette is-lit" style="color:${e.accent};border-color:${e.accent}">\u2726</span><span>${escapeLogHtml(e.title)}</span><span class="codex-card-badge" style="color:${e.accent}">${escapeLogHtml(e.badge)}</span></div>` +
+            `<div class="codex-card-desc">${escapeLogHtml(e.flavor)}</div>` +
+            `<div class="codex-card-meta">First unlocked: ${escapeLogHtml(rec.firstSeenAt)} &bull; Triggered: ${rec.count}&times;</div>` +
+          `</div>`;
+        }
         return `<div class="codex-card" style="border-left-color:${e.accent}">` +
           `<div class="codex-card-head"><span>${escapeLogHtml(e.title)}</span><span class="codex-card-badge" style="color:${e.accent}">${escapeLogHtml(e.badge)}</span></div>` +
           `<div class="codex-card-desc">${escapeLogHtml(e.flavor)}</div>` +
           `<div class="codex-card-meta">First seen: ${escapeLogHtml(rec.firstSeenAt)} &bull; Witnessed: ${rec.count}&times;</div>` +
+        `</div>`;
+      }
+      if (e.isSecretUnlock) {
+        return `<div class="codex-card is-locked is-secret-locked">` +
+          `<div class="codex-card-head"><span class="codex-silhouette">?</span><span>??? Secret Archetype</span><span class="codex-card-badge">LOCKED</span></div>` +
+          `<div class="codex-card-desc">${escapeLogHtml(e.hint)}</div>` +
+          `<div class="codex-card-meta">Hidden meta-unlock</div>` +
         `</div>`;
       }
       return `<div class="codex-card is-locked">` +
@@ -6471,9 +6553,15 @@ window.Sim = window.Sim || {};
     const portraitsToDraw = [];
     for (let bi = 0; bi < bands.length; bi++) {
       const band = bands[bi];
-      const cardCls = (band.kind === 'clean' || band.kind === 'pure_boon')
-        ? 'is-boon'
-        : ((band.kind === 'mixed' || band.kind === 'trojan_horse') ? 'is-trojan' : 'is-outcast');
+      const isSpecialBand = Boolean(band.isSpecialGuestBand || band.kind === 'special_guest');
+      const cardCls = isSpecialBand
+        ? 'is-special-guest'
+        : ((band.kind === 'clean' || band.kind === 'pure_boon')
+          ? 'is-boon'
+          : ((band.kind === 'mixed' || band.kind === 'trojan_horse') ? 'is-trojan' : 'is-outcast'));
+      const specialAbilityPill = (isSpecialBand && band.signatureAbility)
+        ? `<div class="guest-ability-pill" style="margin:4px 0;" title="${escapeLogHtml(band.signatureAbility.desc || '')}">\u2605 ${escapeLogHtml(band.signatureAbility.name || '')}</div>`
+        : '';
       const payoutHtml = (band.marksPayout || 0) > 0
         ? `<div class="cr-payout-tag">\uD83E\uDE99 +${band.marksPayout} Civic Marks &bull; ${escapeLogHtml(band.supplyLabel || '')}</div>`
         : `<div class="cr-payout-tag is-minor">Provisions: ${escapeLogHtml(band.supplyLabel || 'Light')}</div>`;
@@ -6518,7 +6606,8 @@ window.Sim = window.Sim || {};
       htmlParts.push(
         `<div class="cr-card ${cardCls}">` +
           `<div class="cr-card-head"><span class="cr-card-title">${escapeLogHtml(band.title)}</span><span class="cr-risk-pill">${escapeLogHtml(band.riskTag || '')}</span></div>` +
-          `<div class="cr-card-sub">${escapeLogHtml(band.subtitle || '')}</div>` +
+          `<div class="cr-card-sub">${escapeLogHtml(band.gateBlurb || band.subtitle || '')}</div>` +
+          specialAbilityPill +
           payoutHtml +
           `<div class="cr-travelers">${trHtml.join('')}</div>` +
           `<button type="button" class="cr-admit-btn" data-cr-choice="${bi}">Admit ${trs.length === 1 ? 'Traveler' : `Band (${trs.length})`}</button>` +
@@ -7839,6 +7928,8 @@ window.Sim = window.Sim || {};
         return npcInspectorTab;
       },
       getWorldStatsTab: () => worldStatsTab,
+      buildSpecialGuestsCodexHtml,
+      renderCodexModal,
       setWorldStatsTab: (tab) => {
         if (tab === 'civic' || tab === 'economy' || tab === 'town' || tab === 'law') {
           worldStatsTab = tab;

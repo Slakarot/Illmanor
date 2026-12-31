@@ -1,5 +1,5 @@
 window.Sim = window.Sim || {};
-Sim.BUILD_VERSION = 'v3.4.3';
+Sim.BUILD_VERSION = 'v3.5.0';
 
 // v2.8.10: Module-level frozen bark pools (zero hot-loop allocations, zero Math.random())
 const NPC_BARKS_COLD = Object.freeze([
@@ -446,6 +446,27 @@ Sim.NPC = class NPC {
     this.hasWaterBucket = 0;
     this._fireTargetX = -1;
     this._fireTargetY = -1;
+    // v3.5.0: Special Guests, Undead, Death's Door & Pet Companion fields
+    this.isSpecialGuest = Boolean(opts && opts.isSpecialGuest);
+    this.specialGuestId = (opts && opts.specialGuestId) ? String(opts.specialGuestId) : '';
+    this.incapacitatedUntil = 0;
+    this.deathsDoorUntil = 0;
+    this._deathsDoorSavedDay = -99;
+    this.isUndead = Boolean(opts && opts.isUndead);
+    this.petId = 0;
+    this._petCrumbX = x;
+    this._petCrumbY = y;
+    this._darksoulReviveChance = 0.90;
+    this._silentAssassinFirstUsed = false;
+    this._uncaughtGravetenderMurders = 0;
+    this._crateDisguise = false;
+    this._crateAlertTicks = 0;
+    this._moonwalkAnim = false;
+    this._clinicFellowForId = 0;
+    this._diagnosticBreakInEstId = 0;
+    this._diagnosticBreakInUntil = 0;
+    this._quizzleSmiteCdUntil = 0;
+    this._gordieBoostUntil = 0;
     this.savedHomeShells = null;
     this._savedEstateSig = '';
     this.homePlanCooldown = 20 + Math.floor(Math.random() * 45);
@@ -1098,6 +1119,11 @@ Sim.NPC = class NPC {
   adjustPsyche(delta, context = 'general') {
     if (!delta) return;
     let d = delta;
+    // v3.5.0: Special Guest psyche immunities (Geoff Mahdur corpse; Nicole Bellis violence/corpse)
+    if (d < 0 && this.isSpecialGuest) {
+      if (this.specialGuestId === 'geoff_mahdur' && context === 'corpse') return;
+      if (this.specialGuestId === 'nicole_bellis' && (context === 'combat' || context === 'violence' || context === 'corpse')) return;
+    }
     if (d < 0) {
       if (this.calling === 'Gravetender' && (context === 'corpse' || context === 'duty' || context === 'minor_duty')) {
         return; // 100% corpse-trauma immunity for Gravetenders
@@ -1493,7 +1519,14 @@ Sim.NPC = class NPC {
         if (ev) eVigId = ev.id;
       }
       if (Sim.Audio && Sim.Audio.playStinger) Sim.Audio.playStinger('eureka');
-      if (Sim.Meta) Sim.Meta.discoverCalling(discipline, { world });
+      if (Sim.Meta) {
+        Sim.Meta.discoverCalling(discipline, { world });
+        if (!world._awakenedDisciplines) world._awakenedDisciplines = Object.create(null);
+        world._awakenedDisciplines[discipline] = true;
+        if (world._awakenedDisciplines.Alchemist && world._awakenedDisciplines.Cultivator && Sim.Meta.unlockMeta) {
+          Sim.Meta.unlockMeta('apothecary_botanist', { world, log });
+        }
+      }
       if (this.homeRoomId > 0 && world.getEstateIdForRoom && this._ensureHouseChristened) {
         const eid = world.getEstateIdForRoom(this.homeRoomId);
         if (eid > 0) this._ensureHouseChristened(world, eid);
@@ -1528,6 +1561,11 @@ Sim.NPC = class NPC {
     const roster = npcs || this._npcs || [];
     const sat = world.getCultivatorSaturation ? world.getCultivatorSaturation(roster) : { livingCultivators: 0, hasUnclaimedLedger: false };
 
+    const stonyBoost = ((world._activeGuestCount || 0) > 0 && Sim.SpecialAbilities && (() => {
+      const st = Sim.SpecialAbilities.getActiveGuest(world, 'stony_tark', roster);
+      return Boolean(st && Math.abs(st.x - this.x) + Math.abs(st.y - this.y) <= 8);
+    })()) ? 2.0 : 1.0;
+
     // 1. Cultivator Branch (max 2 living Cultivators total)
     if (sat.livingCultivators < 2) {
       // Apprentice graduation from direct Cultivator mentorship
@@ -1545,7 +1583,7 @@ Sim.NPC = class NPC {
           let chance = 0.022 + (this.childhoodNutritionScore || 0) * 0.032 + (this.mentorshipScore || 0) * 0.028;
           if (this.hasTrait('green_thumb') || this.hasTrait('smokemaster')) chance += 0.026;
           if (this.calling === 'Grove Tender' || this.calling === 'Provisioner') chance += 0.020;
-          if (Math.random() < chance * scarcityMult) {
+          if (Math.random() < chance * scarcityMult * stonyBoost) {
             world._lastWildEurekaDay = world.day;
             return this.awakenGenius('Cultivator', world, roster, 'G2+ nutrition & mentorship breakthrough', log);
           }
@@ -1553,7 +1591,7 @@ Sim.NPC = class NPC {
             (this.calling === 'Grove Tender' || this.calling === 'Provisioner') &&
             ((world._survivedWinterCount || 0) >= 1 || world.day >= 21) &&
             ((this.memory.spoilAwareness || 0) + (this.memory.coldFear || 0) >= 0.45)) {
-          if (Math.random() < 0.036 * scarcityMult) {
+          if (Math.random() < 0.036 * scarcityMult * stonyBoost) {
             world._lastWildEurekaDay = world.day;
             return this.awakenGenius('Cultivator', world, roster, 'Post-winter agrarian survival breakthrough', log);
           }
@@ -1574,7 +1612,7 @@ Sim.NPC = class NPC {
           if (this.hasTrait('inquisitor') || this.hasTrait('paranoid') || this.hasTrait('stoic') || this.hasTrait('cold_blooded')) sChance += 0.025;
           if (world.stats && ((world.stats.murders || 0) > 0 || (world.stats.totalDeaths || 0) >= 2)) sChance += 0.020;
           const ledgerMult = sleuthSat.hasUnclaimedCaseLedger ? 0.25 : 1.0;
-          if (Math.random() < sChance * ledgerMult) {
+          if (Math.random() < sChance * ledgerMult * stonyBoost) {
             world._lastSleuthEurekaDay = world.day;
             return this.awakenGenius('Sleuth', world, roster, 'G2+ investigative & forensic breakthrough', log);
           }
@@ -1596,7 +1634,7 @@ Sim.NPC = class NPC {
           if (this.hasTrait('master_mason')) bChance += 0.030;
           if (this.hasTrait('workaholic') || this.hasTrait('iron_hide') || this.hasTrait('smokemaster')) bChance += 0.020;
           const forgeMult = smithSat.hasUnclaimedForge ? 0.25 : 1.0;
-          if (Math.random() < bChance * forgeMult) {
+          if (Math.random() < bChance * forgeMult * stonyBoost) {
             world._lastBlacksmithEurekaDay = world.day;
             return this.awakenGenius('Blacksmith', world, roster, 'Metallurgy & stone-hearth forge breakthrough', log);
           }
@@ -1633,7 +1671,7 @@ Sim.NPC = class NPC {
           else if (this.calling === 'Grove Tender') aChance += 0.016;
           if (this.hasTrait('caretaker') || this.hasTrait('green_thumb') || this.hasTrait('ascetic') || this.hasTrait('stoic')) aChance += 0.018;
           const alchMult = alchSat.hasUnclaimedAlchemy ? 0.25 : 1.0;
-          if (Math.random() < aChance * alchMult) {
+          if (Math.random() < aChance * alchMult * stonyBoost) {
             world._lastAlchemistEurekaDay = world.day;
             return this.awakenGenius('Alchemist', world, roster, g1Eligible ? 'Medical crisis apothecary breakthrough' : 'G2+ herbalism & apothecary breakthrough', log);
           }
@@ -2490,8 +2528,9 @@ Sim.NPC = class NPC {
 
   maxCarry() {
     if (this.getStage() === 'Child') return Sim.CONFIG.CHILD_CARRY;
-    if (this.hasTrait('hoarder')) return 12;
-    return this.calling === 'Villager' ? (Sim.CONFIG.MAX_CARRY + 2) : Sim.CONFIG.MAX_CARRY;
+    const bonus = (Sim.SpecialAbilities && Sim.SpecialAbilities.getWoodCarryBonus) ? Sim.SpecialAbilities.getWoodCarryBonus(this) : 0;
+    if (this.hasTrait('hoarder')) return 12 + bonus;
+    return (this.calling === 'Villager' ? (Sim.CONFIG.MAX_CARRY + 2) : Sim.CONFIG.MAX_CARRY) + bonus;
   }
 
   totalCarried() {
@@ -3318,12 +3357,46 @@ Sim.NPC = class NPC {
 
     this.syncHomeRoom(world);
 
+    // v3.5.0: Death's Door hold (awaiting Greg Shelter / fellows)
+    if (this.deathsDoorUntil > 0 && !this.isCondemned) {
+      if (world.tickCount >= this.deathsDoorUntil) {
+        this.deathsDoorUntil = 0;
+        this.die(`${this.name} slipped away at Death's Door before help arrived.`, log, world, this.lastDamageSource || 'combat');
+        return;
+      }
+      this.hp = Math.min(this.hp, 2);
+      this.isSleeping = false;
+      this.action = "At Death's Door (awaiting diagnosis)!";
+      this._didStationaryWork = true;
+      return;
+    }
+
+    // v3.5.0: Special Guest Incapacitated recovery (2-3 days indoors, unable to work/trigger abilities)
+    if (this.isSpecialGuest && !this.isCondemned && (this.incapacitatedUntil || 0) > world.tickCount) {
+      this.hp = Math.max(1, this.hp);
+      if (this.homeRoomId > 0 && world.inBounds(this.houseX, this.houseY) && (Math.abs(this.x - this.houseX) + Math.abs(this.y - this.houseY)) > 2) {
+        this.moveToward(world, this.houseX, this.houseY);
+      } else {
+        this.hp = Math.min(this.maxHp || 100, this.hp + 0.08);
+      }
+      this.action = 'Recovering indoors (incapacitated)';
+      this._didStationaryWork = true;
+      return;
+    }
+
     // Biological aging & life-stage transitions
     const ticksPerDay = 24 * Sim.CONFIG.TICKS_PER_HOUR;
-    this.ageDays += 1 / ticksPerDay;
-    if (this.ageDays >= this.maxLifespan) {
-      this.die(`${this.name} (Gen ${this.gen}, ${Math.floor(this.ageDays)}d) passed away peacefully of old age.`, log, world, 'oldAge');
-      return;
+    if (this.isUndead) {
+      this.hunger = 80;
+      this.warmth = 80;
+      this.energy = 90;
+      this.isSleeping = false;
+    } else {
+      this.ageDays += 1 / ticksPerDay;
+      if (this.ageDays >= this.maxLifespan) {
+        this.die(`${this.name} (Gen ${this.gen}, ${Math.floor(this.ageDays)}d) passed away peacefully of old age.`, log, world, 'oldAge');
+        return;
+      }
     }
 
     const stage = this.getStage();
@@ -3456,8 +3529,13 @@ Sim.NPC = class NPC {
     );
     const bedchamberMult = inBedchamber ? 1.25 : 1.0;
     const sleepingOnBed = this.isSleeping && curTilePre.type === T.BED;
-    const hungerTraitMult = this.hasTrait('glutton') ? 1.35 : (this.hasTrait('ascetic') ? 0.70 : 1.0);
-    if (this.isSleeping) {
+    const hungerGuestMult = (Sim.SpecialAbilities && Sim.SpecialAbilities.getHungerDrainMult) ? Sim.SpecialAbilities.getHungerDrainMult(this) : 1.0;
+    const hungerTraitMult = (this.hasTrait('glutton') ? 1.35 : (this.hasTrait('ascetic') ? 0.70 : 1.0)) * hungerGuestMult;
+    if (this.isUndead) {
+      this.hunger = 80;
+      this.warmth = 80;
+      this.energy = 90;
+    } else if (this.isSleeping) {
       this.hunger = Math.max(0, this.hunger - (sleepingOnBed ? 0.015 : 0.017) * hungerTraitMult);
       this.energy = Math.min(100, this.energy + (sleepingOnBed ? 0.26 : 0.16) * bedchamberMult);
       if (inBedchamber && this.partnerId > 0) {
@@ -3559,8 +3637,10 @@ Sim.NPC = class NPC {
       const coldTraitMult = this.hasTrait('frostborn') ? 0.55 : (this.hasTrait('cold_blooded') ? 1.40 : 1.0);
       const armorDef = (Sim.CONFIG.ARMOR && Sim.CONFIG.ARMOR[this.armor]) || { coldMult: 1.0 };
       const frostwardMult = (world.tickCount < (this._frostwardUntil || 0)) ? 0.55 : 1.0;
+      const guestColdMult = (Sim.SpecialAbilities && Sim.SpecialAbilities.getColdDrainMult) ? Sim.SpecialAbilities.getColdDrainMult(this) : 1.0;
+      const petEmberMult = (Sim.Pets && Sim.Pets.hasPetTrait && Sim.Pets.hasPetTrait(world, this, 'Ember')) ? 0.70 : 1.0;
       const effectiveDelta = Math.min(23, 14 - curTile.temp);
-      const chill = effectiveDelta * chillRate * coldTraitMult * (armorDef.coldMult || 1.0) * frostwardMult;
+      const chill = this.isUndead ? 0 : (effectiveDelta * chillRate * coldTraitMult * (armorDef.coldMult || 1.0) * frostwardMult * guestColdMult * petEmberMult);
       this.warmth = Math.max(0, this.warmth - chill);
     } else if (curTile.temp >= 16 && curTile.temp <= 134) {
       this.warmth = Math.min(100, this.warmth + 0.72);
@@ -3572,7 +3652,7 @@ Sim.NPC = class NPC {
     if (curTile.onFire || curTile.temp > 135) {
       if (this.carryingCorpse || this.carryingCorpseId > 0) this.dropCarriedCorpse(world);
       this.isSleeping = false;
-      this.hp -= curTile.onFire ? 6.5 : 1.8;
+      this.hp -= (curTile.onFire ? 6.5 : 1.8) * (this.specialGuestId === 'lark_dent' ? 0.45 : 1.0);
       this.lastDamageSource = 'fire';
       const activeBlaze = world.getBlazeNear ? world.getBlazeNear(this.x, this.y) : null;
       if (activeBlaze && activeBlaze.cause === 'arson' && this.id !== activeBlaze.actorId && world.notifyArsonInjury) {
@@ -3679,6 +3759,17 @@ Sim.NPC = class NPC {
       this.isSleeping = false;
       this._didStationaryWork = true;
       return;
+    }
+
+    // v3.5.0: Update pet breadcrumb whenever owner changes tiles & apply Quick Attack speed bump
+    if (this.petId > 0) {
+      if (this.x !== this._prevX || this.y !== this._prevY) {
+        this._petCrumbX = this._prevX;
+        this._petCrumbY = this._prevY;
+      }
+      if (this.moveCooldown >= 3 && Sim.Pets && Sim.Pets.hasPetTrait && Sim.Pets.hasPetTrait(world, this, 'Quick Attack')) {
+        this.moveCooldown = Math.max(1, this.moveCooldown - 1);
+      }
     }
 
     if (this.isImprisoned && this.hunger < 12) {
@@ -4567,6 +4658,11 @@ Sim.NPC = class NPC {
         world.activeBlazes && world.activeBlazes.length > 0 &&
         (this.hp >= 65 || (this.hp >= 45 && (this.calling === 'Watchman' || (this.geniusRole === 'Alchemist' && this.hasQuenchFlask > 0))))) {
       if (this.tryDouseNearbyFire(world, npcs, log)) return;
+    } else if (this.hasWaterBucket ||
+               this.action === 'Hauling bucket to river for fire' ||
+               this.action === 'Hauling bucket to Town Well for fire' ||
+               this.action === 'Rushing water bucket to fire!') {
+      this.tryDouseNearbyFire(world, npcs, log);
     }
 
     // 3c. Territorial Camp & Home Defense against trespassing raiders & banished outcasts (Paranoid & Watchmen stay vigilant!)
@@ -6915,6 +7011,23 @@ Sim.NPC = class NPC {
   }
 
   die(message, log, world = null, causeKey = 'combat', extraMeta = null) {
+    const _wCheck = world || this._world;
+    if (causeKey !== 'execution' && Sim.SpecialAbilities) {
+      if (this.isSpecialGuest && !this.isCondemned && !this.wasCondemned &&
+          causeKey !== 'divine_smite' && causeKey !== 'dark_smite') {
+        if (this.specialGuestId === 'john_darksoul' && Sim.SpecialAbilities.tryJohnDarksoulRevive(this, _wCheck, causeKey, log)) {
+          return;
+        }
+        if (Sim.SpecialAbilities.interceptLethalAttack(_wCheck, null, this, causeKey, this._npcs, log)) {
+          return;
+        }
+      } else if (this.specialGuestId === 'john_darksoul' && Sim.SpecialAbilities.tryJohnDarksoulRevive(this, _wCheck, causeKey, log)) {
+        return;
+      }
+      if (!this.isSpecialGuest && Sim.SpecialAbilities.tryEnterDeathsDoor(this, _wCheck, causeKey, this._npcs, log)) {
+        return;
+      }
+    }
     this.clampInventory();
     if (causeKey === 'starvation' && this.hunger > 1) {
       causeKey = this.warmth <= 1 ? 'cold' : (this.lastDamageSource === 'fire' ? 'fire' : 'combat');

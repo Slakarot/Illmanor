@@ -41,13 +41,13 @@ function makeMemoryStorage() {
 function main() {
   verifyAllScriptsParse();
 
-  // Check 1: Version, ?v=361 tags, PATCH_NOTES
+  // Check 1: Version, ?v=362 tags, PATCH_NOTES
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.ok(html.includes('<title>Illmanor — v3.5.1</title>'), 'Expected v3.5.1 title in index.html');
   assert.ok(html.includes('v3.5.1</span>'), 'Expected v3.5.1 menu badge in index.html');
-  const v361 = html.match(/\?v=361/g) || [];
-  assert.strictEqual(v361.length, 35, `Expected 35 ?v=361 tags (css + 34 scripts), got ${v361.length}`);
-  assert.strictEqual((html.match(/\?v=360/g) || []).length, 0, 'No stale ?v=360 tags should remain');
+  const v362 = html.match(/\?v=362/g) || [];
+  assert.strictEqual(v362.length, 35, `Expected 35 ?v=362 tags (css + 34 scripts), got ${v362.length}`);
+  assert.strictEqual((html.match(/\?v=361/g) || []).length, 0, 'No stale ?v=361 tags should remain');
 
   const memStore = makeMemoryStorage();
   const { ctx, Sim } = createSimContext(3500, { headless: false, localStorage: memStore, exclude: [/^src\/(audio|renderer.*|ui.*|main)\.js$/] });
@@ -55,7 +55,7 @@ function main() {
   assert.strictEqual(Sim.PATCH_NOTES[0].version, 'v3.5.1');
   assert.strictEqual(Sim.PATCH_NOTES[1].version, 'v3.5.0');
   assert.strictEqual(Sim.Meta.getTotalCount(), 39, 'Expected 39 total Codex entries (36 + 3 secrets)');
-  console.log('[PASS] Check 1: All scripts parse, BUILD_VERSION=v3.5.1, 35x ?v=361 & PATCH_NOTES');
+  console.log('[PASS] Check 1: All scripts parse, BUILD_VERSION=v3.5.1, 35x ?v=362 & PATCH_NOTES');
 
   const T = Sim.CONFIG.TILES;
 

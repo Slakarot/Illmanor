@@ -3340,10 +3340,17 @@ window.Sim = window.Sim || {};
       const isPrimeSuspect = n.id < _suspectScratch.length && _suspectScratch[n.id] === 2;
       const theftMarks = n.witnessedThefts || 0;
       const gRole = n.geniusRole || '';
-      const alertSig = `${councilTitle}:${gRole}:${n.inLodging ? n.lodgingFloor : ''}:${n.bloodiedTimer > 0 ? 1 : 0}${n.isCondemned ? 1 : 0}${n.isImprisoned ? 1 : 0}${isPrimeSuspect ? 1 : 0}${n.isExiled ? 1 : 0}${n.isOffMap ? 1 : 0}:${theftMarks}`;
+      const alertSig = `${councilTitle}:${gRole}:${n.isSpecialGuest ? 1 : 0}:${n.inLodging ? n.lodgingFloor : ''}:${n.bloodiedTimer > 0 ? 1 : 0}${n.isCondemned ? 1 : 0}${n.isImprisoned ? 1 : 0}${isPrimeSuspect ? 1 : 0}${n.isExiled ? 1 : 0}${n.isOffMap ? 1 : 0}:${theftMarks}`;
       if (rec._alertSig !== alertSig) {
         rec._alertSig = alertSig;
         const parts = [];
+        if (n.isSpecialGuest) {
+          const gDef = (Sim.SPECIAL_GUEST_MAP && n.specialGuestId) ? Sim.SPECIAL_GUEST_MAP[n.specialGuestId] : null;
+          const gTitle = gDef && gDef.signatureAbility
+            ? `Special Guest: ${gDef.name} — ${gDef.signatureAbility.name}`
+            : 'Special Guest';
+          parts.push(`<span class="r-badge r-badge-guest" title="${escapeLogHtml(gTitle)}">\u2605</span>`);
+        }
         if (n.inLodging) parts.push(`<span class="r-badge" style="background:#451a03;color:#fde68a;border:1px solid #b45309;">${n.lodgingFloor === 'upper' ? 'Loft' : 'Bunks'}</span>`);
         if (gRole) {
           const isCorrG = Boolean(n.isBornCorruptGenius && n.isBornCorruptGenius());
@@ -5638,6 +5645,10 @@ window.Sim = window.Sim || {};
       if (rowNode && rowNode.dataset && rowNode.dataset.rosterNpc) {
         const nid = Number(rowNode.dataset.rosterNpc);
         selectNpcById(nid, true);
+        const clickedNpc = App.npcs[nid - 1];
+        if (clickedNpc && clickedNpc.alive && !clickedNpc.isOffMap && App.focusCameraOnTile) {
+          App.focusCameraOnTile(clickedNpc.rx + 0.5, clickedNpc.ry + 0.5);
+        }
       }
     });
 
@@ -5647,7 +5658,12 @@ window.Sim = window.Sim || {};
         rowNode = rowNode.parentElement || rowNode.parentNode;
       }
       if (rowNode && rowNode.dataset && rowNode.dataset.rosterNpc) {
-        selectNpcById(Number(rowNode.dataset.rosterNpc), true);
+        const nid = Number(rowNode.dataset.rosterNpc);
+        selectNpcById(nid, true);
+        const clickedNpc = App.npcs[nid - 1];
+        if (clickedNpc && clickedNpc.alive && !clickedNpc.isOffMap && App.focusCameraOnTile) {
+          App.focusCameraOnTile(clickedNpc.rx + 0.5, clickedNpc.ry + 0.5);
+        }
       }
     });
   }

@@ -1592,6 +1592,7 @@ window.Sim = window.Sim || {};
       };
       App.npcs = [];
       App.world._npcsRef = App.npcs;
+      App.world.npcs = App.npcs;
       App.world.crossroadsUiAttached = !attractMode && !App.inMainMenu;
       if (Sim.Logger) {
         Sim.Logger.reset(App.world);
@@ -1773,6 +1774,7 @@ window.Sim = window.Sim || {};
       }
     };
     App.world._npcsRef = App.npcs;
+    App.world.npcs = App.npcs;
     App.world.crossroadsUiAttached = !App.inMainMenu;
     App._lastCrossroadsEventId = -1;
     App._lastCrossroadsScoutSig = '';

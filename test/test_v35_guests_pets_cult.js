@@ -41,13 +41,13 @@ function makeMemoryStorage() {
 function main() {
   verifyAllScriptsParse();
 
-  // Check 1: Version, ?v=360 tags, PATCH_NOTES
+  // Check 1: Version, ?v=361 tags, PATCH_NOTES
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.ok(html.includes('<title>Illmanor — v3.5.1</title>'), 'Expected v3.5.1 title in index.html');
   assert.ok(html.includes('v3.5.1</span>'), 'Expected v3.5.1 menu badge in index.html');
-  const v360 = html.match(/\?v=360/g) || [];
-  assert.strictEqual(v360.length, 35, `Expected 35 ?v=360 tags (css + 34 scripts), got ${v360.length}`);
-  assert.strictEqual((html.match(/\?v=359/g) || []).length, 0, 'No stale ?v=359 tags should remain');
+  const v361 = html.match(/\?v=361/g) || [];
+  assert.strictEqual(v361.length, 35, `Expected 35 ?v=361 tags (css + 34 scripts), got ${v361.length}`);
+  assert.strictEqual((html.match(/\?v=360/g) || []).length, 0, 'No stale ?v=360 tags should remain');
 
   const memStore = makeMemoryStorage();
   const { ctx, Sim } = createSimContext(3500, { headless: false, localStorage: memStore, exclude: [/^src\/(audio|renderer.*|ui.*|main)\.js$/] });
@@ -55,7 +55,7 @@ function main() {
   assert.strictEqual(Sim.PATCH_NOTES[0].version, 'v3.5.1');
   assert.strictEqual(Sim.PATCH_NOTES[1].version, 'v3.5.0');
   assert.strictEqual(Sim.Meta.getTotalCount(), 39, 'Expected 39 total Codex entries (36 + 3 secrets)');
-  console.log('[PASS] Check 1: All scripts parse, BUILD_VERSION=v3.5.1, 35x ?v=360 & PATCH_NOTES');
+  console.log('[PASS] Check 1: All scripts parse, BUILD_VERSION=v3.5.1, 35x ?v=361 & PATCH_NOTES');
 
   const T = Sim.CONFIG.TILES;
 
@@ -691,6 +691,202 @@ function main() {
     assert.strictEqual(mason.homeProject, null, 'workOnHomeProject must cancel a blueprint stuck on frontier_locked tile');
 
     console.log('[PASS] Check 9: Day 61 fixes verified (emitLog TDZ, curing-fire berry stash guard & frontier annex cancel)');
+  }
+
+  // Check 10: Special Guest Admit spawn fix (Bill Bobber bypasses maxPopHard, walkable spiral fallback, Main Cast, gold ★ badge & click-to-center)
+  {
+    const makeDomNode = (tag = 'div') => {
+      const node = {
+        tagName: tag.toUpperCase(),
+        innerHTML: '',
+        textContent: '',
+        title: '',
+        className: '',
+        value: '',
+        checked: false,
+        disabled: false,
+        scrollTop: 0,
+        style: {},
+        dataset: {},
+        children: [],
+        parentNode: null,
+        parentElement: null,
+        _listeners: Object.create(null),
+        classList: {
+          _s: new Set(),
+          add(c) { this._s.add(c); },
+          remove(c) { this._s.delete(c); },
+          toggle(c, f) { if (f === undefined) { if (this._s.has(c)) this._s.delete(c); else this._s.add(c); } else if (f) this._s.add(c); else this._s.delete(c); },
+          contains(c) { return this._s.has(c); }
+        },
+        setAttribute() {},
+        getAttribute() { return null; },
+        appendChild(child) {
+          if (child.parentNode && child.parentNode.removeChild) child.parentNode.removeChild(child);
+          child.parentNode = node;
+          child.parentElement = node;
+          node.children.push(child);
+          return child;
+        },
+        insertBefore(child, ref) {
+          if (child.parentNode && child.parentNode.removeChild) child.parentNode.removeChild(child);
+          child.parentNode = node;
+          child.parentElement = node;
+          const idx = ref ? node.children.indexOf(ref) : -1;
+          if (idx >= 0) node.children.splice(idx, 0, child);
+          else node.children.push(child);
+          return child;
+        },
+        removeChild(child) {
+          const idx = node.children.indexOf(child);
+          if (idx >= 0) node.children.splice(idx, 1);
+          child.parentNode = null;
+          child.parentElement = null;
+          return child;
+        },
+        addEventListener(type, fn) {
+          if (!node._listeners[type]) node._listeners[type] = [];
+          node._listeners[type].push(fn);
+        },
+        dispatchClick(target) {
+          const fns = node._listeners.click || [];
+          for (let i = 0; i < fns.length; i++) fns[i]({ target });
+        },
+        querySelector() { return null; },
+        querySelectorAll() { return []; },
+        closest() { return null; }
+      };
+      return node;
+    };
+
+    const elMap = Object.create(null);
+    elMap['roster-list'] = makeDomNode('div');
+    elMap['roster'] = makeDomNode('div');
+    elMap['roster-count'] = makeDomNode('span');
+    elMap['roster-pin-summary'] = makeDomNode('span');
+    elMap['tab-roster'] = makeDomNode('div');
+    elMap['tab-inspector'] = makeDomNode('div');
+    elMap['inspector'] = makeDomNode('div');
+    const mockDoc = {
+      body: makeDomNode('body'),
+      documentElement: makeDomNode('html'),
+      getElementById: (id) => (elMap[id] || (elMap[id] = makeDomNode('div'))),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: (tag) => makeDomNode(tag),
+      addEventListener() {}
+    };
+    const { Sim: uSim } = createSimContext(3502, {
+      headless: false,
+      localStorage: makeMemoryStorage(),
+      document: mockDoc,
+      exclude: [/^src\/(audio|renderer.*|main)\.js$/]
+    });
+    const uT = uSim.CONFIG.TILES;
+    const world = new uSim.World();
+    const cx = 60, cy = 50;
+    clearArea(world, uT, cx - 8, cy - 8, cx + 8, cy + 8, true);
+
+    // Pre-fill roster beyond maxPopHard (MAX_POP=60 => maxPopHard=100)
+    const roster = [];
+    for (let i = 1; i <= 105; i++) {
+      const dummy = new uSim.NPC(i, `Hist_${i}`, cx + 1, cy + 1, { ageDays: 40 });
+      dummy.alive = i <= 10; // 10 living, 95 dead — historical roster length is 105 >= 100
+      dummy._world = world;
+      dummy._npcs = roster;
+      roster.push(dummy);
+    }
+    world.npcs = roster;
+    world._npcsRef = roster;
+
+    // Make exact Valley Gate entry tile unwalkable water
+    world.setTile(cx, cy, uT.WATER);
+
+    const billBand = world.createSpecialGuestBand('bill_bobber', roster);
+    assert.ok(billBand && billBand.isSpecialGuestBand, 'Bill Bobber Crossroads band must build');
+    world.crossroads = {
+      active: true,
+      eventId: 99,
+      entryX: cx,
+      entryY: cy,
+      bands: [billBand],
+      remainingSec: 20,
+      totalSec: 20,
+      nextWaveDay: 4
+    };
+
+    const ok = world.resolveCrossroads(0, null, null, false);
+    assert.strictEqual(ok, true, 'resolveCrossroads must succeed for Bill Bobber');
+    const bill = world.npcs.find((n) => n && n.specialGuestId === 'bill_bobber');
+    assert.ok(bill, 'Bill Bobber MUST be spawned into world.npcs even when roster.length (105) >= maxPopHard (100)');
+    assert.strictEqual(bill.alive, true, 'Bill Bobber must be alive');
+    assert.strictEqual(bill.isCommonfolk, false, 'Bill Bobber must have isCommonfolk === false');
+    assert.strictEqual(bill.isSpecialGuest, true, 'Bill Bobber must have isSpecialGuest === true');
+    assert.strictEqual(bill.x === cx && bill.y === cy, false, 'Bill Bobber must NOT spawn on the water entry tile');
+    assert.notStrictEqual(world.grid[bill.y][bill.x].type, uT.WATER, 'Bill Bobber spawn tile must not be water');
+    assert.strictEqual(world.grid[bill.y][bill.x].type.walkable, true, 'Bill Bobber spawn tile type must be walkable');
+    assert.strictEqual(world.isTileWalkable(world.grid[bill.y][bill.x]), true, 'world.isTileWalkable must be true for Bill Bobber spawn tile');
+    assert.ok(Math.max(Math.abs(bill.x - cx), Math.abs(bill.y - cy)) <= 6, 'Bill Bobber must spawn within 6 tiles of entry');
+
+    // Verify Roster gold ★ badge and click-to-center + Inspector open
+    let focusedCoords = null;
+    const uApp = {
+      Sim: uSim,
+      cfg: uSim.CONFIG,
+      world,
+      npcs: roster,
+      logEl: elMap['log'],
+      inspectorEl: elMap['inspector'],
+      rosterEl: elMap['roster'],
+      rosterListEl: elMap['roster-list'],
+      rosterCountEl: elMap['roster-count'],
+      rosterSearchEl: elMap['roster-search'],
+      rosterPinSummaryEl: elMap['roster-pin-summary'],
+      statsEl: elMap['stats'],
+      tileTooltipEl: elMap['tile-tooltip'],
+      activeTab: 'roster',
+      rosterFilterMode: 'all',
+      rosterSearchQuery: '',
+      rosterClanFilter: 0,
+      rosterRowCache: Object.create(null),
+      commonfolkRowCache: Object.create(null),
+      selection: null,
+      selectedNpc: null,
+      selectedNpcId: 0,
+      selectedEstate: null,
+      selectedProp: null,
+      selectedPos: null,
+      PIN_PALETTE: ['#ef4444'],
+      _suspectScratch: [],
+      CHRONICLE_FILTER_KEY: 'cf',
+      chronicleFilters: { crime: true, drama: true, life: true, season: true, build: true, blockers: false },
+      setSelection(sel) {
+        uApp.selection = sel;
+        uApp.selectedNpcId = (sel && sel.type === 'npc') ? sel.id : 0;
+        uApp.selectedNpc = (sel && sel.type === 'npc') ? sel.npc : null;
+      },
+      clearSelection() {
+        uApp.selection = null;
+        uApp.selectedNpcId = 0;
+        uApp.selectedNpc = null;
+      },
+      focusCameraOnTile(gx, gy) {
+        focusedCoords = [gx, gy];
+      },
+      spawnDeathMarker() {},
+      spawnChroniclePing() {}
+    };
+    const ui = uSim.initUI(uApp);
+    ui.renderRoster();
+    const billRec = uApp.rosterRowCache[bill.id];
+    assert.ok(billRec, 'Bill Bobber must have a cached Main Cast roster row');
+    assert.ok(billRec.badgeWrap.innerHTML.includes('r-badge-guest') && billRec.badgeWrap.innerHTML.includes('\u2605'),
+      'Bill Bobber roster row must render the gold ★ badge');
+    elMap['roster-list'].dispatchClick(billRec.nameSpan);
+    assert.strictEqual(uApp.selectedNpcId, bill.id, 'Clicking Bill Bobber in Roster must select him and open Inspector');
+    assert.deepStrictEqual(focusedCoords, [bill.rx + 0.5, bill.ry + 0.5], 'Clicking Bill Bobber in Roster must center camera on him');
+
+    console.log('[PASS] Check 10: Bill Bobber Admit fix (bypasses maxPopHard, walkable fallback, Main Cast, gold ★ badge & click-to-center)');
   }
 
   console.log('ALL v3.5.0 SPECIAL GUESTS, PETS, DARK SMITE & CODEX CHECKS PASSED');

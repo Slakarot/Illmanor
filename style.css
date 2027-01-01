@@ -1474,6 +1474,7 @@ button.danger:hover {
 .r-badge-condemned { background: #450a0a; color: #fca5a5; border-color: #f87171; }
 .r-badge-suspect   { background: #431407; color: #fdba74; border-color: #f97316; }
 .r-badge-exile     { background: #27272a; color: #fda4af; border-color: #be123c; }
+.r-badge-guest     { background: #422006; color: #facc15; border-color: #eab308; text-shadow: 0 0 4px rgba(250, 204, 21, 0.45); }
 .roster-clan-pill {
   display: inline-flex;
   align-items: center;

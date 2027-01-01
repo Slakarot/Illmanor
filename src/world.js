@@ -4303,8 +4303,71 @@ Sim.World = class World {
     return true;
   }
 
+  isCrossroadsSpawnTileValid(x, y) {
+    if (!this.inBounds(x, y)) return false;
+    const T = Sim.CONFIG.TILES;
+    const tile = this.grid[y][x];
+    if (!tile || !tile.type || !tile.type.walkable) return false;
+    if (tile.type === T.WATER || tile.type === T.CLIFF) return false;
+    if (tile.frontierLocked) return false;
+    if (this.isTileUnlocked && !this.isTileUnlocked(x, y)) return false;
+    if (tile.onFire) return false;
+    if (typeof this.isTileWalkable === 'function' && !this.isTileWalkable(tile)) return false;
+    return true;
+  }
+
+  findWalkableCrossroadsSpawnTile(entryX, entryY, roster = null, maxR = 6, takenCoords = null) {
+    const searchOrigin = (ox, oy, radius) => {
+      let fallbackX = -1;
+      let fallbackY = -1;
+      for (let r = 0; r <= radius; r++) {
+        for (let dy = -r; dy <= r; dy++) {
+          for (let dx = -r; dx <= r; dx++) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+            const nx = ox + dx;
+            const ny = oy + dy;
+            if (!this.isCrossroadsSpawnTileValid(nx, ny)) continue;
+            if (fallbackX < 0) {
+              fallbackX = nx;
+              fallbackY = ny;
+            }
+            let occupied = false;
+            if (takenCoords) {
+              for (let ti = 0; ti < takenCoords.length; ti += 2) {
+                if (takenCoords[ti] === nx && takenCoords[ti + 1] === ny) {
+                  occupied = true;
+                  break;
+                }
+              }
+            }
+            if (!occupied && roster) {
+              for (let ri = 0; ri < roster.length; ri++) {
+                const n = roster[ri];
+                if (n && n.alive && !n.isOffMap && n.x === nx && n.y === ny) {
+                  occupied = true;
+                  break;
+                }
+              }
+            }
+            if (!occupied) return { x: nx, y: ny };
+          }
+        }
+      }
+      return fallbackX >= 0 ? { x: fallbackX, y: fallbackY } : null;
+    };
+    const local = searchOrigin(entryX, entryY, maxR);
+    if (local) return local;
+    const ax = this.spawnAnchorX !== undefined ? this.spawnAnchorX : (this.w >> 1);
+    const ay = this.spawnAnchorY !== undefined ? this.spawnAnchorY : (this.h >> 1);
+    const anchor = searchOrigin(ax, ay, 12);
+    if (anchor) return anchor;
+    return { x: ax, y: ay };
+  }
+
   resolveCrossroads(choiceIdx, npcs = null, log = null, isAuto = false) {
-    const roster = npcs || this._npcsRef;
+    const roster = npcs || this._npcsRef || this.npcs;
+    if (roster && !this._npcsRef) this._npcsRef = roster;
+    if (roster && !this.npcs) this.npcs = roster;
     if (!this.crossroads || !this.crossroads.active) return false;
     const cr = this.crossroads;
     const emitLog = log || this.log;
@@ -4339,13 +4402,39 @@ Sim.World = class World {
     const T = Sim.CONFIG.TILES;
     const maxPopHard = (Sim.CONFIG.MAX_POP || 60) + 40;
     const spawned = [];
-    const travelers = Array.isArray(band.travelers) ? band.travelers : [];
+    const takenCoords = [];
+    let travelers = Array.isArray(band.travelers) ? band.travelers : [];
+    if (band && band.isSpecialGuestBand && travelers.length === 0 && band.specialGuestId) {
+      const rebuilt = this.createSpecialGuestBand(band.specialGuestId, roster);
+      if (rebuilt && Array.isArray(rebuilt.travelers) && rebuilt.travelers.length > 0) {
+        travelers = rebuilt.travelers;
+      }
+    }
     for (let k = 0; k < travelers.length; k++) {
-      if (!roster || roster.length >= maxPopHard) break;
       const tr = travelers[k];
+      const isSpecial = Boolean((tr && tr.isSpecialGuest) || (band && band.isSpecialGuestBand));
+      if (!roster || (!isSpecial && roster.length >= maxPopHard)) break;
       let sx = entryX;
       let sy = entryY;
-      if (k > 0) {
+      let foundSpawn = false;
+      if (k === 0) {
+        const entryValid = this.isCrossroadsSpawnTileValid(entryX, entryY);
+        if (entryValid) {
+          if (!isSpecial) {
+            foundSpawn = true;
+          } else {
+            let entryOccupied = false;
+            for (let ri = 0; ri < roster.length; ri++) {
+              const n = roster[ri];
+              if (n && n.alive && !n.isOffMap && n.x === entryX && n.y === entryY) {
+                entryOccupied = true;
+                break;
+              }
+            }
+            if (!entryOccupied) foundSpawn = true;
+          }
+        }
+      } else {
         const offsets = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1]];
         for (let d = 0; d < offsets.length; d++) {
           const nx = entryX + offsets[d][0];
@@ -4353,10 +4442,19 @@ Sim.World = class World {
           if (this.inBounds(nx, ny) && this.grid[ny][nx].type.walkable && this.grid[ny][nx].type !== T.WATER && this.grid[ny][nx].type !== T.CLIFF) {
             sx = nx;
             sy = ny;
+            foundSpawn = true;
             break;
           }
         }
       }
+      if (!foundSpawn) {
+        const safe = this.findWalkableCrossroadsSpawnTile(entryX, entryY, roster, 6, takenCoords);
+        if (safe) {
+          sx = safe.x;
+          sy = safe.y;
+        }
+      }
+      takenCoords.push(sx, sy);
       const npc = new Sim.NPC(roster.length + 1, tr.name, sx, sy, {
         gen: 1,
         ageDays: tr.ageDays,
@@ -4366,12 +4464,13 @@ Sim.World = class World {
         isFemale: tr.isFemale,
         lookBits: tr.lookBits,
         color: tr.color,
-        isCommonfolk: Boolean(tr.isCommonfolk),
-        calling: tr.isCommonfolk ? 'Villager' : (tr.preferredCalling || 'Villager'),
+        isCommonfolk: isSpecial ? false : Boolean(tr.isCommonfolk),
+        calling: (isSpecial || !tr.isCommonfolk) ? (tr.preferredCalling || 'Villager') : 'Villager',
         traits: Array.isArray(tr.traits) ? tr.traits : []
       });
       npc._world = this;
       npc._npcs = roster;
+      npc.alive = true;
       npc.hunger = 82;
       npc.warmth = 82;
       npc.homePlanCooldown = 0;
@@ -4379,7 +4478,7 @@ Sim.World = class World {
       if (tr.aspiringGenius === 'Alchemist') npc.alchemistLessons = Math.max(npc.alchemistLessons || 0, 2);
       else if (tr.aspiringGenius === 'Blacksmith') npc.blacksmithLessons = Math.max(npc.blacksmithLessons || 0, 2);
       else if (tr.aspiringGenius === 'Cultivator') npc.cultivatorLessons = Math.max(npc.cultivatorLessons || 0, 2);
-      if (tr.isCommonfolk && this.getAssignedBoardingHall) {
+      if (!isSpecial && tr.isCommonfolk && this.getAssignedBoardingHall) {
         const assigned = this.getAssignedBoardingHall(npc, roster);
         if (assigned) {
           npc.lodgingEstateId = assigned.estateId;
@@ -4397,12 +4496,15 @@ Sim.World = class World {
       } else {
         npc.inventory.berries = Math.max(npc.inventory.berries || 0, 2);
       }
-      if (tr.isSpecialGuest && tr.specialGuestId) {
+      const specialId = tr.specialGuestId || (band && band.specialGuestId) || '';
+      if (isSpecial && specialId) {
+        npc.isCommonfolk = false;
         npc.isSpecialGuest = true;
-        npc.specialGuestId = tr.specialGuestId;
+        npc.specialGuestId = specialId;
         npc.incapacitatedUntil = 0;
         npc.calling = tr.preferredCalling || npc.calling || 'Villager';
         npc.callingLocked = true;
+        this._activeGuestTick = -999;
         if (tr.bonusItems && typeof tr.bonusItems === 'object') {
           for (const bk in tr.bonusItems) {
             if (bk === 'tool') npc.tool = tr.bonusItems[bk];
@@ -4412,7 +4514,7 @@ Sim.World = class World {
           }
         }
         if (!this.seenSpecialGuests) this.seenSpecialGuests = Object.create(null);
-        this.seenSpecialGuests[tr.specialGuestId] = true;
+        this.seenSpecialGuests[specialId] = true;
         // v3.5.1: Require player admission + 3 full days lived before unlocking blind Codex entry
         npc.guestAdmittedDay = this.day || 1;
         npc.guestAdmittedByPlayer = !isAuto;

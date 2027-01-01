@@ -696,21 +696,28 @@
             if (this.hunger < 92) { this.hunger = Math.min(100, this.hunger + 38); ate = true; }
             else if (this.freeCarrySpace() > 0) this.inventory.smokedMeat = (this.inventory.smokedMeat || 0) + 1;
             else { this.hunger = Math.min(100, this.hunger + 38); ate = true; }
+          } else if ((st.smokedFish || 0) > 0) {
+            st.smokedFish--;
+            if (this.hunger < 92) { this.hunger = Math.min(100, this.hunger + 36); ate = true; }
+            else if (this.freeCarrySpace() > 0) this.inventory.smokedFish = (this.inventory.smokedFish || 0) + 1;
+            else { this.hunger = Math.min(100, this.hunger + 36); ate = true; }
           } else if ((st.grain || 0) > 0) {
             st.grain--;
             if (this.hunger < 92) { this.hunger = Math.min(100, this.hunger + 32); ate = true; }
             else if (this.freeCarrySpace() > 0) this.inventory.grain = (this.inventory.grain || 0) + 1;
             else { this.hunger = Math.min(100, this.hunger + 32); ate = true; }
-          } else if (st.rations > 0) {
+          } else if ((st.rations || 0) > 0) {
             st.rations--;
             if (this.hunger < 92) { this.hunger = Math.min(100, this.hunger + 34); ate = true; }
             else if (this.freeCarrySpace() > 0) this.inventory.rations++;
             else { this.hunger = Math.min(100, this.hunger + 34); ate = true; }
-          } else {
+          } else if ((st.berries || 0) > 0) {
             st.berries--;
             if (this.hunger < 92) { this.hunger = Math.min(100, this.hunger + 28); ate = true; }
             else if (this.freeCarrySpace() > 0) this.inventory.berries++;
             else { this.hunger = Math.min(100, this.hunger + 28); ate = true; }
+          } else {
+            break;
           }
           if (ate && this.adjustPsyche) this.adjustPsyche(2);
           stolen++;
@@ -797,19 +804,33 @@
 
     if (target) {
       if (bestDist <= 1) {
+        let tookFood = false;
+        let hungerGain = 0;
+        let foodKey = '';
         if ((target.inventory.smokedMeat || 0) > 0) {
           target.inventory.smokedMeat = Math.max(0, target.inventory.smokedMeat - 1);
-          this.inventory.smokedMeat = (this.inventory.smokedMeat || 0) + 1;
+          tookFood = true; hungerGain = 38; foodKey = 'smokedMeat';
+        } else if ((target.inventory.smokedFish || 0) > 0) {
+          target.inventory.smokedFish = Math.max(0, target.inventory.smokedFish - 1);
+          tookFood = true; hungerGain = 36; foodKey = 'smokedFish';
         } else if ((target.inventory.grain || 0) > 0) {
           target.inventory.grain = Math.max(0, target.inventory.grain - 1);
-          this.inventory.grain = (this.inventory.grain || 0) + 1;
+          tookFood = true; hungerGain = 32; foodKey = 'grain';
         } else if ((target.inventory.rations || 0) > 0) {
           target.inventory.rations = Math.max(0, target.inventory.rations - 1);
-          this.inventory.rations++;
+          tookFood = true; hungerGain = 34; foodKey = 'rations';
         } else if ((target.inventory.berries || 0) > 0) {
           target.inventory.berries = Math.max(0, target.inventory.berries - 1);
-          this.inventory.berries++;
+          tookFood = true; hungerGain = 28; foodKey = 'berries';
         }
+        if (!tookFood) return false;
+        if (this.hunger < 92 || this.freeCarrySpace() <= 0) {
+          this.hunger = Math.min(100, this.hunger + hungerGain);
+          if (this.adjustPsyche) this.adjustPsyche(2);
+        } else {
+          this.inventory[foodKey] = (this.inventory[foodKey] || 0) + 1;
+        }
+        this._desperationRaidCooldownUntil = world.tickCount + (Sim.CONFIG.RAID_COOLDOWN_TICKS || 200);
         const preTargetHp = Math.round(target.hp || 100);
         const toolDef = Sim.CONFIG.TOOLS[this.tool] || Sim.CONFIG.TOOLS.none;
         const lethalMug = this.hasTrait('bloodthirsty') || this.vendettaTargetId === target.id ||
@@ -922,11 +943,13 @@
           const cap = Math.min(2, this.freeCarrySpace());
           while (looted < cap && (Sim.NPCHelpers.countEdibleFood(st) + st.stone + st.wood) > 0) {
             if ((st.smokedMeat || 0) > 0) { st.smokedMeat--; this.inventory.smokedMeat = (this.inventory.smokedMeat || 0) + 1; }
+            else if ((st.smokedFish || 0) > 0) { st.smokedFish--; this.inventory.smokedFish = (this.inventory.smokedFish || 0) + 1; }
             else if ((st.grain || 0) > 0) { st.grain--; this.inventory.grain = (this.inventory.grain || 0) + 1; }
-            else if (st.rations > 0) { st.rations--; this.inventory.rations++; }
-            else if (st.berries > 0) { st.berries--; this.inventory.berries++; }
-            else if (st.stone > 0) { st.stone--; this.inventory.stone++; }
-            else if (st.wood > 0) { st.wood--; this.inventory.wood++; }
+            else if ((st.rations || 0) > 0) { st.rations--; this.inventory.rations++; }
+            else if ((st.berries || 0) > 0) { st.berries--; this.inventory.berries++; }
+            else if ((st.stone || 0) > 0) { st.stone--; this.inventory.stone++; }
+            else if ((st.wood || 0) > 0) { st.wood--; this.inventory.wood++; }
+            else { break; }
             looted++;
           }
           if (looted > 0) {
@@ -2991,6 +3014,11 @@
       target.inventory.smokedMeat = Math.max(0, target.inventory.smokedMeat - takeM);
       this.inventory.smokedMeat = (this.inventory.smokedMeat || 0) + takeM;
     }
+    if ((target.inventory.smokedFish || 0) > 0 && this.freeCarrySpace() > 0) {
+      const takeF = Math.min(this.freeCarrySpace(), target.inventory.smokedFish);
+      target.inventory.smokedFish = Math.max(0, target.inventory.smokedFish - takeF);
+      this.inventory.smokedFish = (this.inventory.smokedFish || 0) + takeF;
+    }
     if ((target.inventory.grain || 0) > 0 && this.freeCarrySpace() > 0) {
       const takeG = Math.min(this.freeCarrySpace(), target.inventory.grain);
       target.inventory.grain = Math.max(0, target.inventory.grain - takeG);
@@ -4224,11 +4252,13 @@
     const cap = Math.min(2, this.freeCarrySpace());
     while (took < cap && (Sim.NPCHelpers.countEdibleFood(st) + st.stone + st.wood) > 0) {
       if ((st.smokedMeat || 0) > 0) { st.smokedMeat--; this.inventory.smokedMeat = (this.inventory.smokedMeat || 0) + 1; }
+      else if ((st.smokedFish || 0) > 0) { st.smokedFish--; this.inventory.smokedFish = (this.inventory.smokedFish || 0) + 1; }
       else if ((st.grain || 0) > 0) { st.grain--; this.inventory.grain = (this.inventory.grain || 0) + 1; }
-      else if (st.rations > 0) { st.rations--; this.inventory.rations++; }
-      else if (st.stone > 0) { st.stone--; this.inventory.stone++; }
-      else if (st.wood > 0) { st.wood--; this.inventory.wood++; }
-      else if (st.berries > 0) { st.berries--; this.inventory.berries++; }
+      else if ((st.rations || 0) > 0) { st.rations--; this.inventory.rations++; }
+      else if ((st.stone || 0) > 0) { st.stone--; this.inventory.stone++; }
+      else if ((st.wood || 0) > 0) { st.wood--; this.inventory.wood++; }
+      else if ((st.berries || 0) > 0) { st.berries--; this.inventory.berries++; }
+      else { break; }
       took++;
     }
     if (took > 0) {

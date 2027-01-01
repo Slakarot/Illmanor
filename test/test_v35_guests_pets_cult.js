@@ -41,13 +41,13 @@ function makeMemoryStorage() {
 function main() {
   verifyAllScriptsParse();
 
-  // Check 1: Version, ?v=362 tags, PATCH_NOTES
+  // Check 1: Version, ?v=363 tags, PATCH_NOTES
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.ok(html.includes('<title>Illmanor — v3.5.1</title>'), 'Expected v3.5.1 title in index.html');
   assert.ok(html.includes('v3.5.1</span>'), 'Expected v3.5.1 menu badge in index.html');
-  const v362 = html.match(/\?v=362/g) || [];
-  assert.strictEqual(v362.length, 35, `Expected 35 ?v=362 tags (css + 34 scripts), got ${v362.length}`);
-  assert.strictEqual((html.match(/\?v=361/g) || []).length, 0, 'No stale ?v=361 tags should remain');
+  const v363 = html.match(/\?v=363/g) || [];
+  assert.strictEqual(v363.length, 35, `Expected 35 ?v=363 tags (css + 34 scripts), got ${v363.length}`);
+  assert.strictEqual((html.match(/\?v=362/g) || []).length, 0, 'No stale ?v=362 tags should remain');
 
   const memStore = makeMemoryStorage();
   const { ctx, Sim } = createSimContext(3500, { headless: false, localStorage: memStore, exclude: [/^src\/(audio|renderer.*|ui.*|main)\.js$/] });
@@ -55,7 +55,7 @@ function main() {
   assert.strictEqual(Sim.PATCH_NOTES[0].version, 'v3.5.1');
   assert.strictEqual(Sim.PATCH_NOTES[1].version, 'v3.5.0');
   assert.strictEqual(Sim.Meta.getTotalCount(), 39, 'Expected 39 total Codex entries (36 + 3 secrets)');
-  console.log('[PASS] Check 1: All scripts parse, BUILD_VERSION=v3.5.1, 35x ?v=362 & PATCH_NOTES');
+  console.log('[PASS] Check 1: All scripts parse, BUILD_VERSION=v3.5.1, 35x ?v=363 & PATCH_NOTES');
 
   const T = Sim.CONFIG.TILES;
 
@@ -887,6 +887,59 @@ function main() {
     assert.deepStrictEqual(focusedCoords, [bill.rx + 0.5, bill.ry + 0.5], 'Clicking Bill Bobber in Roster must center camera on him');
 
     console.log('[PASS] Check 10: Bill Bobber Admit fix (bypasses maxPopHard, walkable fallback, Main Cast, gold ★ badge & click-to-center)');
+  }
+
+  // Check 11: Infinite food-mugging loop fix (smokedFish transfer, immediate eat, 200t cooldown & safe berries guard)
+  {
+    const world = new Sim.World();
+    const cx = 60, cy = 50;
+    clearArea(world, T, cx - 10, cy - 10, cx + 10, cy + 10, true);
+    world.tickCount = 2000;
+    world.day = 28;
+
+    // 11a: Mugging victim carrying ONLY smokedFish
+    const mugger = new Sim.NPC(1, 'Fenn', cx, cy, { ageDays: 26 });
+    const victim = new Sim.NPC(2, 'Darian', cx + 1, cy, { ageDays: 26 });
+    mugger._world = world;
+    victim._world = world;
+    mugger.hunger = 10;
+    mugger.inventory.berries = 0; mugger.inventory.rations = 0; mugger.inventory.grain = 0; mugger.inventory.smokedMeat = 0; mugger.inventory.smokedFish = 0;
+    victim.inventory.berries = 0; victim.inventory.rations = 0; victim.inventory.grain = 0; victim.inventory.smokedMeat = 0; victim.inventory.smokedFish = 3;
+    mugger.trust = { 2: -0.2 };
+    mugger.getCombatPower = () => 20;
+    victim.getCombatPower = () => 10;
+    const logs = [];
+    const emit = (m) => logs.push(m);
+    const mRoster = [mugger, victim];
+    world._npcsRef = mRoster;
+    world.npcs = mRoster;
+
+    assert.strictEqual(mugger.tryDesperationCrime(world, mRoster, emit), true, 'First desperation mugging must succeed');
+    assert.strictEqual(victim.inventory.smokedFish, 2, 'Victim smokedFish must decrement from 3 to 2');
+    assert.ok(mugger.hunger >= 46, `Mugger must immediately eat stolen smokedFish (+36 hunger), got ${mugger.hunger}`);
+    assert.ok((mugger._desperationRaidCooldownUntil || 0) >= world.tickCount + (Sim.CONFIG.RAID_COOLDOWN_TICKS || 200),
+      'Mugging must set _desperationRaidCooldownUntil');
+
+    // Advancing 5 ticks and forcing hunger back to 10 must stay blocked by cooldown
+    world.tickCount += 5;
+    mugger.hunger = 10;
+    assert.strictEqual(mugger.tryDesperationCrime(world, mRoster, emit), false, 'Repeat mugging 5 ticks later must be blocked by cooldown');
+    assert.strictEqual(victim.inventory.smokedFish, 2, 'Victim smokedFish must not change while mugger is on cooldown');
+
+    // 11b: Larder raid on rival crate containing ONLY smokedFish (berries must stay 0, never negative!)
+    const raider = new Sim.NPC(3, 'Lorn', cx - 4, cy, { ageDays: 28 });
+    raider._world = world;
+    raider.hunger = 10;
+    world.setTile(cx - 3, cy, T.WOOD_CRATE);
+    const st = { berries: 0, rations: 0, wood: 0, stone: 0, smokedMeat: 0, smokedFish: 2, grain: 0, rawMeat: 0, rawFish: 0, rawHide: 0, curedLeather: 0, ore: 0, ingot: 0, hardwood: 0, ashlar: 0, herbs: 0, ownerId: 2 };
+    world.grid[cy][cx - 3].storage = st;
+    raider.isFriendlyStorage = () => false;
+    assert.strictEqual(raider.tryDesperationCrime(world, [raider, victim], emit), true, 'Desperation raid on smokedFish crate must succeed');
+    assert.strictEqual(st.smokedFish, 0, 'Crate smokedFish must decrement cleanly from 2 to 0');
+    assert.strictEqual(st.berries, 0, 'Crate berries must stay 0 and never go negative');
+    assert.ok(raider.hunger >= 82, `Raider must eat both smokedFish (+72 hunger), got ${raider.hunger}`);
+
+    console.log('[PASS] Check 11: Food mugging & larder raid smokedFish transfer, immediate eat, cooldown & safe berries guard');
   }
 
   console.log('ALL v3.5.0 SPECIAL GUESTS, PETS, DARK SMITE & CODEX CHECKS PASSED');

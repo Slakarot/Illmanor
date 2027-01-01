@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Illmanor — v3.5.1</title>
-  <link rel="stylesheet" href="style.css?v=363" />
+  <link rel="stylesheet" href="style.css?v=364" />
   <style>
     .rename-inline-btn { background:transparent; border:1px solid #334155; color:#94a3b8; border-radius:4px; font-size:10px; padding:1px 5px; cursor:pointer; line-height:1.2; margin-left:4px; }
     .rename-inline-btn:hover { color:#fde68a; border-color:#f59e0b; background:#1e293b; }
@@ -46,8 +46,8 @@
       <div class="stat"><span class="label">WEATHER</span> <span id="ui-weather">Clear</span></div>
       <div class="stat"><span class="label">WIND</span> <span id="ui-wind">Calm</span></div>
       <div class="stat"><span class="label">POPULATION</span> <span id="ui-pop">14</span></div>
-      <div class="stat"><span class="label">COUNCIL</span> <span id="ui-council" class="council-hud-pill">Unseated</span></div>
-      <div class="stat marks-stat-wrap"><span class="label">MARKS</span> <span id="ui-marks" class="marks-hud-pill">&#129689; 45</span>
+      <div class="stat"><span class="label">COUNCIL</span> <span id="ui-council" class="council-hud-pill" data-tip="Illmanor Council&#10;Elected Mayor, Sheriff &amp; Treasurer enact Regime Decrees.">Unseated</span></div>
+      <div class="stat marks-stat-wrap"><span class="label">MARKS</span> <span id="ui-marks" class="marks-hud-pill" data-tip="Civic Marks&#10;Earned from town prosperity, petitions, and milestones. Spend on Civic &amp; Fun props.">&#129689; 45</span>
         <div id="marks-breakdown-tip" class="marks-breakdown-tip">
           <div class="mb-row"><span>Passive Town Prosperity</span><b id="mb-prosperity">0</b></div>
           <div class="mb-row"><span>Completed Petitions</span><b id="mb-petitions">0</b></div>
@@ -59,11 +59,11 @@
     </div>
     <div class="controls">
       <div class="btn-group">
-        <button data-speed="0">Pause</button>
-        <button data-speed="0.5">0.5x</button>
-        <button data-speed="1" class="active">1x</button>
-        <button data-speed="3">3x</button>
-        <button data-speed="10">10x</button>
+        <button data-speed="0" data-tip="Pause Simulation (Space)">Pause</button>
+        <button data-speed="0.5" data-tip="Half Speed (0.5x)&#10;Slow motion for observing drama and fights.">0.5x</button>
+        <button data-speed="1" class="active" data-tip="Normal Speed (1x)">1x</button>
+        <button data-speed="3" data-tip="Fast Speed (3x)&#10;Advance days and construction quickly.">3x</button>
+        <button data-speed="10" data-tip="Ultra Speed (10x)&#10;Fast-forward through quiet winters.">10x</button>
       </div>
       <div class="btn-group">
         <button data-view="normal" class="active" title="Normal world view">Normal</button>
@@ -126,16 +126,16 @@
       <button type="button" id="zoning-pill" class="zoning-pill" title="Open District Zoning Town-Planning Brush">
         &#128506; Zoning
       </button>
-      <button type="button" id="decrees-pill" class="decrees-pill" title="Open Town Decrees, Coin Toss &amp; Divine Smite">
+      <button type="button" id="decrees-pill" class="decrees-pill" data-tip="Town Decrees&#10;Open Buy Round, Plaza Bell, Patrol Surge, Toss Coin &amp; Divine Smite.">
         &#9878; Decrees
       </button>
       <div id="decrees-bar" class="decrees-bar hidden" aria-label="Town Decrees and Actions">
-        <button type="button" id="btn-decree-tavern" class="decree-btn" title="Buy a Round at the Tavern (4d CD)&#10;Pulls off-duty villagers to the Tavern for morale and bar drama.">&#127866; Buy Round <span class="decree-cd" id="cd-decree-tavern"></span></button>
-        <button type="button" id="btn-decree-bell" class="decree-btn" title="Ring the Plaza Bell (4d CD)&#10;Calls villagers to gather in the Plaza or at an open merchant stall.">&#128276; Plaza Bell <span class="decree-cd" id="cd-decree-bell"></span></button>
-        <button type="button" id="btn-decree-patrol" class="decree-btn" title="Guard Patrol Surge (4d CD)&#10;Click a tile to tighten Guard/Sheriff patrols around it for 2 days.">&#128737; Patrol Surge <span class="decree-cd" id="cd-decree-patrol"></span></button>
+        <button type="button" id="btn-decree-tavern" class="decree-btn" data-tip="Buy a Round at the Tavern (4d CD)&#10;Pulls off-duty villagers to the Tavern for morale and bar drama.">&#127866; Buy Round <span class="decree-cd" id="cd-decree-tavern"></span></button>
+        <button type="button" id="btn-decree-bell" class="decree-btn" data-tip="Ring the Plaza Bell (4d CD)&#10;Calls villagers to gather in the Plaza or at an open merchant stall.">&#128276; Plaza Bell <span class="decree-cd" id="cd-decree-bell"></span></button>
+        <button type="button" id="btn-decree-patrol" class="decree-btn" data-tip="Guard Patrol Surge (4d CD)&#10;Click a tile to tighten Guard/Sheriff patrols around it for 2 days.">&#128737; Patrol Surge <span class="decree-cd" id="cd-decree-patrol"></span></button>
         <span class="zone-sep" aria-hidden="true"></span>
-        <button type="button" id="btn-action-coin" class="decree-btn is-coin" title="Toss a Shiny Coin (1d CD)&#10;Drop a gleaming coin on any walkable tile to lure idle villagers.">&#129689; Toss Coin <span class="decree-cd" id="cd-action-coin"></span></button>
-        <button type="button" id="btn-action-smite" class="decree-btn is-smite" title="Divine Smite (15d CD)&#10;Click a living villager to strike them down with a bolt from a clear sky.">&#9889; Divine Smite <span class="decree-cd" id="cd-action-smite"></span></button>
+        <button type="button" id="btn-action-coin" class="decree-btn is-coin" data-tip="Toss a Shiny Coin (1d CD)&#10;Drop a gleaming coin on any walkable tile to lure idle villagers.">&#129689; Toss Coin <span class="decree-cd" id="cd-action-coin"></span></button>
+        <button type="button" id="btn-action-smite" class="decree-btn is-smite" data-tip="Divine Smite (15d CD)&#10;Click a living villager to strike them down with a bolt from a clear sky.">&#9889; Divine Smite <span class="decree-cd" id="cd-action-smite"></span></button>
         <button type="button" id="btn-decrees-hide" class="dvr-btn" title="Close Decrees bar (Esc)">&times;</button>
       </div>
       <div id="zoning-bar" class="zoning-bar hidden" aria-label="District Zoning Town-Planning">
@@ -430,12 +430,12 @@
             <input type="checkbox" id="menu-enhanced-visuals" checked />
           </div>
           <div class="menu-setting-row">
-            <label for="menu-tips-enabled">Show First-Click Tips</label>
+            <label for="menu-tips-enabled">Show Tips &amp; Hints</label>
             <input type="checkbox" id="menu-tips-enabled" checked />
           </div>
           <div class="menu-setting-row">
             <span class="menu-tip-reset-label">UI Tip Progress</span>
-            <button type="button" id="btn-menu-reset-tips" class="help-replay-btn">Reset UI Tips</button>
+            <button type="button" id="btn-menu-reset-tips" class="help-replay-btn">Reset Hints</button>
           </div>
           <div class="menu-setting-row">
             <span class="menu-tip-reset-label">Panel Layout</span>
@@ -534,13 +534,13 @@
     <div class="help-pop-section">
       <div class="help-pop-label">Contextual Tips</div>
       <div class="help-pop-row help-tips-row">
-        <label for="help-tips-enabled">Show First-Click Tips</label>
+        <label for="help-tips-enabled">Show Tips &amp; Hints</label>
         <input type="checkbox" id="help-tips-enabled" checked />
       </div>
     </div>
     <div class="help-pop-footer">
       <button type="button" id="btn-help-reset-windows" class="help-replay-btn">Reset Windows</button>
-      <button type="button" id="btn-help-reset-tips" class="help-replay-btn">Reset UI Tips</button>
+      <button type="button" id="btn-help-reset-tips" class="help-replay-btn">Reset Hints</button>
       <button type="button" id="btn-help-replay-tutorial" class="help-replay-btn">Replay Tutorial</button>
     </div>
   </div>
@@ -553,6 +553,11 @@
       <button type="button" id="btn-ui-tip-got-it" class="ui-tip-got-it-btn">Got it</button>
     </div>
   </div>
+  <div id="onboarding-nudge" class="onboarding-nudge hidden" role="status" aria-live="polite" aria-label="Onboarding Hint">
+    <span id="onboarding-nudge-text" class="onboarding-nudge-text"></span>
+    <button type="button" id="btn-onboarding-nudge-dismiss" class="onboarding-nudge-dismiss" title="Dismiss hint" aria-label="Dismiss hint">&times;</button>
+  </div>
+  <div id="data-tip-tooltip" class="data-tip-tooltip hidden" role="tooltip"></div>
 
   <div id="petition-card" class="petition-card hidden" role="region" aria-label="Town Petition">
     <div class="petition-head is-draggable-handle">
@@ -585,39 +590,40 @@
     </div>
   </div>
 
-  <script src="src/config.js?v=363"></script>
-  <script src="src/meta.js?v=363"></script>
-  <script src="src/logger.js?v=363"></script>
-  <script src="src/audio.js?v=363"></script>
-  <script src="src/traits.js?v=363"></script>
-  <script src="src/appearances.js?v=363"></script>
-  <script src="src/stage_renderer.js?v=363"></script>
-  <script src="src/world.js?v=363"></script>
-  <script src="src/world_path.js?v=363"></script>
-  <script src="src/world_env.js?v=363"></script>
-  <script src="src/world_estates.js?v=363"></script>
-  <script src="src/world_civic.js?v=363"></script>
-  <script src="src/world_sandbox.js?v=363"></script>
-  <script src="src/world_politics.js?v=363"></script>
-  <script src="src/world_crime.js?v=363"></script>
-  <script src="src/npc.js?v=363"></script>
-  <script src="src/npc_movement.js?v=363"></script>
-  <script src="src/npc_survival.js?v=363"></script>
-  <script src="src/npc_estates.js?v=363"></script>
-  <script src="src/npc_civic_build.js?v=363"></script>
-  <script src="src/npc_burial_and_morgue.js?v=363"></script>
-  <script src="src/npc_specialists.js?v=363"></script>
-  <script src="src/npc_social.js?v=363"></script>
-  <script src="src/npc_crime.js?v=363"></script>
-  <script src="src/npc_special_abilities.js?v=363"></script>
-  <script src="src/npc_pets.js?v=363"></script>
-  <script src="src/save.js?v=363"></script>
-  <script src="src/dvr.js?v=363"></script>
-  <script src="src/renderer_sprites.js?v=363"></script>
-  <script src="src/renderer.js?v=363"></script>
-  <script src="src/renderer_overlays.js?v=363"></script>
-  <script src="src/ui_tips.js?v=363"></script>
-  <script src="src/ui.js?v=363"></script>
-  <script src="src/main.js?v=363"></script>
+  <script src="src/config.js?v=364"></script>
+  <script src="src/meta.js?v=364"></script>
+  <script src="src/logger.js?v=364"></script>
+  <script src="src/audio.js?v=364"></script>
+  <script src="src/traits.js?v=364"></script>
+  <script src="src/appearances.js?v=364"></script>
+  <script src="src/stage_renderer.js?v=364"></script>
+  <script src="src/world.js?v=364"></script>
+  <script src="src/world_path.js?v=364"></script>
+  <script src="src/world_env.js?v=364"></script>
+  <script src="src/world_estates.js?v=364"></script>
+  <script src="src/world_civic.js?v=364"></script>
+  <script src="src/world_sandbox.js?v=364"></script>
+  <script src="src/world_politics.js?v=364"></script>
+  <script src="src/world_crime.js?v=364"></script>
+  <script src="src/npc.js?v=364"></script>
+  <script src="src/npc_movement.js?v=364"></script>
+  <script src="src/npc_survival.js?v=364"></script>
+  <script src="src/npc_estates.js?v=364"></script>
+  <script src="src/npc_civic_build.js?v=364"></script>
+  <script src="src/npc_burial_and_morgue.js?v=364"></script>
+  <script src="src/npc_specialists.js?v=364"></script>
+  <script src="src/npc_social.js?v=364"></script>
+  <script src="src/npc_crime.js?v=364"></script>
+  <script src="src/npc_special_abilities.js?v=364"></script>
+  <script src="src/npc_pets.js?v=364"></script>
+  <script src="src/save.js?v=364"></script>
+  <script src="src/dvr.js?v=364"></script>
+  <script src="src/renderer_sprites.js?v=364"></script>
+  <script src="src/renderer.js?v=364"></script>
+  <script src="src/renderer_overlays.js?v=364"></script>
+  <script src="src/ui_tips.js?v=364"></script>
+  <script src="src/ui_tooltips.js?v=364"></script>
+  <script src="src/ui.js?v=364"></script>
+  <script src="src/main.js?v=364"></script>
 </body>
 </html>

@@ -64,6 +64,7 @@ window.Sim = window.Sim || {};
 
   function showEurekaToast(ev) {
     if (!ev || !eurekaToastEl) return;
+    if (Sim.UITooltips && Sim.UITooltips.notifyEureka) Sim.UITooltips.notifyEureka();
     const npcId = ev.npcId || 0;
     const name = ev.name || 'A villager';
     const discipline = ev.discipline || 'Cultivator';
@@ -490,9 +491,13 @@ window.Sim = window.Sim || {};
     if (inspectorEl) inspectorEl.classList.toggle('hidden', tabName !== 'inspector');
     if (rosterEl) rosterEl.classList.toggle('hidden', tabName !== 'roster');
     if (statsEl) statsEl.classList.toggle('hidden', tabName !== 'stats');
-    if (tabName === 'stats') renderWorldStats();
-    else if (tabName === 'roster') renderRoster();
-    else renderInspector();
+    if (tabName === 'stats') {
+      if (!App.inMainMenu && Sim.UITooltips && Sim.UITooltips.markInteracted) Sim.UITooltips.markInteracted('world_stats_tab');
+      renderWorldStats();
+    } else if (tabName === 'roster') {
+      if (!App.inMainMenu && Sim.UITooltips && Sim.UITooltips.markInteracted) Sim.UITooltips.markInteracted('roster_tab');
+      renderRoster();
+    } else renderInspector();
   }
 
   function syncRosterSelectionHighlight() {
@@ -524,6 +529,9 @@ window.Sim = window.Sim || {};
       }
       if (!App.inMainMenu && Sim.UITips && Sim.UITips.show) {
         Sim.UITips.show('inspector_villager', (typeof document !== 'undefined' && document.querySelector) ? (document.querySelector('.inspector-panel') || null) : null);
+      }
+      if (!App.inMainMenu && Sim.UITooltips && Sim.UITooltips.markInteracted) {
+        Sim.UITooltips.markInteracted('inspector_names');
       }
     } else {
       App.clearSelection();
@@ -2962,6 +2970,9 @@ window.Sim = window.Sim || {};
     if (App.syncDecreesToolbarUi && App.frameCounter % 20 === 0) {
       App.syncDecreesToolbarUi();
     }
+    if (!App.inMainMenu && Sim.UITooltips && Sim.UITooltips.evaluate && App.frameCounter % 20 === 0) {
+      Sim.UITooltips.evaluate(App.world, App);
+    }
 
     // Throttle Roster DOM updates to every 20 frames (~3-4x/sec) to preserve 120+ FPS!
     if (App.frameCounter % 20 === 0 && App.activeTab === 'roster') {
@@ -3572,9 +3583,12 @@ window.Sim = window.Sim || {};
       const qMgr = App.world.getSectorManagerNpc ? App.world.getSectorManagerNpc('food', App.npcs) : null;
       const wcMgr = App.world.getSectorManagerNpc ? App.world.getSectorManagerNpc('security', App.npcs) : null;
       const rlMgr = App.world.getSectorManagerNpc ? App.world.getSectorManagerNpc('culture', App.npcs) : null;
-      const slot = (label, npcObj) => `${label}: ${npcObj ? formatNpcLink(npcObj) : '<span class="npc-dead-ref">Vacant</span>'}`;
+      const slot = (label, npcObj, sectorTip) => `<span data-tip="${escapeLogHtml(sectorTip)}">${label}</span>: ${npcObj ? formatNpcLink(npcObj) : '<span class="npc-dead-ref">Vacant</span>'}`;
       return `<div class="meta-box sector-leads-strip" style="grid-column: span 2;">` +
-        `${slot('<b>[FOREMAN]</b>', fMgr)} &bull; ${slot('<b>[QUARTERMASTER]</b>', qMgr)} &bull; ${slot('<b>[WATCH CAPT]</b>', wcMgr)} &bull; ${slot('<b>[RINGLEADER]</b>', rlMgr)}` +
+        `${slot('<b>[FOREMAN]</b>', fMgr, 'Foreman (Industry Lead)\nDirects quarrying, timber, mining, and civic construction.')} &bull; ` +
+        `${slot('<b>[QUARTERMASTER]</b>', qMgr, 'Quartermaster (Food Lead)\nOversees farming, curing, storage, and winter rations.')} &bull; ` +
+        `${slot('<b>[WATCH CAPT]</b>', wcMgr, 'Watch Captain (Security Lead)\nCoordinates Watch patrols, crime response, and jail security.')} &bull; ` +
+        `${slot('<b>[RINGLEADER]</b>', rlMgr, 'Ringleader (Culture Lead)\nDirects Entertainers, festivals, Arena bouts, and Mead Hall morale.')}` +
       `</div>`;
     };
     const sectorLeadsStripHtml = buildSectorLeadsStripHtml();
@@ -3592,7 +3606,7 @@ window.Sim = window.Sim || {};
       <div class="stats-section">
         <div class="stats-title">Illmanor Council (Term ${cn.termNumber} • Next Election: D${cn.nextElectionDay})</div>
         <div class="meta-grid" style="margin-top:4px;">
-          <div class="meta-box decree-text" style="grid-column: span 2; border-left: 2px solid ${regColor};" title="${escapeLogHtml(cn.decree)}">Regime Decree: <b style="color:${regColor}">${escapeLogHtml(cn.decree)}</b></div>
+          <div class="meta-box decree-text" style="grid-column: span 2; border-left: 2px solid ${regColor};" data-tip="Active Regime Decree&#10;${escapeLogHtml(cn.decree)}&#10;Regime: ${escapeLogHtml(cn.regime || 'Civic Order')}">Regime Decree: <b style="color:${regColor}">${escapeLogHtml(cn.decree)}</b></div>
           <div class="meta-box">[MAYOR]: ${rNpc ? formatNpcLink(rNpc) : '<span class="npc-dead-ref">Vacant</span>'}</div>
           <div class="meta-box">[SHERIFF]: ${wNpc ? formatNpcLink(wNpc) : '<span class="npc-dead-ref">Vacant</span>'}</div>
           <div class="meta-box">[TREASURER]: ${stNpc ? formatNpcLink(stNpc) : '<span class="npc-dead-ref">Vacant</span>'}</div>
@@ -4529,8 +4543,8 @@ window.Sim = window.Sim || {};
           const isExp = activeExpTraitId === tid;
           const isExposed = exposedList.indexOf(tid) !== -1;
           const expMark = isExposed ? ' <span class="r-badge r-badge-blood" title="Exposed by ✦ Sleuth behavioral profiling">!</span>' : '';
-          const fullTip = `${tDef.name}${isExposed ? ' [Exposed]' : ''}: ${tDef.desc} (click to ${isExp ? 'collapse' : 'expand'})`;
-          return `<button type="button" class="trait-pill-btn ${catDef.pillClass}${isExp ? ' is-expanded' : ''}" data-trait-pill="${tid}" title="${escapeLogHtml(fullTip)}">${escapeLogHtml(tDef.name)}${expMark}</button>`;
+          const fullTip = `${tDef.name}${isExposed ? ' [Exposed]' : ''}\n${tDef.desc}\n(click to ${isExp ? 'collapse' : 'expand'})`;
+          return `<button type="button" class="trait-pill-btn ${catDef.pillClass}${isExp ? ' is-expanded' : ''}" data-trait-pill="${tid}" data-tip="${escapeLogHtml(fullTip)}">${escapeLogHtml(tDef.name)}${expMark}</button>`;
         }).join('')
       : '<div class="journal-item">No specialized traits</div>';
     const expandedTraitDef = activeExpTraitId && Sim.TRAITS ? Sim.TRAITS[activeExpTraitId] : null;
@@ -4975,7 +4989,7 @@ window.Sim = window.Sim || {};
     }
     const sectorLeadSig = sectorLeadKey ? `${sectorLeadKey}:${sectorLeadTitle}` : '';
     const sectorLeadBadgeHtml = sectorLeadKey
-      ? `<span class="sector-lead-badge sector-${sectorLeadKey}" title="Active Sector Manager (${escapeLogHtml(sectorLeadTitle)})">\u2605 ${escapeLogHtml(sectorLeadTitle)}</span>`
+      ? `<span class="sector-lead-badge sector-${sectorLeadKey}" data-tip="Sector Lead: ${escapeLogHtml(sectorLeadTitle)}&#10;Issues autonomous sector directives that boost matching villager jobs.">\u2605 ${escapeLogHtml(sectorLeadTitle)}</span>`
       : '';
 
     const activeNpcTab = (npcInspectorTab === 'social' || npcInspectorTab === 'mind') ? npcInspectorTab : 'overview';
@@ -5175,19 +5189,19 @@ window.Sim = window.Sim || {};
     const corePlaceables = cfg.PLACEABLES.filter((p) => p.category !== 'decor');
     const decorPlaceables = cfg.PLACEABLES.filter((p) => p.category === 'decor');
     civicFunListEl.innerHTML = corePlaceables.map((p) => (
-      `<button type="button" class="civic-place-btn" data-place-kind="${p.id}" title="${escapeLogHtml(p.name)} — ${p.cost} Civic Marks&#10;${escapeLogHtml(p.desc)} (${p.w}x${p.h})">` +
+      `<button type="button" class="civic-place-btn" data-place-kind="${p.id}" data-tip="${escapeLogHtml(p.name)} — ${p.cost} Civic Marks&#10;${escapeLogHtml(p.desc)} (${p.w}x${p.h})">` +
       `<span class="cpb-icon">${p.icon}</span><span class="cpb-name">${escapeLogHtml(p.shortName)}</span>` +
       `<span class="cpb-count">0/${p.maxCount || '\u221e'}</span><span class="cpb-cost">&#129689;${p.cost}</span>` +
       `</button>`
     )).join('') +
-    `<button type="button" id="btn-decor-drawer" class="civic-place-btn is-decor-toggle" aria-expanded="false" title="Town Decorations Drawer&#10;Toggle ${decorPlaceables.length} free cosmetic props (0 Civic Marks).">` +
+    `<button type="button" id="btn-decor-drawer" class="civic-place-btn is-decor-toggle" aria-expanded="false" data-tip="Town Decorations Drawer&#10;Toggle ${decorPlaceables.length} free cosmetic props (0 Civic Marks).">` +
     `<span class="cpb-icon">&#127807;</span><span class="cpb-name">Decor</span><span class="cpb-caret">&#9652;</span>` +
     `</button>` +
-    `<button type="button" class="civic-place-btn is-move" data-place-kind="move" title="Move Prop — Free (0 Civic Marks)&#10;Relocate any player-placed civic or fun prop with zero cost."><span class="cpb-icon">&#9995;</span><span class="cpb-name">Move</span><span class="cpb-cost">Free</span></button>` +
-    `<button type="button" class="civic-place-btn is-demolish" data-place-kind="demolish" title="Refund / Demolish — +50% Civic Marks&#10;Remove a player-placed civic or fun prop and recover half its cost."><span class="cpb-icon">&#128296;</span><span class="cpb-name">Refund</span><span class="cpb-cost">50%</span></button>`;
+    `<button type="button" class="civic-place-btn is-move" data-place-kind="move" data-tip="Move Prop — Free (0 Civic Marks)&#10;Relocate any player-placed civic or fun prop with zero cost."><span class="cpb-icon">&#9995;</span><span class="cpb-name">Move</span><span class="cpb-cost">Free</span></button>` +
+    `<button type="button" class="civic-place-btn is-demolish" data-place-kind="demolish" data-tip="Refund / Demolish — +50% Civic Marks&#10;Remove a player-placed civic or fun prop and recover half its cost."><span class="cpb-icon">&#128296;</span><span class="cpb-name">Refund</span><span class="cpb-cost">50%</span></button>`;
     if (decorListEl) {
       decorListEl.innerHTML = decorPlaceables.map((p) => (
-        `<button type="button" class="civic-place-btn is-decor-item" data-place-kind="${p.id}" title="${escapeLogHtml(p.name)} — ${p.cost === 0 ? 'Free' : `${p.cost} Civic Marks`}&#10;${escapeLogHtml(p.desc)}">` +
+        `<button type="button" class="civic-place-btn is-decor-item" data-place-kind="${p.id}" data-tip="${escapeLogHtml(p.name)} — ${p.cost === 0 ? 'Free' : `${p.cost} Civic Marks`}&#10;${escapeLogHtml(p.desc)}">` +
         `<span class="cpb-icon">${p.icon}</span><span class="cpb-name">${escapeLogHtml(p.shortName)}</span>` +
         `<span class="cpb-count">0</span><span class="cpb-cost">${p.cost === 0 ? 'Free' : `&#129689;${p.cost}`}</span>` +
         `</button>`
@@ -6355,6 +6369,7 @@ window.Sim = window.Sim || {};
 
   function openCodexModal(tabId) {
     if (!codexModalEl || !Sim.Meta) return;
+    if (!App.inMainMenu && Sim.UITooltips && Sim.UITooltips.markInteracted) Sim.UITooltips.markInteracted('codex_unlocks');
     Sim.Meta.markViewed();
     syncCodexDot();
     renderCodexModal(tabId || _codexActiveTab);
@@ -6950,6 +6965,7 @@ window.Sim = window.Sim || {};
   }
   function showRichTooltip(btn) {
     if (!richTipEl || !btn || !btn.getAttribute) return;
+    if (btn.hasAttribute && btn.hasAttribute('data-tip')) return;
     if (activeRichTipBtn && activeRichTipBtn !== btn) hideRichTooltip();
     const raw = (btn.dataset && btn.dataset._nativeTitle) || btn.getAttribute('title') || '';
     if (!raw) return;

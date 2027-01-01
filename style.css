@@ -3058,6 +3058,8 @@ body.in-main-menu #codex-toast,
 body.in-main-menu #tutorial-card,
 body.in-main-menu #help-popover,
 body.in-main-menu #hud-rich-tooltip,
+body.in-main-menu #onboarding-nudge,
+body.in-main-menu #data-tip-tooltip,
 body.in-main-menu .panel.is-floated,
 body.in-main-menu #petition-card {
   display: none !important;
@@ -3872,6 +3874,85 @@ body.in-main-menu #sim-canvas {
 }
 .ui-tip-popover.hidden {
   display: none;
+}
+
+/* --- Progressive Onboarding Nudges & Shared [data-tip] Hover Tooltip --- */
+@keyframes onboardingNudgePulse {
+  0%, 100% { box-shadow: 0 10px 24px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(245, 158, 11, 0.35); border-color: #f59e0b; }
+  50% { box-shadow: 0 10px 26px rgba(0, 0, 0, 0.62), 0 0 0 3px rgba(251, 191, 36, 0.28); border-color: #fde68a; }
+}
+.onboarding-nudge {
+  position: fixed;
+  z-index: 1180;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 268px;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid #f59e0b;
+  border-radius: 7px;
+  padding: 7px 9px;
+  color: #f8fafc;
+  font-size: 11px;
+  line-height: 1.38;
+  opacity: 1;
+  transition: opacity 0.18s ease;
+  animation: onboardingNudgePulse 2.4s ease-in-out infinite;
+  pointer-events: auto;
+}
+.onboarding-nudge.is-fading {
+  opacity: 0;
+  pointer-events: none;
+}
+.onboarding-nudge.hidden {
+  display: none;
+}
+.onboarding-nudge-text {
+  flex: 1;
+  color: #fef3c7;
+  font-weight: 500;
+}
+.onboarding-nudge-dismiss {
+  flex-shrink: 0;
+  background: transparent;
+  border: 1px solid rgba(253, 230, 138, 0.35);
+  border-radius: 4px;
+  color: #fde68a;
+  font-size: 12px;
+  line-height: 1;
+  padding: 1px 5px;
+  cursor: pointer;
+}
+.onboarding-nudge-dismiss:hover {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fff;
+}
+.data-tip-tooltip {
+  position: fixed;
+  z-index: 1250;
+  pointer-events: none;
+  max-width: 280px;
+  background: rgba(9, 13, 22, 0.97);
+  border: 1px solid #475569;
+  border-left: 3px solid #f59e0b;
+  border-radius: 6px;
+  padding: 6px 9px;
+  color: #e2e8f0;
+  font-size: 10.8px;
+  line-height: 1.36;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
+  white-space: pre-line;
+}
+.data-tip-tooltip.hidden {
+  display: none;
+}
+.dtt-title {
+  font-weight: 800;
+  color: #fde68a;
+  margin-bottom: 2px;
+}
+.dtt-body {
+  color: #e2e8f0;
 }
 .ui-tip-title {
   font-size: 12px;

@@ -200,10 +200,10 @@ function run() {
   assert.ok(clearStrokes >= strokeCalls);
   console.log('[PASS] Check 4: Save/load persistence & overhead drawLaundryLines storm retraction verified');
 
-  // Check 5: ?v=372 check
+  // Check 5: ?v=404 check
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-  assert.strictEqual((html.match(/\?v=372/g) || []).length, 36, 'Expected 36 ?v=372 tags');
-  console.log('[PASS] Check 5: 36x ?v=372 cache-buster tags verified');
+  assert.strictEqual((html.match(/\?v=404/g) || []).length, 38, 'Expected 38 ?v=404 tags');
+  console.log('[PASS] Check 5: 38x ?v=404 cache-buster tags verified');
   console.log('ALL LAUNDRY LINE & AUTO-CLEAR CHECKS PASSED');
 }
 

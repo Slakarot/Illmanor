@@ -1384,7 +1384,10 @@ window.Sim = window.Sim || {};
     npc.y = entryY;
     npc.rx = entryX;
     npc.ry = entryY;
-    // v1.2.1: 90-tick inward raid grace window (prevents Tick-1 map-edge bounce) + 2-day solo raid cooldown!
+    if (typeof npc.renderX === 'number') npc.renderX = entryX;
+    if (typeof npc.renderY === 'number') npc.renderY = entryY;
+    // v1.2.1 / v3.5.1: 30-tick unconditional border-exit grace (no same-tick Outlands bounce) + 90-tick raid grace + 2-day solo cooldown!
+    npc._exileBorderGraceUntil = this.tickCount + 30;
     npc._raidGraceUntil = this.tickCount + 90;
     npc._nextRaidAllowedDay = this.day + 2;
     npc.exileMission = mission || { type: 'pilfer', targetX: -1, targetY: -1, targetId: 0, startTick: this.tickCount };
@@ -1479,7 +1482,20 @@ window.Sim = window.Sim || {};
     let bestScore = -9999;
 
     const scoreCandidate = (ex, ey, requireDark, minClanDist) => {
-      if (this.isSafeWalkableBorderTile ? !this.isSafeWalkableBorderTile(ex, ey) : !this.inBounds(ex, ey)) return;
+      if (!this.inBounds(ex, ey)) return;
+      if (this.isTileUnlocked && !this.isTileUnlocked(ex, ey)) return;
+      const T = Sim.CONFIG.TILES;
+      const tile = this.grid[ey][ex];
+      if (!tile || tile.frontierLocked || !this.isTileWalkable(tile) || tile.type === T.WATER ||
+          tile.onFire || tile.isIndoors || (this.isAnyDoorTile && this.isAnyDoorTile(tile.type)) ||
+          (this.isHardNaturalObstacle && this.isHardNaturalObstacle(tile.type))) {
+        return;
+      }
+      if (this._landCompDirty && this.recalculateLandConnectivity) this.recalculateLandConnectivity();
+      if (this.landCompGrid && this._primaryLandComp > 0 &&
+          this.landCompGrid[ey * W + ex] !== this._primaryLandComp) {
+        return;
+      }
       const light = this.getLightLevelAt(ex, ey);
       if (requireDark && light > 0) return;
 
@@ -1500,43 +1516,57 @@ window.Sim = window.Sim || {};
       }
     };
 
-    // Sample perimeter edge candidates across unlockedBounds deterministically + randomly
+    // Sample perimeter candidates 2-3 tiles inward from unlockedBounds so exiles never spawn inside atUnlockedEdge
     const ub = this.unlockedBounds || { minX: 0, minY: 0, maxX: W, maxY: H };
     const uW = Math.max(1, ub.maxX - ub.minX);
     const uH = Math.max(1, ub.maxY - ub.minY);
+    const inset = (uW >= 10 && uH >= 10) ? 3 : 2;
+    const minInX = Math.min(ub.maxX - 1 - inset, ub.minX + inset);
+    const maxInX = Math.max(minInX, ub.maxX - 1 - inset);
+    const minInY = Math.min(ub.maxY - 1 - inset, ub.minY + inset);
+    const maxInY = Math.max(minInY, ub.maxY - 1 - inset);
+    const spanX = Math.max(1, maxInX - minInX + 1);
+    const spanY = Math.max(1, maxInY - minInY + 1);
     for (let attempt = 0; attempt < 40; attempt++) {
       const side = (attempt + this.tickCount) & 3;
-      let ex = ub.minX + 1;
-      let ey = ub.minY + 1;
+      let ex = minInX;
+      let ey = minInY;
       if (side === 0) {
-        ex = ub.minX + 1 + Math.floor(Math.random() * Math.max(1, uW - 2));
-        ey = ub.minY + 1;
+        ex = minInX + Math.floor(Math.random() * spanX);
+        ey = minInY;
       } else if (side === 1) {
-        ex = ub.minX + 1 + Math.floor(Math.random() * Math.max(1, uW - 2));
-        ey = ub.maxY - 2;
+        ex = minInX + Math.floor(Math.random() * spanX);
+        ey = maxInY;
       } else if (side === 2) {
-        ex = ub.minX + 1;
-        ey = ub.minY + 1 + Math.floor(Math.random() * Math.max(1, uH - 2));
+        ex = minInX;
+        ey = minInY + Math.floor(Math.random() * spanY);
       } else {
-        ex = ub.maxX - 2;
-        ey = ub.minY + 1 + Math.floor(Math.random() * Math.max(1, uH - 2));
+        ex = maxInX;
+        ey = minInY + Math.floor(Math.random() * spanY);
       }
       if (this.isTileUnlocked && !this.isTileUnlocked(ex, ey)) continue;
       scoreCandidate(ex, ey, true, 9);
     }
 
-    // Deterministic perimeter fallback scan if random sampling missed (e.g., wide river mouths/crags along border)
+    // Deterministic unlocked-border fallback scan (inset 2 -> inset 1 inside ub; never locked frontier!)
     if (bestX < 0) {
-      for (let pass = 0; pass < 2 && bestX < 0; pass++) {
-        const reqDark = pass === 0;
-        const minClan = pass === 0 ? 9 : 4;
-        for (let x = 1; x < W - 1; x += 2) {
-          scoreCandidate(x, 1, reqDark, minClan);
-          scoreCandidate(x, H - 2, reqDark, minClan);
-        }
-        for (let y = 1; y < H - 1; y += 2) {
-          scoreCandidate(1, y, reqDark, minClan);
-          scoreCandidate(W - 2, y, reqDark, minClan);
+      for (let fbInset = 2; fbInset >= 1 && bestX < 0; fbInset--) {
+        const fx0 = Math.max(1, ub.minX + fbInset);
+        const fx1 = Math.min(W - 2, ub.maxX - 1 - fbInset);
+        const fy0 = Math.max(1, ub.minY + fbInset);
+        const fy1 = Math.min(H - 2, ub.maxY - 1 - fbInset);
+        if (fx1 < fx0 || fy1 < fy0) continue;
+        for (let pass = 0; pass < 2 && bestX < 0; pass++) {
+          const reqDark = pass === 0;
+          const minClan = pass === 0 ? 9 : 4;
+          for (let x = fx0; x <= fx1; x += 2) {
+            if (!this.isTileUnlocked || this.isTileUnlocked(x, fy0)) scoreCandidate(x, fy0, reqDark, minClan);
+            if (!this.isTileUnlocked || this.isTileUnlocked(x, fy1)) scoreCandidate(x, fy1, reqDark, minClan);
+          }
+          for (let y = fy0; y <= fy1; y += 2) {
+            if (!this.isTileUnlocked || this.isTileUnlocked(fx0, y)) scoreCandidate(fx0, y, reqDark, minClan);
+            if (!this.isTileUnlocked || this.isTileUnlocked(fx1, y)) scoreCandidate(fx1, y, reqDark, minClan);
+          }
         }
       }
     }
@@ -3449,7 +3479,8 @@ window.Sim = window.Sim || {};
     this.setTile(site.x, site.y, propType);
     const tile = this.grid[site.y][site.x];
     tile.societyId = soc.id;
-    this.terrainDirty = true;
+    if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(site.x, site.y, site.x, site.y, false, 2);
+    else this.terrainDirty = true;
 
     founder.societyId = soc.id;
     founder.societyType = type;
@@ -3761,11 +3792,13 @@ window.Sim = window.Sim || {};
         }
         hqTile.societyId = 0;
         this.setTile(soc.hqX, soc.hqY, T.GRASS);
-        this.terrainDirty = true;
+        if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(soc.hqX, soc.hqY, soc.hqX, soc.hqY, false, 2);
+        else this.terrainDirty = true;
       } else if (soc.type === 'cult' && hqTile && hqTile.type === T.OCCULT_SHRINE) {
         hqTile.societyId = 0;
         this.setTile(soc.hqX, soc.hqY, T.GRASS);
-        this.terrainDirty = true;
+        if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(soc.hqX, soc.hqY, soc.hqX, soc.hqY, false, 2);
+        else this.terrainDirty = true;
       }
     }
 
@@ -4170,7 +4203,8 @@ window.Sim = window.Sim || {};
           soc.hqY = nextSite.y;
           this.setTile(nextSite.x, nextSite.y, expected);
           this.grid[nextSite.y][nextSite.x].societyId = soc.id;
-          this.terrainDirty = true;
+          if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(nextSite.x, nextSite.y, nextSite.x, nextSite.y, false, 2);
+          else this.terrainDirty = true;
         }
       }
     }

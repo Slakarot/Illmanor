@@ -147,10 +147,38 @@ window.Sim = window.Sim || {};
     return false;
   },
 
+  isTileInGuildhallZone(x, y, pad = 0, includeForecourt = true) {
+    const p = Math.max(0, pad | 0);
+    const checkBox = (r) => {
+      if (!r) return false;
+      if (x >= r.x0 - p && x < r.x0 + r.w + p && y >= r.y0 - p && y < r.y0 + r.h + p) {
+        return true;
+      }
+      if (includeForecourt) {
+        if (r.forecourt) {
+          const fc = r.forecourt;
+          if (x >= fc.minX - p && x <= fc.maxX + p && y >= fc.minY && y <= fc.maxY + p) {
+            return true;
+          }
+        } else {
+          const fcCx = (r.doorX !== undefined && r.doorX > 0) ? r.doorX : (r.x0 + (r.w >> 1));
+          if (x >= fcCx - 2 - p && x <= fcCx + 2 + p && y >= r.y0 + r.h && y <= r.y0 + r.h + 1 + p) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+    if (checkBox(this.guildhall)) return true;
+    if (checkBox(this.guildhallProject)) return true;
+    return false;
+  },
+
   isTileInAnyCivicZone(x, y, ignoreKind = '', gaolPad = 1, tavernPad = 1, mootPad = 1, boardingPad = 2, boardingApron = 3, includeCemetery = true) {
     if (!this.gaolProject && this.gaolEstateId <= 0 &&
         !this.tavern && !this.tavernProject &&
         !this.mootHall && !this.mootHallProject &&
+        !this.guildhall && !this.guildhallProject &&
         (!this.boardingHalls || this.boardingHalls.length === 0) && !this.boardingHallProject &&
         !this.cemetery && !this.cemeteryProject) {
       return false;
@@ -158,6 +186,7 @@ window.Sim = window.Sim || {};
     if (ignoreKind !== 'gaol' && this.isTileInGaolZone(x, y, gaolPad)) return true;
     if (ignoreKind !== 'tavern' && this.isTileInTavernZone(x, y, tavernPad)) return true;
     if (ignoreKind !== 'moot' && this.isTileInMootHallZone(x, y, mootPad, true)) return true;
+    if (ignoreKind !== 'guildhall' && this.isTileInGuildhallZone(x, y, mootPad, true)) return true;
     if (ignoreKind !== 'boarding' && this.isTileInBoardingHallZone(x, y, boardingPad, boardingApron)) return true;
     if (includeCemetery && ignoreKind !== 'cemetery' && this.isTileInCemeteryZone && this.isTileInCemeteryZone(x, y, true)) return true;
     return false;
@@ -168,6 +197,14 @@ window.Sim = window.Sim || {};
     const inRect = (r) => Boolean(r && x >= r.x0 - p && x < r.x0 + r.w + p && y >= r.y0 - p && y < r.y0 + r.h + p);
     if (inRect(this.gaolProject)) return true;
     if (inRect(this.tavernProject)) return true;
+    if (this.guildhallProject) {
+      const gh = this.guildhallProject;
+      if (inRect(gh)) return true;
+      if (gh.forecourt) {
+        const fc = gh.forecourt;
+        if (x >= fc.minX - p && x <= fc.maxX + p && y >= fc.minY && y <= fc.maxY + p) return true;
+      }
+    }
     if (this.mootHallProject) {
       const mp = this.mootHallProject;
       if (inRect(mp)) return true;
@@ -192,7 +229,7 @@ window.Sim = window.Sim || {};
 
   hasAnyActiveConstructionSite() {
     if (this.gaolProject || this.tavernProject || this.mootHallProject ||
-        this.boardingHallProject || this.cemeteryProject) {
+        this.guildhallProject || this.boardingHallProject || this.cemeteryProject) {
       return true;
     }
     if (this.constructionJobs && this.constructionJobs.length > 0) return true;
@@ -300,6 +337,13 @@ window.Sim = window.Sim || {};
         if (hits(fcCx - 2, mp.y0 + mp.h, fcCx + 2, mp.y0 + mp.h + 1, Math.min(p, 1))) return true;
       }
     }
+    const gh = this.guildhallProject;
+    if (gh && gh !== ignoreProj) {
+      if (hits(gh.x0, gh.y0, gh.x0 + gh.w - 1, gh.y0 + gh.h - 1, p)) return true;
+      if (gh.forecourt) {
+        if (hits(gh.forecourt.minX, gh.forecourt.minY, gh.forecourt.maxX, gh.forecourt.maxY, Math.min(p, 1))) return true;
+      }
+    }
     const gp = this.gaolProject;
     if (gp && gp !== ignoreProj) {
       if (hits(gp.x0, gp.y0, gp.x0 + gp.w - 1, gp.y0 + gp.h - 1, p)) return true;
@@ -364,6 +408,7 @@ window.Sim = window.Sim || {};
     const checkGaol = ignoreKind !== 'gaol' && Boolean(this.gaolProject || this.gaolEstateId > 0 || (this.gaol && this.gaol.roomId > 0));
     const checkTavern = ignoreKind !== 'tavern' && Boolean(this.tavern || this.tavernProject);
     const checkMoot = ignoreKind !== 'moot' && Boolean(this.mootHall || this.mootHallProject);
+    const checkGuild = ignoreKind !== 'guildhall' && Boolean(this.guildhall || this.guildhallProject);
     const checkBoarding = ignoreKind !== 'boarding' && Boolean((this.boardingHalls && this.boardingHalls.length > 0) || this.boardingHallProject);
     const checkCem = ignoreKind !== 'cemetery' && Boolean((this.cemetery || this.cemeteryProject) && this.isTileInCemeteryZone);
     const yEnd = y0 + h - 1 + extraSouth + alleyPad;
@@ -405,6 +450,7 @@ window.Sim = window.Sim || {};
         }
         if (checkTavern && this.isTileInTavernZone(x, y, cPad)) return false;
         if (checkMoot && this.isTileInMootHallZone(x, y, cPad, true)) return false;
+        if (checkGuild && this.isTileInGuildhallZone(x, y, cPad, true)) return false;
         if (checkBoarding && this.isTileInBoardingHallZone(x, y, cPad + 1, 3)) return false;
         if (checkCem && this.isTileInCemeteryZone(x, y, true)) return false;
 
@@ -432,6 +478,226 @@ window.Sim = window.Sim || {};
 
   hasCompletedMootHall() {
     return Boolean(this.mootEstateId > 0 && this.mootHall && this.inBounds(this.mootHall.urnX, this.mootHall.urnY));
+  },
+
+  hasCompletedGuildhall() {
+    return Boolean(this.guildhallEstateId > 0 && this.guildhall && this.guildhall.desks && Object.keys(this.guildhall.desks).length >= 4);
+  },
+
+  hasAnySeatedSectorManager() {
+    const sm = this.sectorManagers;
+    if (!sm) return false;
+    return Boolean(sm.industry > 0 || sm.food > 0 || sm.security > 0 || sm.culture > 0);
+  },
+
+  buildGuildhallBlueprint(x0, y0, gw, gh) {
+    const centerX = x0 + Math.floor(gw / 2);
+    const doorX = centerX;
+    const doorX2 = gw >= 11 ? centerX - 1 : centerX;
+    const doorY = y0 + gh - 1;
+    const fcMinX = Math.max(0, centerX - 2);
+    const fcMaxX = Math.min(this.w - 1, centerX + 2);
+    const fcMinY = Math.min(this.h - 1, y0 + gh);
+    const fcMaxY = Math.min(this.h - 1, y0 + gh + 1);
+    const hearthY = y0 + 1;
+    const carpet = [];
+    for (let cy = y0 + 3; cy <= y0 + gh - 3; cy++) {
+      carpet.push([centerX, cy]);
+    }
+    // Single-tile interior perimeter stubs frame 4 corner nooks while keeping 1 contiguous room!
+    const piers = gw >= 11
+      ? [
+          [x0 + 3, y0 + 1],
+          [x0 + gw - 4, y0 + 1],
+          [x0 + 1, y0 + 4],
+          [x0 + gw - 2, y0 + 4]
+        ]
+      : [];
+    const desks = [
+      { sector: 'industry', x: x0 + 2, y: y0 + 1, chairX: x0 + 2, chairY: y0 + 2, faceDir: -1 },
+      { sector: 'food', x: x0 + gw - 3, y: y0 + 1, chairX: x0 + gw - 3, chairY: y0 + 2, faceDir: -1 },
+      { sector: 'culture', x: x0 + 2, y: y0 + gh - 2, chairX: x0 + 2, chairY: y0 + gh - 3, faceDir: 1 },
+      { sector: 'security', x: x0 + gw - 3, y: y0 + gh - 2, chairX: x0 + gw - 3, chairY: y0 + gh - 3, faceDir: 1 }
+    ];
+    return {
+      x0, y0, w: gw, h: gh, doorX, doorX2, doorY, doors: [[doorX, doorY]],
+      stoopX: centerX, stoopY: fcMinY,
+      forecourt: { minX: fcMinX, maxX: fcMaxX, minY: fcMinY, maxY: fcMaxY },
+      hearthX: centerX, hearthY,
+      piers,
+      desks,
+      carpet,
+      ticksSpent: 0
+    };
+  },
+
+  planCivicGuildhallSite(npcs = null) {
+    const T = Sim.CONFIG.TILES;
+    const W = this.w;
+    const H = this.h;
+    let hubX = Math.floor(W / 2);
+    let hubY = Math.floor(H / 2);
+    if (this.mootHall && this.inBounds(this.mootHall.doorX, this.mootHall.doorY)) {
+      hubX = this.mootHall.doorX;
+      hubY = this.mootHall.doorY;
+    } else {
+      let sx = 0, sy = 0, sc = 0;
+      if (this.rooms && this.rooms.length > 0) {
+        for (let i = 0; i < this.rooms.length; i++) {
+          const rm = this.rooms[i];
+          if (!rm || this.isCustodyRoom(rm)) continue;
+          sx += rm.cx; sy += rm.cy; sc++;
+        }
+      }
+      if (sc === 0 && npcs) {
+        for (let i = 0; i < npcs.length; i++) {
+          const o = npcs[i];
+          if (!o || !o.alive || o.isOffMap || o.isExiled) continue;
+          sx += o.x; sy += o.y; sc++;
+        }
+      }
+      if (sc > 0) {
+        hubX = Math.round(sx / sc);
+        hubY = Math.round(sy / sc);
+      }
+    }
+
+    const sizes = [[11, 9], [9, 7]];
+    const ub = this.unlockedBounds || { minX: 0, minY: 0, maxX: W, maxY: H };
+    const ug = this.unlockedTileGrid;
+    const zg = this.zoneGrid;
+    const rg = this.roomGrid;
+    const seg = this.structureEstateGrid;
+    const hubLandComp = (this.landCompGrid && this.inBounds(hubX, hubY)) ? this.landCompGrid[hubY * W + hubX] : 0;
+    const hasZones = Boolean(this._zonedTileCount > 0 && zg && this.scoreFootprintForZone);
+    if (this.ensureZoneSpreadCache) this.ensureZoneSpreadCache(npcs);
+    const passes = hasZones
+      ? ['municipal_only', 'non_forbidden', 'fallback']
+      : ['open', 'allow_lot'];
+    const MAX_FP_EVALS = 250;
+
+    for (let pi = 0; pi < passes.length; pi++) {
+      const mode = passes[pi];
+      const allowLot = mode !== 'open';
+      for (let si = 0; si < sizes.length; si++) {
+        const gw = sizes[si][0];
+        const gh = sizes[si][1];
+        const xMin = Math.max(2, (ub.minX | 0) + 1);
+        const yMin = Math.max(2, (ub.minY | 0) + 1);
+        const xMax = Math.min(W - gw - 3, (ub.maxX | 0) - gw - 1);
+        const yMax = Math.min(H - gh - 4, (ub.maxY | 0) - gh - 3);
+        if (xMin > xMax || yMin > yMax) continue;
+        const sizeBonus = gw >= 11 ? 8 : 0;
+        const halfW = gw >> 1;
+        const halfH = gh >> 1;
+        const fpOpts = {
+          alleyPad: 1,
+          extraSouth: 2,
+          ignoreKind: 'guildhall',
+          allowLotYard: allowLot,
+          allowTreesAndBushes: true,
+          allowCobbleOnExtraSouth: true,
+          checkCultivatorPlots: true,
+          npcs
+        };
+
+        const searchWithStep = (step) => {
+          const candidates = [];
+          for (let y0 = yMin; y0 <= yMax; y0 += step) {
+            const rTop = y0 * W;
+            const rMid = (y0 + halfH) * W;
+            const rBot = (y0 + gh - 1) * W;
+            const rFcMin = (y0 + gh) * W;
+            const rFc = (y0 + gh + 1) * W;
+            const rowTop = this.grid[y0];
+            const rowMid = this.grid[y0 + halfH];
+            const rowBot = this.grid[y0 + gh - 1];
+            for (let x0 = xMin; x0 <= xMax; x0 += step) {
+              const x1 = x0 + gw - 1;
+              const centerX = x0 + halfW;
+              if (ug && (!ug[rTop + x0] || !ug[rTop + x1] ||
+                  !ug[rFc + x0] || !ug[rFc + x1] || !ug[rFc + centerX])) {
+                continue;
+              }
+              if (hubLandComp > 0 && this.landCompGrid) {
+                const sc = this.landCompGrid[rFcMin + centerX];
+                if (sc > 0 && sc !== hubLandComp) continue;
+              }
+              // O(1) center/corner reject for water, indoors, rooms, or structures
+              const iTL = rTop + x0, iTR = rTop + x1, iC = rMid + centerX, iBL = rBot + x0, iBR = rBot + x1;
+              if ((rg && (rg[iTL] > 0 || rg[iTR] > 0 || rg[iC] > 0 || rg[iBL] > 0 || rg[iBR] > 0)) ||
+                  (seg && (seg[iTL] > 0 || seg[iTR] > 0 || seg[iC] > 0 || seg[iBL] > 0 || seg[iBR] > 0))) {
+                continue;
+              }
+              const tTL = rowTop[x0], tTR = rowTop[x1], tC = rowMid[centerX], tBL = rowBot[x0], tBR = rowBot[x1];
+              if (!tTL || tTL.isIndoors || tTL.type === T.WATER ||
+                  !tTR || tTR.isIndoors || tTR.type === T.WATER ||
+                  !tC || tC.isIndoors || tC.type === T.WATER ||
+                  !tBL || tBL.isIndoors || tBL.type === T.WATER ||
+                  !tBR || tBR.isIndoors || tBR.type === T.WATER) {
+                continue;
+              }
+
+              let zBonus = 0;
+              if (hasZones) {
+                const zTL = zg[iTL], zTR = zg[iTR], zC = zg[iC], zBL = zg[iBL], zBR = zg[iBR];
+                if (mode === 'municipal_only' && zTL !== 5 && zTR !== 5 && zC !== 5 && zBL !== 5 && zBR !== 5) continue;
+                if (mode === 'non_forbidden' &&
+                    ((zTL >= 1 && zTL <= 4) || (zTR >= 1 && zTR <= 4) || (zC >= 1 && zC <= 4) ||
+                     (zBL >= 1 && zBL <= 4) || (zBR >= 1 && zBR <= 4))) {
+                  continue;
+                }
+                if (mode !== 'fallback' || zTL === 5 || zTR === 5 || zC === 5 || zBL === 5 || zBR === 5) {
+                  const zInfo = this.scoreFootprintForZone(x0, y0, gw, gh, 'municipal');
+                  const munFrac = zInfo.total > 0 ? (zInfo.municipal / zInfo.total) : 0;
+                  if (mode === 'municipal_only' && munFrac < 0.5) continue;
+                  if (mode === 'non_forbidden' && zInfo.restricted) continue;
+                  zBonus = munFrac * 280 + (zInfo.municipal === zInfo.total ? 80 : 0);
+                }
+              }
+
+              const cdPen = this.getCivicSiteCooldownPenalty ? this.getCivicSiteCooldownPenalty('guildhall', x0, y0, gw, gh) : 0;
+              if (cdPen === Infinity) continue;
+
+              const distHub = Math.hypot((x0 + gw * 0.5) - hubX, (y0 + gh * 0.5) - hubY);
+              const spreadB = this.scoreZoneSpreadBonus ? this.scoreZoneSpreadBonus(x0, y0, gw, gh, npcs) : 0;
+              const upperScore = 100 + zBonus + spreadB - cdPen - distHub * 0.85 + sizeBonus;
+              candidates.push({ x0, y0, upperScore });
+            }
+          }
+          if (candidates.length === 0) return null;
+          candidates.sort((a, b) => (b.upperScore - a.upperScore) || (a.y0 - b.y0) || (a.x0 - b.x0));
+          let bestSite = null;
+          let bestScore = -99999;
+          let fpEvals = 0;
+          for (let ci = 0; ci < candidates.length; ci++) {
+            const c = candidates[ci];
+            if (c.upperScore <= bestScore) break;
+            if (fpEvals >= MAX_FP_EVALS) break;
+            fpEvals++;
+            if (!this.isFootprintClear(c.x0, c.y0, gw, gh, fpOpts)) continue;
+            let treePen = 0;
+            for (let yy = c.y0; yy < c.y0 + gh; yy++) {
+              const tRow = this.grid[yy];
+              for (let xx = c.x0; xx < c.x0 + gw; xx++) {
+                const tp = tRow[xx].type;
+                if (tp === T.TREE || tp === T.IRONWOOD_TREE) treePen += 2;
+              }
+            }
+            const score = c.upperScore - treePen;
+            if (score > bestScore) {
+              bestScore = score;
+              bestSite = this.buildGuildhallBlueprint(c.x0, c.y0, gw, gh);
+            }
+          }
+          return bestSite;
+        };
+
+        const bestSite = searchWithStep(1);
+        if (bestSite) return bestSite;
+      }
+    }
+    return null;
   },
 
   getMootAssemblySite(npcs = null) {
@@ -660,10 +926,12 @@ window.Sim = window.Sim || {};
           const mh = sizes[si][1];
           let bestSite = null;
           let bestScore = -99999;
-          const yMin = 2;
-          const yMax = H - mh - 4;
-          const xMin = 2;
-          const xMax = W - mw - 3;
+          const ub = this.unlockedBounds || { minX: 0, minY: 0, maxX: W, maxY: H };
+          const yMin = Math.max(2, (ub.minY | 0) + 1);
+          const yMax = Math.min(H - mh - 4, (ub.maxY | 0) - mh - 3);
+          const xMin = Math.max(2, (ub.minX | 0) + 1);
+          const xMax = Math.min(W - mw - 3, (ub.maxX | 0) - mw - 1);
+          if (xMin > xMax || yMin > yMax) continue;
 
           for (let y0 = yMin; y0 <= yMax; y0++) {
             for (let x0 = xMin; x0 <= xMax; x0++) {
@@ -1673,7 +1941,8 @@ window.Sim = window.Sim || {};
     };
     this.stats.cemeteryConsecrated = 1;
     if (Sim.Meta) Sim.Meta.discover('wonder_cemetery', { world: this });
-    this.terrainDirty = true;
+    if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(x0, y0, x0 + w - 1, y0 + h - 1, false, 3);
+    else this.terrainDirty = true;
     this.lightDirty = true;
     this.recalculateLightGrid();
 

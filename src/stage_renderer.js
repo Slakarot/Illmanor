@@ -28,6 +28,8 @@ window.Sim = window.Sim || {};
   let _activeActorSnap = null;
   let _activeTargetSnap = null;
   let _activeActorCSnap = null;
+  let _activeStageFrame = 0;
+  const _stageCombatOut = { famBase: 0, famKind: 0, weap: 0, off: 0 };
 
   function ensureBuffers(fallbackCtx) {
     if (_stageBuf && _actorBuf) return true;
@@ -89,8 +91,8 @@ window.Sim = window.Sim || {};
     const bits = (s.lookBits >>> 0) || legacyLook(s.id || 1, s.name || 'A');
     const lk = unpack(bits);
     const stage = (typeof s.getStage === 'function') ? s.getStage() : (s.stage || 'Adult');
-    const isChild = stage === 'Child';
-    const isElder = stage === 'Elder';
+    const isChild = stage === 'Child' || stage === 'child';
+    const isElder = stage === 'Elder' || stage === 'elder';
     const ageDays = typeof s.ageDays === 'number' ? s.ageDays : (isElder ? 76 : (isChild ? 6 : 28));
     const skinPalette = (app.SKIN_PALETTES && app.SKIN_PALETTES[lk.skin]) || ['#d6a47c', '#e6be98', '#a87654', '#7a5236'];
     const hairPalette = blendHairColor3(lk.hairColor, isElder, ageDays);
@@ -1532,6 +1534,47 @@ window.Sim = window.Sim || {};
     aCtx.putImageData(_silOutImg, 0, 0);
   }
 
+  // Zero-allocation mapper from Stage propId to native Mana Seed combat sprite sheet family
+  function resolveStageCombatWeapon(sp, propId, snap, out) {
+    if (!sp || !(sp.COMBAT_PAGE_START > 0) || !propId || propId === 'none') return false;
+    const isWatch = Boolean(snap && (snap.calling === 'Watchman' || snap.calling === 'Sheriff'));
+    if (propId === 'iron_blade') {
+      out.famBase = sp.PAGE_PONE1; out.famKind = 0; out.weap = sp.CWEAP_SW01; out.off = isWatch ? sp.COFF_SH01 : sp.COFF_NONE;
+      return true;
+    }
+    if (propId === 'pry_dagger') {
+      out.famBase = sp.PAGE_PONE1; out.famKind = 0; out.weap = sp.CWEAP_SW01; out.off = sp.COFF_NONE;
+      return true;
+    }
+    if (propId === 'iron_axe' || propId === 'stone_axe') {
+      out.famBase = sp.PAGE_PONE1; out.famKind = 0; out.weap = sp.CWEAP_AX01; out.off = sp.COFF_NONE;
+      return true;
+    }
+    if (propId === 'wood_club') {
+      out.famBase = sp.PAGE_PONE1; out.famKind = 0; out.weap = sp.CWEAP_MC01; out.off = sp.COFF_NONE;
+      return true;
+    }
+    if (propId === 'watch_baton') {
+      out.famBase = sp.PAGE_PONE1; out.famKind = 0; out.weap = sp.CWEAP_MC01; out.off = isWatch ? sp.COFF_SH01 : sp.COFF_NONE;
+      return true;
+    }
+    if (propId === 'watch_halberd' || propId === 'halberd' || propId === 'spear') {
+      out.famBase = sp.PAGE_PPOL1; out.famKind = 1; out.weap = propId === 'spear' ? sp.CWEAP_SP01 : sp.CWEAP_HB01; out.off = sp.COFF_NONE;
+      return true;
+    }
+    if (propId === 'hunting_bow') {
+      out.famBase = sp.PAGE_PBOW1; out.famKind = 2; out.weap = sp.CWEAP_BO01 + ((((snap && snap.id) | 0) % 3 + 3) % 3); out.off = sp.COFF_QV01;
+      return true;
+    }
+    return false;
+  }
+
+  function isStageUprightProp(propId) {
+    return propId === 'ale_mug' || propId === 'lantern' || propId === 'poison_vial' ||
+           propId === 'tonic_vial' || propId === 'ballot_scroll' || propId === 'rotten_tomato' ||
+           propId === 'stolen_loot' || propId === 'tainted_ration' || propId === 'silver_fish';
+  }
+
   function drawStageFigure(targetCtx, cx, footY, scale, snap, poseOrRig = 'idle_guard', opts = null) {
     ensureBuffers(targetCtx);
     const o = opts || {};
@@ -1618,6 +1661,157 @@ window.Sim = window.Sim || {};
     // Contact shadow oval directly on continuous terrain strip
     if (alpha > 0.4 && !silhouetteMode) {
       pxOval(targetCtx, cx | 0, (footY + 1) | 0, isDowned ? 15 : 8, 2, 'rgba(9,13,22,0.52)');
+    }
+
+    // Route non-silhouette Stage actors through Mana Seed sprites when enabled & loaded
+    const useMsStage = !silhouetteMode && !(Sim.App && Sim.App.spriteVillagers === false) && Sim.Sprites && typeof Sim.Sprites.drawNpcPageSprite === 'function';
+    if (useMsStage && snap) {
+      const sp = Sim.Sprites;
+      const stageTag = apr.isChild ? 'Child' : (apr.isElder ? 'Elder' : 'Adult');
+      sp.resolveNpcSprites(snap, stageTag, (Sim.App && Sim.App.world) || null);
+      if (sp.isNpcReady(snap)) {
+        const msDir = facing === -1 ? sp.DIR_LEFT : sp.DIR_RIGHT;
+        const stageTick = (typeof rig.animTick === 'number') ? rig.animTick : ((typeof o.animTick === 'number') ? o.animTick : _activeStageFrame);
+        let msPage = sp.PAGE_P1;
+        let msRow = msDir;
+        let msCol = 0;
+        let msWalk = -1;
+        let msTool = 0;
+        let msOffhand = 0;
+        let usedNativeWeapon = false;
+
+        if (isDowned) {
+          msPage = sp.PAGE_P4; msRow = 4; msCol = 4;
+        } else if (pose === 'walk' || pose === 'sprint' || pose === 'stalk_creep' || pose === 'sneak') {
+          msPage = sp.PAGE_P1; msRow = 4 + msDir; msCol = stepIdx % sp.WALK_FRAMES; msWalk = msCol;
+        } else if (pose === 'lunge_strike' || pose === 'gavel_strike' || pose === 'crouch_windup') {
+          msPage = sp.PAGE_P2; msRow = msDir; msCol = pose === 'crouch_windup' ? 0 : (1 + ((stageTick >> 1) % 3));
+        } else if (isKneel || pose === 'crouch_rummage') {
+          msPage = sp.PAGE_P4; msRow = 4 + msDir; msCol = 5;
+        }
+
+        const nativeCombatOk = (typeof sp.hasNativeCombatWardrobe !== 'function') || sp.hasNativeCombatWardrobe(snap);
+        const canUseCombat = nativeCombatOk && !isDowned && !isKneel && !inIrons && pose !== 'crouch_rummage' && pose !== 'wrists_together' &&
+          propId !== 'none' && resolveStageCombatWeapon(sp, propId, snap, _stageCombatOut);
+        if (canUseCombat) {
+          const famBase = _stageCombatOut.famBase;
+          const famKind = _stageCombatOut.famKind;
+          const cWeap = _stageCombatOut.weap;
+          const cOff = _stageCombatOut.off;
+          if (typeof sp.ensureNpcCombatPageLoaded === 'function') {
+            sp.ensureNpcCombatPageLoaded(snap, famBase, cWeap, cOff);
+            sp.ensureNpcCombatPageLoaded(snap, famBase + 1, cWeap, cOff);
+            sp.ensureNpcCombatPageLoaded(snap, famBase + 2, cWeap, cOff);
+          }
+          let cPage = famBase + 1;
+          let cRow = msDir;
+          let cCol = (stageTick >> 3) & 3;
+          if (pose === 'hit_recoil' || pose === 'recoil') {
+            cPage = famBase; cRow = msDir; cCol = 5;
+          } else if (pose === 'crouch_windup') {
+            if (famKind === 2) {
+              cPage = sp.PAGE_PBOW3; cRow = 4 + msDir; cCol = 2 + ((stageTick >> 2) & 1);
+            } else {
+              cPage = famBase + 1; cRow = 4 + msDir; cCol = 0;
+            }
+          } else if (pose === 'lunge_strike' || pose === 'gavel_strike') {
+            if (famKind === 0) {
+              cPage = sp.PAGE_PONE3; cRow = msDir; cCol = (stageTick >> 1) & 3;
+            } else if (famKind === 1) {
+              cPage = sp.PAGE_PPOL3; cRow = 4 + msDir; cCol = (stageTick >> 1) % 3;
+            } else {
+              cPage = sp.PAGE_PBOW3; cRow = 4 + msDir; cCol = 4 + ((stageTick >> 1) & 3);
+            }
+          } else if (pose === 'walk' || pose === 'sprint' || pose === 'stalk_creep' || pose === 'sneak') {
+            cPage = famBase + 1; cRow = msDir; cCol = 4 + (stepIdx & 1);
+          } else if (pose === 'raise_banner' || pose === 'cheer_hop') {
+            cPage = famBase; cRow = msDir; cCol = 3;
+          }
+          if (typeof sp.isNpcCombatPageReady === 'function' && sp.isNpcCombatPageReady(snap, cPage, cWeap, cOff)) {
+            msPage = cPage;
+            msRow = cRow;
+            msCol = cCol;
+            msTool = cWeap;
+            msOffhand = cOff;
+            usedNativeWeapon = true;
+          }
+        }
+
+        const msScale = (apr.isChild ? 0.85 : (apr.isElder ? 1.01 : 1.05)) * scale;
+        const effBodyDy = (usedNativeWeapon && pose === 'crouch_windup') ? 0 : bodyDy;
+        const drawX = (cx + bodyDx) | 0;
+        const drawY = (footY + effBodyDy) | 0;
+        targetCtx.save();
+        targetCtx.globalAlpha = alpha;
+        targetCtx.imageSmoothingEnabled = false;
+        sp.drawNpcPageSprite(targetCtx, snap, msPage, msRow, msCol, drawX, drawY, msScale, msDir, msWalk, false, msTool, false, msOffhand);
+        if (!isDowned && snap._msAccent && Sim.drawCodexAccent) {
+          const sAccScale = msScale / sp.ADULT_SCALE;
+          targetCtx.save();
+          targetCtx.translate(drawX, drawY - 11.5 * sAccScale);
+          targetCtx.scale(sAccScale, sAccScale);
+          Sim.drawCodexAccent(targetCtx, snap._msAccent, 0, 0, msDir, 0);
+          targetCtx.restore();
+        }
+        if (propId !== 'none' && !isDowned && !usedNativeWeapon && !inIrons && pose !== 'wrists_together') {
+          const hAng = armSh + armEl * 0.45;
+          const reachX = Math.sin(armSh) * 3.8 + Math.sin(hAng) * 3.8;
+          const reachY = Math.cos(armSh) * 3.8 + Math.cos(hAng) * 3.8;
+          const handX = Math.round(drawX + facing * ((1.5 + torsoLean * 0.35 + reachX) * msScale));
+          const handY = Math.round(drawY + (-15.5 + reachY) * msScale);
+          const localAng = (propId === 'hunting_bow')
+            ? ((pose === 'crouch_windup' ? -0.15 : 0) + propAng)
+            : (isStageUprightProp(propId)
+              ? ((0.25 - armSh) * 0.25 + propAng)
+              : ((1.2 - hAng) + propAng));
+          targetCtx.save();
+          targetCtx.translate(handX, handY);
+          if (facing === -1) targetCtx.scale(-1, 1);
+          drawStageWeaponProp(targetCtx, propId, 0, 0, localAng);
+          targetCtx.restore();
+        }
+        if (flashWhite) {
+          targetCtx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+          targetCtx.fillRect(drawX - 10, drawY - 26, 20, 26);
+        }
+        targetCtx.restore();
+
+        const rOffMs = facing * 7;
+        if (alpha >= 0.8 && _activeTel && snap) {
+          if (snap === _activeActorSnap || (snap.id !== undefined && _activeActorSnap && snap.id === _activeActorSnap.id)) {
+            _activeTel.actorDrawn = true;
+            _activeTel.actorX = cx | 0;
+            _activeTel.actorPose = pose;
+            _activeTel.actorStepIdx = stepIdx;
+            _activeTel.actorDir = facing;
+          } else if (_activeTargetSnap && (snap === _activeTargetSnap || (snap.id !== undefined && _activeTargetSnap && snap.id === _activeTargetSnap.id))) {
+            _activeTel.targetDrawn = true;
+            _activeTel.targetX = cx | 0;
+            _activeTel.targetPose = pose;
+            _activeTel.targetStepIdx = stepIdx;
+            _activeTel.targetDir = facing;
+          } else if (_activeActorCSnap && (snap === _activeActorCSnap || (snap.id !== undefined && _activeActorCSnap && snap.id === _activeActorCSnap.id))) {
+            _activeTel.actorCDrawn = true;
+            _activeTel.actorCX = cx | 0;
+            _activeTel.actorCPose = pose;
+            _activeTel.actorCStepIdx = stepIdx;
+            _activeTel.actorCDir = facing;
+          }
+        }
+        return {
+          cx: cx | 0,
+          footY: footY | 0,
+          stepIdx,
+          facing,
+          pose,
+          leftHandX: (cx + rOffMs - 3) | 0,
+          leftHandY: (footY - 21) | 0,
+          rightHandX: (cx + rOffMs + 3) | 0,
+          rightHandY: (footY - 21) | 0,
+          backFootX: (cx + trailLegX) | 0,
+          frontFootX: (cx + leadLegX) | 0
+        };
+      }
     }
 
     // Draw unified actor onto 64x64 scratch buffer WITHOUT internal joint black outlines!
@@ -1945,6 +2139,7 @@ window.Sim = window.Sim || {};
     _activeActorSnap = aSnap;
     _activeTargetSnap = tSnap;
     _activeActorCSnap = cSnap;
+    _activeStageFrame = Math.round(t * 180);
     try {
 
     if (cat === 'arena_bout' && tSnap) {
@@ -3826,6 +4021,7 @@ window.Sim = window.Sim || {};
       _activeActorSnap = null;
       _activeTargetSnap = null;
       _activeActorCSnap = null;
+      _activeStageFrame = 0;
     }
 
     sc.restore();

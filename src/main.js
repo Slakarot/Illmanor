@@ -332,6 +332,7 @@ window.Sim = window.Sim || {};
     lastBakedSnowBucket: -1,
     lastAtlasBakeTick: -99,
     lastTerrainBakeTick: -99,
+    _atlasDirtyForTerrain: false,
     lastTerrainBakeMs: 0,
     lastTerrainSeason: '',
     lastTerrainShoreIce: false,
@@ -1590,9 +1591,9 @@ window.Sim = window.Sim || {};
     const season = worldRef.season || 'Spring';
     const prog = worldRef.seasonProgress || 0;
     const snow = worldRef.snowCover || 0;
-    const bucket = season === 'Autumn' ? ((prog * 10) | 0) : (season === 'Spring' ? ((prog * 4) | 0) : 0);
-    const snowBucket = (snow * 15.99) | 0;
-    const tickReady = App.lastAtlasBakeTick < 0 || (worldRef.tickCount - App.lastAtlasBakeTick) >= 20;
+    const bucket = (season === 'Autumn' || season === 'Spring') ? ((prog * 4) | 0) : 0;
+    const snowBucket = Math.min(5, Math.max(0, Math.round(snow * 5)));
+    const tickReady = App.lastAtlasBakeTick < 0 || (worldRef.tickCount - App.lastAtlasBakeTick) >= 120;
     if (season !== App.lastBakedSeason || (tickReady && (bucket !== App.lastBakedSeasonBucket || snowBucket !== App.lastBakedSnowBucket))) {
       App.lastBakedSeason = season;
       App.lastBakedSeasonBucket = bucket;
@@ -1624,8 +1625,9 @@ window.Sim = window.Sim || {};
           }
         }
       }
-      App.lastTerrainBakeTick = -99;
-      App.lastTerrainBakeMs = 0;
+      if (App.lastTerrainBakeTick >= 0) {
+        App._atlasDirtyForTerrain = true;
+      }
     }
   }
 
@@ -2967,11 +2969,13 @@ window.Sim = window.Sim || {};
     try {
       if (App.simSpeed > 0) {
         App.tickAccumulator = Math.min(3, App.tickAccumulator + App.simSpeed * BASE_TICKS_PER_FRAME);
+        const simT0 = performance.now();
         let stepsThisFrame = 0;
         while (App.tickAccumulator >= 1 && stepsThisFrame < 3) {
           stepSimulation();
           App.tickAccumulator -= 1;
           stepsThisFrame++;
+          if (stepsThisFrame < 3 && (performance.now() - simT0) >= 5.0) break;
         }
       }
       if (App.activeVignette && App.stepVignettePlayback) {

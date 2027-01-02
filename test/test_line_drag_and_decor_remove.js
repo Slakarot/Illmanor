@@ -127,15 +127,15 @@ function run() {
   assert.strictEqual(w2.grid[48][46].type, T.WOOD_FLOOR, 'House floor must NOT be removed by Remove Decor');
   console.log('[PASS] Check 4: Box-drag Remove Decor clears decor/fences while protecting roads, buildings & civic props');
 
-  // Check 5: UI & main.js cancel safety wiring + ?v=372 check
+  // Check 5: UI & main.js cancel safety wiring + ?v=404 check
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-  assert.strictEqual((html.match(/\?v=372/g) || []).length, 36, 'Expected 36 ?v=372 tags');
+  assert.strictEqual((html.match(/\?v=404/g) || []).length, 38, 'Expected 38 ?v=404 tags');
   const uiSrc = fs.readFileSync(path.join(ROOT, 'src', 'ui.js'), 'utf8');
   assert.ok(uiSrc.includes('data-place-kind="remove_decor"'), 'Decor drawer must include Remove Decor button');
   const mainSrc = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
   assert.ok(mainSrc.includes('App.cancelLineDrag()'), 'main.js must wire cancelLineDrag on Esc/right-click/blur');
   assert.ok(mainSrc.includes('App.cancelDecorRemoveDrag()'), 'main.js must wire cancelDecorRemoveDrag on Esc/right-click/blur');
-  console.log('[PASS] Check 5: UI Remove Decor button, Escape/right-click cancel wiring & 36x ?v=372');
+  console.log('[PASS] Check 5: UI Remove Decor button, Escape/right-click cancel wiring & 38x ?v=404');
 
   // Check 6: Top-level Decor button split, mutual exclusivity, complete non-overlapping partition & scrubCanvasWrap safety
   assert.ok(html.includes('id="canvas-bottom-pills"'), 'index.html must wrap bottom pills in #canvas-bottom-pills');

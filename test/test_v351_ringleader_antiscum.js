@@ -65,7 +65,7 @@ function main() {
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.ok(html.includes('Custom seeds disable Codex unlocks.'), 'Menu must show custom-seed Codex note');
-  assert.strictEqual((html.match(/\?v=372/g) || []).length, 36, 'Expected 36 ?v=372 tags');
+  assert.strictEqual((html.match(/\?v=404/g) || []).length, 38, 'Expected 38 ?v=404 tags');
 
   const store = makeMemoryStorage();
   const elMap = Object.create(null);

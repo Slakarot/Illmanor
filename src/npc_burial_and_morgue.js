@@ -55,7 +55,10 @@ window.Sim = window.Sim || {};
       return null;
     }
     if (world.tickCount >= lock.expiresTick) {
-      if ((lock.type === 'corpse' && this.carryingCorpse) ||
+      const carryAge = (lock.type === 'corpse' && this.carryingCorpse && this.carryingCorpse.carriedSinceTick > 0)
+        ? Math.max(0, world.tickCount - this.carryingCorpse.carriedSinceTick)
+        : 0;
+      if ((lock.type === 'corpse' && this.carryingCorpse && carryAge < 1050) ||
           (lock.type === 'reinter' && this._carryingReinter)) {
         lock.expiresTick = world.tickCount + 180;
       } else {
@@ -809,8 +812,151 @@ window.Sim = window.Sim || {};
   }
 
   Object.assign(Sim.NPC.prototype, {
+    // v3.5.1: 3-tier Morgue Slab placement finder (own estate -> civic indoor hall -> outdoor mortuary pad)
+    findMorgueSlabPlacementSite(world, npcs = null) {
+      if (!world) return null;
+      const T = Sim.CONFIG.TILES;
+      const isClearIndoor = (x, y, allowCompact, relaxed = false) => {
+        if (!world.inBounds(x, y)) return false;
+        const t = world.grid[y][x];
+        if (!t || !t.isIndoors || t.onFire || t.type === T.BED || Sim.isAnyDoorTile(t.type)) return false;
+        if (!this.isBareInteriorFloorTile(t)) return false;
+        if (this.isTargetBlacklisted && this.isTargetBlacklisted(world, x, y)) return false;
+        if (world.isTileUnlocked && !world.isTileUnlocked(x, y)) return false;
+        if (!relaxed) return this.canPlaceLedgerDeskAt(world, x, y, allowCompact);
+        // Relaxed fallback: avoid blocking any adjacent doorway tile
+        for (let di = 0; di < DIRS_4.length; di++) {
+          const nx = x + DIRS_4[di][0];
+          const ny = y + DIRS_4[di][1];
+          if (world.inBounds(nx, ny) && Sim.isAnyDoorTile(world.grid[ny][nx].type)) return false;
+        }
+        return true;
+      };
+
+      // Tier 1: Gravetender's own estate (morgue/larder preferred -> main room -> relaxed floor)
+      if (this.homeRoomId > 0) {
+        const myEstId = world.getEstateIdForRoom ? world.getEstateIdForRoom(this.homeRoomId) : 0;
+        const est = myEstId > 0 && world.getEstateById ? world.getEstateById(myEstId) : null;
+        if (est && est.roomIds && est.roomIds.length > 0) {
+          let best = null;
+          let bestSc = -9999;
+          for (let pass = 0; pass < 3 && !best; pass++) {
+            const allowCompact = pass >= 1;
+            const relaxed = pass === 2;
+            for (let ri = 0; ri < est.roomIds.length; ri++) {
+              const rm = world.getRoomById(est.roomIds[ri]);
+              if (!rm) continue;
+              if (pass === 0 && rm.role !== 'morgue' && rm.role !== 'larder' && est.roomIds.length > 1) continue;
+              const roomBeds = [];
+              for (let by = rm.minY; by <= rm.maxY; by++) {
+                for (let bx = rm.minX; bx <= rm.maxX; bx++) {
+                  const bt = world.grid[by][bx];
+                  if (bt && bt.isIndoors && bt.roomId === rm.id && bt.type === T.BED) roomBeds.push([bx, by]);
+                }
+              }
+              for (let y = rm.minY; y <= rm.maxY; y++) {
+                for (let x = rm.minX; x <= rm.maxX; x++) {
+                  const t = world.grid[y][x];
+                  if (!t || !t.isIndoors || t.roomId !== rm.id) continue;
+                  if (!isClearIndoor(x, y, allowCompact, relaxed)) continue;
+                  let minBedD = 6;
+                  for (let bi = 0; bi < roomBeds.length; bi++) {
+                    const bd = Math.abs(roomBeds[bi][0] - x) + Math.abs(roomBeds[bi][1] - y);
+                    if (bd < minBedD) minBedD = bd;
+                  }
+                  const sc = minBedD * 6 + (rm.role === 'bedchamber' ? -45 : 0) + ((rm.hasMorgueSlab || rm.role === 'morgue') ? 30 : 0) + (x === rm.maxX ? 3 : 0);
+                  if (sc > bestSc) {
+                    bestSc = sc;
+                    best = { x, y, estateId: myEstId, isCivicOutdoorSlab: false };
+                  }
+                }
+              }
+            }
+          }
+          if (best) return best;
+        }
+      }
+
+      // Tier 2: Civic Indoor Fallback (Town Hall or Boarding Halls — never Town Jail cells or Mead Hall bar)
+      const civicRooms = [];
+      if (world.mootHall && world.mootHall.roomId > 0) civicRooms.push(world.mootHall.roomId);
+      if (world.boardingHalls && world.boardingHalls.length > 0) {
+        for (let bi = 0; bi < world.boardingHalls.length; bi++) {
+          const bh = world.boardingHalls[bi];
+          if (bh && bh.roomId > 0) civicRooms.push(bh.roomId);
+        }
+      }
+      for (let ci = 0; ci < civicRooms.length; ci++) {
+        const rm = world.getRoomById ? world.getRoomById(civicRooms[ci]) : null;
+        if (!rm) continue;
+        const estId = world.getEstateIdForRoom ? world.getEstateIdForRoom(rm.id) : 0;
+        for (let y = rm.minY; y <= rm.maxY; y++) {
+          for (let x = rm.minX; x <= rm.maxX; x++) {
+            const t = world.grid[y][x];
+            if (!t || !t.isIndoors || t.roomId !== rm.id) continue;
+            if (isClearIndoor(x, y, true, false)) {
+              return { x, y, estateId: estId, isCivicOutdoorSlab: false };
+            }
+          }
+        }
+      }
+
+      // Tier 3: Civic Outdoor Mortuary Pad Fallback near Cemetery, Town Hall, or Village Core
+      const anchors = [];
+      if (world.cemetery && world.cemetery.cx >= 0 && world.cemetery.cy >= 0 && world.inBounds(world.cemetery.cx, world.cemetery.cy)) {
+        anchors.push([world.cemetery.cx, world.cemetery.cy]);
+      }
+      if (world.mootHall && world.mootHall.cx >= 0 && world.mootHall.cy >= 0 && world.inBounds(world.mootHall.cx, world.mootHall.cy)) {
+        anchors.push([world.mootHall.cx, world.mootHall.cy]);
+      }
+      anchors.push([
+        world.centerX !== undefined ? (world.centerX | 0) : Math.floor(world.w / 2),
+        world.centerY !== undefined ? (world.centerY | 0) : Math.floor(world.h / 2)
+      ]);
+      if (world.inBounds(this.x, this.y)) anchors.push([this.x, this.y]);
+
+      for (let ai = 0; ai < anchors.length; ai++) {
+        const ax = anchors[ai][0];
+        const ay = anchors[ai][1];
+        for (let r = 2; r <= 18; r++) {
+          for (let dy = -r; dy <= r; dy++) {
+            const y = ay + dy;
+            if (y < 2 || y >= world.h - 2) continue;
+            for (let dx = -r; dx <= r; dx++) {
+              if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+              const x = ax + dx;
+              if (x < 2 || x >= world.w - 2) continue;
+              const t = world.grid[y][x];
+              if (!t || t.isIndoors || t.onFire || t.frontierLocked) continue;
+              if (t.type !== T.GRASS && t.type !== T.DIRT) continue;
+              if (world.isTileUnlocked && !world.isTileUnlocked(x, y)) continue;
+              if (world.roadGrid && world.roadGrid[y * world.w + x] > 0) continue;
+              if (this.isTargetBlacklisted && this.isTargetBlacklisted(world, x, y)) continue;
+              if (world.overlapsAnyPlannedProject && world.overlapsAnyPlannedProject(x, y, 0, 0)) continue;
+              if (world.isTileInAnyCivicZone && world.isTileInAnyCivicZone(x, y)) {
+                const inCem = world.isTileInCemeteryZone && world.isTileInCemeteryZone(x, y, false);
+                if (!inCem) continue;
+              }
+              let nearDoor = false;
+              for (let di = 0; di < DIRS_4.length; di++) {
+                const nx = x + DIRS_4[di][0];
+                const ny = y + DIRS_4[di][1];
+                if (world.inBounds(nx, ny) && Sim.isAnyDoorTile(world.grid[ny][nx].type)) {
+                  nearDoor = true;
+                  break;
+                }
+              }
+              if (nearDoor) continue;
+              return { x, y, estateId: 0, isCivicOutdoorSlab: true };
+            }
+          }
+        }
+      }
+      return null;
+    },
+
     tryCraftMorgueSlab(world, npcs, log = null) {
-      if (!world || this.calling !== 'Gravetender' || this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned || this.homeRoomId <= 0) {
+      if (!world || this.calling !== 'Gravetender' || this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned) {
         return false;
       }
       if (world.tickCount < (this._morgueSlabRetryUntil || 0)) {
@@ -837,78 +983,54 @@ window.Sim = window.Sim || {};
             existingSlab.tile.morgueOwnerName = this.name;
             existingSlab.tile.orphanedSinceTick = 0;
           }
+          world._morgueSlabNeeded = false;
           this._morgueCraftPool = { stone: 0, wood: 0 };
           this.clearWorkErrand('morgue_slab');
           return false;
         }
       }
       if (world.findMorgueSlabForNpc && world.findMorgueSlabForNpc(this)) {
+        world._morgueSlabNeeded = false;
         this._morgueCraftPool = { stone: 0, wood: 0 };
         this.clearWorkErrand('morgue_slab');
         return false;
       }
-      const myEstId = world.getEstateIdForRoom ? world.getEstateIdForRoom(this.homeRoomId) : 0;
-      const est = myEstId > 0 && world.getEstateById ? world.getEstateById(myEstId) : null;
-      if (!est || !est.roomIds || est.roomIds.length === 0) return false;
 
       const T = Sim.CONFIG.TILES;
       let slabFloor = null;
       if (this._errandDomain === 'morgue_slab' && world.inBounds(this._errandTx, this._errandTy)) {
         const st = world.grid[this._errandTy][this._errandTx];
-        if (st && st.isIndoors && st.roomId > 0 &&
-            world.getEstateIdForRoom && world.getEstateIdForRoom(st.roomId) === myEstId &&
-            this.canPlaceLedgerDeskAt(world, this._errandTx, this._errandTy, true)) {
-          slabFloor = { x: this._errandTx, y: this._errandTy };
-        }
-      }
-      if (!slabFloor) {
-        // Prefer 'morgue' or 'larder' annex wing, fallback to main room — scoring farthest from T.BED!
-        let bestSlabSc = -9999;
-        for (let pass = 0; pass < 2 && !slabFloor; pass++) {
-          const allowCompact = pass === 1;
-          for (let ri = 0; ri < est.roomIds.length; ri++) {
-            const rm = world.getRoomById(est.roomIds[ri]);
-            if (!rm) continue;
-            if (pass === 0 && rm.role !== 'morgue' && rm.role !== 'larder' && est.roomIds.length > 1) continue;
-            const roomBeds = [];
-            for (let by = rm.minY; by <= rm.maxY; by++) {
-              for (let bx = rm.minX; bx <= rm.maxX; bx++) {
-                const bt = world.grid[by][bx];
-                if (bt && bt.isIndoors && bt.roomId === rm.id && bt.type === T.BED) roomBeds.push([bx, by]);
-              }
-            }
-            for (let y = rm.minY; y <= rm.maxY; y++) {
-              for (let x = rm.minX; x <= rm.maxX; x++) {
-                const t = world.grid[y][x];
-                if (!t || !t.isIndoors || t.roomId !== rm.id || t.onFire || t.type === T.BED) continue;
-                if (this.isBareInteriorFloorTile(t) && !t.type.isDoor &&
-                    !(this.isTargetBlacklisted && this.isTargetBlacklisted(world, x, y)) &&
-                    this.canPlaceLedgerDeskAt(world, x, y, allowCompact)) {
-                  let minBedD = 6;
-                  for (let bi = 0; bi < roomBeds.length; bi++) {
-                    const bd = Math.abs(roomBeds[bi][0] - x) + Math.abs(roomBeds[bi][1] - y);
-                    if (bd < minBedD) minBedD = bd;
-                  }
-                  const sc = minBedD * 6 + (rm.role === 'bedchamber' ? -45 : 0) + ((rm.hasMorgueSlab || rm.role === 'morgue') ? 30 : 0) + (x === rm.maxX ? 3 : 0);
-                  if (sc > bestSlabSc) {
-                    bestSlabSc = sc;
-                    slabFloor = { x, y };
-                  }
-                }
-              }
-            }
+        const unlockedOk = !st.frontierLocked && (!world.isTileUnlocked || world.isTileUnlocked(this._errandTx, this._errandTy));
+        if (st && !st.onFire && unlockedOk) {
+          if (st.isIndoors && st.roomId > 0 && this.isBareInteriorFloorTile(st) && !Sim.isAnyDoorTile(st.type)) {
+            slabFloor = {
+              x: this._errandTx,
+              y: this._errandTy,
+              estateId: world.getEstateIdForRoom ? world.getEstateIdForRoom(st.roomId) : 0,
+              isCivicOutdoorSlab: false
+            };
+          } else if (!st.isIndoors && (st.type === T.GRASS || st.type === T.DIRT)) {
+            slabFloor = {
+              x: this._errandTx,
+              y: this._errandTy,
+              estateId: 0,
+              isCivicOutdoorSlab: true
+            };
           }
         }
       }
       if (!slabFloor) {
-        // No floor spot in own estate: reuse an unowned/stale intact slab in-place rather than stalling or duplicating!
+        slabFloor = this.findMorgueSlabPlacementSite(world, npcs);
+      }
+      if (!slabFloor) {
         const altSlab = world.findAccessibleSpecialistProp ? world.findAccessibleSpecialistProp(this, T.MORGUE_SLAB, npcs) : null;
         if (altSlab && altSlab.tile) {
           altSlab.tile.morgueOwnerId = this.id;
           altSlab.tile.morgueOwnerName = this.name;
+          world._morgueSlabNeeded = false;
         }
         this.clearWorkErrand('morgue_slab');
-        this._morgueSlabRetryUntil = world.tickCount + 420;
+        this._morgueSlabRetryUntil = world.tickCount + 150;
         return false;
       }
 
@@ -927,71 +1049,72 @@ window.Sim = window.Sim || {};
       const emitLog = typeof log === 'function' ? log : world.log;
 
       if (this._morgueCraftPool.stone < 2) {
-        if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'stone', 2 - this._morgueCraftPool.stone, 24)) {
+        if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'stone', 2 - this._morgueCraftPool.stone, 64)) {
           this.commitWorkErrand(world, 'morgue_slab', 160, 'slab', slabFloor.x, slabFloor.y);
           return true;
         }
-        if (this.tool === 'none') {
-          if (!this.hasTrait('pacifist') && this.tryCraftTool && this.tryCraftTool(world, emitLog)) {
-            this.commitWorkErrand(world, 'morgue_slab', 160, 'slab', slabFloor.x, slabFloor.y);
-            return true;
-          }
-          this.clearWorkErrand('morgue_slab');
-          this._morgueSlabRetryUntil = world.tickCount + 360;
-          if (world.logTaskBlocked) {
-            world.logTaskBlocked(this, 'craft morgue slab', 'missing_materials', 'no stone or tool for morgue slab', [slabFloor.x, slabFloor.y]);
-          }
-          return false;
+        if (this.tool === 'none' && !this.hasTrait('pacifist') && this.tryCraftTool && this.tryCraftTool(world, emitLog)) {
+          this.commitWorkErrand(world, 'morgue_slab', 160, 'slab', slabFloor.x, slabFloor.y);
+          return true;
         }
         if (this.freeCarrySpace() < 1 && this.inventory.berries > 1) this.inventory.berries = 1;
-        if (this.seekAndHarvest(world, T.STONE_NODE, 'Quarrying stone for Morgue Slab', emitLog, false)) {
+        if (this.seekAndHarvest(world, T.STONE_NODE, 'Gathering stone for Morgue Slab', emitLog, false, 48)) {
           this.commitWorkErrand(world, 'morgue_slab', 160, 'slab', slabFloor.x, slabFloor.y);
           return true;
         }
         this.clearWorkErrand('morgue_slab');
-        this._morgueSlabRetryUntil = world.tickCount + 360;
+        this._morgueSlabRetryUntil = world.tickCount + 150;
+        if (world.logTaskBlocked) {
+          world.logTaskBlocked(this, 'craft morgue slab', 'missing_materials', 'no accessible stone for morgue slab', [slabFloor.x, slabFloor.y]);
+        }
         return false;
       }
       if (this._morgueCraftPool.wood < 1) {
-        if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'wood', 1, 24)) {
+        if (this.withdrawMaterialFromStorage && this.withdrawMaterialFromStorage(world, 'wood', 1, 64)) {
           this.commitWorkErrand(world, 'morgue_slab', 160, 'slab', slabFloor.x, slabFloor.y);
           return true;
         }
         if (this.freeCarrySpace() < 1 && this.inventory.berries > 1) this.inventory.berries = 1;
-        if (this.seekAndHarvest(world, T.TREE, 'Cutting timber for Morgue Slab', emitLog, false)) {
+        if (this.seekAndHarvest(world, T.TREE, 'Cutting timber for Morgue Slab', emitLog, false, 48)) {
           this.commitWorkErrand(world, 'morgue_slab', 160, 'slab', slabFloor.x, slabFloor.y);
           return true;
         }
         this.clearWorkErrand('morgue_slab');
-        this._morgueSlabRetryUntil = world.tickCount + 360;
+        this._morgueSlabRetryUntil = world.tickCount + 150;
         return false;
       }
       this.commitWorkErrand(world, 'morgue_slab', 160, 'slab', slabFloor.x, slabFloor.y);
 
       const d = Math.abs(slabFloor.x - this.x) + Math.abs(slabFloor.y - this.y);
       if (d <= 1) {
-        const capSlab = (world.findExistingUniqueStation && world.findExistingUniqueStation(T.MORGUE_SLAB)) ||
-          (world.findAnyIntactMorgueSlab ? world.findAnyIntactMorgueSlab() : null);
+        const capSlab = world.findAnyIntactMorgueSlab ? world.findAnyIntactMorgueSlab() : null;
         if (capSlab) {
           if (capSlab.tile && !world.isSpecialistPropOwnerActive(T.MORGUE_SLAB, capSlab.tile.morgueOwnerId)) {
             capSlab.tile.morgueOwnerId = this.id;
             capSlab.tile.morgueOwnerName = this.name;
           }
+          world._morgueSlabNeeded = false;
           this._morgueCraftPool = { stone: 0, wood: 0 };
           this.clearWorkErrand('morgue_slab');
           return false;
         }
-        if (!this.canPlaceLedgerDeskAt(world, slabFloor.x, slabFloor.y, true)) {
+        const ft = world.grid[slabFloor.y][slabFloor.x];
+        const stillValidOutdoor = slabFloor.isCivicOutdoorSlab && ft && !ft.isIndoors && !ft.onFire && (ft.type === T.GRASS || ft.type === T.DIRT);
+        const stillValidIndoor = !slabFloor.isCivicOutdoorSlab && ft && ft.isIndoors && !ft.onFire && this.isBareInteriorFloorTile(ft) && !Sim.isAnyDoorTile(ft.type);
+        if (!stillValidOutdoor && !stillValidIndoor) {
           this.blacklistTarget(world, slabFloor.x, slabFloor.y, 120);
           this.clearWorkErrand('morgue_slab');
           return false;
         }
+        const placedEstId = slabFloor.estateId || 0;
         world.setTile(slabFloor.x, slabFloor.y, T.MORGUE_SLAB, null, this);
         const mt = world.grid[slabFloor.y][slabFloor.x];
         mt.morgueOwnerId = this.id;
         mt.morgueOwnerName = this.name;
-        mt.morgueEstateId = myEstId;
+        mt.morgueEstateId = placedEstId;
+        mt.isCivicOutdoorSlab = Boolean(slabFloor.isCivicOutdoorSlab);
         mt.morgueBody = null;
+        world._morgueSlabNeeded = false;
         this.setCd(Sim.CD.PROP_RELOCATE, world.tickCount + 2400);
         this._morgueCraftPool = { stone: 0, wood: 0 };
         this.clearWorkErrand('morgue_slab');
@@ -999,19 +1122,23 @@ window.Sim = window.Sim || {};
         this.moveCooldown = 5;
         if (this.applyGravetenderSublimation) this.applyGravetenderSublimation(world, 'prep');
         this.action = 'Built Autopsy Morgue Slab!';
-        this.addJournal(world, 'Built a stone Autopsy Morgue Slab inside my homestead');
+        const locLabel = slabFloor.isCivicOutdoorSlab
+          ? 'the outdoor civic mortuary pad'
+          : (placedEstId > 0 ? (world.getEstateDisplayName ? world.getEstateDisplayName(placedEstId, npcs) : `Estate #${placedEstId}`) : 'the civic hall');
+        this.addJournal(world, `Built a stone Autopsy Morgue Slab at ${locLabel}`);
         this.say('My stone morgue slab is ready—the dead deserve proper examination.', 'thought', true, 'Built Autopsy Morgue Slab');
         if (Sim.Logger) {
-          Sim.Logger.record('ESTATE_EXPAND', `${this.name} built an Autopsy Morgue Slab inside Estate #${myEstId}`, {
+          Sim.Logger.record('ESTATE_EXPAND', `${this.name} built an Autopsy Morgue Slab at ${locLabel}`, {
             subtype: 'morgue_slab_crafted',
             owner: this.name,
             ownerId: this.id,
-            estateId: myEstId,
+            estateId: placedEstId,
+            isCivicOutdoorSlab: Boolean(slabFloor.isCivicOutdoorSlab),
             pos: [slabFloor.x, slabFloor.y]
           }, world);
         }
         if (emitLog) {
-          emitLog(`Undertaker ${this.name} installed an Autopsy Morgue Slab inside ${world.getEstateDisplayName ? world.getEstateDisplayName(myEstId, npcs) : (est.houseName || `Estate #${myEstId}`)} at (${slabFloor.x},${slabFloor.y}).`, 'build', { pos: [slabFloor.x, slabFloor.y], npcId: this.id });
+          emitLog(`Undertaker ${this.name} installed an Autopsy Morgue Slab at ${locLabel} (${slabFloor.x},${slabFloor.y}).`, 'build', { pos: [slabFloor.x, slabFloor.y], npcId: this.id });
         }
         return true;
       }
@@ -1022,7 +1149,7 @@ window.Sim = window.Sim || {};
       }
       this.blacklistTarget(world, slabFloor.x, slabFloor.y, 120);
       this.clearWorkErrand('morgue_slab');
-      this._morgueSlabRetryUntil = world.tickCount + 240;
+      this._morgueSlabRetryUntil = world.tickCount + 150;
       return false;
     },
 
@@ -1402,10 +1529,177 @@ window.Sim = window.Sim || {};
       return false;
     },
 
+    // v3.5.1: Spiral search for nearest unlocked outdoor tile for emergency corpse burial
+    findEmergencyBurialSpot(world, maxRadius = 12) {
+      if (!world) return null;
+      const T = Sim.CONFIG.TILES;
+      const cx = Math.max(1, Math.min(world.w - 2, this.x | 0));
+      const cy = Math.max(1, Math.min(world.h - 2, this.y | 0));
+      for (let pass = 0; pass < 2; pass++) {
+        for (let r = 0; r <= maxRadius; r++) {
+          for (let dy = -r; dy <= r; dy++) {
+            const y = cy + dy;
+            if (y < 1 || y >= world.h - 1) continue;
+            for (let dx = -r; dx <= r; dx++) {
+              if (r > 0 && Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+              const x = cx + dx;
+              if (x < 1 || x >= world.w - 1) continue;
+              const t = world.grid[y][x];
+              if (!t || t.isIndoors || t.onFire || t.frontierLocked) continue;
+              if (world.isTileUnlocked && !world.isTileUnlocked(x, y)) continue;
+              if (t.type !== T.GRASS && t.type !== T.DIRT && t.type !== T.ASH) continue;
+              if (pass === 0) {
+                if (world.roadGrid && world.roadGrid[y * world.w + x] > 0) continue;
+                let nearDoor = false;
+                for (let di = 0; di < DIRS_4.length; di++) {
+                  const nx = x + DIRS_4[di][0];
+                  const ny = y + DIRS_4[di][1];
+                  if (world.inBounds(nx, ny) && Sim.isAnyDoorTile(world.grid[ny][nx].type)) {
+                    nearDoor = true;
+                    break;
+                  }
+                }
+                if (nearDoor) continue;
+              }
+              return { x, y };
+            }
+          }
+        }
+      }
+      if (world.findNearestPassableCorpseTile) {
+        const fb = world.findNearestPassableCorpseTile(cx, cy);
+        if (fb && world.inBounds(fb.x, fb.y)) return fb;
+      }
+      return { x: cx, y: cy };
+    },
+
+    // v3.5.1: Hard-watchdog emergency burial so a corpse can NEVER be carried indefinitely
+    performEmergencyCorpseBurial(world, npcs, cc, emitLog = null, reason = 'carry_timeout_watchdog') {
+      if (!world || !cc) return false;
+      const T = Sim.CONFIG.TILES;
+      if (cc.mode === 'to_morgue' && this.completeMorgueAutopsy) {
+        this.completeMorgueAutopsy(world, npcs, null, cc, emitLog);
+      }
+      const spot = this.findEmergencyBurialSpot(world, 12);
+      if (!spot || !world.inBounds(spot.x, spot.y)) return false;
+      if (this.x === spot.x && this.y === spot.y && this.stepToSafeNeighbor) {
+        this.stepToSafeNeighbor(world);
+      }
+      const mode = cc.isPariah ? 'pariah' : 'wayside';
+      world.setTile(spot.x, spot.y, T.MEMORIAL, null, this);
+      const cTile = world.grid[spot.y][spot.x];
+      cTile.memorialFor = cc.victimName;
+      cTile.burialKind = mode;
+      cTile.isConsecrated = false;
+      cTile.homesteadEstateId = 0;
+      cTile.memorial = {
+        deceasedId: cc.victimId || 0,
+        name: cc.victimName,
+        ageDays: cc.victimAge || 20,
+        gen: cc.victimGen || 1,
+        cause: cc.woundType || 'oldAge',
+        day: world.day,
+        erectedBy: this.name,
+        burialKind: mode,
+        isPariah: Boolean(cc.isPariah)
+      };
+      if (world.honoredNames) world.honoredNames[cc.victimName] = true;
+      const linkedCs = (cc.caseId > 0 && world.getCorpseRecordByCaseId)
+        ? world.getCorpseRecordByCaseId(cc.caseId)
+        : (world.getCorpseRecordByName ? world.getCorpseRecordByName(cc.victimName) : null);
+      if (linkedCs) {
+        linkedCs.custodyStage = 'buried';
+        linkedCs.bodyRemoved = true;
+        linkedCs.carrierId = 0;
+      }
+      const burCase = cc.caseId > 0 && world.getCaseById ? world.getCaseById(cc.caseId) : null;
+      if (burCase) burCase.custodyStage = 'buried';
+      if (world.markCorpseRemovedByName) world.markCorpseRemovedByName(cc.victimName);
+      world.stats.memorials = (world.stats.memorials || 0) + 1;
+      if (this.setCarryingCorpse) this.setCarryingCorpse(null, world);
+      else { this.carryingCorpse = null; this.carryingCorpseId = 0; }
+      this.pendingMemorial = null;
+      this.clearBurialTaskLock('corpse');
+      if (this.applyGravetenderSublimation) this.applyGravetenderSublimation(world, 'burial');
+      this.action = this.getCorpseBurialActionLabel(cc.victimName, mode, true);
+      this.addJournal(world, `Emergency interment for ${cc.victimName} (${reason})`);
+      this.say(`No more delay—resting ${cc.victimName} here.`, 'social', true, 'Emergency burial cairn raised');
+      if (Sim.Logger) {
+        Sim.Logger.record('GRAVETENDER_WATCHDOG', `${this.name} performed emergency burial for ${cc.victimName} (${reason})`, {
+          subtype: reason,
+          victim: cc.victimName,
+          npcId: this.id,
+          pos: [spot.x, spot.y]
+        }, world);
+      }
+      if (emitLog) {
+        emitLog(`BURIAL: Undertaker ${this.name} laid ${cc.victimName} to rest in an emergency wayside cairn (${spot.x},${spot.y}).`, 'life', { pos: [spot.x, spot.y], npcId: this.id });
+      }
+      this._didStationaryWork = true;
+      this.moveCooldown = 4;
+      return true;
+    },
+
+    // v3.5.1: Reconcile ghost, stalled, blizzard-looping, or over-aged carried corpses
+    reconcileCarriedCorpseWatchdog(world, npcs, emitLog = null) {
+      const cc = this.carryingCorpse;
+      if (!cc) return null;
+      if (!(cc.carriedSinceTick > 0)) cc.carriedSinceTick = world.tickCount || 1;
+      const carryAge = Math.max(0, (world.tickCount || 0) - cc.carriedSinceTick);
+
+      // Ghost / already-buried guard
+      const linkedCs = (cc.caseId > 0 && world.getCorpseRecordByCaseId)
+        ? world.getCorpseRecordByCaseId(cc.caseId)
+        : (world.getCorpseRecordByName ? world.getCorpseRecordByName(cc.victimName) : null);
+      if ((world.honoredNames && world.honoredNames[cc.victimName]) || (linkedCs && linkedCs.custodyStage === 'buried')) {
+        if (this.setCarryingCorpse) this.setCarryingCorpse(null, world);
+        else { this.carryingCorpse = null; this.carryingCorpseId = 0; }
+        this.clearBurialTaskLock('corpse');
+        return 'cleared';
+      }
+
+      // Hard emergency burial ceiling (prevents 30-day corpse carrying!)
+      if (cc._forceEmergencyBurial || carryAge >= 1050 || (cc._totalBurialFails || 0) >= 5) {
+        this.performEmergencyCorpseBurial(
+          world,
+          npcs,
+          cc,
+          emitLog,
+          cc._forceEmergencyBurial ? 'world_forced_emergency_burial' : ((cc._totalBurialFails || 0) >= 5 ? 'repeated_burial_failures' : 'carry_timeout_watchdog')
+        );
+        return 'buried';
+      }
+
+      // to_morgue stall escalation -> field autopsy + direct burial
+      if (cc.mode === 'to_morgue' && (carryAge >= 360 || (cc._haulFailTicks || 0) >= 2)) {
+        if (this.completeMorgueAutopsy) this.completeMorgueAutopsy(world, npcs, null, cc, emitLog);
+        cc.mode = 'to_burial';
+        cc._spot = null;
+        cc._spotMode = '';
+      }
+
+      // Blizzard / distance-loop escalation -> avoid distant cemetery (> 16 tiles)
+      if (cc.mode === 'to_burial' && ((cc._warmRetreatCount || 0) >= 2 || carryAge >= 650 || (cc._totalBurialFails || 0) >= 3)) {
+        cc._avoidDistantCemetery = true;
+        if (cc._spot && (Math.abs(cc._spot.x - this.x) + Math.abs(cc._spot.y - this.y)) > 16) {
+          cc._spot = null;
+          cc._spotMode = '';
+        }
+      }
+      return 'ok';
+    },
+
     stepGravetenderCustodyLoop(world, npcs, log = null) {
       if (!world || this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned) return false;
       const T = Sim.CONFIG.TILES;
       const emitLog = typeof log === 'function' ? log : world.log;
+
+      // 0. v3.5.1 Watchdog: reconcile ghost/stalled/blizzard-looping carried corpse immediately
+      if (this.carryingCorpse) {
+        const wRes = this.reconcileCarriedCorpseWatchdog(world, npcs, emitLog);
+        if (wRes === 'cleared') return false;
+        if (wRes === 'buried') return true;
+      }
 
       // 1. Carrying a body to the morgue slab (Stage 3 -> Stage 4)
       if (this.carryingCorpse && this.carryingCorpse.mode === 'to_morgue') {
@@ -1503,23 +1797,35 @@ window.Sim = window.Sim || {};
           if (deadEstId > 0) cc.homeEstateId = deadEstId;
 
           if (cc.isPariah && world.findPariahFringeSpot) {
-            spot = world.findPariahFringeSpot(this.x, this.y, npcs);
-            mode = 'pariah';
-          } else if (hasConsecratedCem && world.findOpenCemeterySlot) {
-            spot = world.findOpenCemeterySlot();
-            if (spot) mode = 'hallowed';
+            const pSpot = world.findPariahFringeSpot(this.x, this.y, npcs);
+            if (pSpot && (!cc._avoidDistantCemetery || (Math.abs(pSpot.x - this.x) + Math.abs(pSpot.y - this.y)) <= 16)) {
+              spot = pSpot;
+              mode = 'pariah';
+            }
+          } else if (hasConsecratedCem && world.findOpenCemeterySlot && !cc._avoidDistantCemetery) {
+            const cSpot = world.findOpenCemeterySlot();
+            if (cSpot) {
+              spot = cSpot;
+              mode = 'hallowed';
+            }
           }
           if (!spot && !cc.isPariah && deadEstId > 0 && world.findHomesteadGraveSpot) {
-            spot = world.findHomesteadGraveSpot(deadEstId, this.x, this.y);
-            if (spot) mode = 'homestead';
+            const hSpot = world.findHomesteadGraveSpot(deadEstId, this.x, this.y);
+            if (hSpot && (!cc._avoidDistantCemetery || (Math.abs(hSpot.x - this.x) + Math.abs(hSpot.y - this.y)) <= 16)) {
+              spot = hSpot;
+              mode = 'homestead';
+            }
           }
-          if (!spot && world.findOutskirtsBurialSpot) {
-            spot = world.findOutskirtsBurialSpot(this.x, this.y, npcs);
-            if (spot) mode = 'outskirts';
+          if (!spot && world.findOutskirtsBurialSpot && !cc._avoidDistantCemetery) {
+            const oSpot = world.findOutskirtsBurialSpot(this.x, this.y, npcs);
+            if (oSpot) {
+              spot = oSpot;
+              mode = 'outskirts';
+            }
           }
           if (!spot) {
-            spot = { x: this.x, y: this.y };
-            mode = 'wayside';
+            spot = this.findEmergencyBurialSpot ? this.findEmergencyBurialSpot(world, 12) : { x: this.x, y: this.y };
+            mode = cc.isPariah ? 'pariah' : 'wayside';
           }
           cc._spot = spot;
           cc._spotMode = mode;
@@ -1593,6 +1899,10 @@ window.Sim = window.Sim || {};
         cc._spot = null;
         cc._spotMode = '';
         cc._burialFailTicks = (cc._burialFailTicks || 0) + 1;
+        cc._totalBurialFails = (cc._totalBurialFails || 0) + 1;
+        if (cc._totalBurialFails >= 5) {
+          return this.performEmergencyCorpseBurial(world, npcs, cc, emitLog, 'repeated_burial_failures');
+        }
         if (cc._burialFailTicks >= 2) {
           this.clearBurialTaskLock('corpse');
           cc._burialFailTicks = 0;
@@ -1649,7 +1959,7 @@ window.Sim = window.Sim || {};
             const hasCemNow = Boolean(world.hasConsecratedCemetery && world.hasConsecratedCemetery());
             const initMode = mb.isPariah ? 'pariah' : (hasCemNow ? 'hallowed' : 'outskirts');
             const carryNext = { ...mb, mode: 'to_burial', _spot: null, _spotMode: '' };
-            if (this.setCarryingCorpse) this.setCarryingCorpse(carryNext);
+            if (this.setCarryingCorpse) this.setCarryingCorpse(carryNext, world);
             else { this.carryingCorpse = carryNext; this.carryingCorpseId = mb.victimId || mb.caseId || 1; }
             this.setBurialTaskLock(world, 'corpse', mb.caseId || mb.victimId || 1, 260, this.x, this.y);
             this.action = this.getCorpseBurialActionLabel(mb.victimName, initMode, false);
@@ -1810,7 +2120,7 @@ window.Sim = window.Sim || {};
             const hasCemNow = Boolean(world.hasConsecratedCemetery && world.hasConsecratedCemetery());
             const initMode = isPariah ? 'pariah' : (hasCemNow ? 'hallowed' : (deadHomeEstId > 0 ? 'homestead' : 'outskirts'));
             const carryBurial = { ...fieldBody, mode: 'to_burial', _spot: null, _spotMode: '' };
-            if (this.setCarryingCorpse) this.setCarryingCorpse(carryBurial);
+            if (this.setCarryingCorpse) this.setCarryingCorpse(carryBurial, world);
             else { this.carryingCorpse = carryBurial; this.carryingCorpseId = cs.victimId || cs.id || 1; }
             this.setBurialTaskLock(world, 'corpse', csLockKey, 260, this.x, this.y);
             this.action = this.getCorpseBurialActionLabel(cs.victimName, initMode, false);
@@ -1842,7 +2152,7 @@ window.Sim = window.Sim || {};
             _spot: null,
             _spotMode: ''
           };
-          if (this.setCarryingCorpse) this.setCarryingCorpse(carryMorgue);
+          if (this.setCarryingCorpse) this.setCarryingCorpse(carryMorgue, world);
           else { this.carryingCorpse = carryMorgue; this.carryingCorpseId = cs.victimId || cs.id || 1; }
           this.setBurialTaskLock(world, 'corpse', csLockKey, 260, slab.x, slab.y);
           this._lastGravetenderVocationTick = world.tickCount;

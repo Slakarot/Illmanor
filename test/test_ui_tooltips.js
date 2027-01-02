@@ -170,15 +170,15 @@ function run() {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.ok(html.includes('id="onboarding-nudge"'), 'index.html must include #onboarding-nudge');
   assert.ok(html.includes('id="data-tip-tooltip"'), 'index.html must include #data-tip-tooltip');
-  assert.ok(html.includes('src/ui_tooltips.js?v=372'), 'index.html must load src/ui_tooltips.js?v=372');
-  assert.ok(html.indexOf('src/ui_tips.js?v=372') < html.indexOf('src/ui_tooltips.js?v=372'), 'ui_tooltips.js must load after ui_tips.js');
-  assert.ok(html.indexOf('src/ui_tooltips.js?v=372') < html.indexOf('src/ui.js?v=372'), 'ui_tooltips.js must load before ui.js');
-  assert.strictEqual((html.match(/\?v=372/g) || []).length, 36, 'Expected 36 ?v=372 tags (1 css + 35 scripts)');
+  assert.ok(html.includes('src/ui_tooltips.js?v=404'), 'index.html must load src/ui_tooltips.js?v=404');
+  assert.ok(html.indexOf('src/ui_tips.js?v=404') < html.indexOf('src/ui_tooltips.js?v=404'), 'ui_tooltips.js must load after ui_tips.js');
+  assert.ok(html.indexOf('src/ui_tooltips.js?v=404') < html.indexOf('src/ui.js?v=404'), 'ui_tooltips.js must load before ui.js');
+  assert.strictEqual((html.match(/\?v=404/g) || []).length, 38, 'Expected 38 ?v=404 tags (1 css + 37 scripts)');
   assert.ok(html.includes('id="ui-marks" class="marks-hud-pill" data-tip='), 'Marks pill must carry data-tip');
   assert.ok(html.includes('id="decrees-pill" class="decrees-pill" data-tip='), 'Decrees pill must carry data-tip');
   assert.ok(html.includes('data-speed="0" data-tip='), 'Speed buttons must carry data-tip');
   assert.ok(html.includes('>Reset Hints</button>'), 'Settings/Help must expose Reset Hints button');
-  console.log('[PASS] Check 1: index.html load order, DOM elements, 36x ?v=372 & data-tip wiring');
+  console.log('[PASS] Check 1: index.html load order, DOM elements, 38x ?v=404 & data-tip wiring');
 
   // Check 2: Trigger timing, early-interaction suppression & strictly max 1 active nudge
   const store = makeMemoryStorage();

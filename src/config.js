@@ -199,7 +199,9 @@ Sim.CONFIG = {
     TALLY_HOUSE:          { id: 93, name: 'Tally House',            color: '#b45309', ignition: Infinity, fuel: 0,   cooling: 0.12,  maxIntegrity: 420, walkable: true,  isMunicipalOffice: true, officeKind: 'tally_house',  isIndustrialCore: true, industrialKind: 'tally_house',  propKind: 'municipal_office' },
     WATCHHOUSE:           { id: 94, name: 'Watchhouse',             color: '#3b82f6', ignition: Infinity, fuel: 0,   cooling: 0.12,  maxIntegrity: 440, walkable: true,  isMunicipalOffice: true, officeKind: 'watchhouse',   isIndustrialCore: true, industrialKind: 'watchhouse',   propKind: 'municipal_office' },
     // v3.5.0: Guest-unlocked Bowling Lane
-    BOWLING_LANE:         { id: 95, name: 'Bowling Lane',           color: '#8b5a2b', ignition: 205,      fuel: 75,  cooling: 0.07,  maxIntegrity: 210, walkable: true,  isFunProp: true, isPlayerPlaceable: true, propKind: 'fun_prop', funAura: 10, funRadius: 4, placeKey: 'bowling_lane', cost: 30 }
+    BOWLING_LANE:         { id: 95, name: 'Bowling Lane',           color: '#8b5a2b', ignition: 205,      fuel: 75,  cooling: 0.07,  maxIntegrity: 210, walkable: true,  isFunProp: true, isPlayerPlaceable: true, propKind: 'fun_prop', funAura: 10, funRadius: 4, placeKey: 'bowling_lane', cost: 30 },
+    // v3.5.2: Grand Guildhall corner office desk (one per sector: industry, food, culture, security)
+    GUILD_DESK:           { id: 96, name: 'Guildhall Desk',         color: '#854d0e', ignition: Infinity, fuel: 0,   cooling: 0.08,  maxIntegrity: 360, walkable: true,  isGuildDesk: true, isCivicInterior: true, propKind: 'guild_desk' }
   },
 
   INDUSTRIAL_WORKSHOPS: {
@@ -209,9 +211,9 @@ Sim.CONFIG = {
     storehouse:  { kind: 'storehouse',  name: 'Storehouse',          tileKey: 'STOREHOUSE',      w: 3, h: 3, hardwoodCost: 5, ashlarCost: 5, maxCount: 2, fillThreshold: 0.80, desc: 'Granite-and-timber warehouse (220 cap, 0.18x spoilage, suppresses small granaries).' },
     foundry:     { kind: 'foundry',     name: 'Granite Foundry', tileKey: 'GRANITE_FOUNDRY', w: 3, h: 3, hardwoodCost: 4, ashlarCost: 5, maxCount: 1, desc: 'Upgraded walled granite furnace & timber awning forge.' },
     masons_yard:  { kind: 'masons_yard',  name: "Mason's Yard",    tileKey: 'MASONS_YARD',     w: 3, h: 3, hardwoodCost: 4, ashlarCost: 4, maxCount: 1, desc: 'Timber-and-granite production yard (-25% build cooldown, -1 mat discount on workshops).' },
-    works_office: { kind: 'works_office', name: 'Works Office',    tileKey: 'WORKS_OFFICE',    w: 3, h: 3, woodCost: 4, stoneCost: 5, hardwoodCost: 0, ashlarCost: 0, tier: 1, maxCount: 1, zoneRole: 'municipal', municipalOffice: true, sector: 'industry', desc: "Foreman's Municipal office with drafting table & tool rack." },
-    tally_house:  { kind: 'tally_house',  name: 'Tally House',     tileKey: 'TALLY_HOUSE',     w: 3, h: 3, woodCost: 4, stoneCost: 5, hardwoodCost: 0, ashlarCost: 0, tier: 1, maxCount: 1, zoneRole: 'municipal', municipalOffice: true, sector: 'food',     desc: "Quartermaster's Municipal office with ledger desk & ration crates." },
-    watchhouse:   { kind: 'watchhouse',   name: 'Watchhouse',      tileKey: 'WATCHHOUSE',      w: 3, h: 3, woodCost: 4, stoneCost: 5, hardwoodCost: 0, ashlarCost: 0, tier: 1, maxCount: 1, zoneRole: 'municipal', municipalOffice: true, sector: 'security', desc: "Watch Captain's Municipal office with weapon rack & patrol board." }
+    works_office: { kind: 'works_office', name: 'Works Office',    tileKey: 'WORKS_OFFICE',    w: 3, h: 3, woodCost: 4, stoneCost: 5, hardwoodCost: 0, ashlarCost: 0, tier: 1, maxCount: 1, zoneRole: 'municipal', municipalOffice: true, retired: true, sector: 'industry', desc: "Legacy Foreman's Municipal office (superseded by Grand Guildhall)." },
+    tally_house:  { kind: 'tally_house',  name: 'Tally House',     tileKey: 'TALLY_HOUSE',     w: 3, h: 3, woodCost: 4, stoneCost: 5, hardwoodCost: 0, ashlarCost: 0, tier: 1, maxCount: 1, zoneRole: 'municipal', municipalOffice: true, retired: true, sector: 'food',     desc: "Legacy Quartermaster's Municipal office (superseded by Grand Guildhall)." },
+    watchhouse:   { kind: 'watchhouse',   name: 'Watchhouse',      tileKey: 'WATCHHOUSE',      w: 3, h: 3, woodCost: 4, stoneCost: 5, hardwoodCost: 0, ashlarCost: 0, tier: 1, maxCount: 1, zoneRole: 'municipal', municipalOffice: true, retired: true, sector: 'security', desc: "Legacy Watch Captain's Municipal office (superseded by Grand Guildhall)." }
   },
 
   ESTATE_RENOVATIONS: {
@@ -1480,5 +1482,5 @@ Sim.shouldAutoShowPatchNotes = function shouldAutoShowPatchNotes(currentVer, las
 };
 
 Sim.isCivicEstate = function isCivicEstate(est) {
-  return Boolean(est && (est.isGaol || est.isMootHall || est.isTavern || est.isBoardingHall));
+  return Boolean(est && (est.isGaol || est.isMootHall || est.isTavern || est.isBoardingHall || est.isGuildhall));
 };

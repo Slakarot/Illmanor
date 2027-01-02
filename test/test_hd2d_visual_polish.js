@@ -170,12 +170,16 @@ function run() {
     R.bakeTerrainCache();
 
     const perTileGrassBlits = terrainCacheCanvas._ctx.draws.filter((d) => d.img === App.atlasCanvas);
-    const softTurfBlits = terrainCacheCanvas._ctx.draws.filter((d) => d.img !== App.atlasCanvas && d.w >= 48 && d.h >= 48);
+    const turfBase = R._hd2dTurfBaseCanvas;
+    assert.ok(turfBase && turfBase._ctx, 'Expected quarter-res _hd2dTurfBaseCanvas to be cached');
+    const softTurfBlits = turfBase._ctx.draws.filter((d) => d.img !== App.atlasCanvas && d.w >= 12 && d.h >= 12);
+    const cachedFullMapBlit = terrainCacheCanvas._ctx.draws.filter((d) => d.img === turfBase && d.w === world.w * 16 && d.h === world.h * 16);
     assert.strictEqual(perTileGrassBlits.length, 0, `HD-2D must NOT blit per-tile grass squares, saw ${perTileGrassBlits.length}`);
-    assert.ok(softTurfBlits.length >= 200, `Expected 200+ large soft-edged turf patches, saw ${softTurfBlits.length}`);
-    assert.ok(terrainCacheCanvas._ctx.rects.some((r) => r.w === world.w * 16 && r.h === world.h * 16 && r.fill === '#253d24'),
-      'Expected cohesive full-map base grass fill');
-    console.log(`[PASS] Check 1: Smooth baked turf (${softTurfBlits.length} large soft patches, 0 per-tile grass squares)`);
+    assert.ok(softTurfBlits.length >= 200, `Expected 200+ large soft-edged turf patches baked onto quarter-res turf base, saw ${softTurfBlits.length}`);
+    assert.strictEqual(cachedFullMapBlit.length, 1, `Expected 1 full-map blit of cached _hd2dTurfBaseCanvas, saw ${cachedFullMapBlit.length}`);
+    assert.ok(turfBase._ctx.rects.some((r) => r.w === world.w * 4 && r.h === world.h * 4 && r.fill === '#253d24'),
+      'Expected cohesive quarter-res base grass fill');
+    console.log(`[PASS] Check 1: Smooth baked turf (${softTurfBlits.length} large soft patches on quarter-res cache, 1 blit/bake, 0 per-tile grass squares)`);
   }
 
   // Check 2: Pre-baked feathered sunbeams & 0 per-frame gradient/canvas allocations
@@ -301,8 +305,8 @@ function run() {
     assert.ok(msPerFrame < 7.0, `Expected <7.0 ms/frame (>140 FPS floor), got ${msPerFrame.toFixed(3)} ms/frame`);
 
     const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-    assert.strictEqual((html.match(/\?v=372/g) || []).length, 36, 'Expected 36 ?v=372 cache-buster tags');
-    console.log(`[PASS] Check 5: 100-frame benchmark ${msPerFrame.toFixed(3)} ms/frame (>${(1000 / Math.max(0.01, msPerFrame)).toFixed(0)} FPS) & 36x ?v=372`);
+    assert.strictEqual((html.match(/\?v=404/g) || []).length, 38, 'Expected 38 ?v=404 cache-buster tags');
+    console.log(`[PASS] Check 5: 100-frame benchmark ${msPerFrame.toFixed(3)} ms/frame (>${(1000 / Math.max(0.01, msPerFrame)).toFixed(0)} FPS) & 38x ?v=404`);
   }
 
   // Check 6: Feathered cloud shadow sprite & smooth wind-shift-safe drift

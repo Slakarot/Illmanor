@@ -1331,8 +1331,10 @@ window.Sim = window.Sim || {};
         if (!pNpc || !pNpc.alive || pNpc.isOffMap) continue;
         const slot = App.world.getPinColorSlot ? App.world.getPinColorSlot(pid) : (i % PIN_PALETTE.length);
         const pColor = PIN_PALETTE[slot % PIN_PALETTE.length];
-        const cx = pNpc.rx * S + S * 0.5;
-        const cy = pNpc.ry * S + S * 0.5;
+        const pRx = Number.isFinite(pNpc.renderX) ? pNpc.renderX : pNpc.rx;
+        const pRy = Number.isFinite(pNpc.renderY) ? pNpc.renderY : pNpc.ry;
+        const cx = pRx * S + S * 0.5;
+        const cy = pRy * S + S * 0.5;
 
         // If also primary selectedNpcId, draw subtle inner pin-color accent ring; nameplate is handled by primary tracker
         if (pid === App.selectedNpcId) {
@@ -1375,7 +1377,7 @@ window.Sim = window.Sim || {};
         const vMaxX = (camZ && camZ.zoom > 1.0001) ? (camZ.x + camZ.w) * S : canvas.width;
         const vMinY = (camZ && camZ.zoom > 1.0001) ? camZ.y * S : 0;
         const tx = Math.max(vMinX + 3, Math.min(vMaxX - tagW - 3, cx - tagW * 0.5));
-        const ty = Math.max(vMinY + 3, pNpc.ry * S - tagH - 4);
+        const ty = Math.max(vMinY + 3, pRy * S - tagH - 4);
 
         ctx.globalAlpha = 0.90;
         ctx.fillStyle = '#0b101b';
@@ -1398,8 +1400,10 @@ window.Sim = window.Sim || {};
       : ((App.selectedNpc && App.selectedNpc.alive) ? App.selectedNpc : null);
 
     if (tracked && !tracked.isOffMap) {
-      const cx = tracked.rx * S + S * 0.5;
-      const cy = tracked.ry * S + S * 0.5;
+      const tRx = Number.isFinite(tracked.renderX) ? tracked.renderX : tracked.rx;
+      const tRy = Number.isFinite(tracked.renderY) ? tracked.renderY : tracked.ry;
+      const cx = tRx * S + S * 0.5;
+      const cy = tRy * S + S * 0.5;
       const pulse = 0.5 + Math.sin(App.frameCounter * 0.12) * 0.5;
       const ringColor = tracked.bloodiedTimer > 0 ? '#ef4444' : '#fbbf24';
 
@@ -1444,8 +1448,9 @@ window.Sim = window.Sim || {};
       const vMinX = camZ ? camZ.x * S : 0;
       const vMaxX = camZ ? (camZ.x + camZ.w) * S : canvas.width;
       const vMinY = camZ ? camZ.y * S : 0;
+      const spritePlatePad = (App.spriteVillagers !== false && Sim.Sprites) ? 5 : 0;
       const px = Math.max(vMinX + 4, Math.min(vMaxX - pw - 4, cx - pw * 0.5));
-      const py = Math.max(vMinY + 4, tracked.ry * S - ph - 6);
+      const py = Math.max(vMinY + 4, tRy * S - ph - 6 - spritePlatePad);
 
       ctx.globalAlpha = 0.94;
       ctx.fillStyle = '#0b111e';

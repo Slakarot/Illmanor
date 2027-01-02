@@ -57,9 +57,10 @@ window.Sim = window.Sim || {};
       return best;
     },
 
-    // Validate an interior hearth slot: bare/floor tile, never on doorway mat, >= 4 bare floors preserved, reachable stand tile.
+    // Validate an interior hearth slot: solid north wall directly above, walkable front floor, bed-clear, reachable stand tile.
     isValidHearthBuildSpot(world, hx, hy) {
       if (!world || !world.inBounds(hx, hy)) return false;
+      if (world.isValidNorthWallHearthSpot && !world.isValidNorthWallHearthSpot(hx, hy, false)) return false;
       if (!this.canPlaceInteriorPropAt(world, hx, hy, true)) return false;
       if (world.hasTileTypeWithinChebyshev && world.hasTileTypeWithinChebyshev(hx, hy, Sim.CONFIG.TILES.BED, 1)) return false;
       if (this.isTargetBlacklisted(world, hx, hy)) return false;
@@ -377,7 +378,8 @@ window.Sim = window.Sim || {};
 
       if (world.recalculateRooms) world.recalculateRooms();
       if (targetTier >= 3 && world.recalculateLightGrid) world.recalculateLightGrid();
-      world.terrainDirty = true;
+      if (world.markTerrainDirtyRect) world.markTerrainDirtyRect(est.minX, est.minY, est.maxX, est.maxY, false, 3);
+      else world.terrainDirty = true;
 
       this.prideTimer = Math.max(this.prideTimer || 0, targetTier >= 3 ? 420 : 320);
       if (this.adjustPsyche) this.adjustPsyche(targetTier >= 3 ? 10 : 6, targetTier >= 3 ? 'gilded_manor' : 'estate_renovation');
@@ -3025,7 +3027,54 @@ window.Sim = window.Sim || {};
       return false;
     },
 
-    // v3.4.0: Dedicated Foreman calling — patrols Works Office, depots, yards & active civic sites; never hauls or builds directly
+    // v3.5.2: Shared daily office shift at the Grand Guildhall desk for all 4 seated sector managers
+    stepSectorManagerOfficeShift(world, npcs, log = null, sector = '') {
+      if (!world || !sector || !world.guildhall || !world.guildhall.desks) return false;
+      const desk = world.guildhall.desks[sector];
+      if (!desk) return false;
+      if (!world.sectorManagers || world.sectorManagers[sector] !== this.id) return false;
+      if (this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned || this.isCondemned) return false;
+      if (this.warmingUpIndoors || this.combatTargetId > 0 || this.carryingCorpse) return false;
+      if (this.hunger < 32 || this.warmth < 34) return false;
+      if (world.hour < 6.5 || world.hour >= 19.5) return false;
+      if ((this._guildOfficeShiftTicks || 0) <= 0 && world.tickCount < (this._guildOfficeNextTick || 0)) {
+        return false;
+      }
+
+      const emitLog = typeof log === 'function' ? log : world.log;
+      const label = sector === 'food'
+        ? 'Auditing food rations'
+        : (sector === 'culture'
+          ? 'Planning village festivities'
+          : (sector === 'security' ? 'Reviewing Watch patrol logs' : 'Reviewing material ledgers'));
+      const tx = (desk.chairX !== undefined && desk.chairX >= 0) ? desk.chairX : desk.x;
+      const ty = (desk.chairY !== undefined && desk.chairY >= 0) ? desk.chairY : desk.y;
+      const atChair = (this.x === tx && this.y === ty);
+      const nearDesk = Math.max(Math.abs(desk.x - this.x), Math.abs(desk.y - this.y)) <= 1;
+
+      if (atChair || nearDesk) {
+        this.facingX = 0;
+        this.facingY = desk.faceDir || -1;
+        this._guildOfficeShiftTicks = (this._guildOfficeShiftTicks || 0) + 4;
+        this.action = label;
+        this._didStationaryWork = true;
+        this.moveCooldown = 4;
+        if (this._guildOfficeShiftTicks >= 48) {
+          this._guildOfficeShiftTicks = 0;
+          this._guildOfficeNextTick = world.tickCount + 340 + ((this.id * 37) % 80);
+          if (world.evaluateSectorDirectives) world.evaluateSectorDirectives(npcs, emitLog, sector);
+        }
+        return true;
+      }
+      if (this.moveToward(world, tx, ty) || this.moveAdjacentTo(world, desk.x, desk.y)) {
+        this.action = 'Heading to Guildhall desk';
+        return true;
+      }
+      this._guildOfficeNextTick = world.tickCount + 120;
+      return false;
+    },
+
+    // v3.4.0 / v3.5.2: Dedicated Foreman calling — Guildhall desk shifts, patrols depots, yards & active civic sites
     stepForemanDuty(world, npcs, log = null) {
       if (!world || this.calling !== 'Foreman' || this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned || this.isCondemned) return false;
       const emitLog = typeof log === 'function' ? log : world.log;
@@ -3034,6 +3083,7 @@ window.Sim = window.Sim || {};
           world.evaluateSectorDirectives) {
         world.evaluateSectorDirectives(npcs, emitLog, 'industry');
       }
+      if (this.stepSectorManagerOfficeShift(world, npcs, emitLog, 'industry')) return true;
 
       // Covetous Foreman may skim 1 material/ration from a non-home depot (throttled ~600t)
       if (this.hasTrait('covetous') && world.tickCount >= (this._foremanSkimCdUntil || 0) && this.freeCarrySpace && this.freeCarrySpace() >= 1) {
@@ -3061,7 +3111,7 @@ window.Sim = window.Sim || {};
       let ty = -1;
       let label = 'Inspecting worksites';
       const phase = ((world.tickCount / 90) | 0) % 3;
-      if (phase === 0 && Array.isArray(world.industrialWorkshops)) {
+      if (phase === 0 && !world.guildhall && Array.isArray(world.industrialWorkshops)) {
         for (let i = 0; i < world.industrialWorkshops.length; i++) {
           const ws = world.industrialWorkshops[i];
           if (ws && ws.kind === 'works_office') {
@@ -3070,7 +3120,7 @@ window.Sim = window.Sim || {};
         }
       }
       if (tx < 0 && phase <= 1) {
-        const civic = world.mootHallProject || world.tavernProject || world.gaolProject || world.boardingHallProject;
+        const civic = world.mootHallProject || world.guildhallProject || world.tavernProject || world.gaolProject || world.boardingHallProject;
         if (civic && world.inBounds(civic.x0, civic.y0)) {
           tx = civic.doorX >= 0 ? civic.doorX : (civic.x0 + (civic.w >> 1));
           ty = civic.doorY >= 0 ? civic.doorY : (civic.y0 + (civic.h >> 1));

@@ -588,7 +588,8 @@ window.Sim = window.Sim || {};
       this.stats.dirtPaths = (this.stats.dirtPaths || 0) + 1;
     }
     if (this.snowGrid && this.snowGrid[idx] > 0.20) this.snowGrid[idx] = 0.20;
-    this.terrainDirty = true;
+    if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(x, y, x, y, false, 3);
+    else this.terrainDirty = true;
     return true;
   },
 
@@ -702,6 +703,7 @@ window.Sim = window.Sim || {};
 
     const startIdx = (startY | 0) * W + (startX | 0);
     // Check if start itself already satisfies goal
+    this._lastRoadExpanded = 0;
     if (snapToExistingRoad && isRoadLike(startX, startY)) {
       this._roadOutX[0] = startX;
       this._roadOutY[0] = startY;
@@ -797,6 +799,7 @@ window.Sim = window.Sim || {};
       }
     }
 
+    this._lastRoadExpanded = expanded;
     if (goalState < 0) {
       this._roadOutLen = 0;
       return 0;
@@ -1014,11 +1017,16 @@ window.Sim = window.Sim || {};
     }
 
     const hub0 = anchors.length > 0 ? anchors[0] : null;
+    if (!this._roadSpineDoneRev) this._roadSpineDoneRev = Object.create(null);
+    const spineDone = this._roadSpineDoneRev;
+    const spineRevKey = ((this._roadRev || 0) * 100000) + (this._roomsRevision || 0);
+    let expandBudget = 9000;
     if (hub0 && anchors.length >= 2) {
-      for (let ai = 1; ai < anchors.length; ai++) {
+      for (let ai = 1; ai < anchors.length && expandBudget > 0; ai++) {
         const dst = anchors[ai];
         if (Math.abs(dst.x - hub0.x) + Math.abs(dst.y - hub0.y) <= 1) continue;
         const sKey = `spine:${dst.key}`;
+        if (spineDone[sKey] === spineRevKey) continue;
         if (nowTick < (skipMap[sKey] || 0) || isTargetKeyClaimed(sKey)) continue;
         const len = this.planOrthogonalRoadRoute(dst.x, dst.y, {
           targetX: hub0.x,
@@ -1027,6 +1035,7 @@ window.Sim = window.Sim || {};
           maxExpanded: 8000,
           maxCost: 1600
         });
+        expandBudget -= (this._lastRoadExpanded || 0);
         if (len === 0) {
           skipMap[sKey] = nowTick + skipCd;
           continue;
@@ -1035,6 +1044,7 @@ window.Sim = window.Sim || {};
         if (unpaved.length > 0) {
           return { kind: 'civic_spine', targetKey: sKey, tiles: unpaved, idx: 0, wantCobble: allowCobble && canCobble };
         }
+        spineDone[sKey] = spineRevKey;
       }
     }
 
@@ -1079,7 +1089,7 @@ window.Sim = window.Sim || {};
       }
       if (candidates.length > 1) candidates.sort((a, b) => a.dist - b.dist);
       const maxTry = Math.min(candidates.length, 6);
-      for (let ci = 0; ci < maxTry; ci++) {
+      for (let ci = 0; ci < maxTry && expandBudget > 0; ci++) {
         const cand = candidates[ci];
         const len = this.planOrthogonalRoadRoute(cand.x, cand.y, {
           snapToExistingRoad: hasAnyRoad,
@@ -1089,6 +1099,7 @@ window.Sim = window.Sim || {};
           maxExpanded: 8000,
           maxCost: 1400
         });
+        expandBudget -= (this._lastRoadExpanded || 0);
         if (len > 0) {
           const unpaved = collectUnpaved(len, 18);
           if (unpaved.length > 0) {
@@ -1617,12 +1628,15 @@ window.Sim = window.Sim || {};
       if (!this.inBounds(sl.x, sl.y)) continue;
       const t = this.grid[sl.y][sl.x];
       if (!t || t.type !== T.MORGUE_SLAB || t.onFire) continue;
+      if (t.frontierLocked || (this.isTileUnlocked && !this.isTileUnlocked(sl.x, sl.y))) continue;
       const cellIdx = sl.y * this.w + sl.x;
       const enclosed = Boolean(t.isIndoors && t.roomId > 0 && (!this.roomGrid || this.roomGrid[cellIdx] > 0));
-      if (!enclosed) continue;
-      const estId = this.getEstateIdForRoom ? this.getEstateIdForRoom(t.roomId) : 0;
+      if (!enclosed && !t.isCivicOutdoorSlab) continue;
+      const estId = enclosed && this.getEstateIdForRoom ? this.getEstateIdForRoom(t.roomId) : 0;
       if (t.morgueBody) return { x: sl.x, y: sl.y, tile: t, estateId: estId };
-      if (!firstIntact) firstIntact = { x: sl.x, y: sl.y, tile: t, estateId: estId };
+      if (!firstIntact || (firstIntact.tile.isCivicOutdoorSlab && enclosed)) {
+        firstIntact = { x: sl.x, y: sl.y, tile: t, estateId: estId };
+      }
     }
     return firstIntact;
   },
@@ -1734,23 +1748,26 @@ window.Sim = window.Sim || {};
       if (!this.inBounds(sl.x, sl.y)) continue;
       const t = this.grid[sl.y][sl.x];
       if (!t || t.type !== T.MORGUE_SLAB || t.onFire) continue;
+      if (t.frontierLocked || (this.isTileUnlocked && !this.isTileUnlocked(sl.x, sl.y))) continue;
       const cellIdx = sl.y * this.w + sl.x;
       const ownerActive = Boolean(t.morgueOwnerId > 0 && this.isSpecialistPropOwnerActive(T.MORGUE_SLAB, t.morgueOwnerId));
       // Do not auto-adopt an empty abandoned slab that the player marked for Clear
       if (!t.morgueBody && !ownerActive && this.clearGrid && this.clearGrid[cellIdx] === 1) continue;
       if (t.morgueBody && (!t.morgueOwnerId || !ownerActive || (npcId > 0 && t.morgueOwnerId === npcId))) {
-        if (!t.frontierLocked && (!this.isTileUnlocked || this.isTileUnlocked(sl.x, sl.y)) && !unclaimedOccupied) {
+        if (!unclaimedOccupied) {
           unclaimedOccupied = { x: sl.x, y: sl.y, tile: t };
         }
       }
       const enclosed = Boolean(t.isIndoors && t.roomId > 0 && (!this.roomGrid || this.roomGrid[cellIdx] > 0));
-      if (!enclosed) {
+      if (!enclosed && !t.isCivicOutdoorSlab) {
         if (!t.orphanedSinceTick) t.orphanedSinceTick = this.tickCount;
         continue; // v1.7.2: roofless outdoor ruin slabs never count as active morgue slabs!
       }
       t.orphanedSinceTick = 0;
-      if (!anyIntactSlab) anyIntactSlab = { x: sl.x, y: sl.y, tile: t };
-      const slEst = this.getEstateIdForRoom ? this.getEstateIdForRoom(t.roomId) : 0;
+      if (!anyIntactSlab || (anyIntactSlab.tile.isCivicOutdoorSlab && enclosed)) {
+        anyIntactSlab = { x: sl.x, y: sl.y, tile: t };
+      }
+      const slEst = enclosed && this.getEstateIdForRoom ? this.getEstateIdForRoom(t.roomId) : 0;
       // Never abandon an active body on the Gravetender's own slab if they merge households mid-autopsy!
       if (t.morgueBody && (slEst === myEstId || (npcId > 0 && t.morgueOwnerId === npcId) || myEstId <= 0)) {
         if (!occupiedOwned) occupiedOwned = { x: sl.x, y: sl.y, tile: t };
@@ -2391,6 +2408,8 @@ window.Sim = window.Sim || {};
           t.traffic = 0;
           if (t.type === T.COBBLE_ROAD) {
             this.setTile(x, y, T.DIRT, null, null, true);
+          } else if (this.markTerrainDirtyRect) {
+            this.markTerrainDirtyRect(x, y, x, y, false, 2);
           }
           prunedThisPass++;
           totalPruned++;
@@ -2398,7 +2417,6 @@ window.Sim = window.Sim || {};
       }
       if (prunedThisPass === 0) break;
     }
-    if (totalPruned > 0) this.terrainDirty = true;
     return totalPruned;
   }
   });

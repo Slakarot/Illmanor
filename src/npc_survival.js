@@ -728,9 +728,14 @@ Object.assign(Sim.NPC.prototype, {
       (this.shouldStaySheltered && this.shouldStaySheltered(world)) ||
       (world.weather === 'Snow' && this.warmth < 65) ||
       (world.season === 'Winter' && this.warmth < 55) ||
+      (world.weather === 'Rain' && this.homeRoomId > 0 && (
+        (this._rainShelterUntil || 0) > world.tickCount ||
+        (this._indoorDwellUntil || 0) > world.tickCount ||
+        /^(Heading home out of the rain|Dry indoors while it rains)/i.test(this.action || '')
+      )) ||
       this._errandDomain === 'home_furnish' ||
       this._activeIntentTag === 'home_hearth' ||
-      /^(Heading home out of the snow|Retreating home for warmth|Tending indoor|Heading to tend indoor hearth|Adding home storage)/i.test(this.action || '')
+      /^(Heading home out of the snow|Heading home out of the rain|Dry indoors while it rains|Retreating home for warmth|Tending indoor|Heading to tend indoor hearth|Adding home storage|Tending cemetery graves|Preparing burial)/i.test(this.action || '')
     );
 
     // v3.4.2: Compute curing backlog & Quartermaster CURE_SURPLUS directive early
@@ -835,8 +840,9 @@ Object.assign(Sim.NPC.prototype, {
         }
       }
 
-      // 2. Otherwise stash in friendly Stone Granary (preferred) or Wood Crate (suppressed during cold/snow retreat or curing-fire build!)
-      if (!buildingCuringFire && !this.isIntentBlocked(world, 'stash_berries')) {
+      // 2. Otherwise stash in friendly Stone Granary (preferred) or Wood Crate (suppressed during cold/snow/rain retreat, curing-fire build, or cooldown!)
+      if (!buildingCuringFire && !this.isIntentBlocked(world, 'stash_berries') &&
+          world.tickCount >= (this._stashBerryCooldownUntil || 0)) {
         if (inColdOrHomeRetreat) {
           // Only allow stashing into own indoor home storage once warm indoors — never pull retreating NPCs back outside!
           const warmInsideHome = Boolean(
@@ -862,16 +868,29 @@ Object.assign(Sim.NPC.prototype, {
                   st.berries += give;
                   this.action = 'Stored berries at home';
                   if (this.clearTaskCommit) this.clearTaskCommit('stash_berries');
+                  this._stashBerryCooldownUntil = 0;
                   this._didStationaryWork = true;
                   this.moveCooldown = 3;
                   return true;
                 }
+                if (this.clearTaskCommit) this.clearTaskCommit('stash_berries');
+                this._stashBerryCooldownUntil = world.tickCount + 45;
               } else if (this.moveAdjacentTo(world, homeStore.x, homeStore.y)) {
                 this.action = 'Stashing berries at home';
                 if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'stash_berries', 45, 'Stashing berries at home');
                 return true;
+              } else {
+                if (this.clearTaskCommit) this.clearTaskCommit('stash_berries');
+                this._stashBerryCooldownUntil = world.tickCount + 45;
+                this.blacklistTarget(world, homeStore.x, homeStore.y, 150);
               }
+            } else {
+              if (this.clearTaskCommit) this.clearTaskCommit('stash_berries');
+              this._stashBerryCooldownUntil = world.tickCount + 45;
             }
+          } else {
+            if (this.clearTaskCommit) this.clearTaskCommit('stash_berries');
+            this._stashBerryCooldownUntil = world.tickCount + 45;
           }
         } else {
         const store = this.findHomeAnchoredStorage(world, (tile, sx, sy) => {
@@ -892,10 +911,13 @@ Object.assign(Sim.NPC.prototype, {
               st.berries += give;
               this.action = `Stored berries in ${tile.type.name}`;
               if (this.clearTaskCommit) this.clearTaskCommit('stash_berries');
+              this._stashBerryCooldownUntil = 0;
               this._didStationaryWork = true;
               this.moveCooldown = 3;
               return true;
             }
+            if (this.clearTaskCommit) this.clearTaskCommit('stash_berries');
+            this._stashBerryCooldownUntil = world.tickCount + 45;
           } else if (this.moveAdjacentTo(world, store.x, store.y)) {
             this._activeIntentTag = 'stash_berries';
             this.action = 'Stashing berries in camp';
@@ -903,8 +925,12 @@ Object.assign(Sim.NPC.prototype, {
             return true;
           } else {
             if (this.clearTaskCommit) this.clearTaskCommit('stash_berries');
+            this._stashBerryCooldownUntil = world.tickCount + 45;
             this.blacklistTarget(world, store.x, store.y, 150);
           }
+        } else {
+          if (this.clearTaskCommit) this.clearTaskCommit('stash_berries');
+          this._stashBerryCooldownUntil = world.tickCount + 45;
         }
         }
       }
@@ -2310,13 +2336,23 @@ Object.assign(Sim.NPC.prototype, {
     return true;
   },
 
-  // v1.3.1 + v2.2.1a: Execute sticky _warmingTarget lock until warmth >= 72 or heat source extinguishes/becomes unreachable
+  // v3.5.1: Unified warmth-recovery exit target so freezing/corpse-carrying villagers warm thoroughly before heading back out
+  getWarmupExitTarget(world) {
+    if (this.carryingCorpse || (world && (world.weather === 'Snow' || world.ambientTemp < -4))) {
+      return 84;
+    }
+    return 76;
+  },
+
+  // v1.3.1 + v2.2.1a + v3.5.1: Execute sticky _warmingTarget lock until warmth >= warmExit/fullWarm or heat source extinguishes/becomes unreachable
   stepLockedWarmingTarget(world, npcs, log) {
     const wt = this._warmingTarget;
-    if (!wt || this.warmth >= 72 || !world.inBounds(this.x, this.y)) {
+    const warmExit = this.getWarmupExitTarget ? this.getWarmupExitTarget(world) : 76;
+    const fullWarm = Math.max(warmExit, 78);
+    if (!wt || this.warmth >= fullWarm || !world.inBounds(this.x, this.y)) {
       this._warmingTarget = null;
-      if (this.warmth >= 65) this.warmingUpIndoors = false;
-      if (this.warmth >= 72) {
+      if (this.warmth >= warmExit) this.warmingUpIndoors = false;
+      if (this.warmth >= fullWarm) {
         this._warmingUp = false;
         this.clearStaleWarmingAction();
       }
@@ -2350,11 +2386,11 @@ Object.assign(Sim.NPC.prototype, {
           this.inventory.wood--;
           ht.fuel += 145;
           ht.temp = 240;
-          if (this.warmth < 65) this.warmingUpIndoors = true;
+          if (this.warmth < warmExit) this.warmingUpIndoors = true;
           this.action = 'Lighting home stone hearth';
           this.say('Warming our cabin by the stone hearth!', 'social');
         } else {
-          if (this.warmth < 65) this.warmingUpIndoors = true;
+          if (this.warmth < warmExit) this.warmingUpIndoors = true;
           this.action = 'Warming inside by home hearth';
           if (this.calling === 'Drifter') this.extendCd(Sim.CD.DRIFT, world.tickCount + 140);
           if (this.isLawKeeper && this.isLawKeeper(world) && this.psyche < 82) {
@@ -2379,7 +2415,7 @@ Object.assign(Sim.NPC.prototype, {
       if (movedHome) {
         this._wasWarmingAction = true;
         this._activeIntentTag = 'warming';
-        if (this.warmth < 65) this.warmingUpIndoors = true;
+        if (this.warmth < warmExit) this.warmingUpIndoors = true;
         this.action = ht.fuel > 0 ? 'Heading home to lit stone hearth' : 'Hurrying to light home hearth';
         return true;
       }
@@ -2484,7 +2520,7 @@ Object.assign(Sim.NPC.prototype, {
           return false;
         }
         this._wasWarmingAction = false;
-        if (this.warmth < 65) this.warmingUpIndoors = true;
+        if (this.warmth < warmExit) this.warmingUpIndoors = true;
         this.action = 'Warming up indoors';
         this._didStationaryWork = true;
         this.moveCooldown = 4;
@@ -2493,7 +2529,7 @@ Object.assign(Sim.NPC.prototype, {
       if (this.moveToward(world, wt.x, wt.y)) {
         this._wasWarmingAction = true;
         this._activeIntentTag = 'warming';
-        if (this.warmth < 65) this.warmingUpIndoors = true;
+        if (this.warmth < warmExit) this.warmingUpIndoors = true;
         this.action = 'Retreating indoors from freezing cold';
         return true;
       }
@@ -2522,7 +2558,7 @@ Object.assign(Sim.NPC.prototype, {
         ? sameRoom
         : (dist <= 1 || (dist === 2 && Math.abs(wt.fireX - this.x) === 1 && Math.abs(wt.fireY - this.y) === 1 && cur.temp >= 14));
       if (inWarmZone) {
-        if (fireTile.isIndoors && this.warmth < 65) this.warmingUpIndoors = true;
+        if (fireTile.isIndoors && this.warmth < warmExit) this.warmingUpIndoors = true;
         if (!cur.isIndoors && (cur.temp < 14 || (world.ambientTemp < 0 && this.warmth < 28 && this.warmth <= (this._prevWarmth || this.warmth)))) {
           const retreat = this.findWarmIndoorRetreatTile(world, npcs);
           if (retreat) {
@@ -2530,7 +2566,7 @@ Object.assign(Sim.NPC.prototype, {
             if (this.moveToward(world, retreat.x, retreat.y)) {
               this._wasWarmingAction = true;
               this._activeIntentTag = 'warming';
-              if (this.warmth < 65) this.warmingUpIndoors = true;
+              if (this.warmth < warmExit) this.warmingUpIndoors = true;
               this.action = 'Retreating indoors from freezing cold';
               return true;
             }
@@ -2600,11 +2636,14 @@ Object.assign(Sim.NPC.prototype, {
 
   handleWarmthNeed(world, npcs, log) {
     const T = Sim.CONFIG.TILES;
-    if (this.warmth >= 65) this.warmingUpIndoors = false;
-    if (this.warmth >= 72) {
+    const warmExit = this.getWarmupExitTarget ? this.getWarmupExitTarget(world) : 76;
+    const fullWarm = Math.max(warmExit, 78);
+    if (this.warmth >= warmExit) this.warmingUpIndoors = false;
+    if (this.warmth >= fullWarm) {
       this._warmingTarget = null;
       this._warmingUp = false;
       this.warmingUpIndoors = false;
+      this._warmFailTicks = 0;
       this._pendingFireX = -1;
       this._pendingFireY = -1;
       this._pendingFireKind = 0;
@@ -2706,8 +2745,8 @@ Object.assign(Sim.NPC.prototype, {
       }
     }
 
-    // 1b. If caught outdoors in sub-zero cold (< 35 warmth), lock an indoor warm room target first!
-    if (curStart && !curStart.isIndoors && (this.warmth < 35 || (world.ambientTemp < 0 && this.warmth <= (this._prevWarmth || this.warmth) && this.warmth < 44))) {
+    // 1b. If caught outdoors in sub-zero cold (< 35 warmth or warmingUpIndoors), lock an indoor warm room target first!
+    if (curStart && !curStart.isIndoors && (this.warmingUpIndoors || this.warmth < 35 || (world.ambientTemp < 0 && this.warmth <= (this._prevWarmth || this.warmth) && this.warmth < 44))) {
       const indoorRetreat = this.findWarmIndoorRetreatTile(world, npcs);
       if (indoorRetreat) {
         const retDist = Math.abs(indoorRetreat.x - this.x) + Math.abs(indoorRetreat.y - this.y);
@@ -2727,7 +2766,7 @@ Object.assign(Sim.NPC.prototype, {
     }
 
     // 2. Seek an active LIT Hearth or Campfire nearby (prefer indoor hearths over wind-chilled campfires in winter; skip Boarding Halls & locked private estates!)
-    const searchRadius = isEmergencyFreeze ? 32 : Math.floor(10 + this.dna.sociability * 18);
+    const searchRadius = this.warmingUpIndoors ? 48 : (isEmergencyFreeze ? 32 : Math.floor(10 + this.dna.sociability * 18));
     let firePos = this.findNearestReachableTile(world, T.HEARTH, searchRadius, (t, tx, ty) => (world.isFireLit ? world.isFireLit(t) : t.fuel > 0) && this.canAccessFireTile(world, npcs, t, tx, ty));
     const campPos = this.findNearestReachableTile(world, T.CAMPFIRE, searchRadius, (t, tx, ty) => (world.isFireLit ? world.isFireLit(t) : t.fuel > 0) && this.canAccessFireTile(world, npcs, t, tx, ty));
     if (campPos && (!firePos || (world.ambientTemp >= 0 && (Math.abs(campPos.x - this.x) + Math.abs(campPos.y - this.y)) < (Math.abs(firePos.x - this.x) + Math.abs(firePos.y - this.y))))) {
@@ -3311,6 +3350,8 @@ Object.assign(Sim.NPC.prototype, {
             return true;
           }
           if (this.moveAdjacentTo(world, homeHearth.x, homeHearth.y)) {
+            if (this.clearTaskCommit) this.clearTaskCommit('stash_berries');
+            this._stashBerryCooldownUntil = Math.max(this._stashBerryCooldownUntil || 0, world.tickCount + 45);
             this.action = 'Heading to tend indoor hearth';
             return true;
           }
@@ -3327,6 +3368,8 @@ Object.assign(Sim.NPC.prototype, {
         if (this._actLockDomain === 'quarry_trek') this.clearActivityLock('quarry_trek');
         this._quarryWeatherCdUntil = Math.max(this._quarryWeatherCdUntil || 0, world.tickCount + 90);
         if (this.warmth < 55) this._warmthRetreatLock = true;
+        if (this.clearTaskCommit) this.clearTaskCommit('stash_berries');
+        this._stashBerryCooldownUntil = Math.max(this._stashBerryCooldownUntil || 0, world.tickCount + 45);
         this.action = world.weather === 'Snow' ? 'Heading home out of the snow' : (isStorm ? 'Heading home out of the rain' : 'Retreating home for warmth');
         if (Math.random() < 0.04) {
           this.say(world.weather === 'Snow' ? Sim.pickBark(SURV_BARKS_SNOW_GO, this, world, 5) : (isStorm ? Sim.pickBark(SURV_BARKS_RAIN_GO, this, world, 9) : 'Heading inside for the night.'));
@@ -3337,7 +3380,8 @@ Object.assign(Sim.NPC.prototype, {
     }
 
     // Inside our cozy roofed Hearth Room: refresh indoor dwell hysteresis while storming/chilly (180t for storms!)
-    if (this.warmth >= 55) this._warmthRetreatLock = false;
+    const homeWarmExit = this.getWarmupExitTarget ? this.getWarmupExitTarget(world) : 76;
+    if (this.warmth >= homeWarmExit) this._warmthRetreatLock = false;
     if (world.weather === 'Rain' || world.weather === 'Snow' || this.warmth < 75) {
       const stormHold = (world.weather === 'Rain' || world.weather === 'Snow') ? 180 : 40;
       this._indoorDwellUntil = Math.max(this._indoorDwellUntil || 0, world.tickCount + stormHold);
@@ -3362,6 +3406,38 @@ Object.assign(Sim.NPC.prototype, {
     this.gossipNearFire(npcs, log);
     this.moveCooldown = 5;
     return true;
+  },
+
+  getSleepLocationLabel(world, tile = null, inBed = false) {
+    const cur = tile || (world && world.inBounds && world.inBounds(this.x, this.y) ? world.grid[this.y][this.x] : null);
+    if (cur && world) {
+      const hereRoom = (cur.roomId > 0 && world.getRoomById) ? world.getRoomById(cur.roomId) : null;
+      const hereEst = (cur.roomId > 0 && world.getEstateByRoomId) ? world.getEstateByRoomId(cur.roomId) : null;
+      if ((hereRoom && hereRoom.isMootHall) || (hereEst && hereEst.isMootHall) ||
+          (world.isTileInMootHall && world.isTileInMootHall(this.x, this.y))) {
+        return 'Sleeping in Town Hall';
+      }
+      if ((hereRoom && hereRoom.isTavern) || (hereEst && hereEst.isTavern) ||
+          (world.isInsideTavern && world.isInsideTavern(this.x, this.y))) {
+        return 'Sleeping in Mead Hall';
+      }
+      if ((hereRoom && hereRoom.isBoardingHallRoom) || (hereEst && hereEst.isBoardingHall)) {
+        return 'Sleeping in Boarding Hall';
+      }
+      if ((hereRoom && hereRoom.isGaol) || (hereEst && hereEst.isGaol)) {
+        return 'Sleeping in Town Jail';
+      }
+      if (cur.isIndoors && cur.roomId > 0 && this.homeRoomId > 0 && this.isInMyEstate && this.isInMyEstate(world, cur.roomId)) {
+        if (hereRoom && hereRoom.role === 'bedchamber' && inBed) return 'Sleeping in bedroom';
+        return inBed ? 'Sleeping in straw bed' : 'Sleeping at home';
+      }
+      if (cur.isIndoors) {
+        return 'Sleeping indoors';
+      }
+    }
+    return (this.hasControlledFireNear && this.hasControlledFireNear(world, 3))
+      ? 'Resting quietly by night fire'
+      : 'Resting quietly under the stars';
   },
 
   stepNightSleep(world, npcs, log) {
@@ -3462,12 +3538,9 @@ Object.assign(Sim.NPC.prototype, {
       if (!curIsValidSleepTile) return false;
     }
 
-    const hereRoom = world.getRoomById(cur.roomId);
     const inBed = cur.type === T.BED;
     this.isSleeping = true;
-    this.action = (hereRoom && hereRoom.role === 'bedchamber' && inBed)
-      ? 'Sleeping in bedroom'
-      : (inBed ? 'Sleeping in straw bed' : 'Sleeping at home');
+    this.action = this.getSleepLocationLabel(world, cur, inBed);
     if (Math.random() < 0.004) {
       this.say('zzz...', 'thought', false);
     }
@@ -5462,7 +5535,11 @@ Object.assign(Sim.NPC.prototype, {
     if (target) {
       const privEid = this.isPrivatePoachingTurf(world, target.x, target.y, npcs);
       const isBounty = isPrimaryHunter && (target.id === this._priorityHuntAnimalId || (target.bountyUntil || 0) > world.tickCount);
-      if ((privEid > 0 && !isPoacher && !isBounty) ||
+      const targetLocked = !world.inBounds(target.x, target.y) ||
+        Boolean(world.grid[target.y][target.x] && world.grid[target.y][target.x].frontierLocked) ||
+        Boolean(world.isTileUnlocked && !world.isTileUnlocked(target.x, target.y));
+      if (targetLocked ||
+          (privEid > 0 && !isPoacher && !isBounty) ||
           (!hasBridge && world.isSameRiverBank && !world.isSameRiverBank(this.x, this.y, target.x, target.y)) ||
           (Math.abs(target.x - this.x) + Math.abs(target.y - this.y)) > maxHuntDist + 10) {
         if (target.targetedById === this.id) target.targetedById = 0;
@@ -5476,6 +5553,8 @@ Object.assign(Sim.NPC.prototype, {
       for (let i = 0; i < world.wildlife.length; i++) {
         const an = world.wildlife[i];
         if (!an || !an.active || !world.inBounds(an.x, an.y)) continue;
+        if ((world.grid[an.y][an.x] && world.grid[an.y][an.x].frontierLocked) ||
+            (world.isTileUnlocked && !world.isTileUnlocked(an.x, an.y))) continue;
         if (an.targetedById > 0 && an.targetedById !== this.id) continue;
         if (!hasBridge && world.isSameRiverBank && !world.isSameRiverBank(this.x, this.y, an.x, an.y)) continue;
         const d = Math.abs(an.x - this.x) + Math.abs(an.y - this.y);
@@ -6234,7 +6313,7 @@ Object.assign(Sim.NPC.prototype, {
     }
 
     const storedStoneEarly = world.getVillageStoredStone ? world.getVillageStoredStone() : ((world.stats && world.stats.storedStone) || 0);
-    let hasStoneSite = Boolean(world.gaolProject || world.tavernProject || world.mootHallProject);
+    let hasStoneSite = Boolean(world.gaolProject || world.tavernProject || world.mootHallProject || world.guildhallProject);
     if (!hasStoneSite && Array.isArray(world.constructionJobs)) {
       for (let sj = 0; sj < world.constructionJobs.length; sj++) {
         if (world.constructionJobs[sj] && world.constructionJobs[sj].useStone) { hasStoneSite = true; break; }
@@ -6293,6 +6372,7 @@ Object.assign(Sim.NPC.prototype, {
     if (world.gaolProject) considerSite(world.gaolProject, true, 105);
     if (world.tavernProject) considerSite(world.tavernProject, true, 102);
     if (world.mootHallProject) considerSite(world.mootHallProject, true, 108);
+    if (world.guildhallProject) considerSite(world.guildhallProject, true, 104);
 
     if (targetSite && targetMat) {
       const tx = targetSite.doorX >= 0 ? targetSite.doorX : (targetSite.x0 + (targetSite.w >> 1));

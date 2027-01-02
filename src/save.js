@@ -132,6 +132,7 @@ window.Sim = window.Sim || {};
   const WORLD_STRUCTS = [
     'crimeScenes', 'activeCases', 'recentClosedCases', 'recentAutopsies', 'activeBlazes',
     '_estateFireAlertTick', 'estateHistory', 'abandonedSites', 'civicSiteCooldowns', 'constructionJobs', 'gaol', 'gaolProject', 'mootHall', 'mootHallProject',
+    'guildhall', 'guildhallProject', 'guildhallEstateId',
     'townMootPoint', 'activeVoteSession', 'lastMootSummary', 'activeTribunalHearing',
     'tavern', 'tavernProject',
     'lastTavernVote', 'boardingHalls', 'boardingHallProject', 'cemetery', 'lastCemeteryVote',
@@ -209,7 +210,9 @@ window.Sim = window.Sim || {};
     if (t.alchemyEstateId) put('alchemyEstateId', t.alchemyEstateId);
     if (t.morgueOwnerId) put('morgueOwnerId', t.morgueOwnerId);
     if (t.morgueOwnerName) put('morgueOwnerName', t.morgueOwnerName);
+    if (t.isCivicOutdoorSlab) put('isCivicOutdoorSlab', true);
     if (t.morgueBody) put('morgueBody', cloneJsonSafe(t.morgueBody));
+    if (t.guildSector) put('guildSector', t.guildSector);
     if (t.forgeOwnerId) put('forgeOwnerId', t.forgeOwnerId);
     if (t.forgeOwnerName) put('forgeOwnerName', t.forgeOwnerName);
     if (t.forgeEstateId) put('forgeEstateId', t.forgeEstateId);
@@ -756,8 +759,17 @@ window.Sim = window.Sim || {};
       n.nightshadeDosedVictimId = nd.nightshadeDosedVictimId ?? 0;
       n.nightshadeDosedTick = nd.nightshadeDosedTick ?? 0;
       n.warmingUpIndoors = Boolean(nd.warmingUpIndoors ?? false);
+      n._warmFailTicks = nd._warmFailTicks ?? 0;
+      n._guildOfficeNextTick = nd._guildOfficeNextTick ?? 0;
+      n._guildOfficeShiftTicks = nd._guildOfficeShiftTicks ?? 0;
       n._theftTrialCooldownUntil = nd._theftTrialCooldownUntil ?? 0;
       n.detainedById = nd.detainedById ?? 0;
+      n.renderX = Number.isFinite(nd.renderX) ? nd.renderX : n.x;
+      n.renderY = Number.isFinite(nd.renderY) ? nd.renderY : n.y;
+      n.rx = n.renderX;
+      n.ry = n.renderY;
+      n.facing = Number.isFinite(nd.facing) ? (nd.facing | 0) : 0;
+      n.walkPhase = Number.isFinite(nd.walkPhase) ? nd.walkPhase : 0;
       n.escortPrisonerId = nd.escortPrisonerId ?? 0;
       n._escortTicks = nd._escortTicks ?? 0;
       n._pendingJailDays = nd._pendingJailDays ?? 0;
@@ -1028,6 +1040,7 @@ window.Sim = window.Sim || {};
     if (world.recalculateLandConnectivity) world.recalculateLandConnectivity();
     world.recalculateRooms();
     if (world.ensureEstateConnectivity) world.ensureEstateConnectivity(0);
+    if (world.reconcileNorthWallHearths) world.reconcileNorthWallHearths(npcs);
     if (world.backfillResidentialBeds) world.backfillResidentialBeds(npcs);
     world.lightDirty = true;
     world.recalculateLightGrid();

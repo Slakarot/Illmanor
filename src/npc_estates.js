@@ -3458,7 +3458,7 @@
 
   stepMasonConstructionDuty(world, npcs, log = null) {
     if (!world || this.calling !== 'Mason' || this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned) return false;
-    const hasCivicProject = Boolean(world.gaolProject || world.mootHallProject || world.tavernProject || world.boardingHallProject);
+    const hasCivicProject = Boolean(world.gaolProject || world.mootHallProject || world.guildhallProject || world.tavernProject || world.boardingHallProject);
     const jobs = world.constructionJobs;
     const isUrgentResidential = (j) => {
       if (!j || !world.inBounds(j.x0, j.y0)) return false;
@@ -3512,6 +3512,7 @@
     if (hasCivicProject) {
       if (world.gaolProject && this.tryBuildCivicGaol && this.tryBuildCivicGaol(world, npcs, log)) return true;
       if (world.mootHallProject && this.tryBuildCivicMootHall && this.tryBuildCivicMootHall(world, npcs, log)) return true;
+      if (world.guildhallProject && this.tryBuildCivicGuildhall && this.tryBuildCivicGuildhall(world, npcs, log)) return true;
       if (world.tavernProject && this.tryBuildCivicTavern && this.tryBuildCivicTavern(world, npcs, log)) return true;
       if (world.boardingHallProject && this.tryBuildOrJoinBoardingHall && this.tryBuildOrJoinBoardingHall(world, npcs, log)) return true;
     }
@@ -3741,11 +3742,69 @@
     }
 
     // 2. Raise ALL perimeter walls FIRST (prioritizing the 4 solid corner posts; leaving p.doorX,p.doorY open on standalone builds so NO freestanding door sits on bare dirt!).
-    // On annex wings, the existing shared wall at (p.doorX, p.doorY) stays solid until the final closing step so the base cabin stays enclosed & warm!
+    // On annex wings: prioritize cutting/hanging T.WOOD_DOOR at the shared doorway FIRST (whenever reusing existing WOOD_WALL or holding wood)
+    // so nobody can be sealed inside an unfinished wing if wood runs out! Otherwise hold back the final sealing outer wall until wood is fetched.
+    const doorTilePre = world.grid[p.doorY][p.doorX];
+    if (p.isAnnex && !Sim.isHouseDoorTile(doorTilePre.type)) {
+      const reusesWoodPre = doorTilePre.type === T.WOOD_WALL;
+      if (!reusesWoodPre && (this.inventory.wood || 0) < 1) {
+        this.consumeStagedSiteMaterial(p, 'wood');
+      }
+      if (reusesWoodPre || (this.inventory.wood || 0) >= 1) {
+        if (this.x === p.doorX && this.y === p.doorY) {
+          this.stepToSafeNeighbor(world);
+          return true;
+        }
+        const ddPre = Math.abs(p.doorX - this.x) + Math.abs(p.doorY - this.y);
+        if (ddPre > 1) {
+          if (!this.moveAdjacentTo(world, p.doorX, p.doorY)) {
+            p._unreachableHits = (p._unreachableHits || 0) + 1;
+            if (p._unreachableHits >= 2) {
+              if (this.clearTaskCommit) this.clearTaskCommit('hang_doorway');
+              this.homeProject = null;
+              this.homePlanCooldown = 35;
+            }
+            return false;
+          }
+          if (this.commitTaskHysteresis) this.commitTaskHysteresis(world, 'hang_doorway', 45, 'Heading to hang doorway');
+          this.action = 'Heading to hang doorway';
+          return true;
+        }
+        for (let i = 0; i < npcs.length; i++) {
+          const o = npcs[i];
+          if (o && !o.isOffMapOrOut(world) && o.x === p.doorX && o.y === p.doorY) {
+            o.isSleeping = false;
+            o.stepToSafeNeighbor(world);
+          }
+        }
+        if (world.hasProtectedCorpseOrCrimeScene && world.hasProtectedCorpseOrCrimeScene(p.doorX, p.doorY)) {
+          if (this.clearTaskCommit) this.clearTaskCommit('hang_doorway');
+          if (this.checkCrimeSceneDiscovery && this.checkCrimeSceneDiscovery(world, npcs, log)) return true;
+          this.homeProject = null;
+          return false;
+        }
+        if (!p.isRepair && isTileProtectedFromProject(p.doorX, p.doorY)) {
+          if (this.clearTaskCommit) this.clearTaskCommit('hang_doorway');
+          return cancelHomeProject();
+        }
+        world.setTile(p.doorX, p.doorY, T.WOOD_DOOR, null, this);
+        if (!reusesWoodPre) this.inventory.wood = Math.max(0, (this.inventory.wood || 0) - 1);
+        if (this.clearTaskCommit) this.clearTaskCommit('hang_doorway');
+        p._unreachableHits = 0;
+        p.lastProgressTick = world.tickCount;
+        world.recalculateRooms();
+        this.action = `Cut doorway for ${p.styleName}`;
+        this._didStationaryWork = true;
+        this.moveCooldown = 2;
+        return true;
+      }
+    }
+
     let targetX = -1;
     let targetY = -1;
     let bestScoreD = 9999;
     let bestD = 999;
+    let unbuiltWallCount = 0;
 
     for (let py = p.y0; py < p.y0 + p.h; py++) {
       for (let px = p.x0; px < p.x0 + p.w; px++) {
@@ -3762,6 +3821,7 @@
         // On an annex wing or emergency cottage repair, existing intact wooden walls remain valid so breaches seal FIRST!
         if ((p.isAnnex || p.isRepair) && tt === T.WOOD_WALL) continue;
 
+        unbuiltWallCount++;
         const d = Math.abs(px - this.x) + Math.abs(py - this.y);
         // Prefer d === 1 (immediately buildable right now!) over d === 0 so builders never ping-pong between two adjacent unbuilt wall tiles!
         const effD = d === 0 ? 4 : d;
@@ -3773,6 +3833,11 @@
           targetY = py;
         }
       }
+    }
+
+    // Leave the final outer wall tile open as a walkable gap if an annex doorway still hasn't been cut/hung!
+    if (p.isAnnex && !Sim.isHouseDoorTile(world.grid[p.doorY][p.doorX].type) && unbuiltWallCount <= 1) {
+      targetX = -1;
     }
 
     // 3. All non-door perimeter walls (including all 4 solid corners!) complete -> atomically hang entrance door, pave interior floors & enclose!
@@ -3847,6 +3912,13 @@
         if (!reusesWoodWall) this.inventory.wood = Math.max(0, (this.inventory.wood || 0) - 1);
         if (this.clearTaskCommit) this.clearTaskCommit('hang_doorway');
         p._unreachableHits = 0;
+        if (unbuiltWallCount > 0) {
+          world.recalculateRooms();
+          this.action = `Cut doorway for ${p.styleName}`;
+          this._didStationaryWork = true;
+          this.moveCooldown = 2;
+          return true;
+        }
       }
 
       const c1 = world.grid[p.y0][p.x0].type;
@@ -4304,25 +4376,14 @@
                   }
                   const furnSpread = world.getRoomFurnitureSpreadScore ? world.getRoomFurnitureSpreadScore(rm.id, x, y) : 0;
                   if (rm.role === 'hearth' && this.isValidHearthBuildSpot(world, x, y)) {
-                    let isExtWallSpot = false;
-                    if (adjWalls === 1) {
-                      const extChecks = [[0, -1, 0, -2], [0, 1, 0, 2], [-1, 0, -2, 0], [1, 0, 2, 0]];
-                      for (let ek = 0; ek < 4; ek++) {
-                        const wx = x + extChecks[ek][0], wy = y + extChecks[ek][1];
-                        const ox = x + extChecks[ek][2], oy = y + extChecks[ek][3];
-                        if (world.inBounds(wx, wy) && world.isWallTile(world.grid[wy][wx].type) &&
-                            (!world.inBounds(ox, oy) || !world.grid[oy][ox].isIndoors)) {
-                          isExtWallSpot = true;
-                          break;
-                        }
-                      }
-                    }
-                    const centerBias = Math.max(0, 6 - Math.min(Math.abs(x - rm.cx), Math.abs(y - rm.cy)) * 2);
-                    const hSc = 30 + (isExtWallSpot ? 16 : (adjWalls === 1 ? 10 : (adjWalls === 2 ? 6 : 0))) +
+                    const isExtNorth = (y < 2 || !world.grid[y - 2][x].isIndoors);
+                    const nonCorner = (x > rm.minX && x < rm.maxX) ? 6 : 0;
+                    const centerBias = Math.max(0, 12 - Math.abs(x - rm.cx) * 3);
+                    const hSc = 30 + (isExtNorth ? 16 : 8) + nonCorner +
                       centerBias - (nearDoor2 ? 12 : -6) - (nearHearthOrStation ? 8 : 0) + furnSpread;
                     if (hSc > hearthSpotScore) {
                       hearthSpotScore = hSc;
-                      hearthSpot = { x, y };
+                      hearthSpot = { x, y, relocateTo: null };
                     }
                   }
                   if ((rm.role === 'larder' || (!est || est.larderRoomId === 0 || roomIds.length > 1)) &&
@@ -4444,9 +4505,15 @@
       }
     }
 
-    // 1. Urgent Winter/Autumn Hearth First: ensure the estate has a safe Stone Hearth before cold snaps!
-    const furnishSpot = hearthSpot ||
+    // 1. Urgent Winter/Autumn Hearth First: ensure the estate has a safe south-facing north-wall Stone Hearth!
+    let furnishSpot = hearthSpot ||
       ((storeSpot && this.isValidHearthBuildSpot(world, storeSpot.x, storeSpot.y)) ? storeSpot : null);
+    if (!hasHearth && !furnishSpot && room && world.findBestNorthWallHearthSlot) {
+      furnishSpot = world.findBestNorthWallHearthSlot(room, {
+        allowRelocateProp: true,
+        isBlocked: (tx, ty) => this.isTargetBlacklisted(world, tx, ty)
+      });
+    }
     const urgentWinterHearth = !hasHearth && room.size >= 4 && freeIndoorFloors >= 2 && furnishSpot &&
                                (world.season === 'Autumn' || world.season === 'Winter' || world.ambientTemp < 10);
 
@@ -4471,12 +4538,16 @@
       }
       const d = Math.abs(furnishSpot.x - this.x) + Math.abs(furnishSpot.y - this.y);
       if (d <= 1) {
-        if (!this.canPlaceInteriorPropAt(world, furnishSpot.x, furnishSpot.y, true) ||
+        const isRelocating = Boolean(furnishSpot.relocateTo && world.relocateIndoorPropTile);
+        if ((!isRelocating && !this.canPlaceInteriorPropAt(world, furnishSpot.x, furnishSpot.y, true)) ||
             this.wouldTrapAnyone(world, furnishSpot.x, furnishSpot.y)) {
           this.blacklistTarget(world, furnishSpot.x, furnishSpot.y, 120);
           return false;
         }
         if (!this.wouldTrapAnyone(world, furnishSpot.x, furnishSpot.y)) {
+          if (isRelocating) {
+            world.relocateIndoorPropTile(furnishSpot.x, furnishSpot.y, furnishSpot.relocateTo.x, furnishSpot.relocateTo.y);
+          }
           world.setTile(furnishSpot.x, furnishSpot.y, T.HEARTH, null, this);
           this.inventory.stone -= 2;
           this.inventory.wood -= 1;

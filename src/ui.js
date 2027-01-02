@@ -4248,9 +4248,19 @@ window.Sim = window.Sim || {};
       councilRole: councilRole || '',
       hour: (w && w.hour !== undefined) ? w.hour : 12,
       isIndoors: Boolean(tile && tile.isIndoors),
-      inSnow: Boolean(w && w.weather === 'Snow' && (!tile || !tile.isIndoors))
+      inSnow: Boolean(w && w.weather === 'Snow' && (!tile || !tile.isIndoors)),
+      world: w
     };
-    const sig = Sim.Appearances.getPortraitSignature ? Sim.Appearances.getPortraitSignature(subject, opts) : '';
+    let msFlag = -1;
+    if (App.spriteVillagers !== false && Sim.Sprites && Sim.Sprites.isNpcReady) {
+      if (Sim.Sprites.resolveNpcSprites) {
+        const subStage = (typeof subject.getStage === 'function') ? subject.getStage() : (subject.stage || 'Adult');
+        Sim.Sprites.resolveNpcSprites(subject, subStage, w);
+      }
+      msFlag = Sim.Sprites.isNpcReady(subject) ? (2 + ((subject._msHairVar | 0) << 2) + ((subject._msHatStyle | 0) << 6) + ((subject._msCloakStyle | 0) << 9)) : 0;
+    }
+    const sigBase = Sim.Appearances.getPortraitSignature ? Sim.Appearances.getPortraitSignature(subject, opts) : '';
+    const sig = sigBase ? (sigBase + '|ms:' + msFlag) : '';
     if (sig && pCanvas._portraitSig === sig) return;
     const pctx = pCanvas.getContext('2d');
     if (!pctx) return;
@@ -7894,6 +7904,197 @@ window.Sim = window.Sim || {};
     syncHd2dAtmosphereUi();
   }
 
+  // --- Sprite Villagers (Mana Seed Paper-Doll) Settings Toggle ---
+  const SPRITE_VILLAGERS_KEY = 'illmanor_sprite_villagers';
+
+  function readSpriteVillagersPref() {
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.getItem === 'function') {
+        if (localStorage.getItem(SPRITE_VILLAGERS_KEY) === '0') return false;
+      }
+    } catch (_) {}
+    return true;
+  }
+
+  function syncSpriteVillagersUi() {
+    if (typeof document === 'undefined' || !document.getElementById) return;
+    const enabled = App.spriteVillagers !== false;
+    const menuEl = document.getElementById('menu-sprite-villagers');
+    if (menuEl) menuEl.checked = enabled;
+    const helpEl = document.getElementById('help-sprite-villagers');
+    if (helpEl) helpEl.checked = enabled;
+  }
+
+  function setSpriteVillagers(enabled) {
+    const val = Boolean(enabled);
+    App.spriteVillagers = val;
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.setItem === 'function') {
+        localStorage.setItem(SPRITE_VILLAGERS_KEY, val ? '1' : '0');
+      }
+    } catch (_) {}
+    syncSpriteVillagersUi();
+    return val;
+  }
+
+  function isSpriteVillagersEnabled() {
+    return App.spriteVillagers !== false;
+  }
+
+  function wireSpriteVillagersToggle() {
+    if (typeof document === 'undefined' || !document.getElementById) return;
+    const bindChk = (id) => {
+      const el = document.getElementById(id);
+      if (!el || el._spriteBound) return;
+      el._spriteBound = true;
+      el.addEventListener('change', () => setSpriteVillagers(Boolean(el.checked)));
+    };
+    bindChk('menu-sprite-villagers');
+    bindChk('help-sprite-villagers');
+    syncSpriteVillagersUi();
+  }
+
+  // --- Sprite Environment (Gentle Forest Trees & Props) Settings Toggle ---
+  const SPRITE_ENV_KEY = 'illmanor_sprite_environment';
+
+  function readSpriteEnvironmentPref() {
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.getItem === 'function') {
+        if (localStorage.getItem(SPRITE_ENV_KEY) === '0') return false;
+      }
+    } catch (_) {}
+    return true;
+  }
+
+  function syncSpriteEnvironmentUi() {
+    if (typeof document === 'undefined' || !document.getElementById) return;
+    const enabled = App.spriteEnvironment !== false;
+    const menuEl = document.getElementById('menu-sprite-environment');
+    if (menuEl) menuEl.checked = enabled;
+    const helpEl = document.getElementById('help-sprite-environment');
+    if (helpEl) helpEl.checked = enabled;
+  }
+
+  function setSpriteEnvironment(enabled) {
+    const val = Boolean(enabled);
+    App.spriteEnvironment = val;
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.setItem === 'function') {
+        localStorage.setItem(SPRITE_ENV_KEY, val ? '1' : '0');
+      }
+    } catch (_) {}
+    if (App.world) App.world.terrainDirty = true;
+    syncSpriteEnvironmentUi();
+    return val;
+  }
+
+  function isSpriteEnvironmentEnabled() {
+    return App.spriteEnvironment !== false;
+  }
+
+  function wireSpriteEnvironmentToggle() {
+    if (typeof document === 'undefined' || !document.getElementById) return;
+    const bindChk = (id) => {
+      const el = document.getElementById(id);
+      if (!el || el._spriteEnvBound) return;
+      el._spriteEnvBound = true;
+      el.addEventListener('change', () => setSpriteEnvironment(Boolean(el.checked)));
+    };
+    bindChk('menu-sprite-environment');
+    bindChk('help-sprite-environment');
+    syncSpriteEnvironmentUi();
+  }
+
+  // --- Sprite Buildings & Pitched Roofs Settings Toggles ---
+  const SPRITE_BLDG_KEY = 'illmanor_sprite_buildings';
+  const SHOW_ROOFS_KEY = 'illmanor_show_roofs';
+
+  function readBoolPref(key) {
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.getItem === 'function') {
+        if (localStorage.getItem(key) === '0') return false;
+      }
+    } catch (_) {}
+    return true;
+  }
+
+  function syncSpriteBuildingsUi() {
+    if (typeof document === 'undefined' || !document.getElementById) return;
+    const enabled = App.spriteBuildings !== false;
+    const m = document.getElementById('menu-sprite-buildings');
+    if (m) m.checked = enabled;
+    const h = document.getElementById('help-sprite-buildings');
+    if (h) h.checked = enabled;
+  }
+
+  function setSpriteBuildings(enabled) {
+    const val = Boolean(enabled);
+    App.spriteBuildings = val;
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.setItem === 'function') {
+        localStorage.setItem(SPRITE_BLDG_KEY, val ? '1' : '0');
+      }
+    } catch (_) {}
+    if (App.world) App.world.terrainDirty = true;
+    syncSpriteBuildingsUi();
+    return val;
+  }
+
+  function isSpriteBuildingsEnabled() {
+    return App.spriteBuildings !== false;
+  }
+
+  function wireSpriteBuildingsToggle() {
+    if (typeof document === 'undefined' || !document.getElementById) return;
+    const bindChk = (id) => {
+      const el = document.getElementById(id);
+      if (!el || el._spriteBldgBound) return;
+      el._spriteBldgBound = true;
+      el.addEventListener('change', () => setSpriteBuildings(Boolean(el.checked)));
+    };
+    bindChk('menu-sprite-buildings');
+    bindChk('help-sprite-buildings');
+    syncSpriteBuildingsUi();
+  }
+
+  function syncShowRoofsUi() {
+    if (typeof document === 'undefined' || !document.getElementById) return;
+    const enabled = App.showRoofs !== false;
+    const m = document.getElementById('menu-show-roofs');
+    if (m) m.checked = enabled;
+    const h = document.getElementById('help-show-roofs');
+    if (h) h.checked = enabled;
+  }
+
+  function setShowRoofs(enabled) {
+    const val = Boolean(enabled);
+    App.showRoofs = val;
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.setItem === 'function') {
+        localStorage.setItem(SHOW_ROOFS_KEY, val ? '1' : '0');
+      }
+    } catch (_) {}
+    syncShowRoofsUi();
+    return val;
+  }
+
+  function isShowRoofsEnabled() {
+    return App.showRoofs !== false;
+  }
+
+  function wireShowRoofsToggle() {
+    if (typeof document === 'undefined' || !document.getElementById) return;
+    const bindChk = (id) => {
+      const el = document.getElementById(id);
+      if (!el || el._showRoofsBound) return;
+      el._showRoofsBound = true;
+      el.addEventListener('change', () => setShowRoofs(Boolean(el.checked)));
+    };
+    bindChk('menu-show-roofs');
+    bindChk('help-show-roofs');
+    syncShowRoofsUi();
+  }
+
   // --- v2.9.1: "What's New" Patch Notes Modal ---
   const WHATS_NEW_KEY = 'illmanor_last_seen_version';
 
@@ -8012,6 +8213,14 @@ window.Sim = window.Sim || {};
       isEnhancedVisualsEnabled,
       setHd2dAtmosphere,
       isHd2dAtmosphereEnabled,
+      setSpriteVillagers,
+      isSpriteVillagersEnabled,
+      setSpriteEnvironment,
+      isSpriteEnvironmentEnabled,
+      setSpriteBuildings,
+      isSpriteBuildingsEnabled,
+      setShowRoofs,
+      isShowRoofsEnabled,
       toggleDecorDrawer,
       toggleZoneOverlay,
       openHelpPopover,
@@ -8112,10 +8321,18 @@ window.Sim = window.Sim || {};
     if (typeof App.showZoneOverlay !== 'boolean') App.showZoneOverlay = false;
     if (typeof App.enhancedVisuals !== 'boolean') App.enhancedVisuals = readEnhancedVisualsPref();
     if (typeof App.hd2dAtmosphere !== 'boolean') App.hd2dAtmosphere = readHd2dAtmospherePref();
+    if (typeof App.spriteVillagers !== 'boolean') App.spriteVillagers = readSpriteVillagersPref();
+    if (typeof App.spriteEnvironment !== 'boolean') App.spriteEnvironment = readSpriteEnvironmentPref();
+    if (typeof App.spriteBuildings !== 'boolean') App.spriteBuildings = readBoolPref(SPRITE_BLDG_KEY);
+    if (typeof App.showRoofs !== 'boolean') App.showRoofs = readBoolPref(SHOW_ROOFS_KEY);
     wireDefaultDraggables();
     wireWhatsNewEvents();
     wireEnhancedVisualsToggle();
     wireHd2dAtmosphereToggle();
+    wireSpriteVillagersToggle();
+    wireSpriteEnvironmentToggle();
+    wireSpriteBuildingsToggle();
+    wireShowRoofsToggle();
     Object.defineProperty(Sim.UI, 'enhancedVisuals', {
       enumerable: true,
       configurable: true,
@@ -8127,6 +8344,30 @@ window.Sim = window.Sim || {};
       configurable: true,
       get() { return App.hd2dAtmosphere !== false; },
       set(v) { setHd2dAtmosphere(v); }
+    });
+    Object.defineProperty(Sim.UI, 'spriteVillagers', {
+      enumerable: true,
+      configurable: true,
+      get() { return App.spriteVillagers !== false; },
+      set(v) { setSpriteVillagers(v); }
+    });
+    Object.defineProperty(Sim.UI, 'spriteEnvironment', {
+      enumerable: true,
+      configurable: true,
+      get() { return App.spriteEnvironment !== false; },
+      set(v) { setSpriteEnvironment(v); }
+    });
+    Object.defineProperty(Sim.UI, 'spriteBuildings', {
+      enumerable: true,
+      configurable: true,
+      get() { return App.spriteBuildings !== false; },
+      set(v) { setSpriteBuildings(v); }
+    });
+    Object.defineProperty(Sim.UI, 'showRoofs', {
+      enumerable: true,
+      configurable: true,
+      get() { return App.showRoofs !== false; },
+      set(v) { setShowRoofs(v); }
     });
     Object.defineProperty(Sim.UI, 'showZoneOverlay', {
       enumerable: true,

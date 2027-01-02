@@ -4185,7 +4185,8 @@
     const isPublicWalkableTile = (tx, ty) => {
       if (!world.inBounds(tx, ty)) return false;
       const t = world.grid[ty][tx];
-      if (!t || t.isIndoors || !t.type || !(world.isTileWalkable ? world.isTileWalkable(t) : t.type.walkable) || t.type.isDoor || t.onFire) return false;
+      if (!t || t.frontierLocked || (world.isTileUnlocked && !world.isTileUnlocked(tx, ty))) return false;
+      if (t.isIndoors || !t.type || !(world.isTileWalkable ? world.isTileWalkable(t) : t.type.walkable) || t.type.isDoor || t.onFire) return false;
       const idx = ty * W + tx;
       if (world.roomGrid && world.roomGrid[idx] > 0) return false;
       const sEid = world.structureEstateGrid ? world.structureEstateGrid[idx] : 0;
@@ -4476,7 +4477,7 @@
         const d = Math.abs(sx - this.x) + Math.abs(sy - this.y);
         if (d > 8 || !world.inBounds(sx, sy)) continue;
         const stTile = world.grid[sy][sx];
-        if (!stTile || !stTile.storage || stTile.onFire) continue;
+        if (!stTile || !stTile.storage || stTile.onFire || stTile.frontierLocked || (world.isTileUnlocked && !world.isTileUnlocked(sx, sy))) continue;
         if (stTile.type === T.DRYING_RACK && !stTile.isIndoors && (this.inventory.berries || 0) >= 3) {
           const space = Math.max(0, (T.DRYING_RACK.cap || 16) - world.getStorageUsed(stTile.storage));
           if (space > 0) {

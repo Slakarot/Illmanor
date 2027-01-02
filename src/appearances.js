@@ -345,7 +345,7 @@ window.Sim = window.Sim || {};
     const bits = (subject.lookBits >>> 0) || deriveLegacyLookBits(subject.id || 0, subject.name || '');
     const scars = Math.max(0, Math.min(3, (subject.battleScars | 0)));
     const stage = (typeof subject.getStage === 'function') ? subject.getStage() : (subject.stage || 'Adult');
-    const ageB = stage === 'Elder' ? Math.min(4, Math.floor(Math.max(0, (subject.ageDays || 70) - 70) / 8)) : 0;
+    const ageB = (stage === 'Elder' || stage === 'elder') ? Math.min(4, Math.floor(Math.max(0, (subject.ageDays || 70) - 70) / 8)) : 0;
     const calling = subject.geniusRole || subject.calling || 'Villager';
     const tool = subject.tool || 'none';
     const armor = subject.armor || 'none';
@@ -361,7 +361,8 @@ window.Sim = window.Sim || {};
     const hBucket = o.hour !== undefined ? ((o.hour >= 20 || o.hour < 6) ? 'N' : ((o.hour >= 17 || o.hour < 8) ? 'D' : 'Y')) : 'Y';
     const tStr = Array.isArray(subject.traits) ? subject.traits.join(',') : '';
     const ind = o.isIndoors ? 1 : 0;
-    return `${bits}|${scars}|${stage}|${ageB}|${calling}|${tool}|${armor}|${injured}|${bloodied}|${soot}|${snow}|${clan}|${council}|${status}|${hBucket}|${ind}|${tStr}`;
+    const guestId = subject.specialGuestId || '';
+    return `${bits}|${scars}|${stage}|${ageB}|${calling}|${tool}|${armor}|${injured}|${bloodied}|${soot}|${snow}|${clan}|${council}|${status}|${hBucket}|${ind}|${guestId}|${tStr}`;
   }
 
   // --- BLEND TWO HEX COLORS ---
@@ -783,8 +784,8 @@ window.Sim = window.Sim || {};
     const lk = unpackLookBits(bits);
     const skin = SKIN_PALETTES[lk.skin] || SKIN_PALETTES[1];
     const stage = (typeof subject.getStage === 'function') ? subject.getStage() : (subject.stage || 'Adult');
-    const isChild = stage === 'Child';
-    const isElder = stage === 'Elder';
+    const isChild = stage === 'Child' || stage === 'child';
+    const isElder = stage === 'Elder' || stage === 'elder';
     const ageDays = typeof subject.ageDays === 'number' ? subject.ageDays : (isElder ? 76 : (isChild ? 6 : 28));
     const hc = blendHairColor(lk.hairColor, isElder, ageDays);
     const eyeCol = EYE_COLORS[lk.eyeColor] || EYE_COLORS[3];
@@ -846,6 +847,24 @@ window.Sim = window.Sim || {};
     ctx.strokeStyle = frameCol;
     ctx.lineWidth = 2;
     ctx.strokeRect(1, 1, 62, 62);
+
+    // 1b. Route through Mana Seed layered portrait when enabled & loaded (seamless procedural fallback)
+    const useMsPortrait = !(Sim.App && Sim.App.spriteVillagers === false) && Sim.Sprites && typeof Sim.Sprites.drawNpcPortrait === 'function';
+    if (useMsPortrait && Sim.Sprites.drawNpcPortrait(ctx, subject, 2, 2, 60, o.world || (Sim.App && Sim.App.world) || null)) {
+      if (isBloodied) {
+        px(ctx, 48, 46, 7, 7, '#b91c1c');
+        px(ctx, 49, 47, 5, 4, '#ef4444');
+      }
+      if (subject.alive === false) {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.52)';
+        ctx.fillRect(2, 2, 60, 60);
+        px(ctx, 46, 6, 10, 9, '#cbd5e1');
+        px(ctx, 48, 9, 2, 2, '#0f172a');
+        px(ctx, 52, 9, 2, 2, '#0f172a');
+      }
+      ctx.restore();
+      return;
+    }
 
     // 2. Equipped Tool / Weapon behind shoulder
     drawToolBehindShoulder(ctx, tool);
@@ -1073,7 +1092,8 @@ window.Sim = window.Sim || {};
     if (!npc) return null;
     const ex = extra || {};
     const w = ex.world || null;
-    const stage = (typeof npc.getStage === 'function') ? npc.getStage() : (npc.stage || 'Adult');
+    const stageRaw = (typeof npc.getStage === 'function') ? npc.getStage() : (npc.stage || 'Adult');
+    const stage = (stageRaw === 'Elder' || stageRaw === 'elder') ? 'Elder' : ((stageRaw === 'Child' || stageRaw === 'child') ? 'Child' : 'Adult');
     const fac = (w && typeof npc.getFactionInfo === 'function')
       ? npc.getFactionInfo(w)
       : { name: npc.clanName || npc.faction || 'Unaligned', color: npc.clanColor || '#64748b' };
@@ -1115,6 +1135,7 @@ window.Sim = window.Sim || {};
       isExiled: Boolean(npc.isExiled),
       isImprisoned: Boolean(npc.isImprisoned || ff.inIrons),
       isCondemned: Boolean(npc.isCondemned),
+      specialGuestId: String(npc.specialGuestId || ''),
       traits: Array.isArray(npc.traits) ? npc.traits.slice(0, 8) : [],
       forensicFlags: {
         bloodied: Boolean(ff.bloodied !== undefined ? ff.bloodied : (npc.bloodiedTimer || 0) > 0),

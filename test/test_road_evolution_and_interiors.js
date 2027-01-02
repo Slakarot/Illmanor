@@ -366,7 +366,7 @@ function run() {
     console.log('[PASS] Check 4: Subtle ground details & 40+ day stone wall base moss');
   }
 
-  // Check 5: Save/Load round-trip & ?v=372 cache-buster verification
+  // Check 5: Save/Load round-trip & ?v=404 cache-buster verification
   {
     const simCtx = makeTestSimCtx(505);
     const { Sim } = simCtx;
@@ -386,8 +386,8 @@ function run() {
     assert.strictEqual(loaded.world._nextIntersectionAnchorId, 2);
 
     const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-    assert.strictEqual((html.match(/\?v=372/g) || []).length, 36, 'Expected 36 ?v=372 cache-buster tags');
-    console.log('[PASS] Check 5: Save/Load round-trip & 36x ?v=372 cache-buster verified');
+    assert.strictEqual((html.match(/\?v=404/g) || []).length, 38, 'Expected 38 ?v=404 cache-buster tags');
+    console.log('[PASS] Check 5: Save/Load round-trip & 38x ?v=404 cache-buster verified');
   }
 
   console.log('\nALL 5/5 ROAD EVOLUTION & INTERIOR TESTS PASSED!');

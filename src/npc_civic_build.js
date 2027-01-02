@@ -23,7 +23,7 @@ window.Sim = window.Sim || {};
     }
     // Strict priority guard: never interrupt home projects, active Mason civic builds, survival urgency, or night shelter!
     if (this.homeProject) return false;
-    if (this.calling === 'Mason' && (world.mootHallProject || world.tavernProject || world.gaolProject || world.boardingHallProject)) {
+    if (this.calling === 'Mason' && (world.mootHallProject || world.guildhallProject || world.tavernProject || world.gaolProject || world.boardingHallProject)) {
       if (this._errandDomain === 'cobble_road') this.clearWorkErrand('cobble_road');
       return false;
     }
@@ -1080,7 +1080,7 @@ window.Sim = window.Sim || {};
       else if (this.inventory.grain > 2) this.inventory.grain--;
       else if (this.inventory.berries > 0 && this.hunger > 60) this.inventory.berries--;
     }
-    const civicSiteForDomain = domain === 'civic_moot' ? world.mootHallProject : (domain === 'civic_tavern' ? world.tavernProject : null);
+    const civicSiteForDomain = domain === 'civic_moot' ? world.mootHallProject : (domain === 'civic_guildhall' ? world.guildhallProject : (domain === 'civic_tavern' ? world.tavernProject : null));
     if (civicSiteForDomain && this.consumeStagedSiteMaterial && this.consumeStagedSiteMaterial(civicSiteForDomain, mat)) {
       this.commitWorkErrand(world, domain, 120);
       return true;
@@ -1302,7 +1302,7 @@ window.Sim = window.Sim || {};
                 stoopX,
                 stoopX2,
                 stoopY,
-                hearthX: x0 + 1,
+                hearthX: x0 + 2,
                 hearthY: y0 + 1,
                 vatX: x0 + tw - 2,
                 vatY: y0 + 1,
@@ -1773,7 +1773,8 @@ window.Sim = window.Sim || {};
       }
       world.recalculateRooms();
       world.recalculateLightGrid();
-      world.terrainDirty = true;
+      if (world.markTerrainDirtyRect) world.markTerrainDirtyRect(tp.x0, tp.y0, tp.x0 + tp.w, tp.y0 + tp.h, false, 3);
+      else world.terrainDirty = true;
       world.tavernProject = null;
       const wasRepair = Boolean(tp.isRepair);
       if (!wasRepair || !(world.tavernAle > 0)) {
@@ -2292,7 +2293,8 @@ window.Sim = window.Sim || {};
       }
       world.recalculateRooms();
       world.recalculateLightGrid();
-      world.terrainDirty = true;
+      if (world.markTerrainDirtyRect) world.markTerrainDirtyRect(mp.x0, mp.y0, mp.x0 + mp.w, mp.y0 + mp.h, false, 3);
+      else world.terrainDirty = true;
       if (!(world.mootEstateId > 0 && world.mootHall)) {
         if (Sim.Logger) {
           Sim.Logger.record('ESTATE_EXPAND', `Town Hall enclosure retry needed at (${mp.x0},${mp.y0})`, {
@@ -2342,6 +2344,332 @@ window.Sim = window.Sim || {};
     if (this.moveToward(world, doorStand.x, doorStand.y)) {
       this.commitWorkErrand(world, 'civic_moot', 120, 'civic_moot', doorStand.x, doorStand.y);
       this.action = 'Heading to hang Town Hall door';
+      return true;
+    }
+    return false;
+  },
+
+  // v3.5.2: Consolidated Castle-styled Grand Guildhall builder (replaces standalone works_office/tally_house/watchhouse)
+  tryBuildCivicGuildhall(world, npcs, log = null) {
+    if (!world || !npcs || this.isOffMapOrOut(world)) return false;
+    if (this.isExiled || this.isImprisoned || this.isCondemned || this.getStage() === 'Child') return false;
+    if (this.hunger < 42 || this.warmth < 38) return false;
+    if (world.guildhallEstateId > 0 && world.guildhall) {
+      world.guildhallProject = null;
+      this.clearWorkErrand('civic_guildhall');
+      return false;
+    }
+    // Wait until an active Town Hall project completes first
+    if (world.mootHallProject && !world.mootHall && world.mootEstateId <= 0) return false;
+    const ready = Boolean(world.guildhallProject || (world.hasAnySeatedSectorManager && world.hasAnySeatedSectorManager()));
+    if (!ready) return false;
+    if (this.calling !== 'Mason' && !this.hasTrait('master_mason')) return false;
+    if (!world.guildhallProject && (world.tickCount < (this._guildScanRetryUntil || 0) || world.tickCount < (world._guildScanRetryUntil || 0))) return false;
+    if (world.tickCount < (this._guildMatBackoffUntil || 0) &&
+        (this.inventory.stone || 0) < 1 && (this.inventory.wood || 0) < 1) {
+      return false;
+    }
+
+    const T = Sim.CONFIG.TILES;
+    if (!world.guildhallProject) {
+      const site = world.planCivicGuildhallSite ? world.planCivicGuildhallSite(npcs) : null;
+      if (!site) {
+        if (world.logTaskBlocked) world.logTaskBlocked(this, 'stake Grand Guildhall', 'no_site', 'no clear 11x9/9x7 site available', [this.x, this.y]);
+        this._guildScanRetryUntil = world.tickCount + 240;
+        world._guildScanRetryUntil = world.tickCount + 240;
+        return false;
+      }
+      site.stakedTick = world.tickCount;
+      site.lastProgressTick = world.tickCount;
+      site.unreachFails = 0;
+      world.guildhallProject = site;
+      this.commitWorkErrand(world, 'civic_guildhall', 120);
+      this.say(`Staking out the ${site.w}x${site.h} Grand Guildhall!`, 'eureka', false, 'Started building the Grand Guildhall!');
+      if (Sim.Logger) {
+        Sim.Logger.record('ESTATE_EXPAND', `${this.name} (${this.getRoleLabel()}) staked ${site.w}x${site.h} Grand Guildhall at (${site.x0},${site.y0}) [door (${site.doorX},${site.doorY})]`, {
+          subtype: 'civic_guildhall_planned',
+          builder: this.name,
+          builderId: this.id,
+          x0: site.x0, y0: site.y0, w: site.w, h: site.h,
+          doorPos: [site.doorX, site.doorY],
+          pos: [site.doorX, site.doorY]
+        }, world);
+      }
+      if (typeof log === 'function') {
+        log(`${this.name} staked out the ${site.w}x${site.h} Grand Guildhall near (${site.doorX},${site.doorY})!`, 'build', { pos: [site.doorX, site.doorY], npcId: this.id });
+      }
+      if (world.ensureMasonAvailable) world.ensureMasonAvailable(npcs, log);
+    }
+
+    const gp = world.guildhallProject;
+    const doorX2 = gp.doorX2 !== undefined ? gp.doorX2 : gp.doorX;
+    const isPier = (px, py) => {
+      if (!Array.isArray(gp.piers)) return false;
+      for (let i = 0; i < gp.piers.length; i++) if (gp.piers[i][0] === px && gp.piers[i][1] === py) return true;
+      return false;
+    };
+    const isCarpet = (px, py) => {
+      if (!Array.isArray(gp.carpet)) return false;
+      for (let i = 0; i < gp.carpet.length; i++) if (gp.carpet[i][0] === px && gp.carpet[i][1] === py) return true;
+      return false;
+    };
+    const deskSectorAt = (px, py) => {
+      if (!Array.isArray(gp.desks)) return '';
+      for (let i = 0; i < gp.desks.length; i++) if (gp.desks[i].x === px && gp.desks[i].y === py) return gp.desks[i].sector;
+      return '';
+    };
+
+    // 1. Clear natural obstacles on footprint & forecourt
+    let clearSpot = null;
+    let bestClearD = 9999;
+    const considerClear = (cx, cy) => {
+      if (!world.inBounds(cx, cy)) return;
+      const ctp = world.grid[cy][cx].type;
+      if (ctp !== T.TREE && ctp !== T.BERRY_BUSH && ctp !== T.IRONWOOD_TREE) return;
+      const d = Math.abs(cx - this.x) + Math.abs(cy - this.y);
+      if (d < bestClearD) { bestClearD = d; clearSpot = { x: cx, y: cy }; }
+    };
+    if (gp.forecourt) {
+      for (let fy = gp.forecourt.minY; fy <= gp.forecourt.maxY; fy++) {
+        for (let fx = gp.forecourt.minX; fx <= gp.forecourt.maxX; fx++) considerClear(fx, fy);
+      }
+    }
+    for (let y = gp.y0; y < gp.y0 + gp.h; y++) {
+      for (let x = gp.x0; x < gp.x0 + gp.w; x++) considerClear(x, y);
+    }
+    if (clearSpot) {
+      if (this.x === clearSpot.x && this.y === clearSpot.y) this.stepOutsideGaolFootprint(world, gp, clearSpot.x, clearSpot.y);
+      const inReach = Math.abs(clearSpot.x - this.x) <= 1 && Math.abs(clearSpot.y - this.y) <= 1 && !(this.x === clearSpot.x && this.y === clearSpot.y);
+      if (inReach) {
+        if (world.grid[clearSpot.y][clearSpot.x].type === T.TREE && this.freeCarrySpace() > 0) this.inventory.wood++;
+        world.setTile(clearSpot.x, clearSpot.y, T.DIRT, null, this);
+        gp.lastProgressTick = world.tickCount;
+        this.commitWorkErrand(world, 'civic_guildhall', 120);
+        this.action = 'Clearing Grand Guildhall site';
+        this._didStationaryWork = true;
+        this.moveCooldown = 3;
+        return true;
+      }
+      if (this.moveAdjacentTo(world, clearSpot.x, clearSpot.y)) {
+        this.commitWorkErrand(world, 'civic_guildhall', 120);
+        this.action = 'Heading to clear Grand Guildhall site';
+        return true;
+      }
+      return false;
+    }
+
+    // 2. Perimeter stone walls + interior stub piers (keeping 1 contiguous room!)
+    let nextWall = null;
+    let bestWallD = 9999;
+    for (let y = gp.y0; y < gp.y0 + gp.h; y++) {
+      for (let x = gp.x0; x < gp.x0 + gp.w; x++) {
+        const isEdge = (x === gp.x0 || x === gp.x0 + gp.w - 1 || y === gp.y0 || y === gp.y0 + gp.h - 1);
+        const pierHere = !isEdge && isPier(x, y);
+        if (!isEdge && !pierHere) continue;
+        if (isEdge && (x === gp.doorX || x === doorX2) && y === gp.doorY) continue;
+        const curT = world.grid[y][x];
+        if (curT.type === T.STONE_WALL || curT.type === T.ASHLAR_WALL) continue;
+        const d = Math.abs(x - this.x) + Math.abs(y - this.y);
+        if (d < bestWallD) { bestWallD = d; nextWall = { x, y }; }
+      }
+    }
+    if (nextWall) {
+      if ((this.inventory.stone || 0) < 1) {
+        if (this.acquireCivicTavernMaterial(world, npcs, 'stone', log, 'civic_guildhall', 'Grand Guildhall')) return true;
+        this._guildMatBackoffUntil = world.tickCount + 35;
+        this.clearWorkErrand('civic_guildhall');
+        return false;
+      }
+      if (this.x === nextWall.x && this.y === nextWall.y) this.stepOutsideGaolFootprint(world, gp, nextWall.x, nextWall.y);
+      const inReach = Math.abs(nextWall.x - this.x) <= 1 && Math.abs(nextWall.y - this.y) <= 1 && !(this.x === nextWall.x && this.y === nextWall.y);
+      if (inReach) {
+        world.setTile(nextWall.x, nextWall.y, T.STONE_WALL, null, this);
+        this.inventory.stone--;
+        gp.lastProgressTick = world.tickCount;
+        this.commitWorkErrand(world, 'civic_guildhall', 120);
+        this.action = 'Raising Grand Guildhall stone wall';
+        this._didStationaryWork = true;
+        this.moveCooldown = 3;
+        return true;
+      }
+      if (this.moveAdjacentTo(world, nextWall.x, nextWall.y)) {
+        this.commitWorkErrand(world, 'civic_guildhall', 120);
+        this.action = 'Heading to raise Guildhall wall';
+        return true;
+      }
+      gp.unreachFails = (gp.unreachFails || 0) + 1;
+      return false;
+    }
+
+    // 3. Flagstone floors, central north-wall hearth, carpet runner, and 4 sector desks
+    let nextFurn = null;
+    let bestFurnPrio = 999;
+    let bestFurnD = 9999;
+    for (let y = gp.y0 + 1; y < gp.y0 + gp.h - 1; y++) {
+      for (let x = gp.x0 + 1; x < gp.x0 + gp.w - 1; x++) {
+        if (isPier(x, y)) continue;
+        const curTp = world.grid[y][x].type;
+        let wantTp = T.STONE_FLOOR;
+        let mat = 'stone';
+        let prio = 1;
+        let deskSec = '';
+        let action = 'Flagging Grand Guildhall floor';
+        if (x === gp.hearthX && y === gp.hearthY) {
+          wantTp = T.HEARTH; mat = 'stone'; prio = 2; action = 'Building Guildhall north-wall hearth';
+        } else if ((deskSec = deskSectorAt(x, y))) {
+          wantTp = T.GUILD_DESK; mat = 'wood'; prio = 3; action = `Installing ${deskSec} Guildhall desk`;
+        } else if (isCarpet(x, y)) {
+          wantTp = T.HALL_CARPET; mat = 'wood'; prio = 4; action = 'Laying Guildhall runner';
+        }
+        if (curTp === wantTp) continue;
+        const d = Math.abs(x - this.x) + Math.abs(y - this.y);
+        if (prio < bestFurnPrio || (prio === bestFurnPrio && d < bestFurnD)) {
+          bestFurnPrio = prio;
+          bestFurnD = d;
+          nextFurn = { x, y, wantTp, mat, deskSec, action };
+        }
+      }
+    }
+    if (nextFurn) {
+      if ((this.inventory[nextFurn.mat] || 0) < 1) {
+        if (this.acquireCivicTavernMaterial(world, npcs, nextFurn.mat, log, 'civic_guildhall', 'Grand Guildhall')) return true;
+        this._guildMatBackoffUntil = world.tickCount + 35;
+        this.clearWorkErrand('civic_guildhall');
+        return false;
+      }
+      const inReach = Math.abs(nextFurn.x - this.x) <= 1 && Math.abs(nextFurn.y - this.y) <= 1;
+      if (inReach) {
+        world.setTile(nextFurn.x, nextFurn.y, nextFurn.wantTp, null, this);
+        const nt = world.grid[nextFurn.y][nextFurn.x];
+        if (nextFurn.wantTp === T.HEARTH) {
+          nt.fuel = 220;
+          nt.temp = 240;
+          nt.isCivicLamp = true;
+        } else if (nextFurn.wantTp === T.GUILD_DESK && nextFurn.deskSec) {
+          nt.guildSector = nextFurn.deskSec;
+        }
+        this.inventory[nextFurn.mat]--;
+        gp.lastProgressTick = world.tickCount;
+        this.commitWorkErrand(world, 'civic_guildhall', 120);
+        this.action = nextFurn.action;
+        this._didStationaryWork = true;
+        this.moveCooldown = 3;
+        return true;
+      }
+      if (this.moveAdjacentTo(world, nextFurn.x, nextFurn.y) || (nextFurn.wantTp.walkable && this.moveToward(world, nextFurn.x, nextFurn.y))) {
+        this.commitWorkErrand(world, 'civic_guildhall', 120);
+        this.action = nextFurn.action;
+        return true;
+      }
+      gp.unreachFails = (gp.unreachFails || 0) + 1;
+      return false;
+    }
+
+    // 4. Step outside, hang double doors, pave forecourt & finalize room enclosure
+    const insideSelf = (this.x >= gp.x0 && this.x < gp.x0 + gp.w && this.y >= gp.y0 && this.y < gp.y0 + gp.h);
+    if (insideSelf) {
+      if (this.stepOutsideGaolFootprint(world, gp, gp.doorX, gp.doorY)) {
+        this.commitWorkErrand(world, 'civic_guildhall', 60);
+        if (this.x >= gp.x0 && this.x < gp.x0 + gp.w && this.y >= gp.y0 && this.y < gp.y0 + gp.h) {
+          this.action = 'Stepping outside Grand Guildhall';
+          return true;
+        }
+      } else {
+        return false;
+      }
+    }
+    const needDoors = doorX2 !== gp.doorX ? 2 : 1;
+    if ((this.inventory.wood || 0) < needDoors) {
+      if (this.acquireCivicTavernMaterial(world, npcs, 'wood', log, 'civic_guildhall', 'Grand Guildhall')) return true;
+      this._guildMatBackoffUntil = world.tickCount + 35;
+      this.clearWorkErrand('civic_guildhall');
+      return false;
+    }
+    const inDoorReach = Math.abs(gp.doorX - this.x) <= 2 && Math.abs(gp.doorY - this.y) <= 1 &&
+                        !(this.x >= gp.x0 && this.x < gp.x0 + gp.w && this.y >= gp.y0 && this.y < gp.y0 + gp.h);
+    if (inDoorReach) {
+      world.setTile(gp.doorX, gp.doorY, T.WOOD_DOOR, null, this);
+      this.inventory.wood--;
+      if (doorX2 !== gp.doorX) {
+        world.setTile(doorX2, gp.doorY, T.WOOD_DOOR, null, this);
+        this.inventory.wood--;
+      }
+      if (gp.forecourt) {
+        for (let fy = gp.forecourt.minY; fy <= gp.forecourt.maxY; fy++) {
+          for (let fx = gp.forecourt.minX; fx <= gp.forecourt.maxX; fx++) {
+            if (!world.inBounds(fx, fy)) continue;
+            const at = world.grid[fy][fx];
+            if (at && (at.type === T.DIRT || at.type === T.GRASS)) world.setTile(fx, fy, T.COBBLE_ROAD, null, this);
+          }
+        }
+      }
+      if (world.mountPorchLantern) {
+        const lxL = Math.min(doorX2, gp.doorX) - 1;
+        const lxR = Math.max(doorX2, gp.doorX) + 1;
+        if (world.inBounds(lxL, gp.doorY)) world.mountPorchLantern(lxL, gp.doorY, this);
+        if (world.inBounds(lxR, gp.doorY)) world.mountPorchLantern(lxR, gp.doorY, this);
+      }
+      // Atomic seal check before calling recalculateRooms
+      for (let py = gp.y0; py < gp.y0 + gp.h; py++) {
+        for (let px = gp.x0; px < gp.x0 + gp.w; px++) {
+          const isEdge = (px === gp.x0 || px === gp.x0 + gp.w - 1 || py === gp.y0 || py === gp.y0 + gp.h - 1);
+          if (isEdge) {
+            const isDoor = ((px === gp.doorX || px === doorX2) && py === gp.doorY);
+            if (isDoor && world.grid[py][px].type !== T.WOOD_DOOR) world.setTile(px, py, T.WOOD_DOOR, null, this);
+            else if (!isDoor && world.grid[py][px].type !== T.STONE_WALL && world.grid[py][px].type !== T.ASHLAR_WALL) world.setTile(px, py, T.STONE_WALL, null, this);
+          } else if (isPier(px, py)) {
+            if (world.grid[py][px].type !== T.STONE_WALL && world.grid[py][px].type !== T.ASHLAR_WALL) world.setTile(px, py, T.STONE_WALL, null, this);
+          } else if (px === gp.hearthX && py === gp.hearthY) {
+            world.setTile(px, py, T.HEARTH, null, this);
+            world.grid[py][px].fuel = 220;
+            world.grid[py][px].temp = 240;
+            world.grid[py][px].isCivicLamp = true;
+          } else {
+            const ds = deskSectorAt(px, py);
+            if (ds) {
+              world.setTile(px, py, T.GUILD_DESK, null, this);
+              world.grid[py][px].guildSector = ds;
+            } else if (isCarpet(px, py)) {
+              world.setTile(px, py, T.HALL_CARPET, null, this);
+            } else if (world.grid[py][px].type !== T.STONE_FLOOR) {
+              world.setTile(px, py, T.STONE_FLOOR, null, this);
+            }
+          }
+        }
+      }
+      world.recalculateRooms();
+      world.recalculateLightGrid();
+      if (world.markTerrainDirtyRect) world.markTerrainDirtyRect(gp.x0, gp.y0, gp.x0 + gp.w, gp.y0 + gp.h, false, 3);
+      else world.terrainDirty = true;
+      if (!(world.guildhallEstateId > 0 && world.guildhall)) return false;
+      world.guildhallProject = null;
+      this.clearWorkErrand('civic_guildhall');
+      this.action = 'Completed Grand Guildhall!';
+      this._didStationaryWork = true;
+      this.prideTimer = 240;
+      this.addJournal(world, 'Helped raise the Grand Guildhall');
+      this.say('The Grand Guildhall stands open for all trade leaders!', 'eureka', true, 'Completed the Grand Guildhall!');
+      if (Sim.Logger) {
+        Sim.Logger.record('ESTATE_EXPAND', `${this.name} completed the Grand Guildhall (Estate #${world.guildhallEstateId}, ${gp.w}x${gp.h}) at (${gp.x0},${gp.y0})`, {
+          subtype: 'civic_guildhall_completed',
+          builder: this.name,
+          builderId: this.id,
+          guildhallEstateId: world.guildhallEstateId,
+          x0: gp.x0, y0: gp.y0, w: gp.w, h: gp.h,
+          doorPos: [gp.doorX, gp.doorY],
+          pos: [gp.doorX, gp.doorY]
+        }, world);
+      }
+      if (typeof log === 'function') {
+        log(`GRAND GUILDHALL COMPLETED! ${this.name} opened the 4-office Guildhall at (${gp.doorX},${gp.doorY})!`, 'build', { pos: [gp.doorX, gp.doorY], npcId: this.id });
+      }
+      this.moveCooldown = 4;
+      return true;
+    }
+    const doorStand = this.findGaolWorkStandTile(world, gp, gp.doorX, gp.doorY, true) || { x: gp.stoopX, y: gp.stoopY };
+    if (this.moveToward(world, doorStand.x, doorStand.y)) {
+      this.commitWorkErrand(world, 'civic_guildhall', 120, 'civic_guildhall', doorStand.x, doorStand.y);
+      this.action = 'Heading to hang Guildhall door';
       return true;
     }
     return false;
@@ -2460,11 +2788,14 @@ window.Sim = window.Sim || {};
                 bhStairsX = x0 + 1;
                 if (bhStairsX === doorX && bhStairsY === doorY - 1) bhStairsY = y0 + 2;
               }
+              let bhHearthX = x0 + Math.floor(bw / 2);
+              const bhCrateX = x0 + bw - 2;
+              if (bhHearthX === bhCrateX) bhHearthX = Math.max(x0 + 1, bhCrateX - 1);
               best = {
                 x0, y0, w: bw, h: bh,
                 doorX, doorY, stoopX: doorX, stoopY,
-                hearthX: x0 + 1, hearthY: y0 + 1,
-                crateX: x0 + bw - 2, crateY: y0 + 1,
+                hearthX: bhHearthX, hearthY: y0 + 1,
+                crateX: bhCrateX, crateY: y0 + 1,
                 stairsX: bhStairsX, stairsY: bhStairsY,
                 ticksSpent: 0
               };
@@ -2720,7 +3051,7 @@ window.Sim = window.Sim || {};
       if (!world || this.calling !== 'Mason' || this.geniusRole || this.homeProject) return false;
       if (this.isOffMapOrOut(world) || this.isExiled || this.isImprisoned || this.inPillory) return false;
       if (world.hour < 6.0 || world.hour >= 18.0) return false;
-      if (world.mootHallProject || world.tavernProject || world.gaolProject || world.boardingHallProject) return false;
+      if (world.mootHallProject || world.guildhallProject || world.tavernProject || world.gaolProject || world.boardingHallProject) return false;
       if (!world.rooms || world.rooms.length < 3) return false;
       const hasMoot = Boolean(world.mootHall && world.mootHall.exists);
       if (!hasMoot && (world.day || 1) < 6) return false;
@@ -2786,7 +3117,8 @@ window.Sim = window.Sim || {};
         if (d <= 1) {
           world.setTile(slot.x, slot.y, tileDef, null, this);
           this.inventory[matKey] -= matCost;
-          world.terrainDirty = true;
+          if (world.markTerrainDirtyRect) world.markTerrainDirtyRect(slot.x, slot.y, slot.x, slot.y, false, 3);
+          else world.terrainDirty = true;
           this.action = actLabel;
           this._didStationaryWork = true;
           this.moveCooldown = 5;
@@ -2854,7 +3186,8 @@ window.Sim = window.Sim || {};
                 world._roadRev = (world._roadRev || 0) + 1;
               }
               this.inventory.stone--;
-              world.terrainDirty = true;
+              if (world.markTerrainDirtyRect) world.markTerrainDirtyRect(openPave.x, openPave.y, openPave.x, openPave.y, false, 3);
+              else world.terrainDirty = true;
               this.action = 'Paving Town Plaza flagstones';
               this._didStationaryWork = true;
               this.moveCooldown = 4;
@@ -2899,21 +3232,14 @@ window.Sim = window.Sim || {};
         world.countIndustrialWorkshops && world.countIndustrialWorkshops('smokehouse') === 0 &&
         world.isSmokehouseMature && world.isSmokehouseMature()
       );
-      const needsMunicipalOffice = Boolean(
-        world.sectorManagers && (
-          (world.sectorManagers.industry > 0 && (!world.countIndustrialWorkshops || world.countIndustrialWorkshops('works_office') === 0)) ||
-          (world.sectorManagers.food > 0 && (!world.countIndustrialWorkshops || world.countIndustrialWorkshops('tally_house') === 0)) ||
-          (world.sectorManagers.security > 0 && (!world.countIndustrialWorkshops || world.countIndustrialWorkshops('watchhouse') === 0))
-        )
-      );
-      if ((hwQuick < 2 || grQuick < 2) && !hasCraftZoneForSilo && !needsFirstSmokehouse && !needsMunicipalOffice) return false; // O(1) zero-cost early-game fast-exit
+      if ((hwQuick < 2 || grQuick < 2) && !hasCraftZoneForSilo && !needsFirstSmokehouse) return false; // O(1) zero-cost early-game fast-exit
 
       const defs = Sim.CONFIG && Sim.CONFIG.INDUSTRIAL_WORKSHOPS;
       if (!defs) return false;
       const prioritizeSmoke = preferKind === 'smokehouse' || this.calling === 'Provisioner' || needsFirstSmokehouse;
       const order = prioritizeSmoke
-        ? ['smokehouse', 'works_office', 'tally_house', 'watchhouse', 'grain_silo', 'masons_yard', 'storehouse', 'foundry']
-        : ['works_office', 'tally_house', 'watchhouse', 'grain_silo', 'masons_yard', 'smokehouse', 'storehouse', 'foundry'];
+        ? ['smokehouse', 'grain_silo', 'masons_yard', 'storehouse', 'foundry']
+        : ['grain_silo', 'masons_yard', 'smokehouse', 'storehouse', 'foundry'];
       const hasYard = Boolean(world.hasMasonsYard && world.hasMasonsYard());
       let availHw = -1;
       let availGr = -1;

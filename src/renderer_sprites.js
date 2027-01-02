@@ -1187,7 +1187,7 @@ window.Sim = window.Sim || {};
     }
   }
 
-  function bakeAmbientClutterLayer(targetCtx, S, season) {
+  function bakeAmbientClutterLayer(targetCtx, S, season, minX, minY, maxX, maxY) {
     const w = App.world;
     const keys = Sim.AMBIENT_CLUTTER_KEYS;
     if (!targetCtx || !w || !w.ambientClutterGrid || !keys) return;
@@ -1195,12 +1195,16 @@ window.Sim = window.Sim || {};
     const ag = w.ambientClutterGrid;
     const W = w.w;
     const H = w.h;
+    const x0 = (minX !== undefined && minX >= 0) ? (minX | 0) : 0;
+    const y0 = (minY !== undefined && minY >= 0) ? (minY | 0) : 0;
+    const x1 = (maxX !== undefined && maxX < W) ? (maxX | 0) : (W - 1);
+    const y1 = (maxY !== undefined && maxY < H) ? (maxY | 0) : (H - 1);
     const isWin = season === 'Winter';
     const isAut = season === 'Autumn';
-    for (let y = 0; y < H; y++) {
+    for (let y = y0; y <= y1; y++) {
       const off = y * W;
       const py = y * S;
-      for (let x = 0; x < W; x++) {
+      for (let x = x0; x <= x1; x++) {
         const cid = ag[off + x];
         if (cid <= 0 || cid >= keys.length) continue;
         let k = keys[cid];

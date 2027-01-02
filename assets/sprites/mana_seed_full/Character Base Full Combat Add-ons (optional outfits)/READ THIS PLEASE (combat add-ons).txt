@@ -1,0 +1,8 @@
+These files are optional outfit and hat layers for the full suite of combat animations.
+
+These are optional free add-ons, and not considered a core supported part of the asset.
+They are meant to serve as examples of what you can do with the Character Base.
+
+Many aspiring indie developers have downloaded this asset and used these outfits for their player character.
+If you want to stand out among your peers, my recommendation is to use these just for NPCs and commission an artist to draw custom outfits for your player characters.
+

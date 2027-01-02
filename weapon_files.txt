@@ -1,0 +1,768 @@
+﻿.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\char_a_pBOW1_0bas_humn_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\char_a_pBOW1_0bas_humn_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\char_a_pBOW1_0bas_humn_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\char_a_pBOW1_0bas_humn_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\char_a_pBOW1_0bas_humn_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\char_a_pBOW1_0bas_humn_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\char_a_pBOW1_0bas_humn_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\char_a_pBOW1_0bas_humn_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\char_a_pBOW1_0bas_humn_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\char_a_pBOW1_0bas_humn_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\char_a_pBOW1_0bas_humn_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\1out\char_a_pBOW1_1out_boxr_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\1out\char_a_pBOW1_1out_undi_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_bob1_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_bob1_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_bob1_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_bob1_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_bob1_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_bob1_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_bob1_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_bob1_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_bob1_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_bob1_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_bob1_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_bob1_v11.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_bob1_v12.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_bob1_v13.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_dap1_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_dap1_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_dap1_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_dap1_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_dap1_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_dap1_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_dap1_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_dap1_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_dap1_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_dap1_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_dap1_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_dap1_v11.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_dap1_v12.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\4har\char_a_pBOW1_4har_dap1_v13.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\6tla\char_a_pBOW1_6tla_bo01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\6tla\char_a_pBOW1_6tla_bo01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\6tla\char_a_pBOW1_6tla_bo01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\6tla\char_a_pBOW1_6tla_bo01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\6tla\char_a_pBOW1_6tla_bo01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\6tla\char_a_pBOW1_6tla_bo02_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\6tla\char_a_pBOW1_6tla_bo02_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\6tla\char_a_pBOW1_6tla_bo02_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\6tla\char_a_pBOW1_6tla_bo02_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\6tla\char_a_pBOW1_6tla_bo02_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\6tla\char_a_pBOW1_6tla_bo03_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\6tla\char_a_pBOW1_6tla_bo03_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\6tla\char_a_pBOW1_6tla_bo03_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\6tla\char_a_pBOW1_6tla_bo03_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\6tla\char_a_pBOW1_6tla_bo03_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\7tlb\char_a_pBOW1_7tlb_qv01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\7tlb\char_a_pBOW1_7tlb_qv01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\7tlb\char_a_pBOW1_7tlb_qv01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\7tlb\char_a_pBOW1_7tlb_qv01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\7tlb\char_a_pBOW1_7tlb_qv01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\7tlb\char_a_pBOW1_7tlb_qv01_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\7tlb\char_a_pBOW1_7tlb_qv01_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW1\7tlb\char_a_pBOW1_7tlb_qv01_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\char_a_pBOW2_0bas_humn_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\char_a_pBOW2_0bas_humn_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\char_a_pBOW2_0bas_humn_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\char_a_pBOW2_0bas_humn_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\char_a_pBOW2_0bas_humn_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\char_a_pBOW2_0bas_humn_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\char_a_pBOW2_0bas_humn_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\char_a_pBOW2_0bas_humn_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\char_a_pBOW2_0bas_humn_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\char_a_pBOW2_0bas_humn_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\char_a_pBOW2_0bas_humn_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\1out\char_a_pBOW2_1out_boxr_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\1out\char_a_pBOW2_1out_undi_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_bob1_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_bob1_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_bob1_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_bob1_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_bob1_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_bob1_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_bob1_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_bob1_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_bob1_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_bob1_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_bob1_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_bob1_v11.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_bob1_v12.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_bob1_v13.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_dap1_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_dap1_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_dap1_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_dap1_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_dap1_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_dap1_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_dap1_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_dap1_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_dap1_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_dap1_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_dap1_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_dap1_v11.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_dap1_v12.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\4har\char_a_pBOW2_4har_dap1_v13.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\6tla\char_a_pBOW2_6tla_bo01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\6tla\char_a_pBOW2_6tla_bo01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\6tla\char_a_pBOW2_6tla_bo01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\6tla\char_a_pBOW2_6tla_bo01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\6tla\char_a_pBOW2_6tla_bo01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\6tla\char_a_pBOW2_6tla_bo02_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\6tla\char_a_pBOW2_6tla_bo02_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\6tla\char_a_pBOW2_6tla_bo02_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\6tla\char_a_pBOW2_6tla_bo02_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\6tla\char_a_pBOW2_6tla_bo02_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\6tla\char_a_pBOW2_6tla_bo03_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\6tla\char_a_pBOW2_6tla_bo03_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\6tla\char_a_pBOW2_6tla_bo03_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\6tla\char_a_pBOW2_6tla_bo03_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\6tla\char_a_pBOW2_6tla_bo03_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\7tlb\char_a_pBOW2_7tlb_qv01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\7tlb\char_a_pBOW2_7tlb_qv01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\7tlb\char_a_pBOW2_7tlb_qv01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\7tlb\char_a_pBOW2_7tlb_qv01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\7tlb\char_a_pBOW2_7tlb_qv01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\7tlb\char_a_pBOW2_7tlb_qv01_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\7tlb\char_a_pBOW2_7tlb_qv01_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW2\7tlb\char_a_pBOW2_7tlb_qv01_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\char_a_pBOW3_0bas_humn_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\char_a_pBOW3_0bas_humn_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\char_a_pBOW3_0bas_humn_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\char_a_pBOW3_0bas_humn_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\char_a_pBOW3_0bas_humn_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\char_a_pBOW3_0bas_humn_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\char_a_pBOW3_0bas_humn_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\char_a_pBOW3_0bas_humn_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\char_a_pBOW3_0bas_humn_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\char_a_pBOW3_0bas_humn_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\char_a_pBOW3_0bas_humn_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\1out\char_a_pBOW3_1out_boxr_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\1out\char_a_pBOW3_1out_undi_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_bob1_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_bob1_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_bob1_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_bob1_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_bob1_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_bob1_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_bob1_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_bob1_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_bob1_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_bob1_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_bob1_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_bob1_v11.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_bob1_v12.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_bob1_v13.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_dap1_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_dap1_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_dap1_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_dap1_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_dap1_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_dap1_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_dap1_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_dap1_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_dap1_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_dap1_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_dap1_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_dap1_v11.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_dap1_v12.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\4har\char_a_pBOW3_4har_dap1_v13.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\6tla\char_a_pBOW3_6tla_bo01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\6tla\char_a_pBOW3_6tla_bo01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\6tla\char_a_pBOW3_6tla_bo01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\6tla\char_a_pBOW3_6tla_bo01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\6tla\char_a_pBOW3_6tla_bo01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\6tla\char_a_pBOW3_6tla_bo02_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\6tla\char_a_pBOW3_6tla_bo02_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\6tla\char_a_pBOW3_6tla_bo02_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\6tla\char_a_pBOW3_6tla_bo02_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\6tla\char_a_pBOW3_6tla_bo02_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\6tla\char_a_pBOW3_6tla_bo03_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\6tla\char_a_pBOW3_6tla_bo03_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\6tla\char_a_pBOW3_6tla_bo03_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\6tla\char_a_pBOW3_6tla_bo03_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\6tla\char_a_pBOW3_6tla_bo03_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\7tlb\char_a_pBOW3_7tlb_qv01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\7tlb\char_a_pBOW3_7tlb_qv01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\7tlb\char_a_pBOW3_7tlb_qv01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\7tlb\char_a_pBOW3_7tlb_qv01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\7tlb\char_a_pBOW3_7tlb_qv01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\7tlb\char_a_pBOW3_7tlb_qv01_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\7tlb\char_a_pBOW3_7tlb_qv01_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.08b - Bow Combat 3.2\char_a_pBOW3\7tlb\char_a_pBOW3_7tlb_qv01_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\char_a_pPOL1_0bas_humn_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\char_a_pPOL1_0bas_humn_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\char_a_pPOL1_0bas_humn_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\char_a_pPOL1_0bas_humn_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\char_a_pPOL1_0bas_humn_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\char_a_pPOL1_0bas_humn_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\char_a_pPOL1_0bas_humn_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\char_a_pPOL1_0bas_humn_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\char_a_pPOL1_0bas_humn_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\char_a_pPOL1_0bas_humn_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\char_a_pPOL1_0bas_humn_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\1out\char_a_pPOL1_1out_boxr_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\1out\char_a_pPOL1_1out_undi_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_bob1_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_bob1_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_bob1_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_bob1_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_bob1_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_bob1_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_bob1_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_bob1_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_bob1_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_bob1_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_bob1_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_bob1_v11.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_bob1_v12.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_bob1_v13.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_dap1_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_dap1_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_dap1_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_dap1_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_dap1_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_dap1_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_dap1_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_dap1_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_dap1_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_dap1_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_dap1_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_dap1_v11.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_dap1_v12.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\4har\char_a_pPOL1_4har_dap1_v13.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\6tla\char_a_pPOL1_6tla_hb01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\6tla\char_a_pPOL1_6tla_hb01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\6tla\char_a_pPOL1_6tla_hb01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\6tla\char_a_pPOL1_6tla_hb01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\6tla\char_a_pPOL1_6tla_hb01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\6tla\char_a_pPOL1_6tla_sp01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\6tla\char_a_pPOL1_6tla_sp01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\6tla\char_a_pPOL1_6tla_sp01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\6tla\char_a_pPOL1_6tla_sp01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\6tla\char_a_pPOL1_6tla_sp01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\6tla\char_a_pPOL1_6tla_sp02_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\6tla\char_a_pPOL1_6tla_sp02_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\6tla\char_a_pPOL1_6tla_sp02_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\6tla\char_a_pPOL1_6tla_sp02_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL1\6tla\char_a_pPOL1_6tla_sp02_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\char_a_pPOL2_0bas_humn_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\char_a_pPOL2_0bas_humn_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\char_a_pPOL2_0bas_humn_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\char_a_pPOL2_0bas_humn_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\char_a_pPOL2_0bas_humn_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\char_a_pPOL2_0bas_humn_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\char_a_pPOL2_0bas_humn_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\char_a_pPOL2_0bas_humn_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\char_a_pPOL2_0bas_humn_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\char_a_pPOL2_0bas_humn_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\char_a_pPOL2_0bas_humn_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\1out\char_a_pPOL2_1out_boxr_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\1out\char_a_pPOL2_1out_undi_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_bob1_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_bob1_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_bob1_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_bob1_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_bob1_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_bob1_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_bob1_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_bob1_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_bob1_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_bob1_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_bob1_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_bob1_v11.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_bob1_v12.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_bob1_v13.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_dap1_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_dap1_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_dap1_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_dap1_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_dap1_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_dap1_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_dap1_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_dap1_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_dap1_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_dap1_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_dap1_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_dap1_v11.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_dap1_v12.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\4har\char_a_pPOL2_4har_dap1_v13.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\6tla\char_a_pPOL2_6tla_hb01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\6tla\char_a_pPOL2_6tla_hb01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\6tla\char_a_pPOL2_6tla_hb01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\6tla\char_a_pPOL2_6tla_hb01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\6tla\char_a_pPOL2_6tla_hb01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\6tla\char_a_pPOL2_6tla_sp01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\6tla\char_a_pPOL2_6tla_sp01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\6tla\char_a_pPOL2_6tla_sp01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\6tla\char_a_pPOL2_6tla_sp01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\6tla\char_a_pPOL2_6tla_sp01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\6tla\char_a_pPOL2_6tla_sp02_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\6tla\char_a_pPOL2_6tla_sp02_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\6tla\char_a_pPOL2_6tla_sp02_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\6tla\char_a_pPOL2_6tla_sp02_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL2\6tla\char_a_pPOL2_6tla_sp02_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\char_a_pPOL3_0bas_humn_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\char_a_pPOL3_0bas_humn_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\char_a_pPOL3_0bas_humn_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\char_a_pPOL3_0bas_humn_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\char_a_pPOL3_0bas_humn_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\char_a_pPOL3_0bas_humn_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\char_a_pPOL3_0bas_humn_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\char_a_pPOL3_0bas_humn_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\char_a_pPOL3_0bas_humn_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\char_a_pPOL3_0bas_humn_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\char_a_pPOL3_0bas_humn_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\1out\char_a_pPOL3_1out_boxr_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\1out\char_a_pPOL3_1out_undi_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_bob1_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_bob1_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_bob1_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_bob1_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_bob1_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_bob1_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_bob1_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_bob1_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_bob1_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_bob1_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_bob1_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_bob1_v11.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_bob1_v12.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_bob1_v13.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_dap1_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_dap1_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_dap1_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_dap1_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_dap1_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_dap1_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_dap1_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_dap1_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_dap1_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_dap1_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_dap1_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_dap1_v11.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_dap1_v12.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\4har\char_a_pPOL3_4har_dap1_v13.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\6tla\char_a_pPOL3_6tla_hb01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\6tla\char_a_pPOL3_6tla_hb01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\6tla\char_a_pPOL3_6tla_hb01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\6tla\char_a_pPOL3_6tla_hb01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\6tla\char_a_pPOL3_6tla_hb01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\6tla\char_a_pPOL3_6tla_sp01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\6tla\char_a_pPOL3_6tla_sp01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\6tla\char_a_pPOL3_6tla_sp01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\6tla\char_a_pPOL3_6tla_sp01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\6tla\char_a_pPOL3_6tla_sp01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\6tla\char_a_pPOL3_6tla_sp02_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\6tla\char_a_pPOL3_6tla_sp02_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\6tla\char_a_pPOL3_6tla_sp02_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\6tla\char_a_pPOL3_6tla_sp02_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\20.10a - Spear Combat 3.3\char_a_pPOL3\6tla\char_a_pPOL3_6tla_sp02_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\char_a_pONE1_0bas_humn_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\char_a_pONE1_0bas_humn_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\char_a_pONE1_0bas_humn_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\char_a_pONE1_0bas_humn_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\char_a_pONE1_0bas_humn_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\char_a_pONE1_0bas_humn_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\char_a_pONE1_0bas_humn_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\char_a_pONE1_0bas_humn_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\char_a_pONE1_0bas_humn_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\char_a_pONE1_0bas_humn_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\char_a_pONE1_0bas_humn_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\1out\char_a_pONE1_1out_boxr_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\1out\char_a_pONE1_1out_undi_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_bob1_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_bob1_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_bob1_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_bob1_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_bob1_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_bob1_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_bob1_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_bob1_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_bob1_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_bob1_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_bob1_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_bob1_v11.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_bob1_v12.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_bob1_v13.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_dap1_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_dap1_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_dap1_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_dap1_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_dap1_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_dap1_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_dap1_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_dap1_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_dap1_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_dap1_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_dap1_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_dap1_v11.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_dap1_v12.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\4har\char_a_pONE1_4har_dap1_v13.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\6tla\char_a_pONE1_6tla_ax01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\6tla\char_a_pONE1_6tla_ax01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\6tla\char_a_pONE1_6tla_ax01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\6tla\char_a_pONE1_6tla_ax01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\6tla\char_a_pONE1_6tla_ax01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\6tla\char_a_pONE1_6tla_mc01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\6tla\char_a_pONE1_6tla_mc01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\6tla\char_a_pONE1_6tla_mc01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\6tla\char_a_pONE1_6tla_mc01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\6tla\char_a_pONE1_6tla_mc01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\6tla\char_a_pONE1_6tla_sw01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\6tla\char_a_pONE1_6tla_sw01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\6tla\char_a_pONE1_6tla_sw01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\6tla\char_a_pONE1_6tla_sw01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\6tla\char_a_pONE1_6tla_sw01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\7tlb\char_a_pONE1_7tlb_sh01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\7tlb\char_a_pONE1_7tlb_sh01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\7tlb\char_a_pONE1_7tlb_sh01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\7tlb\char_a_pONE1_7tlb_sh01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\7tlb\char_a_pONE1_7tlb_sh01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\7tlb\char_a_pONE1_7tlb_sh02_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\7tlb\char_a_pONE1_7tlb_sh02_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\7tlb\char_a_pONE1_7tlb_sh02_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\7tlb\char_a_pONE1_7tlb_sh02_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\7tlb\char_a_pONE1_7tlb_sh02_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\7tlb\char_a_pONE1_7tlb_sh03_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\7tlb\char_a_pONE1_7tlb_sh03_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\7tlb\char_a_pONE1_7tlb_sh03_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\7tlb\char_a_pONE1_7tlb_sh03_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE1\7tlb\char_a_pONE1_7tlb_sh03_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\char_a_pONE2_0bas_humn_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\char_a_pONE2_0bas_humn_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\char_a_pONE2_0bas_humn_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\char_a_pONE2_0bas_humn_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\char_a_pONE2_0bas_humn_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\char_a_pONE2_0bas_humn_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\char_a_pONE2_0bas_humn_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\char_a_pONE2_0bas_humn_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\char_a_pONE2_0bas_humn_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\char_a_pONE2_0bas_humn_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\char_a_pONE2_0bas_humn_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\1out\char_a_pONE2_1out_boxr_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\1out\char_a_pONE2_1out_undi_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_bob1_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_bob1_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_bob1_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_bob1_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_bob1_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_bob1_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_bob1_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_bob1_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_bob1_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_bob1_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_bob1_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_bob1_v11.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_bob1_v12.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_bob1_v13.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_dap1_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_dap1_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_dap1_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_dap1_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_dap1_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_dap1_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_dap1_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_dap1_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_dap1_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_dap1_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_dap1_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_dap1_v11.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_dap1_v12.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\4har\char_a_pONE2_4har_dap1_v13.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\6tla\char_a_pONE2_6tla_ax01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\6tla\char_a_pONE2_6tla_ax01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\6tla\char_a_pONE2_6tla_ax01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\6tla\char_a_pONE2_6tla_ax01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\6tla\char_a_pONE2_6tla_ax01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\6tla\char_a_pONE2_6tla_mc01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\6tla\char_a_pONE2_6tla_mc01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\6tla\char_a_pONE2_6tla_mc01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\6tla\char_a_pONE2_6tla_mc01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\6tla\char_a_pONE2_6tla_mc01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\6tla\char_a_pONE2_6tla_sw01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\6tla\char_a_pONE2_6tla_sw01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\6tla\char_a_pONE2_6tla_sw01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\6tla\char_a_pONE2_6tla_sw01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\6tla\char_a_pONE2_6tla_sw01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\7tlb\char_a_pONE2_7tlb_sh01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\7tlb\char_a_pONE2_7tlb_sh01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\7tlb\char_a_pONE2_7tlb_sh01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\7tlb\char_a_pONE2_7tlb_sh01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\7tlb\char_a_pONE2_7tlb_sh01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\7tlb\char_a_pONE2_7tlb_sh02_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\7tlb\char_a_pONE2_7tlb_sh02_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\7tlb\char_a_pONE2_7tlb_sh02_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\7tlb\char_a_pONE2_7tlb_sh02_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\7tlb\char_a_pONE2_7tlb_sh02_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\7tlb\char_a_pONE2_7tlb_sh03_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\7tlb\char_a_pONE2_7tlb_sh03_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\7tlb\char_a_pONE2_7tlb_sh03_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\7tlb\char_a_pONE2_7tlb_sh03_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE2\7tlb\char_a_pONE2_7tlb_sh03_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\char_a_pONE3_0bas_humn_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\char_a_pONE3_0bas_humn_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\char_a_pONE3_0bas_humn_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\char_a_pONE3_0bas_humn_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\char_a_pONE3_0bas_humn_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\char_a_pONE3_0bas_humn_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\char_a_pONE3_0bas_humn_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\char_a_pONE3_0bas_humn_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\char_a_pONE3_0bas_humn_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\char_a_pONE3_0bas_humn_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\char_a_pONE3_0bas_humn_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\1out\char_a_pONE3_1out_boxr_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\1out\char_a_pONE3_1out_undi_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_bob1_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_bob1_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_bob1_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_bob1_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_bob1_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_bob1_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_bob1_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_bob1_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_bob1_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_bob1_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_bob1_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_bob1_v11.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_bob1_v12.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_bob1_v13.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_dap1_v00.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_dap1_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_dap1_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_dap1_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_dap1_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_dap1_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_dap1_v06.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_dap1_v07.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_dap1_v08.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_dap1_v09.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_dap1_v10.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_dap1_v11.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_dap1_v12.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\4har\char_a_pONE3_4har_dap1_v13.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\6tla\char_a_pONE3_6tla_ax01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\6tla\char_a_pONE3_6tla_ax01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\6tla\char_a_pONE3_6tla_ax01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\6tla\char_a_pONE3_6tla_ax01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\6tla\char_a_pONE3_6tla_ax01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\6tla\char_a_pONE3_6tla_mc01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\6tla\char_a_pONE3_6tla_mc01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\6tla\char_a_pONE3_6tla_mc01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\6tla\char_a_pONE3_6tla_mc01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\6tla\char_a_pONE3_6tla_mc01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\6tla\char_a_pONE3_6tla_sw01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\6tla\char_a_pONE3_6tla_sw01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\6tla\char_a_pONE3_6tla_sw01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\6tla\char_a_pONE3_6tla_sw01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\6tla\char_a_pONE3_6tla_sw01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\7tlb\char_a_pONE3_7tlb_sh01_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\7tlb\char_a_pONE3_7tlb_sh01_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\7tlb\char_a_pONE3_7tlb_sh01_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\7tlb\char_a_pONE3_7tlb_sh01_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\7tlb\char_a_pONE3_7tlb_sh01_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\7tlb\char_a_pONE3_7tlb_sh02_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\7tlb\char_a_pONE3_7tlb_sh02_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\7tlb\char_a_pONE3_7tlb_sh02_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\7tlb\char_a_pONE3_7tlb_sh02_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\7tlb\char_a_pONE3_7tlb_sh02_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\7tlb\char_a_pONE3_7tlb_sh03_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\7tlb\char_a_pONE3_7tlb_sh03_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\7tlb\char_a_pONE3_7tlb_sh03_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\7tlb\char_a_pONE3_7tlb_sh03_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\21.07b - Sword & Shield Combat 2.3a\char_a_pONE3\7tlb\char_a_pONE3_7tlb_sh03_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\extras\twin-blade sword\char_a_pONE1\6tla\char_a_pONE1_6tla_sw02_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\extras\twin-blade sword\char_a_pONE1\6tla\char_a_pONE1_6tla_sw02_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\extras\twin-blade sword\char_a_pONE1\6tla\char_a_pONE1_6tla_sw02_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\extras\twin-blade sword\char_a_pONE1\6tla\char_a_pONE1_6tla_sw02_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\extras\twin-blade sword\char_a_pONE1\6tla\char_a_pONE1_6tla_sw02_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\extras\twin-blade sword\char_a_pONE2\6tla\char_a_pONE2_6tla_sw02_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\extras\twin-blade sword\char_a_pONE2\6tla\char_a_pONE2_6tla_sw02_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\extras\twin-blade sword\char_a_pONE2\6tla\char_a_pONE2_6tla_sw02_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\extras\twin-blade sword\char_a_pONE2\6tla\char_a_pONE2_6tla_sw02_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\extras\twin-blade sword\char_a_pONE2\6tla\char_a_pONE2_6tla_sw02_v05.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\extras\twin-blade sword\char_a_pONE3\6tla\char_a_pONE3_6tla_sw02_v01.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\extras\twin-blade sword\char_a_pONE3\6tla\char_a_pONE3_6tla_sw02_v02.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\extras\twin-blade sword\char_a_pONE3\6tla\char_a_pONE3_6tla_sw02_v03.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\extras\twin-blade sword\char_a_pONE3\6tla\char_a_pONE3_6tla_sw02_v04.png
+.\assets\sprites\mana_seed_full\Character Base Core Files (body only, all animations)\extras\twin-blade sword\char_a_pONE3\6tla\char_a_pONE3_6tla_sw02_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW1\1out\char_a_pBOW1_1out_pfpn_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW1\1out\char_a_pBOW1_1out_pfpn_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW1\1out\char_a_pBOW1_1out_pfpn_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW1\1out\char_a_pBOW1_1out_pfpn_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW1\1out\char_a_pBOW1_1out_pfpn_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW1\5hat\char_a_pBOW1_5hat_pfht_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW1\5hat\char_a_pBOW1_5hat_pfht_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW1\5hat\char_a_pBOW1_5hat_pfht_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW1\5hat\char_a_pBOW1_5hat_pfht_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW1\5hat\char_a_pBOW1_5hat_pfht_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW2\1out\char_a_pBOW2_1out_pfpn_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW2\1out\char_a_pBOW2_1out_pfpn_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW2\1out\char_a_pBOW2_1out_pfpn_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW2\1out\char_a_pBOW2_1out_pfpn_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW2\1out\char_a_pBOW2_1out_pfpn_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW2\5hat\char_a_pBOW2_5hat_pfht_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW2\5hat\char_a_pBOW2_5hat_pfht_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW2\5hat\char_a_pBOW2_5hat_pfht_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW2\5hat\char_a_pBOW2_5hat_pfht_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW2\5hat\char_a_pBOW2_5hat_pfht_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW3\1out\char_a_pBOW3_1out_pfpn_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW3\1out\char_a_pBOW3_1out_pfpn_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW3\1out\char_a_pBOW3_1out_pfpn_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW3\1out\char_a_pBOW3_1out_pfpn_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW3\1out\char_a_pBOW3_1out_pfpn_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW3\5hat\char_a_pBOW3_5hat_pfht_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW3\5hat\char_a_pBOW3_5hat_pfht_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW3\5hat\char_a_pBOW3_5hat_pfht_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW3\5hat\char_a_pBOW3_5hat_pfht_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pBOW3\5hat\char_a_pBOW3_5hat_pfht_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE1\1out\char_a_pONE1_1out_pfpn_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE1\1out\char_a_pONE1_1out_pfpn_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE1\1out\char_a_pONE1_1out_pfpn_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE1\1out\char_a_pONE1_1out_pfpn_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE1\1out\char_a_pONE1_1out_pfpn_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE1\5hat\char_a_pONE1_5hat_pfht_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE1\5hat\char_a_pONE1_5hat_pfht_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE1\5hat\char_a_pONE1_5hat_pfht_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE1\5hat\char_a_pONE1_5hat_pfht_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE1\5hat\char_a_pONE1_5hat_pfht_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE2\1out\char_a_pONE2_1out_pfpn_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE2\1out\char_a_pONE2_1out_pfpn_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE2\1out\char_a_pONE2_1out_pfpn_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE2\1out\char_a_pONE2_1out_pfpn_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE2\1out\char_a_pONE2_1out_pfpn_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE2\5hat\char_a_pONE2_5hat_pfht_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE2\5hat\char_a_pONE2_5hat_pfht_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE2\5hat\char_a_pONE2_5hat_pfht_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE2\5hat\char_a_pONE2_5hat_pfht_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE2\5hat\char_a_pONE2_5hat_pfht_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE3\1out\char_a_pONE3_1out_pfpn_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE3\1out\char_a_pONE3_1out_pfpn_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE3\1out\char_a_pONE3_1out_pfpn_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE3\1out\char_a_pONE3_1out_pfpn_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE3\1out\char_a_pONE3_1out_pfpn_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE3\5hat\char_a_pONE3_5hat_pfht_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE3\5hat\char_a_pONE3_5hat_pfht_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE3\5hat\char_a_pONE3_5hat_pfht_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE3\5hat\char_a_pONE3_5hat_pfht_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pONE3\5hat\char_a_pONE3_5hat_pfht_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL1\1out\char_a_pPOL1_1out_pfpn_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL1\1out\char_a_pPOL1_1out_pfpn_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL1\1out\char_a_pPOL1_1out_pfpn_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL1\1out\char_a_pPOL1_1out_pfpn_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL1\1out\char_a_pPOL1_1out_pfpn_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL1\5hat\char_a_pPOL1_5hat_pfht_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL1\5hat\char_a_pPOL1_5hat_pfht_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL1\5hat\char_a_pPOL1_5hat_pfht_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL1\5hat\char_a_pPOL1_5hat_pfht_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL1\5hat\char_a_pPOL1_5hat_pfht_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL2\1out\char_a_pPOL2_1out_pfpn_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL2\1out\char_a_pPOL2_1out_pfpn_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL2\1out\char_a_pPOL2_1out_pfpn_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL2\1out\char_a_pPOL2_1out_pfpn_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL2\1out\char_a_pPOL2_1out_pfpn_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL2\5hat\char_a_pPOL2_5hat_pfht_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL2\5hat\char_a_pPOL2_5hat_pfht_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL2\5hat\char_a_pPOL2_5hat_pfht_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL2\5hat\char_a_pPOL2_5hat_pfht_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL2\5hat\char_a_pPOL2_5hat_pfht_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL3\1out\char_a_pPOL3_1out_pfpn_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL3\1out\char_a_pPOL3_1out_pfpn_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL3\1out\char_a_pPOL3_1out_pfpn_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL3\1out\char_a_pPOL3_1out_pfpn_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL3\1out\char_a_pPOL3_1out_pfpn_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL3\5hat\char_a_pPOL3_5hat_pfht_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL3\5hat\char_a_pPOL3_5hat_pfht_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL3\5hat\char_a_pPOL3_5hat_pfht_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL3\5hat\char_a_pPOL3_5hat_pfht_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\20.01c - Peasant Farmer Pants & Hat 2.2 (optional, combat animations)\char_a_pPOL3\5hat\char_a_pPOL3_5hat_pfht_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW1\1out\char_a_pBOW1_1out_fstr_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW1\1out\char_a_pBOW1_1out_fstr_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW1\1out\char_a_pBOW1_1out_fstr_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW1\1out\char_a_pBOW1_1out_fstr_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW1\1out\char_a_pBOW1_1out_fstr_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW1\5hat\char_a_pBOW1_5hat_pnty_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW1\5hat\char_a_pBOW1_5hat_pnty_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW1\5hat\char_a_pBOW1_5hat_pnty_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW1\5hat\char_a_pBOW1_5hat_pnty_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW1\5hat\char_a_pBOW1_5hat_pnty_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW2\1out\char_a_pBOW2_1out_fstr_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW2\1out\char_a_pBOW2_1out_fstr_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW2\1out\char_a_pBOW2_1out_fstr_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW2\1out\char_a_pBOW2_1out_fstr_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW2\1out\char_a_pBOW2_1out_fstr_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW2\5hat\char_a_pBOW2_5hat_pnty_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW2\5hat\char_a_pBOW2_5hat_pnty_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW2\5hat\char_a_pBOW2_5hat_pnty_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW2\5hat\char_a_pBOW2_5hat_pnty_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW2\5hat\char_a_pBOW2_5hat_pnty_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW3\1out\char_a_pBOW3_1out_fstr_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW3\1out\char_a_pBOW3_1out_fstr_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW3\1out\char_a_pBOW3_1out_fstr_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW3\1out\char_a_pBOW3_1out_fstr_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW3\1out\char_a_pBOW3_1out_fstr_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW3\5hat\char_a_pBOW3_5hat_pnty_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW3\5hat\char_a_pBOW3_5hat_pnty_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW3\5hat\char_a_pBOW3_5hat_pnty_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW3\5hat\char_a_pBOW3_5hat_pnty_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pBOW3\5hat\char_a_pBOW3_5hat_pnty_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE1\1out\char_a_pONE1_1out_fstr_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE1\1out\char_a_pONE1_1out_fstr_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE1\1out\char_a_pONE1_1out_fstr_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE1\1out\char_a_pONE1_1out_fstr_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE1\1out\char_a_pONE1_1out_fstr_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE1\5hat\char_a_pONE1_5hat_pnty_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE1\5hat\char_a_pONE1_5hat_pnty_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE1\5hat\char_a_pONE1_5hat_pnty_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE1\5hat\char_a_pONE1_5hat_pnty_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE1\5hat\char_a_pONE1_5hat_pnty_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE2\1out\char_a_pONE2_1out_fstr_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE2\1out\char_a_pONE2_1out_fstr_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE2\1out\char_a_pONE2_1out_fstr_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE2\1out\char_a_pONE2_1out_fstr_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE2\1out\char_a_pONE2_1out_fstr_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE2\5hat\char_a_pONE2_5hat_pnty_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE2\5hat\char_a_pONE2_5hat_pnty_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE2\5hat\char_a_pONE2_5hat_pnty_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE2\5hat\char_a_pONE2_5hat_pnty_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE2\5hat\char_a_pONE2_5hat_pnty_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE3\1out\char_a_pONE3_1out_fstr_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE3\1out\char_a_pONE3_1out_fstr_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE3\1out\char_a_pONE3_1out_fstr_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE3\1out\char_a_pONE3_1out_fstr_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE3\1out\char_a_pONE3_1out_fstr_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE3\5hat\char_a_pONE3_5hat_pnty_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE3\5hat\char_a_pONE3_5hat_pnty_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE3\5hat\char_a_pONE3_5hat_pnty_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE3\5hat\char_a_pONE3_5hat_pnty_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pONE3\5hat\char_a_pONE3_5hat_pnty_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL1\1out\char_a_pPOL1_1out_fstr_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL1\1out\char_a_pPOL1_1out_fstr_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL1\1out\char_a_pPOL1_1out_fstr_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL1\1out\char_a_pPOL1_1out_fstr_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL1\1out\char_a_pPOL1_1out_fstr_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL1\5hat\char_a_pPOL1_5hat_pnty_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL1\5hat\char_a_pPOL1_5hat_pnty_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL1\5hat\char_a_pPOL1_5hat_pnty_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL1\5hat\char_a_pPOL1_5hat_pnty_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL1\5hat\char_a_pPOL1_5hat_pnty_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL2\1out\char_a_pPOL2_1out_fstr_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL2\1out\char_a_pPOL2_1out_fstr_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL2\1out\char_a_pPOL2_1out_fstr_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL2\1out\char_a_pPOL2_1out_fstr_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL2\1out\char_a_pPOL2_1out_fstr_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL2\5hat\char_a_pPOL2_5hat_pnty_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL2\5hat\char_a_pPOL2_5hat_pnty_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL2\5hat\char_a_pPOL2_5hat_pnty_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL2\5hat\char_a_pPOL2_5hat_pnty_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL2\5hat\char_a_pPOL2_5hat_pnty_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL3\1out\char_a_pPOL3_1out_fstr_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL3\1out\char_a_pPOL3_1out_fstr_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL3\1out\char_a_pPOL3_1out_fstr_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL3\1out\char_a_pPOL3_1out_fstr_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL3\1out\char_a_pPOL3_1out_fstr_v05.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL3\5hat\char_a_pPOL3_5hat_pnty_v01.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL3\5hat\char_a_pPOL3_5hat_pnty_v02.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL3\5hat\char_a_pPOL3_5hat_pnty_v03.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL3\5hat\char_a_pPOL3_5hat_pnty_v04.png
+.\assets\sprites\mana_seed_full\Character Base Full Combat Add-ons (optional outfits)\21.10a - Forester Pointed Hat & Tunic 2.2 (optional, combat animations)\char_a_pPOL3\5hat\char_a_pPOL3_5hat_pnty_v05.png

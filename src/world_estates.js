@@ -125,6 +125,7 @@ window.Sim = window.Sim || {};
         let touchesWater = false;
         let compHasTavernFurn = false;
         let compHasMootFurn = false;
+        let compHasGuildDesk = false;
         let sumX = 0;
         let sumY = 0;
         let pMinX = x;
@@ -147,6 +148,8 @@ window.Sim = window.Sim || {};
           if (curType === T.WATER) touchesWater = true;
           else if (curType === T.BREWING_VAT || curType === T.BAR_COUNTER || curType === T.TAVERN_TABLE) {
             compHasTavernFurn = true;
+          } else if (curType === T.GUILD_DESK) {
+            compHasGuildDesk = true;
           } else if (curType === T.COUNCIL_DAIS || curType === T.BALLOT_URN || curType === T.MOOT_BENCH || curType === T.HALL_CARPET) {
             compHasMootFurn = true;
           }
@@ -174,8 +177,8 @@ window.Sim = window.Sim || {};
           }
         }
 
-        // Valid roofed room: 2 to 25 interior tiles (up to 80 for 12x8 Grand Mead Hall, up to 54 for 11x7 Grand Moot Hall)
-        const maxRoomTiles = compHasMootFurn ? 54 : (compHasTavernFurn ? 80 : 25);
+        // Valid roofed room: 2 to 25 interior tiles (up to 80 for 12x8 Grand Mead Hall / 11x9 Grand Guildhall, up to 54 for 11x7 Grand Moot Hall)
+        const maxRoomTiles = compHasGuildDesk ? 80 : (compHasMootFurn ? 54 : (compHasTavernFurn ? 80 : 25));
         let overlapsActiveProject = false;
         if (!touchesWater && doorCount === 0 && cTail >= 2 && cTail <= maxRoomTiles && this._npcsRef) {
           const liveNpcs = this._npcsRef;
@@ -251,6 +254,7 @@ window.Sim = window.Sim || {};
           let hasBallotUrn = false;
           let hasMootBench = false;
           let hasHallCarpet = false;
+          let hasGuildDesk = false;
           let isSmithy = false;
           let hasAlchStation = false;
           let hasWorkshopStation = false;
@@ -293,6 +297,7 @@ window.Sim = window.Sim || {};
             else if (rt.type === T.BALLOT_URN) hasBallotUrn = true;
             else if (rt.type === T.MOOT_BENCH) hasMootBench = true;
             else if (rt.type === T.HALL_CARPET) hasHallCarpet = true;
+            else if (rt.type === T.GUILD_DESK) hasGuildDesk = true;
             else if (rt.type === T.FORGE_LEDGER || rt.type === T.ANVIL || rt.type === T.ARMORY_RACK || rt.type === T.BLOOMERY) {
               isSmithy = true;
               hasWorkshopStation = true;
@@ -415,9 +420,10 @@ window.Sim = window.Sim || {};
           this.rooms.push({
             id: rId,
             estateId: rId,
-            role: (hasCellDoor || hasGaolBars) ? 'gaol' : ((hasCouncilDais || hasBallotUrn || hasMootBench || hasHallCarpet) ? 'moot_hall' : ((hasBrewingVat || hasTavernTable || hasBarCounter) ? 'tavern' : 'hearth')),
+            role: (hasCellDoor || hasGaolBars) ? 'gaol' : (hasGuildDesk ? 'guildhall' : ((hasCouncilDais || hasBallotUrn || hasMootBench || hasHallCarpet) ? 'moot_hall' : ((hasBrewingVat || hasTavernTable || hasBarCounter) ? 'tavern' : 'hearth'))),
             isGaolRoom: Boolean(hasCellDoor || hasGaolBars),
-            isMootHallRoom: Boolean(hasCouncilDais || hasBallotUrn || hasMootBench || hasHallCarpet),
+            isGuildhallRoom: Boolean(hasGuildDesk),
+            isMootHallRoom: Boolean(!hasGuildDesk && (hasCouncilDais || hasBallotUrn || hasMootBench || hasHallCarpet)),
             isTavernRoom: Boolean(hasBrewingVat || hasTavernTable || hasBarCounter),
             isBoardingHallRoom: Boolean(hasLoftStairs),
             barX,
@@ -547,6 +553,7 @@ window.Sim = window.Sim || {};
           isStoneManor: false,
           isGaol: false,
           isMootHall: false,
+          isGuildhall: false,
           isTavern: false,
           isBoardingHall: false,
           hearthRoomId: rm.id,
@@ -591,6 +598,7 @@ window.Sim = window.Sim || {};
       if (rm.hasHearth) est.hasHearth = true;
       if (rm.isGaolRoom) est.isGaol = true;
       if (rm.isMootHallRoom) est.isMootHall = true;
+      if (rm.isGuildhallRoom) est.isGuildhall = true;
       if (rm.isTavernRoom) est.isTavern = true;
       if (rm.isBoardingHallRoom) est.isBoardingHall = true;
       if (rm.hasExteriorDoor) {
@@ -605,6 +613,8 @@ window.Sim = window.Sim || {};
     this.gaol = null;
     this.mootEstateId = 0;
     this.mootHall = null;
+    this.guildhallEstateId = 0;
+    this.guildhall = null;
     this.tavernEstateId = 0;
     this.tavern = null;
     let bestTavernScore = -1;
@@ -637,6 +647,8 @@ window.Sim = window.Sim || {};
         const rm = this.rooms[est.roomIds[k] - 1];
         if (est.isGaol) {
           rm.role = 'gaol';
+        } else if (est.isGuildhall) {
+          rm.role = 'guildhall';
         } else if (est.isMootHall) {
           rm.role = 'moot_hall';
         } else if (est.isTavern) {
@@ -779,6 +791,61 @@ window.Sim = window.Sim || {};
             tables
           };
         }
+      } else if (est.isGuildhall) {
+        est.tierRank = 2;
+        est.tierLabel = 'Grand Guildhall';
+        if (this.guildhallEstateId === 0) {
+          const gRm = this.rooms[est.roomIds[0] - 1];
+          const desks = Object.create(null);
+          let hearthX = gRm ? gRm.cx : est.exitDoorX;
+          let hearthY = gRm ? gRm.minY : est.exitDoorY;
+          const doors = [];
+          if (gRm) {
+            const midY = (gRm.minY + gRm.maxY) * 0.5;
+            for (let gy2 = gRm.minY; gy2 <= gRm.maxY; gy2++) {
+              for (let gx2 = gRm.minX; gx2 <= gRm.maxX; gx2++) {
+                const gt2 = this.grid[gy2][gx2];
+                if (!gt2.isIndoors || gt2.roomId !== gRm.id) continue;
+                if (gt2.type === T.HEARTH) {
+                  hearthX = gx2;
+                  hearthY = gy2;
+                } else if (gt2.type === T.GUILD_DESK && gt2.guildSector) {
+                  const isNorth = gy2 <= midY;
+                  desks[gt2.guildSector] = {
+                    x: gx2,
+                    y: gy2,
+                    chairX: gx2,
+                    chairY: isNorth ? Math.min(gRm.maxY, gy2 + 1) : Math.max(gRm.minY, gy2 - 1),
+                    faceDir: isNorth ? -1 : 1
+                  };
+                }
+              }
+            }
+            const southY = Math.min(H - 1, gRm.maxY + 1);
+            for (let gx2 = Math.max(0, gRm.minX); gx2 <= Math.min(W - 1, gRm.maxX); gx2++) {
+              if (this.isAnyDoorTile(this.grid[southY][gx2].type)) doors.push([gx2, southY]);
+            }
+          }
+          const primaryDoor = doors.length > 0 ? doors[doors.length - 1] : [est.exitDoorX, est.exitDoorY];
+          const secondDoor = doors.length > 1 ? doors[0] : primaryDoor;
+          this.guildhallEstateId = est.id;
+          this.guildhall = {
+            estateId: est.id,
+            roomId: gRm ? gRm.id : est.roomIds[0],
+            x0: gRm ? (gRm.minX - 1) : est.minX,
+            y0: gRm ? (gRm.minY - 1) : est.minY,
+            w: gRm ? (gRm.maxX - gRm.minX + 3) : 11,
+            h: gRm ? (gRm.maxY - gRm.minY + 3) : 9,
+            doorX: primaryDoor[0],
+            doorY: primaryDoor[1],
+            doorX2: secondDoor[0],
+            doorY2: secondDoor[1],
+            doors,
+            hearthX,
+            hearthY,
+            desks
+          };
+        }
       } else if (est.isMootHall) {
         est.tierRank = 2;
         est.tierLabel = 'Grand Town Hall';
@@ -884,7 +951,7 @@ window.Sim = window.Sim || {};
         est.tierLabel = 'Timber Hut (1 Rm)';
       }
       if (est.isGaol || est.isTavern || est.isBoardingHall) est.tier = 3;
-      else if (est.isMootHall) est.tier = 4;
+      else if (est.isMootHall || est.isGuildhall) est.tier = 4;
       const isCivicPre = Sim.isCivicEstate(est);
       const prevHistPre = this.estateHistory ? this.estateHistory[est.id] : null;
       est.renovationTier = isCivicPre ? 1 : Math.max(1, Math.min(3, (prevHistPre && prevHistPre.renovationTier) || 1));
@@ -929,7 +996,7 @@ window.Sim = window.Sim || {};
           }
         }
 
-        if (!est.isTavern && !est.isMootHall) {
+        if (!est.isTavern && !est.isMootHall && !est.isGuildhall) {
           const yMin = Math.max(0, rm.minY - 3);
           const yMax = Math.min(H - 1, rm.maxY + 3);
           const xMin = Math.max(0, rm.minX - 3);
@@ -978,7 +1045,13 @@ window.Sim = window.Sim || {};
         this.mootHall.w = (est.maxX - est.minX) + 1;
         this.mootHall.h = (est.maxY - est.minY) + 1;
       }
-      if (!est.isGaol && !est.isMootHall && !est.isTavern && (est.roomCount >= 2 || est.isStoneManor) && !est.houseName) {
+      if (est.isGuildhall && this.guildhall && this.guildhall.estateId === est.id) {
+        this.guildhall.x0 = est.minX;
+        this.guildhall.y0 = est.minY;
+        this.guildhall.w = (est.maxX - est.minX) + 1;
+        this.guildhall.h = (est.maxY - est.minY) + 1;
+      }
+      if (!est.isGaol && !est.isMootHall && !est.isGuildhall && !est.isTavern && (est.roomCount >= 2 || est.isStoneManor) && !est.houseName) {
         const res = this._estateResCache[est.id];
         let fId = (res && res.leadOwnerId > 0) ? res.leadOwnerId : ((prevHist && prevHist.lastOwnerIds && prevHist.lastOwnerIds[0]) || 0);
         let fName = (res && res.leadOwnerName) ? res.leadOwnerName : ((prevHist && prevHist.lastOwnerNames) || '');
@@ -1054,6 +1127,7 @@ window.Sim = window.Sim || {};
         builtDay: est.builtDay || (this.day || 1),
         isTavern: Boolean(est.isTavern),
         isMootHall: Boolean(est.isMootHall),
+        isGuildhall: Boolean(est.isGuildhall),
         isGaol: Boolean(est.isGaol),
         isBoardingHall: Boolean(est.isBoardingHall),
         renovationTier: isCivicEst ? 1 : (est.renovationTier || 1)
@@ -1424,6 +1498,34 @@ window.Sim = window.Sim || {};
             : 'Civic Assembly Hall • Public Seat of Council');
         continue;
       }
+      if (estObj && estObj.isGuildhall) {
+        b.isAbandoned = false;
+        b.isVacant = false;
+        b.squatters.length = 0;
+        b.leadOwnerId = 0;
+        b.leadOwnerName = '';
+        const seated = [];
+        const sm = this.sectorManagers;
+        if (sm && roster) {
+          const roles = [
+            ['industry', 'Foreman'],
+            ['food', 'Quartermaster'],
+            ['security', 'Watch Capt'],
+            ['culture', 'Ringleader']
+          ];
+          for (let ri = 0; ri < roles.length; ri++) {
+            const id = sm[roles[ri][0]] | 0;
+            if (id > 0) {
+              const mgr = roster[id - 1];
+              if (mgr && mgr.alive && !mgr.isOffMap) seated.push(`${roles[ri][1]}: ${mgr.name}`);
+            }
+          }
+        }
+        b.residentsSummary = seated.length > 0
+          ? `Civic Trade Guildhall • ${seated.join(' · ')}`
+          : 'Civic Trade Guildhall • Offices of the Sector Leads';
+        continue;
+      }
       if (estObj && estObj.isBoardingHall) {
         b.isAbandoned = false;
         b.squatters.length = 0;
@@ -1562,7 +1664,26 @@ window.Sim = window.Sim || {};
       if (!cache[hidStr]) {
         const hid = Number(hidStr);
         const hist = this.estateHistory[hid];
-        const isRuin = !this._estateById[hid];
+        const estObj = this._estateById[hid];
+        if ((estObj && estObj.isGuildhall) || (this.guildhallEstateId > 0 && hid === this.guildhallEstateId)) {
+          cache[hidStr] = {
+            estateId: hid,
+            adults: [],
+            youths: [],
+            damagedOwners: [],
+            squatters: [],
+            inmates: [],
+            feudEstateIds: [],
+            residentsSummary: 'Civic Trade Guildhall • Offices of the Sector Leads',
+            leadOwnerName: '',
+            leadOwnerId: 0,
+            isAbandoned: false,
+            isVacant: false,
+            isDamagedOccupied: false
+          };
+          continue;
+        }
+        const isRuin = !estObj;
         const isVacIntact = Boolean(!isRuin && hist && hist.isVacant);
         const former = hist && hist.lastOwnerNames ? ` (formerly ${hist.lastOwnerNames}'s)` : '';
         cache[hidStr] = {
@@ -1729,6 +1850,7 @@ window.Sim = window.Sim || {};
 
     // Priority 2: Civic buildings
     if ((est && est.isMootHall) || (this.mootEstateId > 0 && eid === this.mootEstateId)) return 'Town Hall';
+    if ((est && est.isGuildhall) || (this.guildhallEstateId > 0 && eid === this.guildhallEstateId)) return 'Grand Guildhall';
     if ((est && est.isTavern) || (this.tavernEstateId > 0 && eid === this.tavernEstateId)) return 'Tavern';
     if ((est && est.isGaol) || (this.gaolEstateId > 0 && eid === this.gaolEstateId)) return 'Town Jail';
     if ((est && est.isBoardingHall) || (hist && hist.tierLabel === "Commoners' Boarding Hall")) return 'Boarding Hall';
@@ -1909,7 +2031,10 @@ window.Sim = window.Sim || {};
         }
       }
     }
-    if (cleared > 0) this.terrainDirtySoft = true;
+    if (cleared > 0) {
+      if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(x0, y0, x1, y1, true, 1);
+      else this.terrainDirtySoft = true;
+    }
     if (this.laundryLines && this.laundryLines.length > 0) {
       for (let li = this.laundryLines.length - 1; li >= 0; li--) {
         const ln = this.laundryLines[li];
@@ -1953,7 +2078,8 @@ window.Sim = window.Sim || {};
     let removed = 0;
     if (this.ambientClutterGrid && this.ambientClutterGrid[idx] !== 0) {
       this.ambientClutterGrid[idx] = 0;
-      this.terrainDirtySoft = true;
+      if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(tx, ty, tx, ty, true, 1);
+      else this.terrainDirtySoft = true;
       removed++;
     }
     if (this.seasonalDecorGrid && this.seasonalDecor && this.seasonalDecorGrid[idx] > 0) {
@@ -1977,7 +2103,8 @@ window.Sim = window.Sim || {};
         const anc = this.intersectionAnchors[i];
         if (anc && anc.autoClearOnBuild !== false && anc.x === tx && anc.y === ty) {
           this.intersectionAnchors.splice(i, 1);
-          this.terrainDirtySoft = true;
+          if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(tx, ty, tx, ty, true, 2);
+          else this.terrainDirtySoft = true;
           removed++;
         }
       }
@@ -1998,7 +2125,8 @@ window.Sim = window.Sim || {};
         const idx = off + x;
         if (this.ambientClutterGrid && this.ambientClutterGrid[idx] !== 0) {
           this.ambientClutterGrid[idx] = 0;
-          this.terrainDirtySoft = true;
+          if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(x, y, x, y, true, 1);
+          else this.terrainDirtySoft = true;
           removed++;
         }
         if (this.seasonalDecorGrid && this.seasonalDecor && this.seasonalDecorGrid[idx] > 0) {
@@ -2025,7 +2153,8 @@ window.Sim = window.Sim || {};
         if (anc && anc.autoClearOnBuild !== false &&
             anc.x >= rMinX && anc.x <= rMaxX && anc.y >= rMinY && anc.y <= rMaxY) {
           this.intersectionAnchors.splice(i, 1);
-          this.terrainDirtySoft = true;
+          if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(anc.x, anc.y, anc.x, anc.y, true, 2);
+          else this.terrainDirtySoft = true;
           removed++;
         }
       }
@@ -2283,10 +2412,11 @@ window.Sim = window.Sim || {};
           (this.structureEstateGrid && this.structureEstateGrid[idx] > 0) ||
           !this.isRoadIntersection3Or4Way(a.ix, a.iy)) {
         this.intersectionAnchors.splice(i, 1);
+        if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(a.x, a.y, a.x, a.y, true, 2);
+        else this.terrainDirtySoft = true;
         pruned++;
       }
     }
-    if (pruned > 0) this.terrainDirtySoft = true;
     return pruned;
   },
 
@@ -2380,11 +2510,12 @@ window.Sim = window.Sim || {};
             kind,
             autoClearOnBuild: true
           });
+          if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(bestCx, bestCy, bestCx, bestCy, true, 2);
+          else this.terrainDirtySoft = true;
           added++;
         }
       }
     }
-    if (added > 0) this.terrainDirtySoft = true;
     return added;
   },
 
@@ -2556,6 +2687,8 @@ window.Sim = window.Sim || {};
           guard++;
         }
         ag[bestY * W + bestX] = propId;
+        if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(bestX, bestY, bestX, bestY, true, 1);
+        else this.terrainDirtySoft = true;
         usedMask |= (1 << propId);
         existing++;
         changed++;
@@ -2583,6 +2716,8 @@ window.Sim = window.Sim || {};
           const sx = slot % W;
           const sy = (slot / W) | 0;
           ag[slot] = (this._clutterHash(sx, sy, 11, 12) & 1) === 0 ? 11 : 12;
+          if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(sx, sy, sx, sy, true, 1);
+          else this.terrainDirtySoft = true;
           changed++;
         }
       }
@@ -2597,7 +2732,12 @@ window.Sim = window.Sim || {};
           if (!e) continue;
           if (hasClutterInRange(e.x, e.y, 2, propId, propId)) continue;
           const slot = pickOpenNear(e.x, e.y, 2, propId);
-          if (slot >= 0) { ag[slot] = propId; changed++; }
+          if (slot >= 0) {
+            ag[slot] = propId;
+            if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(slot % W, (slot / W) | 0, slot % W, (slot / W) | 0, true, 1);
+            else this.terrainDirtySoft = true;
+            changed++;
+          }
         }
       };
       checkForgeArr(this._bloomeries, 13);
@@ -2615,7 +2755,12 @@ window.Sim = window.Sim || {};
           if (t.plotMinX && (c.x !== t.plotMinX || c.y !== t.plotMinY)) continue;
           if (hasClutterInRange(c.x, c.y, 4, 15, 15)) continue;
           const slot = pickOpenNear(c.x, c.y, 3, 15);
-          if (slot >= 0) { ag[slot] = 15; changed++; }
+          if (slot >= 0) {
+            ag[slot] = 15;
+            if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(slot % W, (slot / W) | 0, slot % W, (slot / W) | 0, true, 1);
+            else this.terrainDirtySoft = true;
+            changed++;
+          }
         }
       }
       if (this.paddocks && this.paddocks.length > 0) {
@@ -2626,7 +2771,12 @@ window.Sim = window.Sim || {};
           const py = (pd.y0 !== undefined ? pd.y0 : (pd.cy || 0)) | 0;
           if (hasClutterInRange(px, py, 4, 15, 15)) continue;
           const slot = pickOpenNear(px, py, 3, 150);
-          if (slot >= 0) { ag[slot] = 15; changed++; }
+          if (slot >= 0) {
+            ag[slot] = 15;
+            if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(slot % W, (slot / W) | 0, slot % W, (slot / W) | 0, true, 1);
+            else this.terrainDirtySoft = true;
+            changed++;
+          }
         }
       }
     }
@@ -2660,7 +2810,12 @@ window.Sim = window.Sim || {};
               if (sc > bestSc) { bestSc = sc; bestIdx = y * W + x; }
             }
           }
-          if (bestIdx >= 0) { ag[bestIdx] = pid; changed++; }
+          if (bestIdx >= 0) {
+            ag[bestIdx] = pid;
+            if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(bestIdx % W, (bestIdx / W) | 0, bestIdx % W, (bestIdx / W) | 0, true, 1);
+            else this.terrainDirtySoft = true;
+            changed++;
+          }
         }
       };
       stampCivicPair(this.tavern, 16, 17, 160);
@@ -2686,13 +2841,14 @@ window.Sim = window.Sim || {};
             const sx = slot % W;
             const sy = (slot / W) | 0;
             ag[slot] = (this._clutterHash(sx, sy, 19, 20) & 1) === 0 ? 19 : 20;
+            if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(sx, sy, sx, sy, true, 1);
+            else this.terrainDirtySoft = true;
             changed++;
           }
         }
       }
     }
 
-    if (changed > 0) this.terrainDirtySoft = true;
     return changed;
   },
 
@@ -3002,6 +3158,17 @@ window.Sim = window.Sim || {};
       structureLabel = isCornerPlinth ? 'Consecrated Cemetery Corner Marker' : 'Consecrated Cemetery Grounds';
     } else if (tp === T.COUNCIL_DAIS) {
       structureLabel = "Council Speaker's Dais";
+    } else if (tp === T.GUILD_DESK) {
+      const sec = tile.guildSector || '';
+      structureLabel = sec === 'industry'
+        ? "Foreman's Drafting Desk"
+        : (sec === 'food'
+          ? "Quartermaster's Ledger Desk"
+          : (sec === 'security'
+            ? "Watch Captain's Dispatch Desk"
+            : (sec === 'culture'
+              ? "Ringleader's Stage Desk"
+              : 'Guildhall Sector Desk')));
     } else if (tp === T.BALLOT_URN) {
       const vs = this.activeVoteSession && !this.activeVoteSession.tallied ? this.activeVoteSession : null;
       structureLabel = vs
@@ -3038,9 +3205,11 @@ window.Sim = window.Sim || {};
     } else if (tile.isIndoors || tp.isFloor) {
       structureLabel = (est && est.isMootHall)
         ? 'Town Hall Chamber Floor'
-        : (tp === T.STONE_FLOOR
-          ? 'Manor Flagstone Floor'
-          : (tp === T.WOOD_FLOOR ? `Timber Cabin Floor (${integPct}% Integrity)` : 'Enclosed Cabin Floor'));
+        : ((est && est.isGuildhall)
+          ? 'Grand Guildhall Floor'
+          : (tp === T.STONE_FLOOR
+            ? 'Manor Flagstone Floor'
+            : (tp === T.WOOD_FLOOR ? `Timber Cabin Floor (${integPct}% Integrity)` : 'Enclosed Cabin Floor')));
     } else if (isClaimedYard) {
       structureLabel = isContestedLot ? 'Contested Homestead Yard' : 'Homestead Yard';
     } else if (isBreachedRuin && tp === T.ASH) {
@@ -3055,17 +3224,19 @@ window.Sim = window.Sim || {};
         ? 'Custody Cell'
         : (rRole === 'moot_hall'
           ? 'Council Chamber'
-          : (rRole === 'tavern'
-            ? 'Tavern & Brewing Hall'
-            : (rRole === 'boarding_hall'
-              ? 'Boarding Hall & Loft Stairs'
-              : (rRole === 'bedchamber'
-              ? 'Bedroom Wing'
-              : (rRole === 'morgue'
-                ? 'Stone Morgue Wing'
-                : (rRole === 'workshop'
-                  ? 'Workshop Wing'
-                  : (rRole === 'larder' ? 'Pantry Annex' : 'Main Hearth Hall')))))));
+          : (rRole === 'guildhall'
+            ? 'Sector Offices'
+            : (rRole === 'tavern'
+              ? 'Tavern & Brewing Hall'
+              : (rRole === 'boarding_hall'
+                ? 'Boarding Hall & Loft Stairs'
+                : (rRole === 'bedchamber'
+                ? 'Bedroom Wing'
+                : (rRole === 'morgue'
+                  ? 'Stone Morgue Wing'
+                  : (rRole === 'workshop'
+                    ? 'Workshop Wing'
+                    : (rRole === 'larder' ? 'Pantry Annex' : 'Main Hearth Hall'))))))));
     } else if (isInteriorDoor) {
       const rmA = this.rooms[tile.doorRoomId - 1];
       const rmB = this.rooms[tile.doorRoomIdB - 1];
@@ -4224,7 +4395,7 @@ window.Sim = window.Sim || {};
 
   canEstateUseStoneWalls(est, actor = null, npcs = null) {
     if (!est || est.isBoardingHall) return false;
-    if (est.isGaol || est.isMootHall || est.isTavern) return true;
+    if (est.isGaol || est.isMootHall || est.isGuildhall || est.isTavern) return true;
     if ((est.roomCount || 1) >= 2) return true;
     const isMC = (n) => Boolean(
       n && (n.calling === 'Mason' || (n.hasTrait && n.hasTrait('master_mason')) || (this.getCouncilTitle && this.getCouncilTitle(n.id)))
@@ -4888,7 +5059,8 @@ window.Sim = window.Sim || {};
             if (!this.isWallTile(tp) || (sGrid[idx] === 0 && this.wallBordersIndoorRoom(x, y) === 0)) {
               pg[idx] = 0;
               changedLight = true;
-              this.terrainDirty = true;
+              if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(x, y, x, y, false, 2);
+              else this.terrainDirty = true;
               cleaned++;
             }
           }
@@ -5103,7 +5275,8 @@ window.Sim = window.Sim || {};
       });
     }
     this._dangerForecastTick = -999;
-    this.terrainDirty = true;
+    if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(x0, y0, x0 + 2, y0 + 2, false, 3);
+    else this.terrainDirty = true;
     return true;
   },
 
@@ -5302,7 +5475,8 @@ window.Sim = window.Sim || {};
       plainFloors--;
       placed++;
       if (this.stats) this.stats.bedsBuilt = (this.stats.bedsBuilt || 0) + 1;
-      this.terrainDirty = true;
+      if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(bx, by, bx, by, false, 2);
+      else this.terrainDirty = true;
     }
     return placed;
   },
@@ -5486,6 +5660,233 @@ window.Sim = window.Sim || {};
           y: (this.spawnAnchorY !== undefined && this.spawnAnchorY >= 0) ? this.spawnAnchorY : (this.h >> 1)
         };
     return (Math.abs(x - center.x) + Math.abs(y - center.y)) <= cap;
+  },
+
+  // Enforce north-wall, south-facing indoor fireplace placement with walkable front clearance
+  isValidNorthWallHearthSpot(x, y, allowRelocatable = false) {
+    if (!this.inBounds(x, y) || y <= 0 || y + 1 >= this.h) return false;
+    const T = Sim.CONFIG.TILES;
+    const t = this.grid[y][x];
+    if (!t || !t.isIndoors || t.roomId <= 0 || t.onFire) return false;
+    const nt = this.grid[y - 1][x];
+    if (!nt || !Sim.isSolidWallTile(nt.type) || Sim.isAnyDoorTile(nt.type)) return false;
+    if (Sim.isAnyDoorTile(t.type) || (this.isAdjacentToAnyDoor && this.isAdjacentToAnyDoor(x, y))) return false;
+    const st = this.grid[y + 1][x];
+    if (!st || !st.isIndoors || st.roomId !== t.roomId || !st.type.walkable ||
+        Sim.isAnyDoorTile(st.type) || st.type === T.BED || st.onFire) {
+      return false;
+    }
+    if (t.type === T.BED || (this.hasTileTypeWithinChebyshev && this.hasTileTypeWithinChebyshev(x, y, T.BED, 1))) {
+      return false;
+    }
+    const tp = t.type;
+    if (tp === T.WOOD_FLOOR || tp === T.STONE_FLOOR || tp === T.DIRT || tp === T.GRASS || tp === T.ASH) {
+      return true;
+    }
+    if (allowRelocatable && (tp === T.WOOD_CRATE || tp === T.DRYING_RACK || tp === T.STONE_GRANARY)) {
+      return true;
+    }
+    return false;
+  },
+
+  findBestNorthWallHearthSlot(roomOrEst, opts = null) {
+    if (!roomOrEst) return null;
+    const T = Sim.CONFIG.TILES;
+    const rm = (roomOrEst.minX !== undefined && roomOrEst.roomIds === undefined)
+      ? roomOrEst
+      : (this.getRoomById ? this.getRoomById(roomOrEst.hearthRoomId || (roomOrEst.roomIds && roomOrEst.roomIds[0])) : null);
+    if (!rm) return null;
+    const isBlocked = (opts && typeof opts.isBlocked === 'function') ? opts.isBlocked : null;
+    const allowRelocate = Boolean(opts && opts.allowRelocateProp);
+
+    const scoreCandidate = (x, y) => {
+      const extNorth = (y < 2 || !this.grid[y - 2][x].isIndoors) ? 14 : 0;
+      const nonCorner = (x > rm.minX && x < rm.maxX) ? 6 : 0;
+      const centerSc = 100 - Math.abs(x - rm.cx) * 6;
+      const spread = this.getRoomFurnitureSpreadScore ? this.getRoomFurnitureSpreadScore(rm.id, x, y) : 0;
+      return centerSc + extNorth + nonCorner + spread;
+    };
+
+    // Pass 1: open interior floor directly south of a solid north wall
+    let best = null;
+    let bestScore = -1e9;
+    for (let y = rm.minY; y <= rm.maxY; y++) {
+      for (let x = rm.minX; x <= rm.maxX; x++) {
+        const t = this.grid[y] && this.grid[y][x];
+        if (!t || !t.isIndoors || t.roomId !== rm.id) continue;
+        if (!this.isValidNorthWallHearthSpot(x, y, false)) continue;
+        if (isBlocked && isBlocked(x, y)) continue;
+        const sc = scoreCandidate(x, y);
+        if (sc > bestScore) {
+          bestScore = sc;
+          best = { x, y, relocateTo: null };
+        }
+      }
+    }
+    if (best || !allowRelocate) return best;
+
+    // Pass 2: relocate non-structural furniture (crate/rack/granary) so fireplace gets north-wall priority
+    for (let y = rm.minY; y <= rm.maxY; y++) {
+      for (let x = rm.minX; x <= rm.maxX; x++) {
+        const t = this.grid[y] && this.grid[y][x];
+        if (!t || !t.isIndoors || t.roomId !== rm.id) continue;
+        if (!this.isValidNorthWallHearthSpot(x, y, true)) continue;
+        if (isBlocked && isBlocked(x, y)) continue;
+        const tp = t.type;
+        if (tp !== T.WOOD_CRATE && tp !== T.DRYING_RACK && tp !== T.STONE_GRANARY) continue;
+
+        let relBest = null;
+        let relBestSc = -1e9;
+        for (let ry = rm.minY; ry <= rm.maxY; ry++) {
+          for (let rx = rm.minX; rx <= rm.maxX; rx++) {
+            if ((rx === x && ry === y) || (rx === x && ry === y + 1)) continue;
+            const rt = this.grid[ry] && this.grid[ry][rx];
+            if (!rt || !rt.isIndoors || rt.roomId !== rm.id || rt.onFire) continue;
+            const rtp = rt.type;
+            if (rtp !== T.WOOD_FLOOR && rtp !== T.STONE_FLOOR && rtp !== T.DIRT && rtp !== T.GRASS && rtp !== T.ASH) continue;
+            if (this.isAdjacentToAnyDoor && this.isAdjacentToAnyDoor(rx, ry)) continue;
+            if (isBlocked && isBlocked(rx, ry)) continue;
+            const distFromHearth = Math.abs(rx - x) + Math.abs(ry - y);
+            const rSc = (distFromHearth >= 2 ? 12 : 0) + (this.countAdjacentWalls ? this.countAdjacentWalls(rx, ry) * 4 : 0);
+            if (rSc > relBestSc) {
+              relBestSc = rSc;
+              relBest = { x: rx, y: ry };
+            }
+          }
+        }
+        if (!relBest) continue;
+        const sc = scoreCandidate(x, y);
+        if (sc > bestScore) {
+          bestScore = sc;
+          best = { x, y, relocateTo: relBest };
+        }
+      }
+    }
+    return best;
+  },
+
+  relocateIndoorPropTile(fromX, fromY, toX, toY) {
+    if (!this.inBounds(fromX, fromY) || !this.inBounds(toX, toY)) return false;
+    const T = Sim.CONFIG.TILES;
+    const src = this.grid[fromY][fromX];
+    const dst = this.grid[toY][toX];
+    if (!src || !dst) return false;
+    const tp = src.type;
+    if (tp !== T.WOOD_CRATE && tp !== T.DRYING_RACK && tp !== T.STONE_GRANARY) return false;
+
+    const rmId = src.roomId;
+    const est = (rmId > 0 && this.getEstateByRoomId) ? this.getEstateByRoomId(rmId) : null;
+    const restoreFloor = (est && (est.isStoneManor || est.isAllStone || est.isGaol || est.isMootHall || est.isGuildhall)) ? T.STONE_FLOOR : T.WOOD_FLOOR;
+    const savedStorage = src.storage || null;
+
+    this.setTile(toX, toY, tp, null, null, true);
+    const newDst = this.grid[toY][toX];
+    newDst.isIndoors = true;
+    newDst.roomId = rmId;
+    if (savedStorage) newDst.storage = savedStorage;
+
+    this.setTile(fromX, fromY, restoreFloor, null, null, true);
+    const newSrc = this.grid[fromY][fromX];
+    newSrc.isIndoors = true;
+    newSrc.roomId = rmId;
+    if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(fromX, fromY, toX, toY, false, 2);
+    else this.terrainDirty = true;
+    this.lightDirty = true;
+    return true;
+  },
+
+  // Non-destructive reconciliation for existing saves: move misaligned indoor hearths onto a valid solid north wall
+  reconcileNorthWallHearths(npcs = null) {
+    const T = Sim.CONFIG.TILES;
+    const toCheck = [];
+    for (let y = 0; y < this.h; y++) {
+      const row = this.grid[y];
+      for (let x = 0; x < this.w; x++) {
+        const t = row[x];
+        if (!t || t.type !== T.HEARTH || !t.isIndoors || t.roomId <= 0) continue;
+        const northSolid = y > 0 && Sim.isSolidWallTile(this.grid[y - 1][x].type) && !Sim.isAnyDoorTile(this.grid[y - 1][x].type);
+        if (!northSolid) toCheck.push({ x, y, roomId: t.roomId });
+      }
+    }
+    if (toCheck.length === 0) return 0;
+
+    const isBlocked = (npcs && npcs.length > 0)
+      ? (tx, ty) => {
+          for (let i = 0; i < npcs.length; i++) {
+            const o = npcs[i];
+            if (o && o.alive && !o.isOffMap && o.x === tx && o.y === ty) return true;
+          }
+          return false;
+        }
+      : null;
+
+    let moved = 0;
+    for (let i = 0; i < toCheck.length; i++) {
+      const hInfo = toCheck[i];
+      const ht = this.grid[hInfo.y][hInfo.x];
+      if (!ht || ht.type !== T.HEARTH) continue;
+      const rm = this.getRoomById ? this.getRoomById(hInfo.roomId) : null;
+      if (!rm) continue;
+      let slot = this.findBestNorthWallHearthSlot(rm, { allowRelocateProp: true, isBlocked });
+      if (!slot) {
+        const est = this.getEstateByRoomId ? this.getEstateByRoomId(hInfo.roomId) : null;
+        if (est && est.roomIds) {
+          for (let ri = 0; ri < est.roomIds.length; ri++) {
+            const altRm = this.getRoomById(est.roomIds[ri]);
+            if (!altRm || altRm.id === rm.id) continue;
+            slot = this.findBestNorthWallHearthSlot(altRm, { allowRelocateProp: true, isBlocked });
+            if (slot) break;
+          }
+        }
+      }
+      if (!slot) continue; // Non-destructive: leave legacy hearth untouched if no valid north-wall tile exists
+
+      if (slot.relocateTo) {
+        this.relocateIndoorPropTile(slot.x, slot.y, slot.relocateTo.x, slot.relocateTo.y);
+      }
+
+      const oldFuel = ht.fuel;
+      const oldTemp = ht.temp;
+      const oldIntegrity = ht.integrity;
+      const targetRmId = this.grid[slot.y][slot.x].roomId;
+      const est = this.getEstateByRoomId ? this.getEstateByRoomId(targetRmId) : null;
+      const floorDef = (est && (est.isStoneManor || est.isAllStone || est.isGaol || est.isMootHall || est.isGuildhall)) ? T.STONE_FLOOR : T.WOOD_FLOOR;
+
+      this.setTile(slot.x, slot.y, T.HEARTH, null, null, true);
+      const nh = this.grid[slot.y][slot.x];
+      nh.isIndoors = true;
+      nh.roomId = targetRmId;
+      nh.fuel = oldFuel;
+      nh.temp = oldTemp;
+      nh.integrity = oldIntegrity;
+
+      this.setTile(hInfo.x, hInfo.y, floorDef, null, null, true);
+      const ofl = this.grid[hInfo.y][hInfo.x];
+      ofl.isIndoors = true;
+      ofl.roomId = hInfo.roomId;
+
+      if (this.tavern && this.tavern.hearthX === hInfo.x && this.tavern.hearthY === hInfo.y) {
+        this.tavern.hearthX = slot.x;
+        this.tavern.hearthY = slot.y;
+      }
+      if (this.boardingHalls) {
+        for (let bi = 0; bi < this.boardingHalls.length; bi++) {
+          const bh = this.boardingHalls[bi];
+          if (bh && bh.hearthX === hInfo.x && bh.hearthY === hInfo.y) {
+            bh.hearthX = slot.x;
+            bh.hearthY = slot.y;
+          }
+        }
+      }
+      moved++;
+    }
+
+    if (moved > 0) {
+      this.recalculateRooms();
+      this.terrainDirty = true;
+      this.lightDirty = true;
+    }
+    return moved;
   }
   });
 })();

@@ -302,7 +302,7 @@ function run() {
     console.log('[PASS] Check 4: Living water reflections & 56-slot ambient particle pool verified');
   }
 
-  // Check 5: Performance floor (>130 FPS = <7.6ms/frame) & 36x ?v=372 cache-buster
+  // Check 5: Performance floor (>130 FPS = <7.6ms/frame) & 38x ?v=404 cache-buster
   {
     const { Sim, App, R, world, counters } = makeHarness(505);
     const T = Sim.CONFIG.TILES;
@@ -327,8 +327,8 @@ function run() {
     assert.ok(msPerFrame < 7.0, `Expected <7.0 ms/frame (>140 FPS floor), got ${msPerFrame.toFixed(3)} ms/frame`);
 
     const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-    assert.strictEqual((html.match(/\?v=372/g) || []).length, 36, 'Expected 36 ?v=372 cache-buster tags');
-    console.log(`[PASS] Check 5: 100-frame benchmark ${msPerFrame.toFixed(3)} ms/frame (>${(1000 / Math.max(0.01, msPerFrame)).toFixed(0)} FPS) & 36x ?v=372`);
+    assert.strictEqual((html.match(/\?v=404/g) || []).length, 38, 'Expected 38 ?v=404 cache-buster tags');
+    console.log(`[PASS] Check 5: 100-frame benchmark ${msPerFrame.toFixed(3)} ms/frame (>${(1000 / Math.max(0.01, msPerFrame)).toFixed(0)} FPS) & 38x ?v=404`);
   }
 
   console.log('\nALL 5/5 HD-2D ATMOSPHERE TESTS PASSED!');

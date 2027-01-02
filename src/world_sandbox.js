@@ -727,7 +727,8 @@ window.Sim = window.Sim || {};
     this.recomputeFunAuraGrid();
     this.lightDirty = true;
     if (this.recalculateLightGrid) this.recalculateLightGrid();
-    this.terrainDirty = true;
+    if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(newX0, newY0, newX0 + (prop.w || 1) - 1, newY0 + (prop.h || 1) - 1, false, 3);
+    else this.terrainDirty = true;
     this._landCompDirty = true;
 
     const emitLog = typeof log === 'function' ? log : this.log;
@@ -857,7 +858,8 @@ window.Sim = window.Sim || {};
     this.funAuraDirty = true;
     this.recomputeFunAuraGrid();
     this.lightDirty = true;
-    this.terrainDirty = true;
+    if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(x0, y0, x0 + w - 1, y0 + h - 1, false, 3);
+    else this.terrainDirty = true;
     const emitLog = typeof log === 'function' ? log : this.log;
     if (emitLog && kind !== 'player_road') {
       emitLog(`Placed ${def.name} at (${x0},${y0}) for ${def.cost} Civic Marks.`, 'build', { pos: [prop.cx, prop.cy] });
@@ -1019,7 +1021,8 @@ window.Sim = window.Sim || {};
     this.funAuraDirty = true;
     this.recomputeFunAuraGrid();
     this.lightDirty = true;
-    this.terrainDirty = true;
+    if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(prop.x0, prop.y0, prop.x0 + w - 1, prop.y0 + h - 1, false, 3);
+    else this.terrainDirty = true;
     this._landCompDirty = true;
 
     // 5. Clear stale UI move/selection state and refresh toolbar counts immediately
@@ -1154,7 +1157,8 @@ window.Sim = window.Sim || {};
     this.funAuraDirty = true;
     this.recomputeFunAuraGrid();
     this.lightDirty = true;
-    this.terrainDirty = true;
+    if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(prop.x0, prop.y0, prop.x0 + (prop.w || 1) - 1, prop.y0 + (prop.h || 1) - 1, false, 3);
+    else this.terrainDirty = true;
     const emitLog = typeof log === 'function' ? log : this.log;
     if (emitLog) {
       const msg = refund > 0
@@ -1486,7 +1490,8 @@ window.Sim = window.Sim || {};
     this.funAuraDirty = true;
     this.recomputeFunAuraGrid();
     this.lightDirty = true;
-    this.terrainDirty = true;
+    if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(x, y, x, y, false, 2);
+    else this.terrainDirty = true;
     return dec;
   },
 
@@ -1500,7 +1505,8 @@ window.Sim = window.Sim || {};
         this.funAuraDirty = true;
         this.recomputeFunAuraGrid();
         this.lightDirty = true;
-        this.terrainDirty = true;
+        if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(tx, ty, tx, ty, false, 2);
+        else this.terrainDirty = true;
         return true;
       }
     }
@@ -3071,8 +3077,8 @@ window.Sim = window.Sim || {};
     if (!def) return false;
     const existingCount = this.countIndustrialWorkshops(kind);
     if (existingCount >= (def.maxCount || 1)) return false;
-    if (def.municipalOffice) {
-      return Boolean(this.sectorManagers && this.sectorManagers[def.sector] > 0);
+    if (def.retired || def.municipalOffice) {
+      return false;
     }
     if (def.craftOnly) {
       const minTiles = (def.w || 3) * (def.h || 3);
@@ -3464,7 +3470,8 @@ window.Sim = window.Sim || {};
 
     this.industrialWorkshops.push(ws);
     this._spreadCacheTick = -1;
-    this.terrainDirty = true;
+    if (this.markTerrainDirtyRect) this.markTerrainDirtyRect(x0 - 1, y0 - 1, x0 + w, y0 + h, false, 3);
+    else this.terrainDirty = true;
     this.lightDirty = true;
     const emitLog = (typeof log === 'function') ? log : this.log;
     if (emitLog) {

@@ -878,6 +878,7 @@
         !(this._targetX >= 0) || !(this._targetY >= 0) ||
         !world.inBounds(this._targetX, this._targetY)) {
       this.stuckTicks = 0;
+      this._paceStartTick = -1;
       return;
     }
     if (this.x === this._targetX && this.y === this._targetY) {
@@ -1155,7 +1156,8 @@
       head++;
 
       const curTile = world.grid[cy][cx];
-      if (curTile.type.isStorage && !curTile.onFire &&
+      if (!curTile.frontierLocked && (!world.isTileUnlocked || world.isTileUnlocked(cx, cy)) &&
+          curTile.type.isStorage && !curTile.onFire &&
           !(curTile.isIndoors && curTile.roomId > 0 && !this.hasTrait('bloodthirsty') && world.roomHasBloodiedCorpse && world.roomHasBloodiedCorpse(curTile.roomId)) &&
           !this.isTargetBlacklisted(world, cx, cy) &&
           (!avoidTown || world.minDistToClanTown(cx, cy) >= 16) &&
@@ -2084,6 +2086,101 @@
     return false;
   },
 
+  // Safety net: if pathfinding hit 'exhausted' with <= 20 nodes inside an active construction footprint,
+  // allow the villager to step out through the planned doorway instead of getting sealed inside.
+  tryStepOutThroughPlannedDoorway(world) {
+    if (!world || !world._lastPathFail) return false;
+    const lpf = world._lastPathFail;
+    if (lpf.npcId !== (this.id | 0) || lpf.failReason !== 'exhausted' || (lpf.nodesExpanded | 0) > 20) {
+      return false;
+    }
+    const tx0 = this.x;
+    const ty0 = this.y;
+
+    const tryProject = (p) => {
+      if (!p || p.w <= 0 || p.h <= 0) return false;
+      if (tx0 < p.x0 || tx0 >= p.x0 + p.w || ty0 < p.y0 || ty0 >= p.y0 + p.h) return false;
+      const dxp = p.doorX;
+      const dyp = p.doorY;
+      if (dxp === undefined || dyp === undefined || dxp < 0 || dyp < 0 || !world.inBounds(dxp, dyp)) return false;
+
+      const dDoor = Math.abs(tx0 - dxp) + Math.abs(ty0 - dyp);
+      if (dDoor <= 1) {
+        const dt = world.grid[dyp][dxp];
+        if (dt && !(dxp === tx0 && dyp === ty0) && !dt.frontierLocked &&
+            (!world.isTileUnlocked || world.isTileUnlocked(dxp, dyp)) &&
+            this.isPassableForPath(dt)) {
+          this.commitFootstep(world, dxp, dyp, 1);
+          return true;
+        }
+        // Planned doorway tile is temporarily solid (e.g., annex shared wall) — step across it onto a walkable exit tile
+        const outX = dxp === p.x0 ? (dxp - 1) : (dxp === p.x0 + p.w - 1 ? (dxp + 1) : dxp);
+        const outY = dyp === p.y0 ? (dyp - 1) : (dyp === p.y0 + p.h - 1 ? (dyp + 1) : dyp);
+        if ((outX !== dxp || outY !== dyp) && world.inBounds(outX, outY)) {
+          const ot = world.grid[outY][outX];
+          if (ot && !ot.frontierLocked && (!world.isTileUnlocked || world.isTileUnlocked(outX, outY)) && this.isPassableForPath(ot)) {
+            this.commitFootstep(world, outX, outY, 1);
+            return true;
+          }
+        }
+        for (let i = 0; i < 4; i++) {
+          const nx = dxp + DIRS_4[i][0];
+          const ny = dyp + DIRS_4[i][1];
+          if (nx === tx0 && ny === ty0) continue;
+          if (!world.inBounds(nx, ny)) continue;
+          const nt = world.grid[ny][nx];
+          if (nt && !nt.frontierLocked && (!world.isTileUnlocked || world.isTileUnlocked(nx, ny)) && this.isPassableForPath(nt)) {
+            if (nx < p.x0 || nx >= p.x0 + p.w || ny < p.y0 || ny >= p.y0 + p.h || !nt.isIndoors) {
+              this.commitFootstep(world, nx, ny, 1);
+              return true;
+            }
+          }
+        }
+        return false;
+      }
+
+      let bestNx = -1;
+      let bestNy = -1;
+      let bestD = dDoor;
+      for (let i = 0; i < 4; i++) {
+        const nx = tx0 + DIRS_4[i][0];
+        const ny = ty0 + DIRS_4[i][1];
+        if (!world.inBounds(nx, ny)) continue;
+        const nd = Math.abs(nx - dxp) + Math.abs(ny - dyp);
+        if (nd < bestD && this.canStepBetween(world, tx0, ty0, nx, ny)) {
+          bestD = nd;
+          bestNx = nx;
+          bestNy = ny;
+        }
+      }
+      if (bestNx >= 0) {
+        this.commitFootstep(world, bestNx, bestNy, 1);
+        return true;
+      }
+      return false;
+    };
+
+    if (this.homeProject && tryProject(this.homeProject)) return true;
+    const jobs = world.constructionJobs;
+    if (jobs) {
+      for (let i = 0; i < jobs.length; i++) {
+        if (tryProject(jobs[i])) return true;
+      }
+    }
+    if (world.gaolProject && tryProject(world.gaolProject)) return true;
+    if (world.tavernProject && tryProject(world.tavernProject)) return true;
+    if (world.mootHallProject && tryProject(world.mootHallProject)) return true;
+    if (world.guildhallProject && tryProject(world.guildhallProject)) return true;
+    if (world.boardingHallProject && tryProject(world.boardingHallProject)) return true;
+    const ws = world.industrialWorkshops;
+    if (ws) {
+      for (let i = 0; i < ws.length; i++) {
+        if (ws[i] && !ws[i].completed && tryProject(ws[i])) return true;
+      }
+    }
+    return false;
+  },
+
   moveAdjacentTo(world, tx, ty) {
     if (!world || tx === null || ty === null || tx === undefined || ty === undefined || !(tx >= 0) || !(ty >= 0) || !world.inBounds(tx, ty)) {
       this._targetX = -1;
@@ -2146,6 +2243,7 @@
       this.commitFootstep(world, step.x, step.y, 2);
       return true;
     }
+    if (this.tryStepOutThroughPlannedDoorway(world)) return true;
     this.recordUnreachablePathTarget(world, tx, ty, true, 90);
     this._targetX = -1;
     this._targetY = -1;
@@ -2238,6 +2336,7 @@
         return true;
       }
     }
+    if (this.tryStepOutThroughPlannedDoorway(world)) return true;
     this.recordUnreachablePathTarget(world, tx, ty, false, 90);
     if (!keepRawTarget) {
       this._targetX = -1;
@@ -2389,12 +2488,16 @@
     this.action = 'Exploring';
     if (npcs.length > 1 && Math.random() < 0.35) {
       const other = npcs[Math.floor(Math.random() * npcs.length)];
-      if (other !== this && other.alive && this.dna.sociability > 0.6 && this.getTrust(other.id) >= -0.15) {
-        const step = this.findNextStepBFS(world, other.x, other.y, 18);
-        if (step && (step.x !== this.x || step.y !== this.y)) {
-          this.commitFootstep(world, step.x, step.y, 2);
-          this.action = `Hanging near ${other.name}`;
-          return;
+      if (other !== this && other.alive && this.dna.sociability > 0.6 && this.getTrust(other.id) >= -0.15 &&
+          (!world.isTileUnlocked || world.isTileUnlocked(other.x, other.y))) {
+        const otherT = world.inBounds(other.x, other.y) ? world.grid[other.y][other.x] : null;
+        if (otherT && !otherT.frontierLocked) {
+          const step = this.findNextStepBFS(world, other.x, other.y, 18);
+          if (step && (step.x !== this.x || step.y !== this.y)) {
+            this.commitFootstep(world, step.x, step.y, 2);
+            this.action = `Hanging near ${other.name}`;
+            return;
+          }
         }
       }
     } else if (this.dna.sociability < 0.25 && Math.random() < 0.08) {
@@ -2413,6 +2516,7 @@
         const ny = this.y + pick[1];
         if (this.canStepBetween(world, this.x, this.y, nx, ny)) {
           const t = world.grid[ny][nx];
+          if (t.frontierLocked || (world.isTileUnlocked && !world.isTileUnlocked(nx, ny))) continue;
           if (!t.isIndoors && !Sim.isAnyDoorTile(t.type)) {
             if (seeksNightLight && pass === 0 &&
                 (this.isRivalTurfYardTile(world, nx, ny) || world.lightGrid[ny * world.w + nx] === 0)) {
@@ -2429,7 +2533,8 @@
       const pick = DIRS_4[(start + k) & 3];
       const nx = this.x + pick[0];
       const ny = this.y + pick[1];
-      if (this.canStepBetween(world, this.x, this.y, nx, ny) && !Sim.isAnyDoorTile(world.grid[ny][nx].type)) {
+      if (this.canStepBetween(world, this.x, this.y, nx, ny) && !Sim.isAnyDoorTile(world.grid[ny][nx].type) &&
+          !world.grid[ny][nx].frontierLocked && (!world.isTileUnlocked || world.isTileUnlocked(nx, ny))) {
         this.commitFootstep(world, nx, ny, 3);
         return;
       }

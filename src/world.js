@@ -240,6 +240,9 @@ Sim.World = class World {
     this.mootEstateId = 0;
     this.mootHall = null;
     this.mootHallProject = null;
+    this.guildhallEstateId = 0;
+    this.guildhall = null;
+    this.guildhallProject = null;
     this.townMootPoint = null;
     this.activeVoteSession = null;
     this._nextVoteSessionId = 1;
@@ -502,6 +505,16 @@ Sim.World = class World {
     this._generatingMap = false;
     this.terrainDirty = true;
     this.terrainDirtySoft = false;
+    this._terrainDirtyFull = true;
+    this._terrainDirtyMinX = 0;
+    this._terrainDirtyMinY = 0;
+    this._terrainDirtyMaxX = this.w - 1;
+    this._terrainDirtyMaxY = this.h - 1;
+    this._dirtyRectX0 = new Int16Array(64);
+    this._dirtyRectY0 = new Int16Array(64);
+    this._dirtyRectX1 = new Int16Array(64);
+    this._dirtyRectY1 = new Int16Array(64);
+    this._dirtyRectCount = 0;
     this._activeBurningCount = 0;
     this.recentDeathsByName = Object.create(null);
     this.maxPinned = 5;
@@ -1574,6 +1587,9 @@ Sim.World = class World {
     this.mootEstateId = 0;
     this.mootHall = null;
     this.mootHallProject = null;
+    this.guildhallEstateId = 0;
+    this.guildhall = null;
+    this.guildhallProject = null;
     this.townMootPoint = null;
     this.activeVoteSession = null;
     this._nextVoteSessionId = 1;
@@ -2377,32 +2393,62 @@ Sim.World = class World {
     placeRockCluster(T.GRANITE_NODE, Math.max(4, Math.round((isCrag ? 4 : 4) * starterScale)), isCrag ? 3 : 4, isCrag);
     placeRockCluster(T.IRONWOOD_TREE, Math.max(5, Math.round(5 * starterScale)), 5, false);
 
-    // 3. Berry thickets biased toward fertile water margins & grove edges
-    const berryClusters = Math.round(16 * starterScale);
-    for (let c = 0; c < berryClusters; c++) {
+    // 3. Cohesive 3–6 tile berry thickets along fertile water margins & grove edges (clear of village core)
+    const berryThickets = Math.round(16 * starterScale);
+    const thicketCenters = [];
+    const thicketXs = new Int16Array(6);
+    const thicketYs = new Int16Array(6);
+    const dir4x = [1, -1, 0, 0];
+    const dir4y = [0, 0, 1, -1];
+    const dir8x = [1, -1, 0, 0, 1, 1, -1, -1];
+    const dir8y = [0, 0, 1, -1, 1, -1, 1, -1];
+    for (let c = 0; c < berryThickets; c++) {
       let cx = -1, cy = -1;
-      for (let t = 0; t < 24; t++) {
+      for (let t = 0; t < 36; t++) {
         const tx = 3 + Math.floor(Math.random() * (W - 6));
         const ty = 3 + Math.floor(Math.random() * (H - 6));
-        if (this.grid[ty][tx].type !== T.GRASS || inCampClear(tx, ty, 3, 3)) continue;
-        if (this.isNearWater(tx, ty, 5)) { cx = tx; cy = ty; break; }
-        let nearTree = false;
-        for (let dy = -2; dy <= 2 && !nearTree; dy++) {
-          for (let dx = -2; dx <= 2; dx++) {
-            if (this.inBounds(tx + dx, ty + dy) && this.grid[ty + dy][tx + dx].type === T.TREE) {
-              nearTree = true; break;
-            }
+        if (this.grid[ty][tx].type !== T.GRASS || inCampClear(tx, ty, 10, 10)) continue;
+        if (this.isClearOfVillageForBush && !this.isClearOfVillageForBush(tx, ty, 10)) continue;
+        const nearEco = this.isNearTreeOrWaterForBush ? this.isNearTreeOrWaterForBush(tx, ty) : this.isNearWater(tx, ty, 4);
+        if (!nearEco) continue;
+        let tooClose = false;
+        for (let ti = 0; ti < thicketCenters.length; ti += 2) {
+          if (Math.abs(tx - thicketCenters[ti]) <= 5 && Math.abs(ty - thicketCenters[ti + 1]) <= 5) {
+            tooClose = true;
+            break;
           }
         }
-        if (nearTree && t > 8) { cx = tx; cy = ty; break; }
+        if (tooClose) continue;
+        cx = tx;
+        cy = ty;
+        break;
       }
       if (cx < 0) continue;
-      for (let i = 0; i < 6; i++) {
-        const tx = cx + Math.floor((Math.random() - 0.5) * 6);
-        const ty = cy + Math.floor((Math.random() - 0.5) * 6);
-        if (!this.inBounds(tx, ty) || inCampClear(tx, ty, 3, 3)) continue;
-        if (this.grid[ty][tx].type === T.GRASS) {
-          this.setTile(tx, ty, T.BERRY_BUSH);
+      thicketCenters.push(cx, cy);
+      const targetSize = 3 + Math.floor(Math.random() * 4); // 3–6 contiguous tiles
+      this.setTile(cx, cy, T.BERRY_BUSH);
+      thicketXs[0] = cx;
+      thicketYs[0] = cy;
+      let count = 1;
+      for (let attempt = 0; attempt < 28 && count < targetSize; attempt++) {
+        const base = Math.floor(Math.random() * count);
+        const bx = thicketXs[base];
+        const by = thicketYs[base];
+        const useDiag = attempt >= 16;
+        const dirs = useDiag ? 8 : 4;
+        const dStart = Math.floor(Math.random() * dirs);
+        for (let d = 0; d < dirs; d++) {
+          const di = (dStart + d) % dirs;
+          const nx = bx + (useDiag ? dir8x[di] : dir4x[di]);
+          const ny = by + (useDiag ? dir8y[di] : dir4y[di]);
+          if (!this.inBounds(nx, ny) || inCampClear(nx, ny, 9, 9)) continue;
+          if (this.isClearOfVillageForBush && !this.isClearOfVillageForBush(nx, ny, 9)) continue;
+          if (this.grid[ny][nx].type !== T.GRASS) continue;
+          this.setTile(nx, ny, T.BERRY_BUSH);
+          thicketXs[count] = nx;
+          thicketYs[count] = ny;
+          count++;
+          break;
         }
       }
     }
@@ -2626,8 +2672,54 @@ Sim.World = class World {
     const treeAdded = treeCount < MIN_TREES
       ? stampClusters(T.TREE, MIN_TREES - treeCount, 8, 12, 3, 6, 5, true, false)
       : 0;
+    const stampBerryThickets = (needed) => {
+      if (needed <= 0) return 0;
+      let placed = 0;
+      const spanW = xMax - xMin + 1;
+      const spanH = yMax - yMin + 1;
+      const txBuf = new Int16Array(6);
+      const tyBuf = new Int16Array(6);
+      const d4x = [1, -1, 0, 0];
+      const d4y = [0, 0, 1, -1];
+      for (let pass = 0; pass < 2 && placed < needed; pass++) {
+        const cr = pass === 0 ? 8 : 5;
+        const requireEco = pass === 0;
+        for (let a = 0; a < 48 && placed < needed; a++) {
+          const cx = xMin + Math.floor(Math.random() * spanW);
+          const cy = yMin + Math.floor(Math.random() * spanH);
+          if (!canStampResourceAt(cx, cy, cr, cr, false)) continue;
+          if (requireEco && this.isNearTreeOrWaterForBush && !this.isNearTreeOrWaterForBush(cx, cy)) continue;
+          const tSize = Math.min(needed - placed, 3 + Math.floor(Math.random() * 4));
+          this.setTile(cx, cy, T.BERRY_BUSH);
+          txBuf[0] = cx;
+          tyBuf[0] = cy;
+          let count = 1;
+          placed++;
+          for (let tries = 0; tries < 24 && count < tSize && placed < needed; tries++) {
+            const bi = Math.floor(Math.random() * count);
+            const bx = txBuf[bi], by = tyBuf[bi];
+            const ds = Math.floor(Math.random() * 4);
+            for (let d = 0; d < 4; d++) {
+              const di = (ds + d) & 3;
+              const nx = bx + d4x[di], ny = by + d4y[di];
+              if (!canStampResourceAt(nx, ny, cr, cr, false)) continue;
+              this.setTile(nx, ny, T.BERRY_BUSH);
+              txBuf[count] = nx;
+              tyBuf[count] = ny;
+              count++;
+              placed++;
+              break;
+            }
+          }
+        }
+      }
+      if (placed < needed) {
+        placed += stampClusters(T.BERRY_BUSH, needed - placed, 3, 6, 1, 5, 5, false, false);
+      }
+      return placed;
+    };
     const berryAdded = berryCount < MIN_BERRIES
-      ? stampClusters(T.BERRY_BUSH, MIN_BERRIES - berryCount, 4, 6, 2, 4, 4, false, false)
+      ? stampBerryThickets(MIN_BERRIES - berryCount)
       : 0;
 
     if (stoneAdded > 0 || treeAdded > 0 || berryAdded > 0) {
@@ -2762,7 +2854,9 @@ Sim.World = class World {
       alembicStock: null,
       alchemyStats: null,
       fishTrap: safeDef.isFishTrap ? { rawFish: 0, cap: 2, progress: 0, ownerId: 0, ownerName: '' } : null,
-      pierCatches: 0
+      pierCatches: 0,
+      _fireMinUntilTick: 0,
+      builtDay: 0
     };
 
     if (safeDef.isStorage) {
@@ -2898,6 +2992,106 @@ Sim.World = class World {
   getFunAuraAt(x, y) {
     if (!this.funAuraGrid || !this.inBounds(x, y)) return 0;
     return this.funAuraGrid[(y | 0) * this.w + (x | 0)] || 0;
+  }
+
+  markTerrainDirtyFull(soft = false) {
+    this._terrainDirtyFull = true;
+    if (soft) this.terrainDirtySoft = true;
+    else this.terrainDirty = true;
+    this._terrainDirtyMinX = 0;
+    this._terrainDirtyMinY = 0;
+    this._terrainDirtyMaxX = this.w - 1;
+    this._terrainDirtyMaxY = this.h - 1;
+    this._dirtyRectCount = 0;
+  }
+
+  markTerrainDirtyRect(x0, y0, x1, y1, soft = false, pad = 3) {
+    if (!Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(x1) || !Number.isFinite(y1)) {
+      this.markTerrainDirtyFull(soft);
+      return;
+    }
+    const p = pad >= 0 ? (pad | 0) : 3;
+    let minX = Math.max(0, (Math.min(x0, x1) | 0) - p);
+    let minY = Math.max(0, (Math.min(y0, y1) | 0) - p);
+    let maxX = Math.min(this.w - 1, (Math.max(x0, x1) | 0) + p);
+    let maxY = Math.min(this.h - 1, (Math.max(y0, y1) | 0) + p);
+    if (!this._terrainDirtyFull) {
+      if (this._terrainDirtyMaxX < this._terrainDirtyMinX || this._terrainDirtyMaxY < this._terrainDirtyMinY) {
+        this._terrainDirtyMinX = minX;
+        this._terrainDirtyMinY = minY;
+        this._terrainDirtyMaxX = maxX;
+        this._terrainDirtyMaxY = maxY;
+      } else {
+        if (minX < this._terrainDirtyMinX) this._terrainDirtyMinX = minX;
+        if (minY < this._terrainDirtyMinY) this._terrainDirtyMinY = minY;
+        if (maxX > this._terrainDirtyMaxX) this._terrainDirtyMaxX = maxX;
+        if (maxY > this._terrainDirtyMaxY) this._terrainDirtyMaxY = maxY;
+      }
+      const rx0Arr = this._dirtyRectX0;
+      const ry0Arr = this._dirtyRectY0;
+      const rx1Arr = this._dirtyRectX1;
+      const ry1Arr = this._dirtyRectY1;
+      if (rx0Arr && ry0Arr && rx1Arr && ry1Arr) {
+        let count = this._dirtyRectCount | 0;
+        let mergedIdx = -1;
+        for (let i = 0; i < count; i++) {
+          if (minX <= rx1Arr[i] + 6 && maxX >= rx0Arr[i] - 6 &&
+              minY <= ry1Arr[i] + 6 && maxY >= ry0Arr[i] - 6) {
+            if (minX < rx0Arr[i]) rx0Arr[i] = minX;
+            if (minY < ry0Arr[i]) ry0Arr[i] = minY;
+            if (maxX > rx1Arr[i]) rx1Arr[i] = maxX;
+            if (maxY > ry1Arr[i]) ry1Arr[i] = maxY;
+            minX = rx0Arr[i];
+            minY = ry0Arr[i];
+            maxX = rx1Arr[i];
+            maxY = ry1Arr[i];
+            mergedIdx = i;
+            break;
+          }
+        }
+        if (mergedIdx >= 0) {
+          // Coalesce any subsequent rects that now overlap the expanded rect
+          let w = 0;
+          for (let i = 0; i < count; i++) {
+            if (i === mergedIdx) {
+              rx0Arr[w] = minX; ry0Arr[w] = minY; rx1Arr[w] = maxX; ry1Arr[w] = maxY;
+              mergedIdx = w;
+              w++;
+              continue;
+            }
+            if (minX <= rx1Arr[i] + 6 && maxX >= rx0Arr[i] - 6 &&
+                minY <= ry1Arr[i] + 6 && maxY >= ry0Arr[i] - 6) {
+              if (rx0Arr[i] < minX) minX = rx0Arr[i];
+              if (ry0Arr[i] < minY) minY = ry0Arr[i];
+              if (rx1Arr[i] > maxX) maxX = rx1Arr[i];
+              if (ry1Arr[i] > maxY) maxY = ry1Arr[i];
+              rx0Arr[mergedIdx] = minX; ry0Arr[mergedIdx] = minY;
+              rx1Arr[mergedIdx] = maxX; ry1Arr[mergedIdx] = maxY;
+              continue;
+            }
+            if (w !== i) {
+              rx0Arr[w] = rx0Arr[i]; ry0Arr[w] = ry0Arr[i]; rx1Arr[w] = rx1Arr[i]; ry1Arr[w] = ry1Arr[i];
+            }
+            w++;
+          }
+          this._dirtyRectCount = w;
+        } else if (count < rx0Arr.length) {
+          rx0Arr[count] = minX;
+          ry0Arr[count] = minY;
+          rx1Arr[count] = maxX;
+          ry1Arr[count] = maxY;
+          this._dirtyRectCount = count + 1;
+        } else {
+          this.markTerrainDirtyFull(soft);
+          return;
+        }
+      }
+    }
+    if (soft) {
+      this.terrainDirtySoft = true;
+    } else {
+      this.terrainDirty = true;
+    }
   }
 
   setTile(x, y, tileDef, preserveStorage = null, builderNpc = null, softTerrainDirty = false) {
@@ -3153,11 +3347,7 @@ Sim.World = class World {
     if (Sim.DVR && Sim.DVR.onTileChange && !this._generatingMap) {
       Sim.DVR.onTileChange(this.tickCount, cellIdx, tileDef.id);
     }
-    if (softTerrainDirty && !prevBarrier && !nextBarrier) {
-      this.terrainDirtySoft = true;
-    } else {
-      this.terrainDirty = true;
-    }
+    this.markTerrainDirtyRect(x, y, x, y, Boolean(softTerrainDirty && !prevBarrier && !nextBarrier), 3);
 
     if (!this._generatingMap && !this._recalculatingRooms && (!prev || prev.type !== tileDef)) {
       if (prevBarrier || nextBarrier || ((prev && prev.isIndoors) && (prevFurn || nextFurn))) {
@@ -3634,6 +3824,7 @@ Sim.World = class World {
       if (this.evaluateCivicMilestones) this.evaluateCivicMilestones(this._npcsRef, this.log);
       if (this.evaluateSpecialistSuccession) this.evaluateSpecialistSuccession(this._npcsRef, this.log);
       if (this.evaluateSectorManagers) this.evaluateSectorManagers(this._npcsRef, this.log);
+      if (this.evaluateGravetenderWatchdog) this.evaluateGravetenderWatchdog(this._npcsRef, this.log);
       if (this.evaluateLowPopCaravan) this.evaluateLowPopCaravan(this._npcsRef, this.log);
       if (Sim.Logger && this._npcsRef) {
         Sim.Logger.recordDailySnapshot(this, this._npcsRef);
@@ -3665,6 +3856,9 @@ Sim.World = class World {
     }
     if ((this.tickCount % 120 === 0) && this._npcsRef && this.evaluateSectorManagers) {
       this.evaluateSectorManagers(this._npcsRef, this.log);
+    }
+    if ((this.tickCount % 120 === 0) && this._npcsRef && this.evaluateGravetenderWatchdog) {
+      this.evaluateGravetenderWatchdog(this._npcsRef, this.log);
     }
     if (this.sectorCaucuses && this._npcsRef && this.stepSectorCaucuses) {
       this.stepSectorCaucuses(this._npcsRef, this.log);
@@ -4740,6 +4934,207 @@ Sim.World = class World {
       }
     }
     return { alive, mainCastAdults, commonfolkCount };
+  }
+
+  // v3.5.1: Routine world-level Gravetender & Morgue Slab watchdog (zero-allocation flat loops)
+  evaluateGravetenderWatchdog(npcs, log = null) {
+    if (!npcs) return;
+    const T = Sim.CONFIG.TILES;
+    const emitLog = typeof log === 'function' ? log : this.log;
+
+    // 1. Find primary active Gravetender
+    let primaryGt = null;
+    for (let i = 0; i < npcs.length; i++) {
+      const n = npcs[i];
+      if (!n || !n.alive || n.isOffMap || n.isExiled || n.isImprisoned) continue;
+      if (n.calling === 'Gravetender') {
+        primaryGt = n;
+        break;
+      }
+    }
+
+    // 2. Morgue Slab routine guarantee & ownership reassignment
+    const intactSlab = this.findAnyIntactMorgueSlab ? this.findAnyIntactMorgueSlab() : null;
+    if (intactSlab) {
+      this._morgueSlabNeeded = false;
+      if (primaryGt && intactSlab.tile) {
+        const ownerActive = Boolean(
+          intactSlab.tile.morgueOwnerId > 0 &&
+          this.isSpecialistPropOwnerActive &&
+          this.isSpecialistPropOwnerActive(T.MORGUE_SLAB, intactSlab.tile.morgueOwnerId)
+        );
+        if (!ownerActive) {
+          intactSlab.tile.morgueOwnerId = primaryGt.id;
+          intactSlab.tile.morgueOwnerName = primaryGt.name;
+          intactSlab.tile.orphanedSinceTick = 0;
+        }
+      }
+    } else if (primaryGt) {
+      this._morgueSlabNeeded = true;
+      if (this.tickCount >= (primaryGt._morgueSlabWatchdogPingUntil || 0)) {
+        primaryGt._morgueSlabRetryUntil = 0;
+        primaryGt._morgueSlabWatchdogPingUntil = this.tickCount + 240;
+      }
+    } else {
+      this._morgueSlabNeeded = false;
+    }
+
+    // 3. Stalled Morgue Slab corpse watchdog
+    if (this._morgueSlabs && this._morgueSlabs.length > 0) {
+      for (let i = 0; i < this._morgueSlabs.length; i++) {
+        const sl = this._morgueSlabs[i];
+        if (!sl || !this.inBounds(sl.x, sl.y)) continue;
+        const t = this.grid[sl.y][sl.x];
+        if (!t || t.type !== T.MORGUE_SLAB || !t.morgueBody) continue;
+        const mb = t.morgueBody;
+        if (!(mb.placedTick > 0)) mb.placedTick = this.tickCount;
+        const slabAge = Math.max(0, this.tickCount - mb.placedTick);
+        if (mb.stage === 'autopsying' && slabAge >= 700) {
+          mb.stage = 'released_for_burial';
+          mb.claimedById = 0;
+          const linkedCs = (mb.caseId > 0 && this.getCorpseRecordByCaseId)
+            ? this.getCorpseRecordByCaseId(mb.caseId)
+            : (this.getCorpseRecordByName ? this.getCorpseRecordByName(mb.victimName) : null);
+          if (linkedCs && linkedCs.custodyStage !== 'buried') linkedCs.custodyStage = 'released_for_burial';
+          if (Sim.Logger) {
+            Sim.Logger.record('GRAVETENDER_WATCHDOG', `Auto-released stalled autopsy for ${mb.victimName} on morgue slab`, {
+              subtype: 'autopsy_timeout_released',
+              victim: mb.victimName,
+              pos: [sl.x, sl.y]
+            }, this);
+          }
+        } else if (mb.stage === 'released_for_burial' && slabAge >= 1400) {
+          let spot = (this.hasConsecratedCemetery && this.hasConsecratedCemetery() && this.findOpenCemeterySlot)
+            ? this.findOpenCemeterySlot()
+            : null;
+          let mode = spot ? 'hallowed' : 'wayside';
+          if (!spot) {
+            for (let r = 1; r <= 12 && !spot; r++) {
+              for (let dy = -r; dy <= r && !spot; dy++) {
+                const gy = sl.y + dy;
+                if (gy < 1 || gy >= this.h - 1) continue;
+                for (let dx = -r; dx <= r; dx++) {
+                  if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+                  const gx = sl.x + dx;
+                  if (gx < 1 || gx >= this.w - 1) continue;
+                  const gt = this.grid[gy][gx];
+                  if (!gt || gt.isIndoors || gt.onFire || gt.frontierLocked) continue;
+                  if (this.isTileUnlocked && !this.isTileUnlocked(gx, gy)) continue;
+                  if (gt.type === T.GRASS || gt.type === T.DIRT || gt.type === T.ASH) {
+                    spot = { x: gx, y: gy };
+                    break;
+                  }
+                }
+              }
+            }
+          }
+          if (spot && this.inBounds(spot.x, spot.y)) {
+            this.setTile(spot.x, spot.y, T.MEMORIAL, null, primaryGt);
+            const cTile = this.grid[spot.y][spot.x];
+            cTile.memorialFor = mb.victimName;
+            cTile.burialKind = mode;
+            cTile.isConsecrated = (mode === 'hallowed');
+            cTile.memorial = {
+              deceasedId: mb.victimId || 0,
+              name: mb.victimName,
+              ageDays: mb.victimAge || 20,
+              gen: mb.victimGen || 1,
+              cause: mb.woundType || 'oldAge',
+              day: this.day,
+              erectedBy: primaryGt ? primaryGt.name : 'Illmanor Watch',
+              burialKind: mode,
+              isPariah: Boolean(mb.isPariah)
+            };
+          }
+          if (this.honoredNames) this.honoredNames[mb.victimName] = true;
+          const linkedCs = (mb.caseId > 0 && this.getCorpseRecordByCaseId)
+            ? this.getCorpseRecordByCaseId(mb.caseId)
+            : (this.getCorpseRecordByName ? this.getCorpseRecordByName(mb.victimName) : null);
+          if (linkedCs) {
+            linkedCs.custodyStage = 'buried';
+            linkedCs.bodyRemoved = true;
+            linkedCs.carrierId = 0;
+          }
+          const burCase = mb.caseId > 0 && this.getCaseById ? this.getCaseById(mb.caseId) : null;
+          if (burCase) burCase.custodyStage = 'buried';
+          if (this.markCorpseRemovedByName) this.markCorpseRemovedByName(mb.victimName);
+          this.stats.memorials = (this.stats.memorials || 0) + 1;
+          t.morgueBody = null;
+          if (Sim.Logger) {
+            Sim.Logger.record('GRAVETENDER_WATCHDOG', `Auto-interred stalled slab body for ${mb.victimName}`, {
+              subtype: 'slab_body_timeout_interred',
+              victim: mb.victimName,
+              pos: spot ? [spot.x, spot.y] : [sl.x, sl.y]
+            }, this);
+          }
+          if (emitLog && spot) {
+            emitLog(`BURIAL: Stalled remains of ${mb.victimName} were laid to rest at (${spot.x},${spot.y}).`, 'life', { pos: [spot.x, spot.y] });
+          }
+        }
+      }
+    }
+
+    // 4. All-NPC carried-corpse watchdog sweep
+    for (let i = 0; i < npcs.length; i++) {
+      const n = npcs[i];
+      if (!n || !n.alive) continue;
+      if (!n.carryingCorpse && n.carryingCorpseId > 0) {
+        n.carryingCorpseId = 0;
+        continue;
+      }
+      const cc = n.carryingCorpse;
+      if (!cc) continue;
+      if (!(cc.carriedSinceTick > 0)) cc.carriedSinceTick = this.tickCount;
+      const carryAge = Math.max(0, this.tickCount - cc.carriedSinceTick);
+      const linkedCs = (cc.caseId > 0 && this.getCorpseRecordByCaseId)
+        ? this.getCorpseRecordByCaseId(cc.caseId)
+        : (this.getCorpseRecordByName ? this.getCorpseRecordByName(cc.victimName) : null);
+      if ((this.honoredNames && this.honoredNames[cc.victimName]) || (linkedCs && linkedCs.custodyStage === 'buried')) {
+        if (n.setCarryingCorpse) n.setCarryingCorpse(null, this);
+        else { n.carryingCorpse = null; n.carryingCorpseId = 0; }
+        if (n.clearBurialTaskLock) n.clearBurialTaskLock('corpse');
+        continue;
+      }
+      if (n.calling !== 'Gravetender' || n.isExiled || n.isImprisoned || n.isOffMap) {
+        if (carryAge >= 900 && !n.isOffMap && !n.isExiled && !n.isImprisoned && n.performEmergencyCorpseBurial) {
+          n.performEmergencyCorpseBurial(this, npcs, cc, emitLog, 'non_gt_carry_timeout');
+        } else if (n.dropCarriedCorpse) {
+          n.dropCarriedCorpse(this);
+        }
+        continue;
+      }
+      if (carryAge >= 1050) {
+        cc._forceEmergencyBurial = true;
+        if (carryAge >= 1350 && n.performEmergencyCorpseBurial) {
+          n.performEmergencyCorpseBurial(this, npcs, cc, emitLog, 'world_carry_ceiling_watchdog');
+        }
+      }
+    }
+
+    // 5. Orphaned in_transit crime scene reconciliation
+    if (this.crimeScenes && this.crimeScenes.length > 0) {
+      for (let i = 0; i < this.crimeScenes.length; i++) {
+        const cs = this.crimeScenes[i];
+        if (!cs || cs.custodyStage === 'buried') continue;
+        if (cs.custodyStage !== 'in_transit' && !(cs.carrierId > 0)) continue;
+        const c = (cs.carrierId > 0 && cs.carrierId - 1 < npcs.length) ? npcs[cs.carrierId - 1] : null;
+        const validCarrier = Boolean(
+          c && c.alive && !c.isOffMap && !c.isExiled && !c.isImprisoned && c.carryingCorpse &&
+          (c.carryingCorpse.victimName === cs.victimName || (cs.id > 0 && c.carryingCorpse.caseId === cs.id))
+        );
+        if (!validCarrier) {
+          cs.carrierId = 0;
+          cs.bodyRemoved = false;
+          cs.custodyStage = 'awaiting_pickup';
+          cs.claimedByGravetenderId = 0;
+          if (this.inBounds(cs.x, cs.y) && (!this.isTileUnlocked || this.isTileUnlocked(cs.x, cs.y))) {
+            this.grid[cs.y][cs.x].crimeScene = cs;
+          }
+          const lc = cs.id > 0 && this.getCaseById ? this.getCaseById(cs.id) : null;
+          if (lc && lc.custodyStage !== 'buried') lc.custodyStage = 'awaiting_pickup';
+        }
+      }
+    }
   }
 
   evaluateCivicCallingVacancies(npcs, log = null) {

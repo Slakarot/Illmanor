@@ -5533,6 +5533,7 @@
         return true;
       }
 
+      const inBorderSpawnGrace = world.tickCount < (this._exileBorderGraceUntil || 0);
       const ub = world.unlockedBounds || { minX: 0, maxX: world.w - 1, minY: 0, maxY: world.h - 1 };
       const atUnlockedEdge = (
         this.x <= (ub.minX | 0) + 1 ||
@@ -5540,7 +5541,7 @@
         this.y <= (ub.minY | 0) + 1 ||
         this.y >= (ub.maxY | 0) - 2
       );
-      if (!inRaidGrace && !inEntryGrace && atUnlockedEdge) {
+      if (!inBorderSpawnGrace && !inRaidGrace && !inEntryGrace && atUnlockedEdge) {
         this._exileStallTicks = 0;
         world.enterOutlands(this, log);
         return true;
@@ -5581,8 +5582,8 @@
         this.action = 'Retreating to Outlands';
         return true;
       }
-      // Emergency safeguard if completely boxed in at border
-      if (isStalledOut || (m && world.tickCount - (m.startTick || 0) > 260)) {
+      // Emergency safeguard if completely boxed in at border (never bounce during spawn grace window)
+      if (!inBorderSpawnGrace && (isStalledOut || (m && world.tickCount - (m.startTick || 0) > 260))) {
         this._exileStallTicks = 0;
         world.enterOutlands(this, log);
       }

@@ -243,7 +243,7 @@ window.Sim = window.Sim || {};
     }
     const dvrBtn = target.closest('.log-vignette-btn, #btn-dvr-vignette-pill');
     if (dvrBtn) return { id: 'dvr_clapperboard', el: dvrBtn };
-    const placeBtn = target.closest('#civic-fun-pill, #btn-decor-drawer');
+    const placeBtn = target.closest('#civic-fun-pill, #decor-pill, #btn-decor-drawer');
     if (placeBtn) return { id: 'placeables_panel', el: placeBtn };
     const speedBtn = target.closest('button[data-speed]');
     if (speedBtn) return { id: 'speed_controls', el: speedBtn };

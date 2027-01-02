@@ -2996,6 +2996,9 @@
       lastProgressTick: world.tickCount
     };
     this.homeProject = project;
+    if (world.clearAutoClearPropsInRect && project) {
+      world.clearAutoClearPropsInRect(project.x0, project.y0, project.x0 + project.w - 1, project.y0 + project.h - 1);
+    }
     if (world.zoningOrdinanceActive && chosenEncroachedZone > 0 && !usedZoneFallback && world.handleZoningViolation) {
       world.handleZoningViolation(this, chosenEncroachedZone, chosenX, chosenY, npcs, log);
       if (!this.homeProject) return;
@@ -3397,6 +3400,9 @@
       return false;
     }
     this.homeProject = bestProj;
+    if (world.clearAutoClearPropsInRect && bestProj) {
+      world.clearAutoClearPropsInRect(bestProj.x0, bestProj.y0, bestProj.x0 + bestProj.w - 1, bestProj.y0 + bestProj.h - 1);
+    }
     if (world.registerConstructionJob && !this.isExiled) {
       world.registerConstructionJob(this, bestProj, log);
     }

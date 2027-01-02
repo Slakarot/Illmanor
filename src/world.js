@@ -142,6 +142,7 @@ Sim.World = class World {
     this.porchLanternGrid = new Uint8Array(maxCells);
     this.trafficGrid = new Uint16Array(maxCells);
     this.roadGrid = new Uint8Array(maxCells);
+    this.roadBuiltDayGrid = new Uint16Array(maxCells);
     // v2.8.1: Pre-allocated zero-GC buffers for Mason orthogonal hub-and-spoke road planner
     const maxRoadStates = maxCells * 4;
     this._roadDist = new Int32Array(maxRoadStates);
@@ -164,6 +165,10 @@ Sim.World = class World {
     this.clearGrid = new Uint8Array(maxCells);
     // v2.8.12: Living Town Maturity — walkable cosmetic ambient prop layer (0 = empty, 1..20 = prop ID)
     this.ambientClutterGrid = new Uint8Array(maxCells);
+    this.laundryLines = [];
+    this._nextLaundryLineId = 1;
+    this.intersectionAnchors = [];
+    this._nextIntersectionAnchorId = 1;
     this._zonedTileCount = 0;
     this._clearTileCount = 0;
     this._zoneCounts = { plaza: 0, estates: 0, craft: 0, commons: 0, clear: 0 };
@@ -1531,6 +1536,7 @@ Sim.World = class World {
     this.grid = [];
     if (this.trafficGrid) this.trafficGrid.fill(0);
     if (this.roadGrid) this.roadGrid.fill(0);
+    if (this.roadBuiltDayGrid) this.roadBuiltDayGrid.fill(0);
     this._roadSkipUntil = Object.create(null);
     if (this.fireSmolderGrid) this.fireSmolderGrid.fill(0);
     if (this.fireDampGrid) this.fireDampGrid.fill(0);
@@ -1538,6 +1544,10 @@ Sim.World = class World {
     if (this.cemeteryGrid) this.cemeteryGrid.fill(0);
     if (this.crimeHeatGrid) this.crimeHeatGrid.fill(0);
     if (this.ambientClutterGrid) this.ambientClutterGrid.fill(0);
+    this.laundryLines = [];
+    this._nextLaundryLineId = 1;
+    this.intersectionAnchors = [];
+    this._nextIntersectionAnchorId = 1;
     if (this.storyMarkers) {
       for (let i = 0; i < this.storyMarkers.length; i++) this.storyMarkers[i].active = false;
     }
@@ -2911,13 +2921,23 @@ Sim.World = class World {
          (prev && prev.onFire && tileDef === T.ASH))) {
       if (this.removeSeasonalDecorAt) this.removeSeasonalDecorAt(x, y);
     }
-    if (this.ambientClutterGrid && this.ambientClutterGrid[dCellIdx] !== 0 &&
-        tileDef !== T.GRASS && tileDef !== T.DIRT) {
-      this.ambientClutterGrid[dCellIdx] = 0;
+    if (tileDef !== T.GRASS && tileDef !== T.DIRT) {
+      if (this.clearAutoClearPropsAt) {
+        this.clearAutoClearPropsAt(x, y);
+      } else if (this.ambientClutterGrid && this.ambientClutterGrid[dCellIdx] !== 0) {
+        this.ambientClutterGrid[dCellIdx] = 0;
+      }
     }
 
     const tile = this.createTile(tileDef);
     if (tileDef === T.FISHING_DOCK) tile.builtDay = this.day || 1;
+    else if (tileDef === T.STONE_WALL || tileDef === T.ASHLAR_WALL) {
+      if (prev && prev.builtDay > 0 && (prev.type === T.STONE_WALL || prev.type === T.ASHLAR_WALL)) {
+        tile.builtDay = prev.builtDay;
+      } else {
+        tile.builtDay = this.day || 1;
+      }
+    }
     if (tileDef === T.CAMPFIRE) {
       tile.temp = 360;
       tile.fuel = Math.max(tile.fuel || 0, T.CAMPFIRE.fuel || 170);
@@ -3016,12 +3036,23 @@ Sim.World = class World {
           if (prevRoad !== 2) this.stats.cobbleRoads = (this.stats.cobbleRoads || 0) + 1;
           if (prevRoad !== 2) this._roadRev = (this._roadRev || 0) + 1;
           this.roadGrid[cellIdx] = 2;
+          if (this.roadBuiltDayGrid && this.roadBuiltDayGrid[cellIdx] === 0) {
+            this.roadBuiltDayGrid[cellIdx] = this.day || 1;
+          }
+        } else if (tileDef === T.PACKED_ROAD) {
+          if (this.roadBuiltDayGrid && this.roadBuiltDayGrid[cellIdx] === 0) {
+            this.roadBuiltDayGrid[cellIdx] = this.day || 1;
+          }
         } else if (tileDef === T.DIRT && prevRoad === 1) {
           tile.isRoadDirt = true;
+          if (this.roadBuiltDayGrid && this.roadBuiltDayGrid[cellIdx] === 0) {
+            this.roadBuiltDayGrid[cellIdx] = this.day || 1;
+          }
         } else if (prevRoad > 0) {
           if (prevRoad === 1) this.stats.dirtPaths = Math.max(0, (this.stats.dirtPaths || 0) - 1);
           else if (prevRoad === 2) this.stats.cobbleRoads = Math.max(0, (this.stats.cobbleRoads || 0) - 1);
           this.roadGrid[cellIdx] = 0;
+          if (this.roadBuiltDayGrid) this.roadBuiltDayGrid[cellIdx] = 0;
           this._roadRev = (this._roadRev || 0) + 1;
           if (this.trafficGrid && tileDef !== T.GRASS && tileDef !== T.DIRT) {
             this.trafficGrid[cellIdx] = 0;
@@ -3131,6 +3162,16 @@ Sim.World = class World {
     if (!this._generatingMap && !this._recalculatingRooms && (!prev || prev.type !== tileDef)) {
       if (prevBarrier || nextBarrier || ((prev && prev.isIndoors) && (prevFurn || nextFurn))) {
         this.recalculateRooms();
+      }
+    }
+    if (!this._generatingMap && prevIsWall && !nextIsWall && this.pruneOrphanedLaundryLines) {
+      this.pruneOrphanedLaundryLines();
+    }
+    if (!this._generatingMap && this.intersectionAnchors && this.intersectionAnchors.length > 0 && this.pruneOrphanedIntersectionAnchors) {
+      const prevWasRoadType = Boolean(prev && (prev.type === T.COBBLE_ROAD || prev.type === T.PACKED_ROAD || (prev.type === T.DIRT && prev.isRoadDirt)));
+      const nextIsRoadType = (tileDef === T.COBBLE_ROAD || tileDef === T.PACKED_ROAD || Boolean(tile.isRoadDirt));
+      if (prevWasRoadType || nextIsRoadType || nextIsWall) {
+        this.pruneOrphanedIntersectionAnchors();
       }
     }
     if (!this._generatingMap && !this._mutatingPlayerProp && prev && prev.playerPropId > 0 && !tileDef.isPlayerPlaceable) {

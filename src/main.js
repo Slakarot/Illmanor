@@ -413,6 +413,143 @@ window.Sim = window.Sim || {};
     button: 0,
     eraseActive: false
   };
+  App.lineDrag = {
+    active: false,
+    tool: '',
+    startX: -1,
+    startY: -1,
+    curX: -1,
+    curY: -1,
+    primaryAxis: ''
+  };
+  App.decorRemoveDrag = {
+    active: false,
+    startX: -1,
+    startY: -1,
+    curX: -1,
+    curY: -1
+  };
+  App.beginLineDrag = function beginLineDrag(tx, ty, tool) {
+    if (!App.world || !tool) return false;
+    const cx = Math.max(0, Math.min(App.world.w - 1, tx | 0));
+    const cy = Math.max(0, Math.min(App.world.h - 1, ty | 0));
+    const ld = App.lineDrag;
+    ld.active = true;
+    ld.tool = String(tool);
+    ld.startX = cx;
+    ld.startY = cy;
+    ld.curX = cx;
+    ld.curY = cy;
+    ld.primaryAxis = '';
+    return true;
+  };
+  App.updateLineDrag = function updateLineDrag(tx, ty) {
+    const ld = App.lineDrag;
+    if (!App.world || !ld.active) return false;
+    const cx = Math.max(0, Math.min(App.world.w - 1, tx | 0));
+    const cy = Math.max(0, Math.min(App.world.h - 1, ty | 0));
+    ld.curX = cx;
+    ld.curY = cy;
+    if (cx === ld.startX && cy === ld.startY) {
+      ld.primaryAxis = '';
+    } else if (!ld.primaryAxis) {
+      ld.primaryAxis = Math.abs(cy - ld.startY) > Math.abs(cx - ld.startX) ? 'y' : 'x';
+    }
+    return true;
+  };
+  App.cancelLineDrag = function cancelLineDrag() {
+    const ld = App.lineDrag;
+    const wasActive = ld.active;
+    ld.active = false;
+    ld.tool = '';
+    ld.startX = -1;
+    ld.startY = -1;
+    ld.curX = -1;
+    ld.curY = -1;
+    ld.primaryAxis = '';
+    return wasActive;
+  };
+  App.commitLineDrag = function commitLineDrag() {
+    const ld = App.lineDrag;
+    if (!ld.active || !App.world) return { placedCount: 0, skippedCount: 0, spentMarks: 0, lastPlaced: null };
+    const { tool, startX, startY, curX, curY, primaryAxis } = ld;
+    App.cancelLineDrag();
+    const res = App.world.commitPlaceableLine
+      ? App.world.commitPlaceableLine(tool, startX, startY, curX, curY, primaryAxis, App.npcs, App.addLog)
+      : { placedCount: 0, skippedCount: 0, spentMarks: 0, lastPlaced: null };
+    if (res && res.placedCount > 0) {
+      if (tool !== 'player_road' && App.triggerPropPlacementFeedback && res.lastPlaced) {
+        App.triggerPropPlacementFeedback(res.lastPlaced, res.spentMarks);
+      } else if (Sim.Audio && Sim.Audio.playUiSfx) {
+        Sim.Audio.playUiSfx('prop_place');
+      }
+      if (App.spawnFloatingLabel && res.placedCount > 1) {
+        const label = res.spentMarks > 0
+          ? `Placed ${res.placedCount} (-${res.spentMarks})`
+          : `Placed ${res.placedCount}`;
+        App.spawnFloatingLabel(curX + 0.5, curY + 0.15, label, '#fde68a', 1100);
+      }
+      if (!App.inMainMenu && Sim.Tutorial && Sim.Tutorial.onAction) {
+        Sim.Tutorial.onAction('place_prop', { kind: tool });
+      }
+    }
+    if (App.syncPlacementToolbarUi) App.syncPlacementToolbarUi();
+    return res;
+  };
+  App.beginDecorRemoveDrag = function beginDecorRemoveDrag(tx, ty) {
+    if (!App.world) return false;
+    const cx = Math.max(0, Math.min(App.world.w - 1, tx | 0));
+    const cy = Math.max(0, Math.min(App.world.h - 1, ty | 0));
+    const dr = App.decorRemoveDrag;
+    dr.active = true;
+    dr.startX = cx;
+    dr.startY = cy;
+    dr.curX = cx;
+    dr.curY = cy;
+    return true;
+  };
+  App.updateDecorRemoveDrag = function updateDecorRemoveDrag(tx, ty) {
+    const dr = App.decorRemoveDrag;
+    if (!App.world || !dr.active) return false;
+    dr.curX = Math.max(0, Math.min(App.world.w - 1, tx | 0));
+    dr.curY = Math.max(0, Math.min(App.world.h - 1, ty | 0));
+    return true;
+  };
+  App.cancelDecorRemoveDrag = function cancelDecorRemoveDrag() {
+    const dr = App.decorRemoveDrag;
+    const wasActive = dr.active;
+    dr.active = false;
+    dr.startX = -1;
+    dr.startY = -1;
+    dr.curX = -1;
+    dr.curY = -1;
+    return wasActive;
+  };
+  App.commitDecorRemoveDrag = function commitDecorRemoveDrag() {
+    const dr = App.decorRemoveDrag;
+    if (!dr.active || !App.world) return { removedCount: 0, totalRefund: 0 };
+    const { startX, startY, curX, curY } = dr;
+    App.cancelDecorRemoveDrag();
+    const res = App.world.removeDecorInRect
+      ? App.world.removeDecorInRect(startX, startY, curX, curY, App.npcs, App.addLog)
+      : { removedCount: 0, totalRefund: 0 };
+    if (res && res.removedCount > 0) {
+      if (App.spawnZoneFlash) {
+        App.spawnZoneFlash(startX, startY, curX, curY, 'clear', true);
+      }
+      if (App.spawnFloatingLabel) {
+        const lbl = res.totalRefund > 0
+          ? `Removed ${res.removedCount} (+${res.totalRefund})`
+          : `Removed ${res.removedCount}`;
+        App.spawnFloatingLabel((startX + curX) * 0.5 + 0.5, Math.min(startY, curY) + 0.15, lbl, '#fecaca', 1100, '#7f1d1d');
+      }
+      if (Sim.Audio && Sim.Audio.playUiSfx) {
+        Sim.Audio.playUiSfx('zone_erase');
+      }
+    }
+    if (App.syncPlacementToolbarUi) App.syncPlacementToolbarUi();
+    return res;
+  };
   App._lastNonZeroSpeed = 1;
   App._tutCamNotified = false;
   App.zoningTool = '';
@@ -1894,6 +2031,16 @@ window.Sim = window.Sim || {};
   canvas.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     if (App.inMainMenu) return;
+    if (App.lineDrag && App.lineDrag.active) {
+      App.cancelLineDrag();
+      dragState.suppressClick = true;
+      return;
+    }
+    if (App.decorRemoveDrag && App.decorRemoveDrag.active) {
+      App.cancelDecorRemoveDrag();
+      dragState.suppressClick = true;
+      return;
+    }
     if (App.zoneDrag && App.zoneDrag.active && App.zoneDrag.button === 0) {
       App.cancelZoneDrag();
       dragState.suppressClick = true;
@@ -1909,48 +2056,18 @@ window.Sim = window.Sim || {};
     }
   });
 
-  const paintDrag = { active: false, tool: '', lastTx: -1, lastTy: -1 };
-  const paintLineBuf = [];
-  const tryPaintPlaceableAt = (tx, ty) => {
-    if (!App.world || !App.world.placePlayerProp || !paintDrag.tool) return;
-    if (tx === paintDrag.lastTx && ty === paintDrag.lastTy) return;
-    const prevX = paintDrag.lastTx;
-    const prevY = paintDrag.lastTy;
-    paintDrag.lastTx = tx;
-    paintDrag.lastTy = ty;
-    if (prevX >= 0 && prevY >= 0 && Sim.getBresenhamLineTiles) {
-      const pts = Sim.getBresenhamLineTiles(prevX, prevY, tx, ty, paintLineBuf);
-      for (let i = 0; i < pts.length; i++) {
-        const p = pts[i];
-        if (!App.world.inBounds(p.x, p.y)) continue;
-        const placed = App.world.placePlayerProp(paintDrag.tool, p.x, p.y, App.npcs, App.addLog);
-        if (placed && paintDrag.tool !== 'player_road' && App.triggerPropPlacementFeedback) {
-          App.triggerPropPlacementFeedback(placed, 0);
-        }
-        if (placed && !App.inMainMenu && Sim.Tutorial && Sim.Tutorial.onAction) {
-          Sim.Tutorial.onAction('place_prop', { kind: paintDrag.tool });
-        }
-      }
-    } else {
-      const placed = App.world.placePlayerProp(paintDrag.tool, tx, ty, App.npcs, App.addLog);
-      if (placed && paintDrag.tool !== 'player_road' && App.triggerPropPlacementFeedback) {
-        App.triggerPropPlacementFeedback(placed, 0);
-      }
-      if (placed && !App.inMainMenu && Sim.Tutorial && Sim.Tutorial.onAction) {
-        Sim.Tutorial.onAction('place_prop', { kind: paintDrag.tool });
-      }
-    }
-  };
-
   canvas.addEventListener('mousedown', (e) => {
     if (App.inMainMenu) return;
     dragState.suppressClick = false;
-    if (paintDrag.active && e.button === 2) {
+    if ((App.lineDrag && App.lineDrag.active) && e.button === 2) {
       e.preventDefault();
-      paintDrag.active = false;
-      paintDrag.tool = '';
-      paintDrag.lastTx = -1;
-      paintDrag.lastTy = -1;
+      App.cancelLineDrag();
+      dragState.suppressClick = true;
+      return;
+    }
+    if ((App.decorRemoveDrag && App.decorRemoveDrag.active) && e.button === 2) {
+      e.preventDefault();
+      App.cancelDecorRemoveDrag();
       dragState.suppressClick = true;
       return;
     }
@@ -1960,12 +2077,16 @@ window.Sim = window.Sim || {};
       if (pt) {
         e.preventDefault();
         dragState.suppressClick = true;
-        paintDrag.active = true;
-        paintDrag.tool = App.placementTool;
-        paintDrag.lastTx = -1;
-        paintDrag.lastTy = -1;
-        tryPaintPlaceableAt(pt.tx, pt.ty);
-        if (App.syncPlacementToolbarUi) App.syncPlacementToolbarUi();
+        App.beginLineDrag(pt.tx, pt.ty, App.placementTool);
+        return;
+      }
+    }
+    if (e.button === 0 && !App.dvrMode && App.world && App.placementTool === 'remove_decor') {
+      const pt = screenToWorld(e.clientX, e.clientY);
+      if (pt) {
+        e.preventDefault();
+        dragState.suppressClick = true;
+        App.beginDecorRemoveDrag(pt.tx, pt.ty);
         return;
       }
     }
@@ -2023,8 +2144,17 @@ window.Sim = window.Sim || {};
 
   if (window.addEventListener) {
     window.addEventListener('contextmenu', (e) => {
-      if (App.zoningTool || (App.zoneDrag && App.zoneDrag.active)) {
+      if (App.zoningTool || (App.zoneDrag && App.zoneDrag.active) ||
+          (App.lineDrag && App.lineDrag.active) || (App.decorRemoveDrag && App.decorRemoveDrag.active)) {
         e.preventDefault();
+      }
+      if (App.lineDrag && App.lineDrag.active) {
+        App.cancelLineDrag();
+        dragState.suppressClick = true;
+      }
+      if (App.decorRemoveDrag && App.decorRemoveDrag.active) {
+        App.cancelDecorRemoveDrag();
+        dragState.suppressClick = true;
       }
       if (App.zoneDrag && App.zoneDrag.active && App.zoneDrag.button === 0) {
         App.cancelZoneDrag();
@@ -2032,9 +2162,36 @@ window.Sim = window.Sim || {};
       }
     });
     window.addEventListener('mousemove', (e) => {
-      if (paintDrag.active && App.world && App.placementTool === paintDrag.tool) {
+      if ((App.lineDrag && App.lineDrag.active) && App.world) {
         const pt = screenToWorld(e.clientX, e.clientY);
-        if (pt) tryPaintPlaceableAt(pt.tx, pt.ty);
+        if (pt) {
+          App.updateLineDrag(pt.tx, pt.ty);
+        } else {
+          const rect = canvas.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            const cx = (e.clientX - rect.left) * (canvas.width / rect.width);
+            const cy = (e.clientY - rect.top) * (canvas.height / rect.height);
+            const gx = Math.floor(App.camera.x + cx / (S0 * App.camera.zoom));
+            const gy = Math.floor(App.camera.y + cy / (S0 * App.camera.zoom));
+            App.updateLineDrag(gx, gy);
+          }
+        }
+        return;
+      }
+      if ((App.decorRemoveDrag && App.decorRemoveDrag.active) && App.world) {
+        const pt = screenToWorld(e.clientX, e.clientY);
+        if (pt) {
+          App.updateDecorRemoveDrag(pt.tx, pt.ty);
+        } else {
+          const rect = canvas.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            const cx = (e.clientX - rect.left) * (canvas.width / rect.width);
+            const cy = (e.clientY - rect.top) * (canvas.height / rect.height);
+            const gx = Math.floor(App.camera.x + cx / (S0 * App.camera.zoom));
+            const gy = Math.floor(App.camera.y + cy / (S0 * App.camera.zoom));
+            App.updateDecorRemoveDrag(gx, gy);
+          }
+        }
         return;
       }
       if (App.zoneDrag && App.zoneDrag.active && App.world) {
@@ -2106,12 +2263,11 @@ window.Sim = window.Sim || {};
       panKeys.right = false;
     };
     window.addEventListener('mouseup', (e) => {
-      if (paintDrag.active) {
-        paintDrag.active = false;
-        paintDrag.tool = '';
-        paintDrag.lastTx = -1;
-        paintDrag.lastTy = -1;
-        if (App.syncPlacementToolbarUi) App.syncPlacementToolbarUi();
+      if (App.lineDrag && App.lineDrag.active && (!e || e.button === 0)) {
+        App.commitLineDrag();
+      }
+      if (App.decorRemoveDrag && App.decorRemoveDrag.active && (!e || e.button === 0)) {
+        App.commitDecorRemoveDrag();
       }
       if (App.zoneDrag && App.zoneDrag.active && (!e || e.button === App.zoneDrag.button)) {
         const wasRightErase = Boolean(App.zoneDrag.eraseActive);
@@ -2124,10 +2280,8 @@ window.Sim = window.Sim || {};
       endCameraDrag(false);
     });
     window.addEventListener('blur', () => {
-      paintDrag.active = false;
-      paintDrag.tool = '';
-      paintDrag.lastTx = -1;
-      paintDrag.lastTy = -1;
+      App.cancelLineDrag();
+      App.cancelDecorRemoveDrag();
       App.cancelZoneDrag();
       endCameraDrag(true);
     });
@@ -2290,6 +2444,8 @@ window.Sim = window.Sim || {};
             App.showCivicFunStatus((res && res.reason) || 'Cannot move prop here', 'error');
           }
         }
+      } else if (App.placementTool === 'remove_decor' || App.placementTool === 'player_road' || App.placementTool === 'decor_fence') {
+        return;
       } else if (App.placementTool === 'demolish') {
         if (App.world.demolishPlayerPropAt) {
           App.world.demolishPlayerPropAt(tx, ty, App.npcs, App.addLog);
@@ -2590,6 +2746,14 @@ window.Sim = window.Sim || {};
           App.playerActionTool = '';
           if (App.syncDecreesToolbarUi) App.syncDecreesToolbarUi();
           updateCanvasCursor();
+          return;
+        }
+        if (App.lineDrag && App.lineDrag.active) {
+          App.cancelLineDrag();
+          return;
+        }
+        if (App.decorRemoveDrag && App.decorRemoveDrag.active) {
+          App.cancelDecorRemoveDrag();
           return;
         }
         if (App.placementTool) {

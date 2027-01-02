@@ -72,6 +72,7 @@ window.Sim = window.Sim || {};
     'amb_coiled_nets', 'amb_moored_rowboat', 'amb_coal_sacks', 'amb_quench_trough', 'amb_hay_bale',
     'amb_ale_kegs', 'amb_hitching_post', 'amb_notice_post', 'amb_milestone',
     'amb_wildflower_clump', 'amb_wildflower_clump_autumn', 'amb_wildflower_clump_winter',
+    'int_corner_lantern', 'int_corner_signpost',
     // Visual Overhaul Pass 2: Pre-baked station sprites, shadows & crisp 1px dark outlines (single drawImage blit!)
     'st_seed_ledger', 'st_case_ledger', 'st_forge_ledger', 'st_alchemy_ledger',
     'st_morgue_slab', 'st_iron_ore', 'st_ironwood_tree', 'st_granite_node',
@@ -1124,6 +1125,34 @@ window.Sim = window.Sim || {};
         p(10, 2, 5, 3, '#1e120a'); p(11, 3, 3, 1, '#b45309');
         p(10, 3, 1, 1, '#94a3b8');
       }
+      return;
+    }
+    if (kind === 'int_corner_lantern') {
+      sd(8, 13.8, 3.6, 1.3, 0.32);
+      // Small weathered stone plinth
+      p(5, 12, 6, 2, '#1e293b'); p(6, 12, 4, 1, '#64748b');
+      // Slender iron-and-timber corner post
+      p(6, 5, 3, 7, '#0f172a'); p(7, 5, 1, 7, '#475569');
+      // Curved overhanging bracket arm
+      p(6, 3, 5, 1, '#0f172a'); p(7, 3, 3, 1, '#64748b'); p(10, 4, 1, 1, '#334155');
+      // Dark-iron lantern housing with warm amber glass panes
+      p(8, 4, 5, 5, '#0f172a');
+      p(9, 4, 3, 1, '#334155');
+      p(9, 5, 3, 3, '#b45309');
+      p(9, 5, 2, 2, '#f59e0b');
+      p(10, 6, 1, 1, '#fde047');
+      return;
+    }
+    if (kind === 'int_corner_signpost') {
+      sd(8, 13.8, 3.5, 1.3, 0.32);
+      // Weathered oak post with dark outline
+      p(6, 3, 4, 11, '#1e120a'); p(7, 4, 2, 9, '#6f3e19'); p(7, 4, 1, 9, '#8b5226');
+      // Upper directional arrow plank pointing East
+      p(5, 4, 9, 3, '#1e120a'); p(6, 5, 7, 1, '#b45309'); p(13, 5, 1, 1, '#92400e');
+      p(8, 5, 1, 1, '#cbd5e1');
+      // Lower directional arrow plank pointing West
+      p(2, 8, 9, 3, '#1e120a'); p(3, 9, 7, 1, '#92400e'); p(2, 9, 1, 1, '#b45309');
+      p(7, 9, 1, 1, '#cbd5e1');
       return;
     }
   }

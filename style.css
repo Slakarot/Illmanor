@@ -2371,11 +2371,17 @@ button.danger:hover {
   background: rgba(185, 28, 28, 0.75);
   border-color: #fde68a;
 }
-.civic-fun-pill {
+.canvas-bottom-pills {
   position: absolute;
   left: 10px;
   bottom: 10px;
   z-index: 26;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+.civic-fun-pill {
   background: rgba(15, 23, 42, 0.92);
   color: #fde68a;
   border: 1px solid #d97706;
@@ -2384,9 +2390,26 @@ button.danger:hover {
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
+  white-space: nowrap;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
 }
 .civic-fun-pill:hover { background: #272013; border-color: #f59e0b; }
+.civic-fun-pill.active { background: #78350f; color: #fef3c7; border-color: #fde68a; }
+.decor-pill {
+  background: rgba(15, 23, 42, 0.92);
+  color: #bbf7d0;
+  border: 1px solid #166534;
+  border-radius: 99px;
+  padding: 4px 11px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+.decor-pill:hover { background: #143624; border-color: #4ade80; }
+.decor-pill.active,
+.decor-pill.has-active-tool { background: #14532d; color: #dcfce7; border-color: #4ade80; }
 .civic-fun-bar {
   position: absolute;
   left: 10px;
@@ -2408,10 +2431,24 @@ button.danger:hover {
 .civic-fun-main-row { display: flex; align-items: center; gap: 6px; }
 .civic-fun-list { display: flex; align-items: center; gap: 4px; }
 .civic-decor-drawer {
-  border-bottom: 1px solid #334155;
-  padding-bottom: 5px;
+  position: absolute;
+  left: 10px;
+  bottom: 40px;
+  z-index: 27;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  background: rgba(15, 23, 42, 0.95);
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 5px 7px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+  max-width: calc(100% - 20px);
+  overflow-x: auto;
 }
 .civic-decor-drawer.hidden { display: none; }
+.civic-decor-main-row { display: flex; align-items: center; gap: 6px; }
 .civic-decor-list {
   display: flex;
   align-items: center;
@@ -2466,6 +2503,9 @@ button.danger:hover {
 .civic-place-btn.at-cap .cpb-count { color: #f87171; }
 .civic-place-btn.is-move.active { border-color: #38bdf8; background: #0c4a6e; color: #e0f2fe; }
 .civic-place-btn.is-demolish.active { border-color: #ef4444; background: #450a0a; color: #fecaca; }
+.civic-place-btn.is-remove-decor { border-color: #7f1d1d; color: #fca5a5; }
+.civic-place-btn.is-remove-decor:hover { border-color: #ef4444; background: #2c1215; color: #fecaca; }
+.civic-place-btn.is-remove-decor.active { border-color: #ef4444; background: #450a0a; color: #fecaca; }
 .civic-place-btn .cpb-count { font-size: 9.5px; color: #94a3b8; font-weight: 600; background: rgba(15,23,42,0.7); border-radius: 4px; padding: 0 3px; }
 .civic-place-btn .cpb-cost { font-size: 10px; color: #fbbf24; font-weight: 700; }
 .civic-fun-status { font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 5px; white-space: nowrap; }
@@ -2475,10 +2515,6 @@ button.danger:hover {
 
 /* v2.8.0 District Zoning ("Town-Planning Brush") & Survey Mode */
 .zoning-pill {
-  position: absolute;
-  left: 162px;
-  bottom: 10px;
-  z-index: 26;
   background: rgba(15, 23, 42, 0.92);
   color: #7dd3fc;
   border: 1px solid #0284c7;
@@ -2487,6 +2523,7 @@ button.danger:hover {
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
+  white-space: nowrap;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
 }
 .zoning-pill:hover { background: #0c2238; border-color: #38bdf8; }
@@ -2510,10 +2547,6 @@ button.danger:hover {
 .zoning-bar.hidden { display: none; }
 /* v2.8.18: Town Decrees, Coin Toss & Divine Smite bar */
 .decrees-pill {
-  position: absolute;
-  left: 244px;
-  bottom: 10px;
-  z-index: 26;
   background: rgba(15, 23, 42, 0.92);
   color: #fde68a;
   border: 1px solid #d97706;
@@ -2522,6 +2555,7 @@ button.danger:hover {
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
+  white-space: nowrap;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
 }
 .decrees-pill:hover { background: #272013; border-color: #f59e0b; }
@@ -3044,8 +3078,11 @@ button.danger:hover {
 
 body.in-main-menu .topbar,
 body.in-main-menu .sidebar,
+body.in-main-menu #canvas-bottom-pills,
 body.in-main-menu #civic-fun-pill,
 body.in-main-menu #civic-fun-bar,
+body.in-main-menu #decor-pill,
+body.in-main-menu #civic-decor-drawer,
 body.in-main-menu #zoning-pill,
 body.in-main-menu #zoning-bar,
 body.in-main-menu #decrees-pill,

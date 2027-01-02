@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Illmanor — v3.5.1</title>
-  <link rel="stylesheet" href="style.css?v=364" />
+  <link rel="stylesheet" href="style.css?v=372" />
   <style>
     .rename-inline-btn { background:transparent; border:1px solid #334155; color:#94a3b8; border-radius:4px; font-size:10px; padding:1px 5px; cursor:pointer; line-height:1.2; margin-left:4px; }
     .rename-inline-btn:hover { color:#fde68a; border-color:#f59e0b; background:#1e293b; }
@@ -110,25 +110,33 @@
     <div class="canvas-wrap">
       <canvas id="sim-canvas"></canvas>
       <div id="tile-hover-tooltip" class="tile-hover-tooltip hidden" aria-hidden="true"></div>
-      <button type="button" id="civic-fun-pill" class="civic-fun-pill" title="Open Civic &amp; Fun Placement Toolbar">
-        &#127917; Civic &amp; Fun &bull; &#129689; <span id="civic-fun-pill-marks">45</span>
-      </button>
+      <div id="canvas-bottom-pills" class="canvas-bottom-pills">
+        <button type="button" id="civic-fun-pill" class="civic-fun-pill" data-tip="Civic &amp; Fun&#10;Place functional civic and entertainment structures (Stocks, Arena, Tavern props, Bowling, etc.).">
+          &#127917; Civic &amp; Fun &bull; &#129689; <span id="civic-fun-pill-marks">45</span>
+        </button>
+        <button type="button" id="decor-pill" class="decor-pill" aria-expanded="false" data-tip="Town Decorations&#10;Place cosmetic props, lanterns, fences, gates, roads, and seasonal decorations.">
+          &#127807; Decor
+        </button>
+        <button type="button" id="zoning-pill" class="zoning-pill" title="Open District Zoning Town-Planning Brush">
+          &#128506; Zoning
+        </button>
+        <button type="button" id="decrees-pill" class="decrees-pill" data-tip="Town Decrees&#10;Open Buy Round, Plaza Bell, Patrol Surge, Toss Coin &amp; Divine Smite.">
+          &#9878; Decrees
+        </button>
+      </div>
       <div id="civic-fun-bar" class="civic-fun-bar hidden" aria-label="Civic and Fun Placeables Toolbar">
-        <div id="civic-decor-drawer" class="civic-decor-drawer hidden" aria-label="Town Decorations Drawer">
-          <div id="civic-decor-list" class="civic-decor-list"></div>
-        </div>
         <div class="civic-fun-main-row">
           <div id="civic-fun-list" class="civic-fun-list"></div>
           <span id="civic-fun-status" class="civic-fun-status hidden" role="status" aria-live="polite"></span>
           <button type="button" id="btn-civic-fun-hide" class="dvr-btn" title="Close placement toolbar (Esc)">&times;</button>
         </div>
       </div>
-      <button type="button" id="zoning-pill" class="zoning-pill" title="Open District Zoning Town-Planning Brush">
-        &#128506; Zoning
-      </button>
-      <button type="button" id="decrees-pill" class="decrees-pill" data-tip="Town Decrees&#10;Open Buy Round, Plaza Bell, Patrol Surge, Toss Coin &amp; Divine Smite.">
-        &#9878; Decrees
-      </button>
+      <div id="civic-decor-drawer" class="civic-decor-drawer hidden" aria-label="Town Decorations Toolbar">
+        <div class="civic-decor-main-row">
+          <div id="civic-decor-list" class="civic-decor-list"></div>
+          <button type="button" id="btn-decor-hide" class="dvr-btn" title="Close Decor toolbar (Esc)">&times;</button>
+        </div>
+      </div>
       <div id="decrees-bar" class="decrees-bar hidden" aria-label="Town Decrees and Actions">
         <button type="button" id="btn-decree-tavern" class="decree-btn" data-tip="Buy a Round at the Tavern (4d CD)&#10;Pulls off-duty villagers to the Tavern for morale and bar drama.">&#127866; Buy Round <span class="decree-cd" id="cd-decree-tavern"></span></button>
         <button type="button" id="btn-decree-bell" class="decree-btn" data-tip="Ring the Plaza Bell (4d CD)&#10;Calls villagers to gather in the Plaza or at an open merchant stall.">&#128276; Plaza Bell <span class="decree-cd" id="cd-decree-bell"></span></button>
@@ -430,6 +438,10 @@
             <input type="checkbox" id="menu-enhanced-visuals" checked />
           </div>
           <div class="menu-setting-row">
+            <label for="menu-hd2d-atmosphere">HD-2D Atmosphere (Lighting, Depth &amp; Motes)</label>
+            <input type="checkbox" id="menu-hd2d-atmosphere" checked />
+          </div>
+          <div class="menu-setting-row">
             <label for="menu-tips-enabled">Show Tips &amp; Hints</label>
             <input type="checkbox" id="menu-tips-enabled" checked />
           </div>
@@ -530,6 +542,10 @@
         <label for="help-enhanced-visuals">Enhanced Visuals (Lighting &amp; Atmosphere)</label>
         <input type="checkbox" id="help-enhanced-visuals" checked />
       </div>
+      <div class="help-pop-row help-tips-row">
+        <label for="help-hd2d-atmosphere">HD-2D Atmosphere (Lighting, Depth &amp; Motes)</label>
+        <input type="checkbox" id="help-hd2d-atmosphere" checked />
+      </div>
     </div>
     <div class="help-pop-section">
       <div class="help-pop-label">Contextual Tips</div>
@@ -590,40 +606,40 @@
     </div>
   </div>
 
-  <script src="src/config.js?v=364"></script>
-  <script src="src/meta.js?v=364"></script>
-  <script src="src/logger.js?v=364"></script>
-  <script src="src/audio.js?v=364"></script>
-  <script src="src/traits.js?v=364"></script>
-  <script src="src/appearances.js?v=364"></script>
-  <script src="src/stage_renderer.js?v=364"></script>
-  <script src="src/world.js?v=364"></script>
-  <script src="src/world_path.js?v=364"></script>
-  <script src="src/world_env.js?v=364"></script>
-  <script src="src/world_estates.js?v=364"></script>
-  <script src="src/world_civic.js?v=364"></script>
-  <script src="src/world_sandbox.js?v=364"></script>
-  <script src="src/world_politics.js?v=364"></script>
-  <script src="src/world_crime.js?v=364"></script>
-  <script src="src/npc.js?v=364"></script>
-  <script src="src/npc_movement.js?v=364"></script>
-  <script src="src/npc_survival.js?v=364"></script>
-  <script src="src/npc_estates.js?v=364"></script>
-  <script src="src/npc_civic_build.js?v=364"></script>
-  <script src="src/npc_burial_and_morgue.js?v=364"></script>
-  <script src="src/npc_specialists.js?v=364"></script>
-  <script src="src/npc_social.js?v=364"></script>
-  <script src="src/npc_crime.js?v=364"></script>
-  <script src="src/npc_special_abilities.js?v=364"></script>
-  <script src="src/npc_pets.js?v=364"></script>
-  <script src="src/save.js?v=364"></script>
-  <script src="src/dvr.js?v=364"></script>
-  <script src="src/renderer_sprites.js?v=364"></script>
-  <script src="src/renderer.js?v=364"></script>
-  <script src="src/renderer_overlays.js?v=364"></script>
-  <script src="src/ui_tips.js?v=364"></script>
-  <script src="src/ui_tooltips.js?v=364"></script>
-  <script src="src/ui.js?v=364"></script>
-  <script src="src/main.js?v=364"></script>
+  <script src="src/config.js?v=372"></script>
+  <script src="src/meta.js?v=372"></script>
+  <script src="src/logger.js?v=372"></script>
+  <script src="src/audio.js?v=372"></script>
+  <script src="src/traits.js?v=372"></script>
+  <script src="src/appearances.js?v=372"></script>
+  <script src="src/stage_renderer.js?v=372"></script>
+  <script src="src/world.js?v=372"></script>
+  <script src="src/world_path.js?v=372"></script>
+  <script src="src/world_env.js?v=372"></script>
+  <script src="src/world_estates.js?v=372"></script>
+  <script src="src/world_civic.js?v=372"></script>
+  <script src="src/world_sandbox.js?v=372"></script>
+  <script src="src/world_politics.js?v=372"></script>
+  <script src="src/world_crime.js?v=372"></script>
+  <script src="src/npc.js?v=372"></script>
+  <script src="src/npc_movement.js?v=372"></script>
+  <script src="src/npc_survival.js?v=372"></script>
+  <script src="src/npc_estates.js?v=372"></script>
+  <script src="src/npc_civic_build.js?v=372"></script>
+  <script src="src/npc_burial_and_morgue.js?v=372"></script>
+  <script src="src/npc_specialists.js?v=372"></script>
+  <script src="src/npc_social.js?v=372"></script>
+  <script src="src/npc_crime.js?v=372"></script>
+  <script src="src/npc_special_abilities.js?v=372"></script>
+  <script src="src/npc_pets.js?v=372"></script>
+  <script src="src/save.js?v=372"></script>
+  <script src="src/dvr.js?v=372"></script>
+  <script src="src/renderer_sprites.js?v=372"></script>
+  <script src="src/renderer.js?v=372"></script>
+  <script src="src/renderer_overlays.js?v=372"></script>
+  <script src="src/ui_tips.js?v=372"></script>
+  <script src="src/ui_tooltips.js?v=372"></script>
+  <script src="src/ui.js?v=372"></script>
+  <script src="src/main.js?v=372"></script>
 </body>
 </html>

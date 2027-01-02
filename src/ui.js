@@ -130,8 +130,11 @@ window.Sim = window.Sim || {};
               ch.id !== 'dvr-collapsed-pill' &&
               ch.id !== 'dvr-top-banner' &&
               ch.id !== 'dvr-clip-actions' &&
+              ch.id !== 'canvas-bottom-pills' &&
               ch.id !== 'civic-fun-pill' &&
               ch.id !== 'civic-fun-bar' &&
+              ch.id !== 'decor-pill' &&
+              ch.id !== 'civic-decor-drawer' &&
               ch.id !== 'zoning-pill' &&
               ch.id !== 'zoning-bar' &&
               ch.id !== 'decrees-pill' &&
@@ -5184,6 +5187,7 @@ window.Sim = window.Sim || {};
   }
   App.showCivicFunStatus = showCivicFunStatus;
 
+  let decorPillEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('decor-pill') : null;
   let decorDrawerBtnEl = null;
   if (civicFunListEl && cfg.PLACEABLES) {
     const corePlaceables = cfg.PLACEABLES.filter((p) => p.category !== 'decor');
@@ -5194,9 +5198,6 @@ window.Sim = window.Sim || {};
       `<span class="cpb-count">0/${p.maxCount || '\u221e'}</span><span class="cpb-cost">&#129689;${p.cost}</span>` +
       `</button>`
     )).join('') +
-    `<button type="button" id="btn-decor-drawer" class="civic-place-btn is-decor-toggle" aria-expanded="false" data-tip="Town Decorations Drawer&#10;Toggle ${decorPlaceables.length} free cosmetic props (0 Civic Marks).">` +
-    `<span class="cpb-icon">&#127807;</span><span class="cpb-name">Decor</span><span class="cpb-caret">&#9652;</span>` +
-    `</button>` +
     `<button type="button" class="civic-place-btn is-move" data-place-kind="move" data-tip="Move Prop — Free (0 Civic Marks)&#10;Relocate any player-placed civic or fun prop with zero cost."><span class="cpb-icon">&#9995;</span><span class="cpb-name">Move</span><span class="cpb-cost">Free</span></button>` +
     `<button type="button" class="civic-place-btn is-demolish" data-place-kind="demolish" data-tip="Refund / Demolish — +50% Civic Marks&#10;Remove a player-placed civic or fun prop and recover half its cost."><span class="cpb-icon">&#128296;</span><span class="cpb-name">Refund</span><span class="cpb-cost">50%</span></button>`;
     if (decorListEl) {
@@ -5205,9 +5206,12 @@ window.Sim = window.Sim || {};
         `<span class="cpb-icon">${p.icon}</span><span class="cpb-name">${escapeLogHtml(p.shortName)}</span>` +
         `<span class="cpb-count">0</span><span class="cpb-cost">${p.cost === 0 ? 'Free' : `&#129689;${p.cost}`}</span>` +
         `</button>`
-      )).join('');
+      )).join('') +
+      `<button type="button" class="civic-place-btn is-decor-item is-remove-decor" data-place-kind="remove_decor" data-tip="Remove Decor — Box-Drag Tool&#10;Click and drag a rectangle to remove cosmetic decor and fences inside the box. Never deletes houses, walls, roads, or civic structures.">` +
+      `<span class="cpb-icon">&#129529;</span><span class="cpb-name">Remove Decor</span><span class="cpb-cost">Box</span>` +
+      `</button>`;
     }
-    decorDrawerBtnEl = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('btn-decor-drawer') : null;
+    decorDrawerBtnEl = decorPillEl || ((typeof document !== 'undefined' && document.getElementById) ? document.getElementById('btn-decor-drawer') : null);
   }
 
   function toggleDecorDrawer(force) {
@@ -5215,6 +5219,17 @@ window.Sim = window.Sim || {};
     App.decorDrawerOpen = next;
     if (decorDrawerEl && decorDrawerEl.classList) {
       decorDrawerEl.classList.toggle('hidden', !next);
+    }
+    if (next) {
+      if (civicFunBarEl && civicFunBarEl.classList) civicFunBarEl.classList.add('hidden');
+      App.zoningTool = '';
+      const zb = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('zoning-bar') : null;
+      if (zb && zb.classList) zb.classList.add('hidden');
+      if (App.syncZoningToolbarUi) App.syncZoningToolbarUi();
+      const db = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('decrees-bar') : null;
+      if (db && db.classList) db.classList.add('hidden');
+      App.playerActionTool = '';
+      if (App.syncDecreesToolbarUi) App.syncDecreesToolbarUi();
     }
     syncPlacementToolbarUi();
     return next;
@@ -5230,7 +5245,7 @@ window.Sim = window.Sim || {};
     } else if (App.movingPropId > 0 && (!App.world || !App.world.getPlayerPropById || !App.world.getPlayerPropById(App.movingPropId))) {
       App.movingPropId = 0;
     }
-    if (curTool && curTool !== 'demolish' && curTool !== 'move' && App.world && App.world.getPlaceableDef) {
+    if (curTool && curTool !== 'demolish' && curTool !== 'move' && curTool !== 'remove_decor' && App.world && App.world.getPlaceableDef) {
       const curDef = App.world.getPlaceableDef(curTool);
       const curCount = (curDef && App.world.countPlayerPropsByKind) ? App.world.countPlayerPropsByKind(curTool) : 0;
       const curCost = (curDef && App.world.getEffectivePlaceableCost) ? App.world.getEffectivePlaceableCost(curTool) : (curDef ? curDef.cost : 0);
@@ -5239,55 +5254,79 @@ window.Sim = window.Sim || {};
         App.placementTool = '';
       }
     }
-    const queryRoot = civicFunBarEl || civicFunListEl;
+    const roots = [];
+    if (civicFunBarEl) roots.push(civicFunBarEl);
+    else roots.push(civicFunListEl);
+    if (decorDrawerEl && (!civicFunBarEl || decorDrawerEl !== civicFunBarEl)) roots.push(decorDrawerEl);
     let decorToolActive = false;
-    queryRoot.querySelectorAll('[data-place-kind]').forEach((btn) => {
-      const k = btn.dataset.placeKind;
-      const isActive = k === curTool;
-      btn.classList.toggle('active', isActive);
-      if (k !== 'demolish' && k !== 'move' && App.world && App.world.getPlaceableDef) {
-        const def = App.world.getPlaceableDef(k);
-        if (!def) return;
-        if (isActive && def.category === 'decor') decorToolActive = true;
-        const cur = App.world.countPlayerPropsByKind ? App.world.countPlayerPropsByKind(k) : 0;
-        const max = def.maxCount || 0;
-        const reqFlag = def.requiresUnlockFlag || '';
-        const flagLocked = Boolean(reqFlag && !App.world[reqFlag]);
-        if (btn.classList && reqFlag) btn.classList.toggle('hidden', flagLocked);
-        const effCost = App.world.getEffectivePlaceableCost ? App.world.getEffectivePlaceableCost(k) : def.cost;
-        const atCap = Boolean(max > 0 && cur >= max);
-        const unaff = marks < effCost;
-        btn.classList.toggle('at-cap', atCap);
-        btn.classList.toggle('unaffordable', !atCap && unaff);
-        const cntEl = btn.querySelector('.cpb-count');
-        if (cntEl) cntEl.textContent = max > 0 ? `${cur}/${max}` : `${cur}`;
-        const costEl = btn.querySelector('.cpb-cost');
-        if (costEl) costEl.textContent = effCost === 0 ? 'Free' : `\uD83E\uDE99${effCost}`;
-        const nextTitle = def.category === 'decor'
-          ? `${def.name} — ${effCost === 0 ? 'Free' : `${effCost} Civic Marks`}\n${def.desc} (${def.walkable ? 'Walkable' : 'Solid'} • Placed: ${cur})${unaff ? ` [Need ${effCost - marks} more Marks]` : ''}`
-          : (() => {
-            const auraNote = def.funAura > 0 ? ' • 35%/0% aura within 6 tiles of same type' : '';
-            const statusNote = atCap
-              ? ' [LIMIT REACHED — Refund one to relocate]'
-              : (unaff ? ` [Need ${effCost - marks} more Marks]` : (effCost === 0 ? ' [FREE — Frontier Grounds perk!]' : ''));
-            return `${def.name} — ${effCost === 0 ? 'Free' : `${effCost} Civic Marks`}\n${def.desc} (${def.w}\u00d7${def.h} • Placed: ${max > 0 ? `${cur}/${max}` : cur}${auraNote})${statusNote}`;
-          })();
-        if (btn.dataset && btn.dataset._nativeTitle !== undefined) {
-          btn.dataset._nativeTitle = nextTitle;
-        } else {
-          btn.title = nextTitle;
+    let coreToolActive = false;
+    for (let ri = 0; ri < roots.length; ri++) {
+      const rootEl = roots[ri];
+      if (!rootEl || !rootEl.querySelectorAll) continue;
+      rootEl.querySelectorAll('[data-place-kind]').forEach((btn) => {
+        const k = btn.dataset.placeKind;
+        const isActive = k === curTool;
+        btn.classList.toggle('active', isActive);
+        if (k === 'remove_decor') {
+          if (isActive) decorToolActive = true;
+          return;
         }
-      }
-    });
-    if (!decorDrawerBtnEl && civicFunListEl.querySelector) {
-      decorDrawerBtnEl = civicFunListEl.querySelector('#btn-decor-drawer');
+        if (k === 'demolish' || k === 'move') {
+          if (isActive) coreToolActive = true;
+          return;
+        }
+        if (App.world && App.world.getPlaceableDef) {
+          const def = App.world.getPlaceableDef(k);
+          if (!def) return;
+          if (isActive) {
+            if (def.category === 'decor') decorToolActive = true;
+            else coreToolActive = true;
+          }
+          const cur = App.world.countPlayerPropsByKind ? App.world.countPlayerPropsByKind(k) : 0;
+          const max = def.maxCount || 0;
+          const reqFlag = def.requiresUnlockFlag || '';
+          const flagLocked = Boolean(reqFlag && !App.world[reqFlag]);
+          if (btn.classList && reqFlag) btn.classList.toggle('hidden', flagLocked);
+          const effCost = App.world.getEffectivePlaceableCost ? App.world.getEffectivePlaceableCost(k) : def.cost;
+          const atCap = Boolean(max > 0 && cur >= max);
+          const unaff = marks < effCost;
+          btn.classList.toggle('at-cap', atCap);
+          btn.classList.toggle('unaffordable', !atCap && unaff);
+          const cntEl = btn.querySelector('.cpb-count');
+          if (cntEl) cntEl.textContent = max > 0 ? `${cur}/${max}` : `${cur}`;
+          const costEl = btn.querySelector('.cpb-cost');
+          if (costEl) costEl.textContent = effCost === 0 ? 'Free' : `\uD83E\uDE99${effCost}`;
+          const nextTitle = def.category === 'decor'
+            ? `${def.name} — ${effCost === 0 ? 'Free' : `${effCost} Civic Marks`}\n${def.desc} (${def.walkable ? 'Walkable' : 'Solid'} • Placed: ${cur})${unaff ? ` [Need ${effCost - marks} more Marks]` : ''}`
+            : (() => {
+              const auraNote = def.funAura > 0 ? ' • 35%/0% aura within 6 tiles of same type' : '';
+              const statusNote = atCap
+                ? ' [LIMIT REACHED — Refund one to relocate]'
+                : (unaff ? ` [Need ${effCost - marks} more Marks]` : (effCost === 0 ? ' [FREE — Frontier Grounds perk!]' : ''));
+              return `${def.name} — ${effCost === 0 ? 'Free' : `${effCost} Civic Marks`}\n${def.desc} (${def.w}\u00d7${def.h} • Placed: ${max > 0 ? `${cur}/${max}` : cur}${auraNote})${statusNote}`;
+            })();
+          if (btn.dataset && btn.dataset._nativeTitle !== undefined) {
+            btn.dataset._nativeTitle = nextTitle;
+          } else {
+            btn.setAttribute('data-tip', nextTitle);
+          }
+        }
+      });
     }
-    if (decorDrawerBtnEl) {
+    if (civicFunPillEl && civicFunPillEl.classList) {
+      const civicOpen = Boolean(civicFunBarEl && civicFunBarEl.classList && !civicFunBarEl.classList.contains('hidden'));
+      civicFunPillEl.classList.toggle('active', civicOpen || coreToolActive);
+    }
+    if (!decorPillEl && typeof document !== 'undefined' && document.getElementById) {
+      decorPillEl = document.getElementById('decor-pill');
+    }
+    const targetDecorBtn = decorPillEl || decorDrawerBtnEl;
+    if (targetDecorBtn) {
       const open = Boolean(App.decorDrawerOpen);
-      decorDrawerBtnEl.classList.toggle('active', open);
-      decorDrawerBtnEl.classList.toggle('has-active-tool', decorToolActive);
-      if (decorDrawerBtnEl.setAttribute) {
-        decorDrawerBtnEl.setAttribute('aria-expanded', open ? 'true' : 'false');
+      targetDecorBtn.classList.toggle('active', open);
+      targetDecorBtn.classList.toggle('has-active-tool', decorToolActive);
+      if (targetDecorBtn.setAttribute) {
+        targetDecorBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
       }
     }
   }
@@ -5297,6 +5336,8 @@ window.Sim = window.Sim || {};
     civicFunPillEl.addEventListener('click', () => {
       civicFunBarEl.classList.toggle('hidden');
       if (!civicFunBarEl.classList.contains('hidden')) {
+        App.decorDrawerOpen = false;
+        if (decorDrawerEl && decorDrawerEl.classList) decorDrawerEl.classList.add('hidden');
         App.zoningTool = '';
         const zb = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('zoning-bar') : null;
         if (zb) zb.classList.add('hidden');
@@ -5307,6 +5348,11 @@ window.Sim = window.Sim || {};
         if (App.syncDecreesToolbarUi) App.syncDecreesToolbarUi();
       }
       syncPlacementToolbarUi();
+    });
+  }
+  if (decorPillEl) {
+    decorPillEl.addEventListener('click', () => {
+      toggleDecorDrawer();
     });
   }
 
@@ -5376,6 +5422,8 @@ window.Sim = window.Sim || {};
       if (opening) {
         if (zoningBarEl) zoningBarEl.classList.add('hidden');
         if (civicFunBarEl) civicFunBarEl.classList.add('hidden');
+        App.decorDrawerOpen = false;
+        if (decorDrawerEl && decorDrawerEl.classList) decorDrawerEl.classList.add('hidden');
         App.zoningTool = '';
         App.placementTool = '';
         if (App.syncZoningToolbarUi) App.syncZoningToolbarUi();
@@ -5496,6 +5544,8 @@ window.Sim = window.Sim || {};
       zoningBarEl.classList.toggle('hidden', !willOpen);
       if (willOpen) {
         if (civicFunBarEl) civicFunBarEl.classList.add('hidden');
+        App.decorDrawerOpen = false;
+        if (decorDrawerEl && decorDrawerEl.classList) decorDrawerEl.classList.add('hidden');
         App.placementTool = '';
         App.movingPropId = 0;
         syncPlacementToolbarUi();
@@ -5547,48 +5597,65 @@ window.Sim = window.Sim || {};
       if (App.summonSurveySettlers) App.summonSurveySettlers();
     });
   }
-  if (civicFunBarEl) {
-    civicFunBarEl.addEventListener('click', (e) => {
-      const closeBtn = e.target.closest ? e.target.closest('#btn-civic-fun-hide') : null;
-      if (closeBtn) {
-        civicFunBarEl.classList.add('hidden');
-        App.placementTool = '';
-        App.movingPropId = 0;
-        toggleDecorDrawer(false);
-        return;
-      }
-      const decorBtn = e.target.closest ? e.target.closest('#btn-decor-drawer') : null;
-      if (decorBtn) {
-        toggleDecorDrawer();
-        return;
-      }
-      const btn = e.target.closest ? e.target.closest('[data-place-kind]') : null;
-      if (!btn) return;
-      const k = btn.dataset.placeKind;
+  const handlePlaceableBarClick = (e) => {
+    const closeBtn = e.target.closest ? e.target.closest('#btn-civic-fun-hide') : null;
+    if (closeBtn) {
+      if (civicFunBarEl) civicFunBarEl.classList.add('hidden');
+      if (App.cancelLineDrag) App.cancelLineDrag();
+      if (App.cancelDecorRemoveDrag) App.cancelDecorRemoveDrag();
+      App.placementTool = '';
       App.movingPropId = 0;
-      if (k !== 'demolish' && k !== 'move' && App.world && App.world.getPlaceableDef) {
-        const def = App.world.getPlaceableDef(k);
-        if (def) {
-          const cur = App.world.countPlayerPropsByKind ? App.world.countPlayerPropsByKind(k) : 0;
-          const marks = App.world.civicMarks || 0;
-          if (def.maxCount && cur >= def.maxCount) {
-            App.placementTool = '';
-            showCivicFunStatus(`${def.name} limit reached (${cur}/${def.maxCount}) — use Refund to move`, 'error');
-            syncPlacementToolbarUi();
-            return;
-          }
-          const effCost = App.world.getEffectivePlaceableCost ? App.world.getEffectivePlaceableCost(k) : def.cost;
-          if (marks < effCost) {
-            App.placementTool = '';
-            showCivicFunStatus(`Need ${effCost - marks} more Civic Marks for ${def.name}`, 'warn');
-            syncPlacementToolbarUi();
-            return;
-          }
+      syncPlacementToolbarUi();
+      return;
+    }
+    const decorCloseBtn = e.target.closest ? e.target.closest('#btn-decor-hide') : null;
+    if (decorCloseBtn) {
+      if (App.cancelLineDrag) App.cancelLineDrag();
+      if (App.cancelDecorRemoveDrag) App.cancelDecorRemoveDrag();
+      App.placementTool = '';
+      App.movingPropId = 0;
+      toggleDecorDrawer(false);
+      return;
+    }
+    const decorBtn = e.target.closest ? e.target.closest('#btn-decor-drawer') : null;
+    if (decorBtn) {
+      toggleDecorDrawer();
+      return;
+    }
+    const btn = e.target.closest ? e.target.closest('[data-place-kind]') : null;
+    if (!btn) return;
+    const k = btn.dataset.placeKind;
+    if (App.cancelLineDrag) App.cancelLineDrag();
+    if (App.cancelDecorRemoveDrag) App.cancelDecorRemoveDrag();
+    App.movingPropId = 0;
+    if (k !== 'demolish' && k !== 'move' && k !== 'remove_decor' && App.world && App.world.getPlaceableDef) {
+      const def = App.world.getPlaceableDef(k);
+      if (def) {
+        const cur = App.world.countPlayerPropsByKind ? App.world.countPlayerPropsByKind(k) : 0;
+        const marks = App.world.civicMarks || 0;
+        if (def.maxCount && cur >= def.maxCount) {
+          App.placementTool = '';
+          showCivicFunStatus(`${def.name} limit reached (${cur}/${def.maxCount}) — use Refund to move`, 'error');
+          syncPlacementToolbarUi();
+          return;
+        }
+        const effCost = App.world.getEffectivePlaceableCost ? App.world.getEffectivePlaceableCost(k) : def.cost;
+        if (marks < effCost) {
+          App.placementTool = '';
+          showCivicFunStatus(`Need ${effCost - marks} more Civic Marks for ${def.name}`, 'warn');
+          syncPlacementToolbarUi();
+          return;
         }
       }
-      App.placementTool = (App.placementTool === k) ? '' : k;
-      syncPlacementToolbarUi();
-    });
+    }
+    App.placementTool = (App.placementTool === k) ? '' : k;
+    syncPlacementToolbarUi();
+  };
+  if (civicFunBarEl) {
+    civicFunBarEl.addEventListener('click', handlePlaceableBarClick);
+  }
+  if (decorDrawerEl && decorDrawerEl !== civicFunBarEl) {
+    decorDrawerEl.addEventListener('click', handlePlaceableBarClick);
   }
 
   if (typeof document !== 'undefined' && document.querySelectorAll) {
@@ -7776,6 +7843,57 @@ window.Sim = window.Sim || {};
     syncEnhancedVisualsUi();
   }
 
+  // --- HD-2D Atmosphere (Lighting, 2.5D Depth & Micro-Atmosphere) Settings Toggle ---
+  const HD2D_ATMOSPHERE_KEY = 'illmanor_hd2d_atmosphere';
+
+  function readHd2dAtmospherePref() {
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.getItem === 'function') {
+        if (localStorage.getItem(HD2D_ATMOSPHERE_KEY) === '0') return false;
+      }
+    } catch (_) {}
+    return true;
+  }
+
+  function syncHd2dAtmosphereUi() {
+    if (typeof document === 'undefined' || !document.getElementById) return;
+    const enabled = App.hd2dAtmosphere !== false;
+    const menuEl = document.getElementById('menu-hd2d-atmosphere');
+    if (menuEl) menuEl.checked = enabled;
+    const helpEl = document.getElementById('help-hd2d-atmosphere');
+    if (helpEl) helpEl.checked = enabled;
+  }
+
+  function setHd2dAtmosphere(enabled) {
+    const val = Boolean(enabled);
+    App.hd2dAtmosphere = val;
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.setItem === 'function') {
+        localStorage.setItem(HD2D_ATMOSPHERE_KEY, val ? '1' : '0');
+      }
+    } catch (_) {}
+    if (App.world) App.world.terrainDirty = true;
+    syncHd2dAtmosphereUi();
+    return val;
+  }
+
+  function isHd2dAtmosphereEnabled() {
+    return App.hd2dAtmosphere !== false;
+  }
+
+  function wireHd2dAtmosphereToggle() {
+    if (typeof document === 'undefined' || !document.getElementById) return;
+    const bindChk = (id) => {
+      const el = document.getElementById(id);
+      if (!el || el._hd2dBound) return;
+      el._hd2dBound = true;
+      el.addEventListener('change', () => setHd2dAtmosphere(Boolean(el.checked)));
+    };
+    bindChk('menu-hd2d-atmosphere');
+    bindChk('help-hd2d-atmosphere');
+    syncHd2dAtmosphereUi();
+  }
+
   // --- v2.9.1: "What's New" Patch Notes Modal ---
   const WHATS_NEW_KEY = 'illmanor_last_seen_version';
 
@@ -7892,6 +8010,8 @@ window.Sim = window.Sim || {};
       checkAutoShowWhatsNew,
       setEnhancedVisuals,
       isEnhancedVisualsEnabled,
+      setHd2dAtmosphere,
+      isHd2dAtmosphereEnabled,
       toggleDecorDrawer,
       toggleZoneOverlay,
       openHelpPopover,
@@ -7991,14 +8111,22 @@ window.Sim = window.Sim || {};
     Object.assign(App, Sim.UI);
     if (typeof App.showZoneOverlay !== 'boolean') App.showZoneOverlay = false;
     if (typeof App.enhancedVisuals !== 'boolean') App.enhancedVisuals = readEnhancedVisualsPref();
+    if (typeof App.hd2dAtmosphere !== 'boolean') App.hd2dAtmosphere = readHd2dAtmospherePref();
     wireDefaultDraggables();
     wireWhatsNewEvents();
     wireEnhancedVisualsToggle();
+    wireHd2dAtmosphereToggle();
     Object.defineProperty(Sim.UI, 'enhancedVisuals', {
       enumerable: true,
       configurable: true,
       get() { return App.enhancedVisuals !== false; },
       set(v) { setEnhancedVisuals(v); }
+    });
+    Object.defineProperty(Sim.UI, 'hd2dAtmosphere', {
+      enumerable: true,
+      configurable: true,
+      get() { return App.hd2dAtmosphere !== false; },
+      set(v) { setHd2dAtmosphere(v); }
     });
     Object.defineProperty(Sim.UI, 'showZoneOverlay', {
       enumerable: true,

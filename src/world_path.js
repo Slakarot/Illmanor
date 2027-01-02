@@ -581,6 +581,9 @@ window.Sim = window.Sim || {};
     afterTile.traffic = 0;
     if (this.roadGrid && this.roadGrid[idx] === 0) {
       this.roadGrid[idx] = 1;
+      if (this.roadBuiltDayGrid && this.roadBuiltDayGrid[idx] === 0) {
+        this.roadBuiltDayGrid[idx] = this.day || 1;
+      }
       this._roadRev = (this._roadRev || 0) + 1;
       this.stats.dirtPaths = (this.stats.dirtPaths || 0) + 1;
     }
@@ -599,6 +602,9 @@ window.Sim = window.Sim || {};
     if (this.roadGrid) {
       if (this.roadGrid[idx] !== 2) this._roadRev = (this._roadRev || 0) + 1;
       this.roadGrid[idx] = 2;
+      if (this.roadBuiltDayGrid && this.roadBuiltDayGrid[idx] === 0) {
+        this.roadBuiltDayGrid[idx] = this.day || 1;
+      }
     }
     if (this.snowGrid && this.snowGrid[idx] > 0.14) this.snowGrid[idx] = 0.14;
     return true;
@@ -1222,6 +1228,9 @@ window.Sim = window.Sim || {};
 
         if (tile.type === T.COBBLE_ROAD || tile.type === T.PACKED_ROAD) {
           if (rKind !== 2) this.roadGrid[idx] = 2;
+          if (this.roadBuiltDayGrid && this.roadBuiltDayGrid[idx] === 0) {
+            this.roadBuiltDayGrid[idx] = this.day || 1;
+          }
           tile.isRoadDirt = false;
           cobbleCount++;
           continue;
@@ -1230,13 +1239,18 @@ window.Sim = window.Sim || {};
         if (rKind === 1) {
           if (tile.type !== T.DIRT || tile.isIndoors) {
             this.roadGrid[idx] = 0;
+            if (this.roadBuiltDayGrid) this.roadBuiltDayGrid[idx] = 0;
             tile.isRoadDirt = false;
           } else {
             tile.isRoadDirt = true;
+            if (this.roadBuiltDayGrid && this.roadBuiltDayGrid[idx] === 0) {
+              this.roadBuiltDayGrid[idx] = this.day || 1;
+            }
             dirtCount++;
           }
         } else if (rKind === 2) {
           this.roadGrid[idx] = 0;
+          if (this.roadBuiltDayGrid) this.roadBuiltDayGrid[idx] = 0;
         }
       }
     }

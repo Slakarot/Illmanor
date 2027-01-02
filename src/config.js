@@ -1085,6 +1085,52 @@ Sim.getBresenhamLineTiles = function getBresenhamLineTiles(x0, y0, x1, y1, out =
   return pts;
 };
 
+// Orthogonal 1-tile-wide straight or L-shaped drag line helper (shared by Roads & Fences)
+Sim.computeDragLineTiles = function computeDragLineTiles(startX, startY, endX, endY, primaryAxis = '', out = null) {
+  const pts = Array.isArray(out) ? out : [];
+  pts.length = 0;
+  const sx = startX | 0;
+  const sy = startY | 0;
+  const ex = endX | 0;
+  const ey = endY | 0;
+  const stepX = ex >= sx ? 1 : -1;
+  const stepY = ey >= sy ? 1 : -1;
+  const maxSteps = 512;
+  let count = 0;
+  if (sx === ex && sy === ey) {
+    pts.push({ x: sx, y: sy });
+    return pts;
+  }
+  if (primaryAxis === 'y') {
+    for (let y = sy; count < maxSteps; y += stepY) {
+      pts.push({ x: sx, y });
+      count++;
+      if (y === ey) break;
+    }
+    if (sx !== ex) {
+      for (let x = sx + stepX; count < maxSteps; x += stepX) {
+        pts.push({ x, y: ey });
+        count++;
+        if (x === ex) break;
+      }
+    }
+  } else {
+    for (let x = sx; count < maxSteps; x += stepX) {
+      pts.push({ x, y: sy });
+      count++;
+      if (x === ex) break;
+    }
+    if (sy !== ey) {
+      for (let y = sy + stepY; count < maxSteps; y += stepY) {
+        pts.push({ x: ex, y });
+        count++;
+        if (y === ey) break;
+      }
+    }
+  }
+  return pts;
+};
+
 // v2.9.6g: Structured "What's New" patch notes for Main Menu & HUD modal
 Sim.PATCH_NOTES = Object.freeze([
   Object.freeze({

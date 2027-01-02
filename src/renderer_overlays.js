@@ -29,6 +29,9 @@ window.Sim = window.Sim || {};
       };
     }
     let floatLabelHead = 0;
+    const _linePreviewBuf = [];
+    const _lineValidFlags = new Uint8Array(512);
+    const _decorRemoveBuf = [];
 
     const MAX_ZONE_FLASHES = 12;
     const zoneFlashes = new Array(MAX_ZONE_FLASHES);
@@ -2632,6 +2635,78 @@ window.Sim = window.Sim || {};
     }
   }
 
+  function drawLaundryLines(S, runMicroAnims = true) {
+    const w = App.world;
+    if (!w || !w.laundryLines || w.laundryLines.length === 0 || !ctx) return;
+    const cam = App.camera;
+    const minX = cam ? Math.floor(cam.x) - 2 : 0;
+    const maxX = cam ? Math.ceil(cam.x + cam.w) + 2 : (w.w || 999);
+    const minY = cam ? Math.floor(cam.y) - 2 : 0;
+    const maxY = cam ? Math.ceil(cam.y + cam.h) + 2 : (w.h || 999);
+    const isStorm = w.weather === 'Rain' || w.weather === 'Snow';
+    const windSpeed = Number.isFinite(w.windSpeed) ? w.windSpeed : 0.2;
+    const tick = w.tickCount || 0;
+    const swayRate = 0.08 * (1 + windSpeed * 1.4);
+    const swayAmp = 0.7 + windSpeed * 1.2;
+
+    for (let i = 0; i < w.laundryLines.length; i++) {
+      const ln = w.laundryLines[i];
+      if (!ln) continue;
+      if (Math.max(ln.x1, ln.x2) < minX || Math.min(ln.x1, ln.x2) > maxX ||
+          Math.max(ln.y1, ln.y2) < minY || Math.min(ln.y1, ln.y2) > maxY) {
+        continue;
+      }
+      const p1x = (ln.x1 + 0.5) * S;
+      const p1y = (ln.y1 + 0.34) * S;
+      const p2x = (ln.x2 + 0.5) * S;
+      const p2y = (ln.y2 + 0.34) * S;
+      const midX = (p1x + p2x) * 0.5;
+      const sag = Math.min(6.0, 2.2 + (ln.gap || 2) * 0.75);
+      const ctrlY = (p1y + p2y) * 0.5 + sag;
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(28, 25, 23, 0.82)';
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(p1x, p1y);
+      ctx.quadraticCurveTo(midX, ctrlY, p2x, p2y);
+      ctx.stroke();
+
+      // Hide garments during Rain/Snowstorms (bare rope remains)
+      if (!isStorm && ln.garments && ln.garments.length > 0) {
+        const gs = ln.garments;
+        for (let gi = 0; gi < gs.length; gi++) {
+          const g = gs[gi];
+          if (!g) continue;
+          const t = g.t;
+          const inv = 1 - t;
+          const gx = inv * inv * p1x + 2 * inv * t * midX + t * t * p2x;
+          const gy = inv * inv * p1y + 2 * inv * t * ctrlY + t * t * p2y;
+          const sway = runMicroAnims
+            ? Math.sin(tick * swayRate + (ln.phase || 0) + gi * 1.45) * swayAmp
+            : 0;
+          const gw = g.w || 2.6;
+          const gh = g.h || 3.2;
+          ctx.fillStyle = g.color || '#e7e5e4';
+          ctx.beginPath();
+          ctx.moveTo(gx - gw * 0.5, gy);
+          ctx.lineTo(gx + gw * 0.5, gy);
+          ctx.lineTo(gx + gw * 0.5 + sway, gy + gh);
+          ctx.lineTo(gx - gw * 0.5 + sway, gy + gh);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+          ctx.lineWidth = 0.6;
+          ctx.stroke();
+          // Tiny clothespin pip
+          ctx.fillStyle = '#a8a29e';
+          ctx.fillRect(gx - 0.5, gy - 0.8, 1.0, 1.2);
+        }
+      }
+      ctx.restore();
+    }
+  }
+
   function drawAnvilDrops(S, frameDt) {
     syncAnvilFxFromWorld(App.world);
     const dt = (typeof frameDt === 'number' && frameDt > 0) ? Math.min(0.05, frameDt) : (App.frameDt > 0 ? Math.min(0.05, App.frameDt) : (1 / 60));
@@ -3109,9 +3184,173 @@ window.Sim = window.Sim || {};
 
   function drawPlacementGhost(S) {
     const tool = App.placementTool;
-    if (!tool || !App.world || App.hoverX < 0 || App.hoverY < 0) return;
+    if (!tool || !App.world) return;
+    const ld = App.lineDrag;
+    const dr = App.decorRemoveDrag;
+    const isLineDragging = Boolean(ld && ld.active && ld.tool === tool);
+    const isDecorDragging = Boolean(dr && dr.active && tool === 'remove_decor');
+    if (!isLineDragging && !isDecorDragging && (App.hoverX < 0 || App.hoverY < 0)) return;
     const tx = App.hoverX;
     const ty = App.hoverY;
+    const drawOverlayBadge = (label, anchorX, anchorY, stroke, fill, textColor) => {
+      const W = App.world.w || 1;
+      const H = App.world.h || 1;
+      ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+      const tw = ctx.measureText(label).width + 12;
+      const th = 16;
+      const lx = Math.max(2, Math.min(W * S - tw - 2, anchorX));
+      const ly = Math.max(2, Math.min(H * S - th - 2, anchorY));
+      ctx.fillStyle = fill;
+      ctx.fillRect(lx, ly, tw, th);
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(lx + 0.5, ly + 0.5, tw - 1, th - 1);
+      ctx.fillStyle = textColor;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, lx + tw * 0.5, ly + th * 0.5 + 0.5);
+    };
+
+    // Box-drag Remove Decor tool preview (strictly cosmetic decor & fences; protects roads, buildings, civic props)
+    if (tool === 'remove_decor') {
+      ctx.save();
+      if (isDecorDragging) {
+        const x0 = Math.min(dr.startX, dr.curX);
+        const y0 = Math.min(dr.startY, dr.curY);
+        const x1 = Math.max(dr.startX, dr.curX);
+        const y1 = Math.max(dr.startY, dr.curY);
+        const rx = x0 * S;
+        const ry = y0 * S;
+        const rw = (x1 - x0 + 1) * S;
+        const rh = (y1 - y0 + 1) * S;
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.20)';
+        ctx.fillRect(rx, ry, rw, rh);
+        const matches = App.world.getRemovableDecorInRect
+          ? App.world.getRemovableDecorInRect(x0, y0, x1, y1, _decorRemoveBuf)
+          : [];
+        for (let i = 0; i < matches.length; i++) {
+          const p = matches[i];
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.42)';
+          ctx.strokeStyle = '#fca5a5';
+          ctx.lineWidth = 2;
+          ctx.fillRect(p.x0 * S, p.y0 * S, (p.w || 1) * S, (p.h || 1) * S);
+          ctx.strokeRect(p.x0 * S + 1, p.y0 * S + 1, (p.w || 1) * S - 2, (p.h || 1) * S - 2);
+        }
+        ctx.strokeStyle = '#f87171';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 3]);
+        ctx.strokeRect(rx + 0.5, ry + 0.5, rw - 1, rh - 1);
+        ctx.setLineDash([]);
+        drawOverlayBadge(
+          `Remove ${matches.length} decor`,
+          dr.curX * S + S + 6,
+          dr.curY * S + S + 6,
+          '#ef4444',
+          'rgba(69, 10, 10, 0.92)',
+          '#fecaca'
+        );
+      } else {
+        const hoverProp = App.world.getPlayerPropAt ? App.world.getPlayerPropAt(tx, ty) : null;
+        const removable = Boolean(hoverProp && App.world.isRemovableDecorProp && App.world.isRemovableDecorProp(hoverProp));
+        if (removable) {
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.34)';
+          ctx.strokeStyle = '#ef4444';
+          ctx.lineWidth = 2;
+          ctx.fillRect(hoverProp.x0 * S, hoverProp.y0 * S, hoverProp.w * S, hoverProp.h * S);
+          ctx.strokeRect(hoverProp.x0 * S + 1, hoverProp.y0 * S + 1, hoverProp.w * S - 2, hoverProp.h * S - 2);
+          drawOverlayBadge(`Remove ${hoverProp.name}`, hoverProp.x0 * S, hoverProp.y0 * S - 20, '#ef4444', 'rgba(69, 10, 10, 0.92)', '#fecaca');
+        } else {
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.14)';
+          ctx.strokeStyle = 'rgba(248, 113, 113, 0.72)';
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([4, 2]);
+          ctx.fillRect(tx * S, ty * S, S, S);
+          ctx.strokeRect(tx * S + 0.5, ty * S + 0.5, S - 1, S - 1);
+          ctx.setLineDash([]);
+        }
+      }
+      ctx.restore();
+      return;
+    }
+
+    // Orthogonal line-drag ghost preview for Roads & Fences
+    if (isLineDragging && Sim.computeDragLineTiles) {
+      const def = App.world.getPlaceableDef ? App.world.getPlaceableDef(tool) : null;
+      if (!def) return;
+      const pts = Sim.computeDragLineTiles(ld.startX, ld.startY, ld.curX, ld.curY, ld.primaryAxis, _linePreviewBuf);
+      const unitCost = App.world.getEffectivePlaceableCost ? App.world.getEffectivePlaceableCost(tool) : (def.cost || 0);
+      let remMarks = App.world.civicMarks || 0;
+      let validCount = 0;
+      let blockedCount = 0;
+      let totalCost = 0;
+
+      // Track valid flags per index (zero-alloc pre-allocated flat array)
+      const validFlags = _lineValidFlags;
+      for (let i = 0; i < pts.length; i++) validFlags[i] = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const pt = pts[i];
+        const reason = App.world.getPlaceableBlockReason ? App.world.getPlaceableBlockReason(tool, pt.x, pt.y, App.npcs) : '';
+        const placeable = reason === '' && (App.world.inBounds ? App.world.inBounds(pt.x, pt.y) : true);
+        if (placeable && remMarks >= unitCost) {
+          validFlags[i] = 1;
+          validCount++;
+          remMarks -= unitCost;
+          totalCost += unitCost;
+        } else {
+          blockedCount++;
+        }
+      }
+
+      ctx.save();
+      for (let i = 0; i < pts.length; i++) {
+        const pt = pts[i];
+        if (App.world.inBounds && !App.world.inBounds(pt.x, pt.y)) continue;
+        const ok = validFlags[i] === 1;
+        ctx.fillStyle = ok ? 'rgba(16, 185, 129, 0.34)' : 'rgba(239, 68, 68, 0.42)';
+        ctx.strokeStyle = ok ? '#34d399' : '#f87171';
+        ctx.lineWidth = 1.6;
+        ctx.fillRect(pt.x * S, pt.y * S, S, S);
+        ctx.strokeRect(pt.x * S + 0.5, pt.y * S + 0.5, S - 1, S - 1);
+        if (tool === 'decor_fence') {
+          let fMask = getTimberFenceMask(App.world, pt.x, pt.y);
+          // Connect seamlessly to adjacent valid preview tiles in the line
+          for (let j = 0; j < pts.length; j++) {
+            if (j === i || validFlags[j] !== 1) continue;
+            const o = pts[j];
+            if (o.x === pt.x && o.y === pt.y - 1) fMask |= 1;
+            else if (o.x === pt.x + 1 && o.y === pt.y) fMask |= 2;
+            else if (o.x === pt.x && o.y === pt.y + 1) fMask |= 4;
+            else if (o.x === pt.x - 1 && o.y === pt.y) fMask |= 8;
+          }
+          ctx.globalAlpha = ok ? 0.90 : 0.45;
+          blitPropSprite(ctx, FENCE_SPRITE_KEYS[fMask], pt.x * S, pt.y * S, S);
+          ctx.globalAlpha = 1.0;
+        } else if (tool === 'player_road') {
+          ctx.globalAlpha = ok ? 0.72 : 0.35;
+          ctx.fillStyle = '#9a805e';
+          ctx.fillRect(pt.x * S + 2, pt.y * S + 2, S - 4, S - 4);
+          ctx.fillStyle = '#b49d7c';
+          ctx.fillRect(pt.x * S + 4, pt.y * S + 5, 3, 2);
+          ctx.fillRect(pt.x * S + S - 7, pt.y * S + S - 6, 3, 2);
+          ctx.globalAlpha = 1.0;
+        }
+      }
+      const baseName = tool === 'player_road' ? 'road' : 'fence';
+      let readout = `${validCount} ${baseName}${validCount === 1 ? '' : 's'}`;
+      if (totalCost > 0) readout += ` • ${totalCost} Marks`;
+      if (blockedCount > 0) readout += ` • ${blockedCount} blocked`;
+      const toneErr = validCount === 0;
+      drawOverlayBadge(
+        readout,
+        ld.curX * S + S + 6,
+        ld.curY * S + S + 6,
+        toneErr ? '#ef4444' : '#34d399',
+        toneErr ? 'rgba(69, 10, 10, 0.92)' : 'rgba(6, 78, 59, 0.92)',
+        toneErr ? '#fecaca' : '#d1fae5'
+      );
+      ctx.restore();
+      return;
+    }
     if (tool === 'move') {
       const mProp = (App.movingPropId > 0 && App.world.getPlayerPropById) ? App.world.getPlayerPropById(App.movingPropId) : null;
       const drawGhostPill = (txt, lx, ly, tone) => {
@@ -3330,6 +3569,7 @@ window.Sim = window.Sim || {};
       drawPatrolSurgeOverlay,
       drawSmiteStrikes,
       drawIndustrialWorkshops,
+      drawLaundryLines,
       drawAnvilDrops,
       drawDistrictZonesOverlay,
       drawZoneFlashes,

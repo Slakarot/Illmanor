@@ -430,6 +430,101 @@ window.Sim = window.Sim || {};
     return placedCount;
   },
 
+  // Batch orthogonal line-drag commit for Roads & Fences (skips invalid/over-budget tiles, emits 1 summary log)
+  commitPlaceableLine(kind, startX, startY, endX, endY, primaryAxis = '', npcs = null, log = null) {
+    const def = this.getPlaceableDef ? this.getPlaceableDef(kind) : null;
+    if (!def) return { placedCount: 0, skippedCount: 0, spentMarks: 0, lastPlaced: null };
+    const pts = Sim.computeDragLineTiles
+      ? Sim.computeDragLineTiles(startX, startY, endX, endY, primaryAxis)
+      : [{ x: endX | 0, y: endY | 0 }];
+    const roster = npcs || this._npcsRef || [];
+    let placedCount = 0;
+    let skippedCount = 0;
+    let spentMarks = 0;
+    let lastPlaced = null;
+    for (let i = 0; i < pts.length; i++) {
+      const pt = pts[i];
+      if (!this.inBounds(pt.x, pt.y)) {
+        skippedCount++;
+        continue;
+      }
+      const effCost = this.getEffectivePlaceableCost ? this.getEffectivePlaceableCost(kind) : (def.cost || 0);
+      if ((this.civicMarks || 0) < effCost) {
+        skippedCount++;
+        continue;
+      }
+      const placed = this.placePlayerProp(kind, pt.x, pt.y, roster, null);
+      if (placed) {
+        placedCount++;
+        spentMarks += effCost;
+        lastPlaced = placed;
+      } else {
+        skippedCount++;
+      }
+    }
+    const emitLog = typeof log === 'function' ? log : this.log;
+    if (placedCount > 0 && emitLog) {
+      const costNote = spentMarks > 0 ? ` (-${spentMarks} Marks)` : '';
+      const skipNote = skippedCount > 0 ? `, ${skippedCount} skipped` : '';
+      const label = placedCount === 1 ? def.name : `${placedCount}× ${def.name}`;
+      emitLog(`Placed ${label} from (${startX | 0},${startY | 0}) to (${endX | 0},${endY | 0})${costNote}${skipNote}.`, 'build', {
+        pos: [lastPlaced ? lastPlaced.cx : (endX | 0), lastPlaced ? lastPlaced.cy : (endY | 0)]
+      });
+    }
+    return { placedCount, skippedCount, spentMarks, lastPlaced };
+  },
+
+  // Strict scope: ONLY cosmetic decor props & fences/gates — NEVER roads, houses, walls, terrain, or civic structures
+  isRemovableDecorProp(prop) {
+    if (!prop || !prop.kind || prop.kind === 'player_road') return false;
+    const def = this.getPlaceableDef ? this.getPlaceableDef(prop.kind) : null;
+    return Boolean(def && def.category === 'decor');
+  },
+
+  getRemovableDecorInRect(x0, y0, x1, y1, outBuf = null) {
+    const out = Array.isArray(outBuf) ? outBuf : [];
+    out.length = 0;
+    if (!this.playerProps || this.playerProps.length === 0) return out;
+    const minX = Math.min(x0 | 0, x1 | 0);
+    const maxX = Math.max(x0 | 0, x1 | 0);
+    const minY = Math.min(y0 | 0, y1 | 0);
+    const maxY = Math.max(y0 | 0, y1 | 0);
+    for (let i = 0; i < this.playerProps.length; i++) {
+      const p = this.playerProps[i];
+      if (!this.isRemovableDecorProp(p)) continue;
+      const px1 = p.x0 + (p.w || 1) - 1;
+      const py1 = p.y0 + (p.h || 1) - 1;
+      if (px1 < minX || p.x0 > maxX || py1 < minY || p.y0 > maxY) continue;
+      out.push(p);
+    }
+    return out;
+  },
+
+  removeDecorInRect(x0, y0, x1, y1, npcs = null, log = null) {
+    const targets = this.getRemovableDecorInRect(x0, y0, x1, y1);
+    if (targets.length === 0) return { removedCount: 0, totalRefund: 0 };
+    const roster = npcs || this._npcsRef || [];
+    let removedCount = 0;
+    let totalRefund = 0;
+    for (let i = 0; i < targets.length; i++) {
+      const p = targets[i];
+      const marksBefore = this.civicMarks || 0;
+      if (this.getPlayerPropAt(p.x0, p.y0) === p) {
+        const refund = this.demolishPlayerPropAt(p.x0, p.y0, roster, null);
+        removedCount++;
+        totalRefund += Math.max(0, (this.civicMarks || 0) - marksBefore, refund || 0);
+      }
+    }
+    const emitLog = typeof log === 'function' ? log : this.log;
+    if (removedCount > 0 && emitLog) {
+      const cx = Math.round(((x0 | 0) + (x1 | 0)) * 0.5);
+      const cy = Math.round(((y0 | 0) + (y1 | 0)) * 0.5);
+      const refundNote = totalRefund > 0 ? ` (+${totalRefund} Marks refunded)` : '';
+      emitLog(`Removed ${removedCount} decor/fence ${removedCount === 1 ? 'piece' : 'pieces'} in (${Math.min(x0 | 0, x1 | 0)},${Math.min(y0 | 0, y1 | 0)})–(${Math.max(x0 | 0, x1 | 0)},${Math.max(y0 | 0, y1 | 0)})${refundNote}.`, 'build', { pos: [cx, cy] });
+    }
+    return { removedCount, totalRefund };
+  },
+
   getPlayerPropById(propId) {
     if (!propId || !this.playerProps) return null;
     for (let i = 0; i < this.playerProps.length; i++) {
@@ -652,6 +747,9 @@ window.Sim = window.Sim || {};
     if (effCost === 0 && (kind === 'arena' || kind === 'pillory') && (this.frontierGroundsVoucher || 0) > 0) {
       this.frontierGroundsVoucher = 0;
     }
+    if (this.clearAutoClearPropsInRect) {
+      this.clearAutoClearPropsInRect(x0, y0, x0 + w - 1, y0 + h - 1);
+    }
     this.civicMarks = Math.max(0, (this.civicMarks || 0) - effCost);
     const id = this._nextPlayerPropId++;
     const prop = {
@@ -732,6 +830,9 @@ window.Sim = window.Sim || {};
         t.isRoadDirt = false;
         t.traffic = 0;
         if (this.roadGrid) this.roadGrid[y0 * this.w + x0] = 2;
+        if (this.roadBuiltDayGrid && this.roadBuiltDayGrid[y0 * this.w + x0] === 0) {
+          this.roadBuiltDayGrid[y0 * this.w + x0] = this.day || 1;
+        }
         this._roadRev = (this._roadRev || 0) + 1;
         if (this.stats) {
           this.stats.playerRoadsPlaced = (this.stats.playerRoadsPlaced || 0) + 1;
@@ -899,6 +1000,7 @@ window.Sim = window.Sim || {};
                 this.roadGrid[rIdx] = 0;
                 if (this.stats) this.stats.cobbleRoads = Math.max(0, (this.stats.cobbleRoads || 0) - 1);
               }
+              if (this.roadBuiltDayGrid) this.roadBuiltDayGrid[rIdx] = 0;
               nt.isRoadDirt = false;
               nt.traffic = 0;
               this._roadRev = (this._roadRev || 0) + 1;
@@ -908,6 +1010,9 @@ window.Sim = window.Sim || {};
       }
     } finally {
       this._mutatingPlayerProp = false;
+    }
+    if (prop.kind === 'player_road' && this.pruneOrphanedIntersectionAnchors) {
+      this.pruneOrphanedIntersectionAnchors();
     }
 
     // 4. Refresh aura, lighting, walkability & terrain caches
@@ -1028,6 +1133,7 @@ window.Sim = window.Sim || {};
               this.roadGrid[rIdx] = 0;
               if (this.stats) this.stats.cobbleRoads = Math.max(0, (this.stats.cobbleRoads || 0) - 1);
             }
+            if (this.roadBuiltDayGrid) this.roadBuiltDayGrid[rIdx] = 0;
             t.isRoadDirt = false;
             t.traffic = 0;
             this._roadRev = (this._roadRev || 0) + 1;
@@ -1036,6 +1142,9 @@ window.Sim = window.Sim || {};
       }
     } finally {
       this._mutatingPlayerProp = false;
+    }
+    if (prop.kind === 'player_road' && this.pruneOrphanedIntersectionAnchors) {
+      this.pruneOrphanedIntersectionAnchors();
     }
     for (let i = this.playerProps.length - 1; i >= 0; i--) {
       if (this.playerProps[i].id === prop.id) { this.playerProps.splice(i, 1); break; }
@@ -1366,7 +1475,8 @@ window.Sim = window.Sim || {};
       auraMult: 1.0,
       placedById: npc ? npc.id : 0,
       placedByName: npc ? npc.name : '',
-      placedDay: this.day || 1
+      placedDay: this.day || 1,
+      autoClearOnBuild: true
     };
     this.seasonalDecor.push(dec);
     if (this.stats) {

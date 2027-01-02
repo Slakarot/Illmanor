@@ -1910,7 +1910,482 @@ window.Sim = window.Sim || {};
       }
     }
     if (cleared > 0) this.terrainDirtySoft = true;
+    if (this.laundryLines && this.laundryLines.length > 0) {
+      for (let li = this.laundryLines.length - 1; li >= 0; li--) {
+        const ln = this.laundryLines[li];
+        if (ln && (ln.estateA === eid || ln.estateB === eid)) {
+          this.laundryLines.splice(li, 1);
+          cleared++;
+        }
+      }
+    }
     return cleared;
+  },
+
+  // Soft ambient props (laundry lines, ambient yard clutter, autoClearOnBuild seasonal decor) never block builds
+  doesLaundryLineOverlapTile(line, tx, ty) {
+    if (!line) return false;
+    const minX = Math.min(line.x1, line.x2);
+    const maxX = Math.max(line.x1, line.x2);
+    const minY = Math.min(line.y1, line.y2);
+    const maxY = Math.max(line.y1, line.y2);
+    return tx >= minX && tx <= maxX && ty >= minY && ty <= maxY;
+  },
+
+  doesLaundryLineOverlapRect(line, x0, y0, x1, y1) {
+    if (!line) return false;
+    const lMinX = Math.min(line.x1, line.x2);
+    const lMaxX = Math.max(line.x1, line.x2);
+    const lMinY = Math.min(line.y1, line.y2);
+    const lMaxY = Math.max(line.y1, line.y2);
+    const rMinX = Math.min(x0 | 0, x1 | 0);
+    const rMaxX = Math.max(x0 | 0, x1 | 0);
+    const rMinY = Math.min(y0 | 0, y1 | 0);
+    const rMaxY = Math.max(y0 | 0, y1 | 0);
+    return !(lMaxX < rMinX || lMinX > rMaxX || lMaxY < rMinY || lMinY > rMaxY);
+  },
+
+  clearAutoClearPropsAt(x, y) {
+    if (!this.inBounds(x, y)) return 0;
+    const tx = x | 0;
+    const ty = y | 0;
+    const idx = ty * this.w + tx;
+    let removed = 0;
+    if (this.ambientClutterGrid && this.ambientClutterGrid[idx] !== 0) {
+      this.ambientClutterGrid[idx] = 0;
+      this.terrainDirtySoft = true;
+      removed++;
+    }
+    if (this.seasonalDecorGrid && this.seasonalDecor && this.seasonalDecorGrid[idx] > 0) {
+      const dec = this.seasonalDecor[this.seasonalDecorGrid[idx] - 1];
+      if (dec && dec.autoClearOnBuild && this.removeSeasonalDecorAt) {
+        this.removeSeasonalDecorAt(tx, ty);
+        removed++;
+      }
+    }
+    if (this.laundryLines && this.laundryLines.length > 0) {
+      for (let i = this.laundryLines.length - 1; i >= 0; i--) {
+        const ln = this.laundryLines[i];
+        if (ln && ln.autoClearOnBuild !== false && this.doesLaundryLineOverlapTile(ln, tx, ty)) {
+          this.laundryLines.splice(i, 1);
+          removed++;
+        }
+      }
+    }
+    if (this.intersectionAnchors && this.intersectionAnchors.length > 0) {
+      for (let i = this.intersectionAnchors.length - 1; i >= 0; i--) {
+        const anc = this.intersectionAnchors[i];
+        if (anc && anc.autoClearOnBuild !== false && anc.x === tx && anc.y === ty) {
+          this.intersectionAnchors.splice(i, 1);
+          this.terrainDirtySoft = true;
+          removed++;
+        }
+      }
+    }
+    return removed;
+  },
+
+  clearAutoClearPropsInRect(x0, y0, x1, y1) {
+    const rMinX = Math.max(0, Math.min(x0 | 0, x1 | 0));
+    const rMaxX = Math.min(this.w - 1, Math.max(x0 | 0, x1 | 0));
+    const rMinY = Math.max(0, Math.min(y0 | 0, y1 | 0));
+    const rMaxY = Math.min(this.h - 1, Math.max(y0 | 0, y1 | 0));
+    let removed = 0;
+    const W = this.w;
+    for (let y = rMinY; y <= rMaxY; y++) {
+      const off = y * W;
+      for (let x = rMinX; x <= rMaxX; x++) {
+        const idx = off + x;
+        if (this.ambientClutterGrid && this.ambientClutterGrid[idx] !== 0) {
+          this.ambientClutterGrid[idx] = 0;
+          this.terrainDirtySoft = true;
+          removed++;
+        }
+        if (this.seasonalDecorGrid && this.seasonalDecor && this.seasonalDecorGrid[idx] > 0) {
+          const dec = this.seasonalDecor[this.seasonalDecorGrid[idx] - 1];
+          if (dec && dec.autoClearOnBuild && this.removeSeasonalDecorAt) {
+            this.removeSeasonalDecorAt(x, y);
+            removed++;
+          }
+        }
+      }
+    }
+    if (this.laundryLines && this.laundryLines.length > 0) {
+      for (let i = this.laundryLines.length - 1; i >= 0; i--) {
+        const ln = this.laundryLines[i];
+        if (ln && ln.autoClearOnBuild !== false && this.doesLaundryLineOverlapRect(ln, rMinX, rMinY, rMaxX, rMaxY)) {
+          this.laundryLines.splice(i, 1);
+          removed++;
+        }
+      }
+    }
+    if (this.intersectionAnchors && this.intersectionAnchors.length > 0) {
+      for (let i = this.intersectionAnchors.length - 1; i >= 0; i--) {
+        const anc = this.intersectionAnchors[i];
+        if (anc && anc.autoClearOnBuild !== false &&
+            anc.x >= rMinX && anc.x <= rMaxX && anc.y >= rMinY && anc.y <= rMaxY) {
+          this.intersectionAnchors.splice(i, 1);
+          this.terrainDirtySoft = true;
+          removed++;
+        }
+      }
+    }
+    return removed;
+  },
+
+  pruneOrphanedLaundryLines() {
+    if (!this.laundryLines || this.laundryLines.length === 0 || !this.grid) return 0;
+    const T = Sim.CONFIG && Sim.CONFIG.TILES;
+    if (!T) return 0;
+    let pruned = 0;
+    for (let i = this.laundryLines.length - 1; i >= 0; i--) {
+      const ln = this.laundryLines[i];
+      if (!ln) { this.laundryLines.splice(i, 1); pruned++; continue; }
+      if (!this.inBounds(ln.x1, ln.y1) || !this.inBounds(ln.x2, ln.y2)) {
+        this.laundryLines.splice(i, 1); pruned++; continue;
+      }
+      const t1 = this.grid[ln.y1][ln.x1];
+      const t2 = this.grid[ln.y2][ln.x2];
+      if (!t1 || !t2 || !this.isWallTile(t1.type) || !this.isWallTile(t2.type)) {
+        this.laundryLines.splice(i, 1); pruned++; continue;
+      }
+      const eA = this._estateById && ln.estateA > 0 ? this._estateById[ln.estateA] : null;
+      const eB = this._estateById && ln.estateB > 0 ? this._estateById[ln.estateB] : null;
+      if ((ln.estateA > 0 && (!eA || eA.isVacant || eA.derelictForSalvage || Sim.isCivicEstate(eA))) ||
+          (ln.estateB > 0 && (!eB || eB.isVacant || eB.derelictForSalvage || Sim.isCivicEstate(eB)))) {
+        this.laundryLines.splice(i, 1); pruned++; continue;
+      }
+      const dx = Math.sign(ln.x2 - ln.x1);
+      const dy = Math.sign(ln.y2 - ln.y1);
+      let spanBlocked = false;
+      const steps = Math.max(Math.abs(ln.x2 - ln.x1), Math.abs(ln.y2 - ln.y1));
+      for (let s = 1; s < steps; s++) {
+        const mx = ln.x1 + dx * s;
+        const my = ln.y1 + dy * s;
+        const mt = this.grid[my] && this.grid[my][mx];
+        const mIdx = my * this.w + mx;
+        if (!mt || mt.isIndoors || mt.frontierLocked || mt.type === T.WATER || mt.type === T.CLIFF ||
+            this.isWallTile(mt.type) || this.isAnyDoorTile(mt.type) ||
+            (this.structureEstateGrid && this.structureEstateGrid[mIdx] > 0)) {
+          spanBlocked = true;
+          break;
+        }
+      }
+      if (spanBlocked) {
+        this.laundryLines.splice(i, 1); pruned++;
+      }
+    }
+    return pruned;
+  },
+
+  stepBetweenHouseLaundryLines(npcs = null) {
+    if (!this.grid || !this.estates || !this.structureEstateGrid) return 0;
+    const T = Sim.CONFIG && Sim.CONFIG.TILES;
+    if (!T) return 0;
+    if (!this.laundryLines) this.laundryLines = [];
+    this.pruneOrphanedLaundryLines();
+
+    const W = this.w;
+    const H = this.h;
+    const day = this.day || 1;
+    const roster = npcs || this._npcsRef || null;
+    const LINEN_PALETTE = ['#e7e5e4', '#d6d3d1', '#fef3c7', '#bfdbfe', '#fecaca', '#cbd5e1'];
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    let added = 0;
+
+    const hasNearbyLine = (mx, my) => {
+      for (let i = 0; i < this.laundryLines.length; i++) {
+        const ln = this.laundryLines[i];
+        if (!ln) continue;
+        const ox = (ln.x1 + ln.x2) * 0.5;
+        const oy = (ln.y1 + ln.y2) * 0.5;
+        if (Math.hypot(mx - ox, my - oy) <= 8) return true;
+      }
+      return false;
+    };
+
+    const isSpanTileClear = (x, y) => {
+      if (!this.inBounds(x, y)) return false;
+      if (this.isTileUnlocked && !this.isTileUnlocked(x, y)) return false;
+      const t = this.grid[y][x];
+      const idx = y * W + x;
+      if (!t || t.isIndoors || t.frontierLocked || t.onFire) return false;
+      if (t.type === T.WATER || t.type === T.CLIFF || this.isWallTile(t.type) || this.isAnyDoorTile(t.type)) return false;
+      if (this.roomGrid && this.roomGrid[idx] > 0) return false;
+      if (this.structureEstateGrid && this.structureEstateGrid[idx] > 0) return false;
+      if (this.isTileInAnyCivicZone && this.isTileInAnyCivicZone(x, y, 0)) return false;
+      if (this.overlapsAnyPlannedProject && this.overlapsAnyPlannedProject(x, y, 1, 1, 0, null, roster)) return false;
+      return true;
+    };
+
+    const pickOwnerColor = (est) => {
+      if (roster && est && est.ownerId > 0) {
+        const ow = roster[est.ownerId - 1];
+        if (ow) {
+          if (ow.clanId > 0 && this.clans) {
+            for (let ci = 0; ci < this.clans.length; ci++) {
+              if (this.clans[ci] && this.clans[ci].id === ow.clanId && this.clans[ci].color) {
+                return this.clans[ci].color;
+              }
+            }
+          }
+          if (ow.color) return ow.color;
+        }
+      }
+      return LINEN_PALETTE[this._clutterHash(est.id, day, 71, 19) % LINEN_PALETTE.length];
+    };
+
+    for (let ei = 0; ei < this.estates.length; ei++) {
+      const est = this.estates[ei];
+      if (!est || Sim.isCivicEstate(est) || est.isVacant || est.derelictForSalvage) continue;
+      const resInfo = (this.getEstateResidentsInfo && roster) ? this.getEstateResidentsInfo(est.id, roster) : null;
+      if (resInfo && resInfo.isAbandoned) continue;
+      const bDay = (est.builtDay && est.builtDay > 0) ? est.builtDay : 1;
+      const effAge = bDay <= 1 ? day : Math.max(0, day - bDay);
+      if (effAge < 15) continue;
+
+      const x0 = Math.max(1, (est.minX | 0));
+      const y0 = Math.max(1, (est.minY | 0));
+      const x1 = Math.min(W - 2, (est.maxX | 0));
+      const y1 = Math.min(H - 2, (est.maxY | 0));
+      let best = null;
+      let bestScore = -1;
+
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const idx = y * W + x;
+          if (this.structureEstateGrid[idx] !== est.id) continue;
+          const tile = this.grid[y][x];
+          if (!tile || !this.isWallTile(tile.type)) continue;
+          for (let d = 0; d < dirs.length; d++) {
+            const dx = dirs[d][0];
+            const dy = dirs[d][1];
+            // Check 2-5 tile clear gap (dist = 3..6 steps to anchor wall)
+            let spanOk = true;
+            for (let s = 1; s <= 6; s++) {
+              const nx = x + dx * s;
+              const ny = y + dy * s;
+              if (!this.inBounds(nx, ny)) { spanOk = false; break; }
+              const nt = this.grid[ny][nx];
+              const nIdx = ny * W + nx;
+              if (s === 1 && !isSpanTileClear(nx, ny)) { spanOk = false; break; }
+              if (nt && this.isWallTile(nt.type)) {
+                const gap = s - 1;
+                if (gap >= 2 && gap <= 5 && spanOk) {
+                  const otherId = this.structureEstateGrid[nIdx] || 0;
+                  if (otherId > 0 && otherId !== est.id) {
+                    const otherEst = this._estateById && this._estateById[otherId];
+                    if (otherEst && !Sim.isCivicEstate(otherEst) && !otherEst.isVacant && !otherEst.derelictForSalvage) {
+                      const midX = (x + nx) * 0.5;
+                      const midY = (y + ny) * 0.5;
+                      if (!hasNearbyLine(midX, midY)) {
+                        const score = this._clutterHash(est.id, x, y, otherId * 13 + d);
+                        if (score > bestScore) {
+                          bestScore = score;
+                          best = { x1: x, y1: y, x2: nx, y2: ny, gap, estateA: est.id, estateB: otherId, otherEst };
+                        }
+                      }
+                    }
+                  }
+                }
+                break;
+              }
+              if (s <= 5) {
+                if (!isSpanTileClear(nx, ny)) { spanOk = false; break; }
+              } else {
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      if (best) {
+        const seedBase = this._clutterHash(best.x1, best.y1, best.x2, best.y2);
+        const garmentCount = 2 + (seedBase % 3); // 2..4 garments
+        const colorA = pickOwnerColor(est);
+        const colorB = pickOwnerColor(best.otherEst);
+        const garments = [];
+        for (let gi = 0; gi < garmentCount; gi++) {
+          const t = garmentCount === 1 ? 0.5 : (0.22 + (gi / (garmentCount - 1)) * 0.56);
+          const pickC = this._clutterHash(seedBase, gi, 11, 29) % 4;
+          const color = pickC === 0 ? colorA : (pickC === 1 ? colorB : LINEN_PALETTE[(seedBase + gi * 3) % LINEN_PALETTE.length]);
+          garments.push({
+            t: +t.toFixed(3),
+            w: 2.2 + ((seedBase >> (gi * 2)) & 1) * 0.8,
+            h: 2.6 + ((seedBase >> (gi * 2 + 1)) & 1) * 1.2,
+            color
+          });
+        }
+        this.laundryLines.push({
+          id: this._nextLaundryLineId++,
+          x1: best.x1,
+          y1: best.y1,
+          x2: best.x2,
+          y2: best.y2,
+          gap: best.gap,
+          estateA: best.estateA,
+          estateB: best.estateB,
+          phase: +(((seedBase % 628) / 100).toFixed(2)),
+          autoClearOnBuild: true,
+          garments
+        });
+        added++;
+      }
+    }
+    return added;
+  },
+
+  isRoadTileForIntersection(x, y) {
+    if (!this.inBounds(x, y) || !this.grid) return false;
+    const T = Sim.CONFIG && Sim.CONFIG.TILES;
+    if (!T) return false;
+    const t = this.grid[y][x];
+    if (!t || t.isIndoors || t.frontierLocked) return false;
+    const idx = y * this.w + x;
+    return Boolean((this.roadGrid && this.roadGrid[idx] > 0) ||
+      t.type === T.COBBLE_ROAD ||
+      t.type === T.PACKED_ROAD ||
+      (t.type === T.DIRT && t.isRoadDirt));
+  },
+
+  getRoadIntersectionDegree(x, y) {
+    if (!this.isRoadTileForIntersection(x, y)) return 0;
+    let deg = 0;
+    if (this.isRoadTileForIntersection(x, y - 1)) deg++;
+    if (this.isRoadTileForIntersection(x, y + 1)) deg++;
+    if (this.isRoadTileForIntersection(x - 1, y)) deg++;
+    if (this.isRoadTileForIntersection(x + 1, y)) deg++;
+    return deg;
+  },
+
+  isRoadIntersection3Or4Way(x, y) {
+    return this.getRoadIntersectionDegree(x, y) >= 3;
+  },
+
+  pruneOrphanedIntersectionAnchors() {
+    if (!this.intersectionAnchors || this.intersectionAnchors.length === 0 || !this.grid) return 0;
+    const T = Sim.CONFIG && Sim.CONFIG.TILES;
+    if (!T) return 0;
+    const W = this.w;
+    let pruned = 0;
+    for (let i = this.intersectionAnchors.length - 1; i >= 0; i--) {
+      const a = this.intersectionAnchors[i];
+      if (!a || !this.inBounds(a.x, a.y) || !this.inBounds(a.ix, a.iy)) {
+        this.intersectionAnchors.splice(i, 1); pruned++; continue;
+      }
+      const t = this.grid[a.y][a.x];
+      const idx = a.y * W + a.x;
+      if (!t || t.frontierLocked || t.isIndoors ||
+          (t.type !== T.GRASS && t.type !== T.DIRT) ||
+          t.playerPropId > 0 ||
+          (this.roadGrid && this.roadGrid[idx] > 0) ||
+          (this.structureEstateGrid && this.structureEstateGrid[idx] > 0) ||
+          !this.isRoadIntersection3Or4Way(a.ix, a.iy)) {
+        this.intersectionAnchors.splice(i, 1);
+        pruned++;
+      }
+    }
+    if (pruned > 0) this.terrainDirtySoft = true;
+    return pruned;
+  },
+
+  stepIntersectionAnchors(roster = null) {
+    if (!this.grid || !this.roadGrid) return 0;
+    const T = Sim.CONFIG && Sim.CONFIG.TILES;
+    if (!T) return 0;
+    if (!this.intersectionAnchors) this.intersectionAnchors = [];
+    this.pruneOrphanedIntersectionAnchors();
+
+    const W = this.w;
+    const H = this.h;
+    const rg = this.roadGrid;
+    const props = this.playerProps || null;
+    const diagOffsets = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+    const cardOffsets = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    let added = 0;
+
+    const hasNearbyAnchor = (cx, cy, ix, iy) => {
+      for (let i = 0; i < this.intersectionAnchors.length; i++) {
+        const a = this.intersectionAnchors[i];
+        if (!a) continue;
+        const dx1 = cx - a.x;
+        const dy1 = cy - a.y;
+        if ((dx1 * dx1 + dy1 * dy1) < 81) return true; // >= 9 tiles spacing
+        const dx2 = ix - a.ix;
+        const dy2 = iy - a.iy;
+        if ((dx2 * dx2 + dy2 * dy2) < 81) return true;
+      }
+      if (props && props.length > 0) {
+        for (let i = 0; i < props.length; i++) {
+          const p = props[i];
+          if (!p) continue;
+          const k = p.kind;
+          if (k !== 'carved_lantern' && k !== 'decor_lantern' && k !== 'decor_signpost') continue;
+          const px = p.x0 !== undefined ? p.x0 : p.x;
+          const py = p.y0 !== undefined ? p.y0 : p.y;
+          const dx = ix - px;
+          const dy = iy - py;
+          if ((dx * dx + dy * dy) <= 9) return true;
+        }
+      }
+      return false;
+    };
+
+    for (let y = 2; y < H - 2; y++) {
+      const off = y * W;
+      for (let x = 2; x < W - 2; x++) {
+        const tile = this.grid[y][x];
+        if (!tile || tile.frontierLocked || tile.isIndoors) continue;
+        if (rg[off + x] === 0 && tile.type !== T.COBBLE_ROAD && tile.type !== T.PACKED_ROAD) continue;
+        const deg = this.getRoadIntersectionDegree(x, y);
+        if (deg < 3) continue;
+        if (hasNearbyAnchor(x, y, x, y)) continue;
+
+        let bestCx = -1;
+        let bestCy = -1;
+        let bestScore = -1;
+        for (let pass = 0; pass < 2; pass++) {
+          const list = pass === 0 ? diagOffsets : cardOffsets;
+          const priBonus = pass === 0 ? 1000000 : 0;
+          for (let oi = 0; oi < list.length; oi++) {
+            const cx = x + list[oi][0];
+            const cy = y + list[oi][1];
+            if (!this.inBounds(cx, cy)) continue;
+            if (this.isTileUnlocked && !this.isTileUnlocked(cx, cy)) continue;
+            const ct = this.grid[cy][cx];
+            if (!ct || ct.frontierLocked) continue;
+            if (!this.canPlaceAmbientClutter(cx, cy, roster)) continue;
+            if (hasNearbyAnchor(cx, cy, x, y)) continue;
+            const sc = priBonus + (this._clutterHash(x, y, cx, cy) % 99999);
+            if (sc > bestScore) {
+              bestScore = sc;
+              bestCx = cx;
+              bestCy = cy;
+            }
+          }
+          if (bestCx >= 0) break;
+        }
+
+        if (bestCx >= 0) {
+          const kind = (deg >= 4)
+            ? 'lantern'
+            : ((this._clutterHash(x, y, bestCx, 77) % 4) !== 0 ? 'lantern' : 'signpost');
+          this.intersectionAnchors.push({
+            id: this._nextIntersectionAnchorId++,
+            x: bestCx,
+            y: bestCy,
+            ix: x,
+            iy: y,
+            kind,
+            autoClearOnBuild: true
+          });
+          added++;
+        }
+      }
+    }
+    if (added > 0) this.terrainDirtySoft = true;
+    return added;
   },
 
   canPlaceAmbientClutter(x, y, roster = null) {
@@ -2085,6 +2560,13 @@ window.Sim = window.Sim || {};
         existing++;
         changed++;
       }
+    }
+
+    if (this.stepBetweenHouseLaundryLines) {
+      changed += this.stepBetweenHouseLaundryLines(roster);
+    }
+    if (this.stepIntersectionAnchors) {
+      changed += this.stepIntersectionAnchors(roster);
     }
 
     // 3. Waterfront / Piers (IDs 11..12): after dock exists 5+ days
